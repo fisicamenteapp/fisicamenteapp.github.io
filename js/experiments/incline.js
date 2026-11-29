@@ -353,9 +353,12 @@ const INCLINE = {
     ];
   },
 
-  derivation() {
+  derivation(p) {
+    const g = geom(p);
     return {
       title: 'Accelerazione lungo il piano inclinato',
+      // Nello spazio vuoto sopra la discesa, a destra della metà del piano: il blocco e le forze restano scoperti.
+      anchor: [g.B[0] * 0.5, g.T[1] * 0.85], side: 'right',
       steps: [
         { tex: CT('weight', 'P_\\parallel') + ' - ' + CT('friction', 'f_d') + ' = m ' + CT('acc', 'a'), note: 'Seconda legge di Newton lungo il piano' },
         { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d N') + ' = m ' + CT('acc', 'a'), note: 'Sostituiamo la componente del peso e l’attrito dinamico' },

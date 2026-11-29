@@ -184,9 +184,12 @@ export default {
     ].filter(Boolean);
   },
 
-  derivation() {
+  derivation(p) {
+    const sg = p.th0 < 0 ? -1 : 1;
     return {
       title: 'Periodo delle piccole oscillazioni',
+      // Dal lato opposto a quello in cui è spostata la pallina, all'altezza di metà filo.
+      anchor: [-sg * 0.1 * p.L, -0.45 * p.L], side: sg > 0 ? 'left' : 'right',
       steps: [
         { tex: 'm L ' + CT('acc', '\\alpha') + ' = - m ' + CT('weight', 'g') + ' \\sin\\theta', note: 'Equazione del moto lungo l’arco' },
         { indicate: 'm', note: 'La massa m si semplifica: il periodo non dipende dalla massa' },

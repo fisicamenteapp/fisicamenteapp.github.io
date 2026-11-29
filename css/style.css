@@ -813,30 +813,7 @@ body.chrome-idle.playing .quickbar > button, body.chrome-idle.playing .quickbar 
 .derive-btn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: var(--accent); }
 .derive-btn.hidden { display: none; }
 
-.derive-bar {
-  position: fixed; z-index: 25; left: calc((100vw - var(--insp-w)) / 2); bottom: calc(env(safe-area-inset-bottom) + 18px);
-  transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px 8px;
-  background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow); border-radius: 16px;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-}
-.derive-bar.hidden, .derive-close.hidden { display: none; }
-.derive-close {
-  position: fixed; z-index: 26; width: 44px; height: 44px; border: 0; border-radius: 12px;
-  background: transparent; color: var(--c-muted); cursor: pointer; display: grid; place-items: center;
-  transition: background .18s var(--ease), color .18s var(--ease);
-}
-.derive-close:hover { background: var(--ui-hover); color: var(--c-text); }
-.derive-close svg { width: 18px; height: 18px; }
-.derive-bar button {
-  min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background: transparent;
-  color: var(--c-text); font: 400 15px var(--ui-font); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-}
-.derive-bar button:hover { background: var(--ui-hover); }
-.derive-bar button:disabled { opacity: .35; cursor: default; }
-.derive-bar button.primary { color: var(--accent); background: var(--ui-active); }
-.derive-bar button.on { color: var(--accent); background: var(--ui-active); }
-.derive-bar button svg { width: 18px; height: 18px; }
-.derive-count { min-width: 50px; text-align: center; font-size: 14px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.derive-btn.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); }
 body.deriving .quickbar, body.deriving #timeline, body.deriving #keyParams { opacity: 0 !important; pointer-events: none !important; }
 
 /* ---------- Parametri principali subito sulla scena (in alto a sinistra) + popover slider al volo ---------- */

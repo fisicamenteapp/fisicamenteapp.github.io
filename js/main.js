@@ -42,8 +42,9 @@ cam.padFn = () => {
   const b = document.body.classList, right = 24 + (insp?.reserved ?? 0);
   const left = 24 + (b.contains('has-rail') && !b.contains('lesson') ? 76 : 0);
   const bottom = (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72);
-  // Deriva attiva: colonna a sinistra per le formule (stile 3Blue1Brown), la scena si sposta a destra.
-  return { top: 76, right, bottom, left: left + deriveCol(cam.w - left - right) };
+  // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
+  const rv = deriveRes(cam.w - left - right);
+  return { top: 76 + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
@@ -82,8 +83,8 @@ insp.onChange = (before, after) => cam.flyTo({ scale: cam.scale, cx: cam.cx - ((
 insp.onSection = sec => { app.formulasDirty = true; if (sec === 'formulas') { renderFormulas(); app.formulasDirty = false; } };
 const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
-// Colonna occupata dalla derivazione (0 se chiusa); protetta perché padFn può servire prima che derive esista.
-function deriveCol(freeW) { try { return derive.columnW(freeW); } catch { return 0; } }
+// Spazio riservato dalla derivazione ai lati della scena (zero se chiusa); protetta perché padFn può servire prima che derive esista.
+function deriveRes(freeW) { try { return derive.reserve(freeW); } catch { return { left: 0, right: 0, top: 0, bottom: 0 }; } }
 const quickNav = new QuickNav({ areas: AREAS, onPickExp: id => loadExperiment(id), onPickPreset: pr => applyPreset(pr) });
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
@@ -617,7 +618,7 @@ function loadExperiment(id) {
   formulaBody.firstChild.innerHTML = '';
   insp.lastKey = null;
   keyFormulas.clear();
-  derive.close();
+  derive.close(true);
   closeParamPopover();
   $('deriveBtn')?.classList.toggle('hidden', !exp.derivation);
   app._freshKey = true;
@@ -1160,6 +1161,8 @@ canvas.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse') lastTouchAt = performance.now();
   const before = gesture;
   onPointerDown(e);
+  // Per la Deriva: un tocco breve senza trascinamento sulla scena fa avanzare di un passo.
+  if (gesture && gesture !== before) Object.assign(gesture, { tap0: { x: e.clientX, y: e.clientY, t: performance.now() } });
   // Ricorda come era la vista quando è iniziato un gesto col dito, per poterlo annullare se era il polso.
   if (e.pointerType === 'touch' && gesture && gesture !== before) {
     const prev = before?.touch ? before : null;
@@ -1225,6 +1228,12 @@ function onPointerDown(e) {
       return;
     }
     if (touches.size > 2) return;
+  }
+
+  // Deriva aperta: i puntini di avanzamento in basso saltano a quel passo (anche con la Pencil).
+  if (derive.active) {
+    const di = derive.hitDot(x, y);
+    if (di >= 0) { derive.goTo(di); gesture = { type: 'deriveDot', id: e.pointerId }; return; }
   }
 
   const [wx, wy] = cam.toWorld(x, y);
@@ -1310,13 +1319,14 @@ canvas.addEventListener('pointermove', e => {
   if (palm.ignored.has(e.pointerId)) return;
   const [x, y] = pos(e);
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, { x, y });
+  if (gesture?.tap0 && e.pointerId === gesture.id && Math.hypot(e.clientX - gesture.tap0.x, e.clientY - gesture.tap0.y) > 8) gesture.tap0 = null;
 
   if (!gesture) {
     if (e.pointerType === 'mouse') {
       hoverPt = [x, y];
       const [wx, wy] = cam.toWorld(x, y);
       app.exp.pointerHover?.({ wx, wy, sx: x, sy: y, api });
-      canvas.style.cursor = app.tool !== 'hand' ? 'crosshair'
+      canvas.style.cursor = derive.hitDot(x, y) >= 0 ? 'pointer' : app.tool !== 'hand' ? 'crosshair'
         : (app.exp.cursorAt?.({ wx, wy, sx: x, sy: y, api }) ?? (hitHandle(x, y) ? 'grab' : 'default'));
     }
     return;
@@ -1406,6 +1416,9 @@ function endPointer(e) {
     const [sx, sy] = pos(e), [wx, wy] = cam.toWorld(sx, sy);
     gesture.custom.up?.({ wx, wy, sx, sy, cancelled: e.type === 'pointercancel' });
   }
+  // Deriva: tocco sulla scena vuota (senza trascinare e non troppo lungo) = passo successivo.
+  if (derive.active && gesture.tap0 && e.type === 'pointerup' && performance.now() - gesture.tap0.t < 600
+      && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) derive.next();
   app.activeHandle = null;
   gesture = null;
 }
@@ -1640,11 +1653,12 @@ $('playBtn').onclick = togglePlay;
 $('resetBtn').onclick = () => { stopSweep(); resetSim({ fit: true }); };
 $('stepBtn').onclick = stepFrame;
 $('fitBtn').onclick = fitView;
-// La derivazione occupa una colonna a sinistra: la scena si sposta di lato (camera morbida) invece di essere coperta.
+// Senza anchor la derivazione occupa una colonna a sinistra: la scena si sposta di lato (camera morbida) e torna alla chiusura.
 derive.onToggle = () => fitView();
 $('helpBtn').onclick = () => tour.toggle();
 $('inspBtn').onclick = () => { insp.toggle(); app.formulasDirty = true; };
 $('deriveBtn').onclick = () => {
+  $('deriveBtn').blur();   // lo Spazio deve far avanzare la derivazione, non ripremere il pulsante
   if (derive.active) { derive.close(); return; }
   if (!app.exp?.derivation) return;
   if (app.running) { app.running = false; updatePlayBtn(); }
@@ -1721,7 +1735,7 @@ addEventListener('orientationchange', () => setTimeout(resize, 300));
 if (new URLSearchParams(location.search).has('debug')) {
   // Accesso allo stato dalla console del browser, per le prove.
   // frame(ts): un fotogramma completo a mano (quando il pannello è nascosto il browser non ne chiede).
-  window.fisica = { app, cam, api, ink, frame: ts => drawFrame(ts) };
+  window.fisica = { app, cam, api, ink, derive, frame: ts => drawFrame(ts) };
   const box = document.createElement('div');
   box.id = 'debug';
   document.body.appendChild(box);

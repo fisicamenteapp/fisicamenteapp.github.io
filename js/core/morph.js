@@ -191,9 +191,10 @@ export function drawTeX(P, src, { x, y, size = 24, color = '#fff', align = 'eq',
 
 // Trasformazione di `from` in `to` all'istante t ∈ [0, 1] (lineare: la curva smooth di Manim è applicata qui).
 // opts: x, y (punto d'appoggio), size, color, align ('eq' | 'left' | 'center' | 'right'), map, ease, halo.
-export function morphTeX(P, from, to, t, { x, y, size = 24, color = '#fff', align = 'eq', map = null, ease = rate.smooth, alpha = 1, halo = null } = {}) {
-  const LA = texLayout(P, from, size), LB = texLayout(P, to, size), ctx = P.ctx;
-  if (t <= 0) return drawTeX(P, from, { x, y, size, color, align, alpha, halo });
+// yFrom: quota di partenza della formula vecchia (TransformMatchingTex da una riga all'altra); di solito uguale a y.
+export function morphTeX(P, from, to, t, { x, y, yFrom, size = 24, color = '#fff', align = 'eq', map = null, ease = rate.smooth, alpha = 1, halo = null } = {}) {
+  const LA = texLayout(P, from, size), LB = texLayout(P, to, size), ctx = P.ctx, ya = yFrom ?? y;
+  if (t <= 0) return drawTeX(P, from, { x, y: ya, size, color, align, alpha, halo });
   if (t >= 1) return drawTeX(P, to, { x, y, size, color, align, alpha, halo });
   const pl = plan(P, LA, LB, size, map), oa = originX(LA, x, align), ob = originX(LB, x, align);
   const e = ease(t);
@@ -201,12 +202,12 @@ export function morphTeX(P, from, to, t, { x, y, size = 24, color = '#fff', alig
   const out = rate.smooth(clamp01(t / 0.6)), inn = rate.smooth(clamp01((t - 0.4) / 0.6));
   ctx.save(); prep(ctx); ctx.globalAlpha = alpha;
 
-  for (const i of pl.fadeOut) { const k = pl.A[i]; drawTok(ctx, k, oa + k.cx, y + k.cy, 1, 1 - out, k.col ?? color, false, halo); }
+  for (const i of pl.fadeOut) { const k = pl.A[i]; drawTok(ctx, k, oa + k.cx, ya + k.cy, 1, 1 - out, k.col ?? color, false, halo); }
   for (const { ga, gb, BA, BB } of pl.groups) {
     // Il gruppo vecchio va verso il posto del nuovo adattandosi alla sua altezza e sfuma; il nuovo arriva da lì e cresce.
     // Ciascuno si adatta alla scatola dell'altro (FadeTransform), così non invade mai i simboli vicini.
     const fit = (X, Y) => Math.min(1.25, Math.max(0.35, Math.min(Y.w / X.w, Y.h / X.h)));
-    const ax = oa + BA.cx, bx = ob + BB.cx, ay = y + BA.cy, by = y + BB.cy;
+    const ax = oa + BA.cx, bx = ob + BB.cx, ay = ya + BA.cy, by = y + BB.cy;
     const gx = lerp(ax, bx, e), gy = lerp(ay, by, e);
     const sA = lerp(1, fit(BA, BB), e), sB = lerp(fit(BB, BA), 1, e);
     // Dissolvenza incrociata un po' sfalsata: il vecchio cede il posto, il nuovo lo prende; mai un istante vuoto.
@@ -219,7 +220,7 @@ export function morphTeX(P, from, to, t, { x, y, size = 24, color = '#fff', alig
     const ca = a.col ?? color, cb = b.col ?? color;
     // Stesso simbolo: scivola (e cambia corpo o colore se serve). Si disegna con le operazioni di partenza.
     const c = mixC(ca, cb, e);
-    drawTok(ctx, a.plain, lerp(oa + a.cx, ob + b.cx, e), lerp(y + a.cy, y + b.cy, e), s, 1, c, false, halo);
+    drawTok(ctx, a.plain, lerp(oa + a.cx, ob + b.cx, e), lerp(ya + a.cy, y + b.cy, e), s, 1, c, false, halo);
   }
   for (const j of pl.fadeIn) { const k = pl.B[j]; drawTok(ctx, k, ob + k.cx, y + k.cy, lerp(0.5, 1, inn), inn, k.col ?? color, false, halo); }
   ctx.restore();

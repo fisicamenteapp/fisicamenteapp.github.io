@@ -301,9 +301,12 @@ export default {
     ].filter(Boolean);
   },
 
-  derivation() {
+  derivation(p) {
+    const { hmax, R } = ideal(p);
     return {
       title: 'Gittata del moto parabolico',
+      // Sopra il vertice della traiettoria (la camera abbassa la scena se serve spazio).
+      anchor: [R / 2, hmax], side: 'above', rows: 3,
       steps: [
         { tex: 'y(t) = ' + CT('vel', 'v_0') + ' \\sin\\theta \\ t - \\frac{1}{2} ' + CT('acc', 'g') + ' t^2 = 0', note: 'All’atterraggio la quota torna a zero (h₀ = 0)' },
         { tex: 't_{\\mathrm{volo}} = \\frac{2 ' + CT('vel', 'v_0') + ' \\sin\\theta}{' + CT('acc', 'g') + '}', note: 'Ricaviamo il tempo di volo' },
