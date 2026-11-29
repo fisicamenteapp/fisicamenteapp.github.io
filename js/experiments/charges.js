@@ -1018,10 +1018,12 @@ export default {
 
   // Interruttori della scena, nella barra in basso a sinistra come negli altri esperimenti.
   toggles() {
-    // Vista 3D tra i primi quattro, così resta in vista anche quando gli altri finiscono sotto «Altro».
-    return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['E', 'Vettori del campo E', 'Vettori E', 'field'], ['F', 'Forze sulle cariche', 'Forze', 'force'],
+    // In vista i primi quattro (scelta del 2026-11-29): linee, forze, componenti (le proiezioni chieste per le tre
+    // cariche) e Vista 3D. Vettori E, Sonda e Reticolo 3D vanno sotto «⋯».
+    return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['F', 'Forze sulle cariche', 'Forze', 'force'],
+      ['comp', 'Componenti x e y delle forze', 'Componenti', 'comp'],
       ['show3d', 'Vista 3D: le linee di campo nello spazio', 'Vista 3D', 'cube'],
-      ['comp', 'Componenti x e y delle forze', 'Componenti', 'comp'], ['probe', 'Sonda', 'Sonda', 'probe']]
+      ['E', 'Vettori del campo E', 'Vettori E', 'field'], ['probe', 'Sonda', 'Sonda', 'probe']]
       .map(([key, label, short, icon]) => ({ key, label, short, icon, get: () => !!B.spec.show[key], set: v => { B.spec.show[key] = v; changed(); } }));
   },
 
