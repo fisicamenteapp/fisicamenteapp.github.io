@@ -48,6 +48,13 @@ export class DerivationOverlay {
     document.body.appendChild(xBtn);
   }
 
+  // Larghezza della colonna della derivazione a sinistra della scena (0 quando è chiusa), stile video di 3Blue1Brown:
+  // la scena si sposta di lato e le formule si scrivono nello spazio liberato, senza coprire il disegno.
+  columnW(cam) {
+    if (!this.active) return 0;
+    return Math.round(Math.max(260, Math.min(460, cam.w * 0.34)));
+  }
+
   open(spec) {
     if (!spec?.steps?.length) return;
     this.title = spec.title || 'Derivazione';
@@ -60,6 +67,7 @@ export class DerivationOverlay {
     this.closeBtn.classList.remove('hidden');
     document.body.classList.add('deriving');
     this.syncBar();
+    this.onToggle?.();
   }
 
   close() {
@@ -70,6 +78,7 @@ export class DerivationOverlay {
     this.bar.classList.add('hidden');
     this.closeBtn.classList.add('hidden');
     document.body.classList.remove('deriving');
+    this.onToggle?.();
   }
 
   next() {
@@ -125,34 +134,36 @@ export class DerivationOverlay {
     if (!this.active || !this.steps) return;
     const { ctx, cam } = P;
     const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 };
-    const cx = pad.left + (cam.w - pad.left - pad.right) / 2;
-    const cy = Math.max(pad.top + 110, Math.min(cam.h * 0.44, cam.h - 190));
-    const maxW = Math.min(820, Math.max(280, cam.w - pad.left - pad.right - 32));
-    const boxW = maxW + 44, boxH = 250;
+    // Colonna a sinistra, appena oltre la barra degli strumenti: nessun riquadro e nessun velo, solo testo sulla scena.
+    const colW = this.columnW(cam), colL = pad.left - colW + 8;
+    const maxW = colW - 28, cx = colL + colW / 2 - 6;
+    const cy = pad.top + (cam.h - pad.top - pad.bottom) * 0.42;
 
-    // La ✕ cliccabile sta in alto a destra dell'area della derivazione (nessun riquadro disegnato).
-    this.closeBtn.style.left = Math.round(cx + boxW / 2 - 46) + 'px';
-    this.closeBtn.style.top = Math.round(cy - boxH / 2 + 4) + 'px';
-
-    // Niente riquadro (scelta dell'utente, 2026-11-29): la formula sta direttamente nella scena.
-    // Per leggerla sopra linee e oggetti, dietro c'è solo un alone ellittico del colore di fondo che sfuma a zero.
-    ctx.save();
-    ctx.translate(cx, cy); ctx.scale(1, boxH / boxW);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, boxW * 0.62);
-    g.addColorStop(0, M.bg); g.addColorStop(0.55, M.bg); g.addColorStop(1, M.bg + '00');
-    ctx.globalAlpha = this.alpha * (M.dark ? 0.78 : 0.82);
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, boxW * 0.62, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+    // La ✕ cliccabile in alto a destra della colonna.
+    this.closeBtn.style.left = Math.round(colL + colW - 52) + 'px';
+    this.closeBtn.style.top = Math.round(cy - 150) + 'px';
 
     // Helper per testo in Computer Modern (titolo e didascalia) senza passare dal parser matematico (spazi sempre intatti).
-    const drawProse = (str, y, size, op = 0.95, color = M.muted) => {
+    const drawProse = (str, y, size, op = 0.95, color = M.muted, wrap = false) => {
       ctx.save();
       ctx.globalAlpha = this.alpha * op;
       ctx.fillStyle = color;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       let sz = size;
       ctx.font = `${sz}px KaTeX_Main, "Times New Roman", serif`;
+      if (wrap) {
+        // Didascalie: a capo per parole dentro la colonna, invece di rimpicciolire il testo.
+        const lines = [];
+        let cur = '';
+        for (const w of String(str).split(/\s+/)) {
+          const t = cur ? cur + ' ' + w : w;
+          if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+        }
+        if (cur) lines.push(cur);
+        lines.forEach((l, i) => ctx.fillText(l, cx, y + i * sz * 1.35));
+        ctx.restore();
+        return lines.length * sz * 1.35;
+      }
       const w = ctx.measureText(str).width;
       if (w > maxW && w > 0) {
         sz = Math.max(12, sz * (maxW / w));
@@ -160,10 +171,11 @@ export class DerivationOverlay {
       }
       ctx.fillText(str, cx, y);
       ctx.restore();
+      return sz * 1.35;
     };
 
     // Titolo della derivazione in alto al riquadro
-    drawProse(this.title, cy - 92, 21, 1, M.sel);
+    drawProse(this.title, cy - 120, 22, 1, M.sel);
 
     // Adatta il corpo della formula se la derivazione ha un passo largo su schermo stretto
     let sz = 34;
@@ -188,7 +200,7 @@ export class DerivationOverlay {
 
     // Didascalia del passo corrente + suggerimento frecce
     const note = this.raw[this.steps.i]?.note;
-    if (note) drawProse(note, cy + 68, 19, 0.95, M.text);
-    drawProse('Usa ← → o Spazio per passare avanti e indietro', cy + 100, 13, 0.6);
+    const hNote = note ? drawProse(note, cy + 68, 19, 0.95, M.text, true) : 0;
+    drawProse('← → o Spazio per i passi', cy + 74 + hNote, 13, 0.6);
   }
 }

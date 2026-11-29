@@ -37,7 +37,7 @@ const cam = new Camera();
 // Margini dell'inquadratura: barra in alto, ispettore a destra (se occupa spazio), moviola in basso.
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
 const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
-cam.padFn = () => ({ top: 76, right: 24 + (insp?.reserved ?? 0), bottom: (document.body.classList.contains('has-quick') ? quickExtra() : 0) + (document.body.classList.contains('no-sim') ? (document.body.classList.contains('has-quick') ? 96 : 24) : document.body.classList.contains('has-quick') ? 124 : 72), left: 24 + (document.body.classList.contains('has-rail') && !document.body.classList.contains('lesson') ? 76 : 0) });
+cam.padFn = () => ({ top: 76, right: 24 + (insp?.reserved ?? 0), bottom: (document.body.classList.contains('has-quick') ? quickExtra() : 0) + (document.body.classList.contains('no-sim') ? (document.body.classList.contains('has-quick') ? 96 : 24) : document.body.classList.contains('has-quick') ? 124 : 72), left: 24 + (document.body.classList.contains('has-rail') && !document.body.classList.contains('lesson') ? 76 : 0) + deriveCol() });
 const ink = new Ink();
 const lasso = new Lasso(ink);
 let colors = readColors();
@@ -75,6 +75,8 @@ insp.onChange = (before, after) => cam.flyTo({ scale: cam.scale, cx: cam.cx - ((
 insp.onSection = sec => { app.formulasDirty = true; if (sec === 'formulas') { renderFormulas(); app.formulasDirty = false; } };
 const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
+// Colonna occupata dalla derivazione (0 se chiusa); protetta perché padFn può servire prima che derive esista.
+function deriveCol() { try { return derive.columnW(cam); } catch { return 0; } }
 const quickNav = new QuickNav({ areas: AREAS, onPickExp: id => loadExperiment(id), onPickPreset: pr => applyPreset(pr) });
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
@@ -1624,6 +1626,8 @@ $('playBtn').onclick = togglePlay;
 $('resetBtn').onclick = () => { stopSweep(); resetSim({ fit: true }); };
 $('stepBtn').onclick = stepFrame;
 $('fitBtn').onclick = fitView;
+// La derivazione occupa una colonna a sinistra: la scena si sposta di lato (camera morbida) invece di essere coperta.
+derive.onToggle = () => fitView();
 $('helpBtn').onclick = () => tour.toggle();
 $('inspBtn').onclick = () => { insp.toggle(); app.formulasDirty = true; };
 $('deriveBtn').onclick = () => {
