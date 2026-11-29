@@ -5,7 +5,7 @@
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
 // scarica i file aggiornati in sottofondo e aspetta che l'utente tocchi «Aggiorna».
 
-const VERSION = '2ebfd88239';
+const VERSION = 'd20d2f47fd';
 const FILES = [
   "./",
   "css/style.css",
