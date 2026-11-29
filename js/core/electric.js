@@ -32,6 +32,65 @@ export function traceLine(fieldAt, x, y, dir, { box, step, stop, max = 1400 }) {
   return pts;
 }
 
+/* ---------------- Versione 3D (vista 3D di «Cariche e campo elettrico») ---------------- */
+
+// Campo (N/C) in (x, y, z) di una carica q (in C) posta in (cx, cy, cz): [Ex, Ey, Ez].
+export function pointField3(cx, cy, cz, q, x, y, z) {
+  const dx = x - cx, dy = y - cy, dz = z - cz, r2 = dx * dx + dy * dy + dz * dz;
+  if (r2 < 1e-10) return [0, 0, 0];
+  const f = K * q / (r2 * Math.sqrt(r2));
+  return [f * dx, f * dy, f * dz];
+}
+
+// Linea di campo nello spazio, con RK4 sulla direzione del campo (passo h in metri); order: 2 usa il punto medio
+// (RK2, metà delle valutazioni del campo: per i ricalcoli durante il trascinamento).
+// fieldAt(x, y, z) → [Ex, Ey, Ez]. opts: { box: [x0, y0, z0, x1, y1, z1], step(x, y, z) → passo,
+// stop(x, y, z, i) → true per fermarsi, max, order }. Restituisce { pts: Float32Array (x, y, z, …), mags: Float32Array |E| }.
+export function traceLine3(fieldAt, x, y, z, dir, { box, step, stop, max = 1400, order = 4 }) {
+  const [x0, y0, z0, x1, y1, z1] = box, pts = [x, y, z], mags = [];
+  let m0 = 0;
+  // Versore del campo (moltiplicato per dir); salva in m0 il modulo del campo nel punto.
+  const u = (px, py, pz, out) => {
+    const e = fieldAt(px, py, pz), m = Math.hypot(e[0], e[1], e[2]);
+    m0 = m;
+    if (m < 1e-9) return false;
+    out[0] = dir * e[0] / m; out[1] = dir * e[1] / m; out[2] = dir * e[2] / m;
+    return true;
+  };
+  const k1 = [0, 0, 0], k2 = [0, 0, 0], k3 = [0, 0, 0], k4 = [0, 0, 0];
+  for (let i = 0; i < max; i++) {
+    const h = step(x, y, z);
+    if (!u(x, y, z, k1)) break;
+    mags.push(m0);
+    if (!u(x + k1[0] * h / 2, y + k1[1] * h / 2, z + k1[2] * h / 2, k2)) break;
+    if (order === 2) {
+      x += k2[0] * h; y += k2[1] * h; z += k2[2] * h;
+    } else {
+      if (!u(x + k2[0] * h / 2, y + k2[1] * h / 2, z + k2[2] * h / 2, k3)) break;
+      if (!u(x + k3[0] * h, y + k3[1] * h, z + k3[2] * h, k4)) break;
+      x += (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) * h / 6;
+      y += (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) * h / 6;
+      z += (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]) * h / 6;
+    }
+    pts.push(x, y, z);
+    if (x < x0 || x > x1 || y < y0 || y > y1 || z < z0 || z > z1) break;
+    if (stop(x, y, z, i)) break;
+  }
+  if (mags.length < pts.length / 3) { const e = fieldAt(x, y, z); mags.push(Math.hypot(e[0], e[1], e[2])); }
+  return { pts: new Float32Array(pts), mags: new Float32Array(mags) };
+}
+
+// Semi distribuiti uniformemente sulla sfera (spirale di Fibonacci), con l'asse dei poli lungo z:
+// n versori [x, y, z] in un Float32Array di 3n numeri.
+export function fibonacciSphere(n) {
+  const out = new Float32Array(3 * n), ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const z = 1 - 2 * (i + 0.5) / n, r = Math.sqrt(Math.max(0, 1 - z * z)), a = i * ga;
+    out[3 * i] = r * Math.cos(a); out[3 * i + 1] = r * Math.sin(a); out[3 * i + 2] = z;
+  }
+  return out;
+}
+
 // Disegno delle linee: tratto sottile e una freccia del verso del campo a metà linea.
 // Ogni linea è { pts, dir }: dir = −1 se è stata tracciata contro il campo (da una carica negativa).
 export function drawFieldLines(P, lines, { alpha = 0.5 } = {}) {

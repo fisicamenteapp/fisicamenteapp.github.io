@@ -1,14 +1,17 @@
-import { clamp, fmt, tn, deg } from '../core/math.js';
+import { clamp, fmt, tn, deg, niceStep } from '../core/math.js';
 import { icons } from '../core/icons.js';
 import { store } from '../core/store.js';
 import { el } from '../core/ui.js';
 import { Painter, dragGuides, alignTo } from '../core/render.js';
 import { SceneHistory } from '../core/history.js';
-import { K, MU, pointField, drawFieldGrid } from '../core/electric.js';
-import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM, chargeDisk, arrowS, tex, texWidth, sciTeX, Regia, reducedMotion } from '../core/manim.js';
+import { K, MU, pointField, pointField3, traceLine3, fibonacciSphere, drawFieldGrid } from '../core/electric.js';
+import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM, rampColor, chargeDisk, arrowS, tex, texWidth, sciTeX, Regia, reducedMotion } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
 import { coulombNote } from '../core/annot-charges.js';
+import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
+import { space3d } from '../core/space3d.js';
+import * as m3 from '../core/manim3d.js';
 
 // Cariche e campo elettrico (elettrostatica, livello liceo).
 // Sorgenti: cariche puntiformi (Coulomb in 3D), barre cariche uniformi (segmenti nel piano),
@@ -246,7 +249,7 @@ function trace(seed, dir, [x0, y0, x1, y1]) {
 /* ---------------- Transizioni (regia alla Manim) ---------------- */
 // Orologio delle animazioni, fatto avanzare da draw(). Nelle istantanee della Lavagna (A.still) tutto è subito
 // al suo stato finale. La fisica non c'entra: qui si anima solo come le cose compaiono e cambiano sullo schermo.
-const A = { M: null, now: 0, dt: 0, last: 0, still: false, vals: new Map(), born: new Map(), on: {} };
+const A = { M: null, now: 0, dt: 0, last: 0, frame: 0, still: false, vals: new Map(), born: new Map(), on: {} };
 const TAU = 0.09;   // tempo di risposta (s) dei valori mostrati che inseguono quelli veri
 
 // Valore mostrato che insegue il valore vero: un vettore che cambia verso si ritira e ricresce dall'altra parte.
@@ -275,6 +278,290 @@ function drawLinesM(P, lines) {
   const r = RL.fieldLines('lines', sig, lines), opts = { mag: (x, y) => Math.hypot(...fieldAt(x, y)), lo: 1e4, hi: 3e6 };
   if (r.old) drawFieldLinesM(P, r.old, A.M, { ...opts, alpha: r.oldAlpha });
   drawFieldLinesM(P, lines, A.M, { ...opts, progress: r.progress });
+}
+
+/* ---------------- Vista 3D ---------------- */
+// Le sorgenti restano nel piano xy (z = 0); le linee di campo partono in tutte le direzioni dello spazio.
+// Le linee si calcolano una volta sola per ogni configurazione (cache) e la GPU le ridisegna a ogni fotogramma
+// (m3.fieldLines): ruotare la camera non costa nulla, trascinare una carica ricalcola con un passo più largo.
+
+const LINES3_PER_UC = 14;          // linee 3D per µC (il flusso attraversa una sfera, non una circonferenza)
+const PLATE_Z = 0.4;               // semiprofondità (m) delle lastre disegnate in 3D (sono infinite lungo z)
+const PLATE_LAYERS = [-0.3, -0.15, 0, 0.15, 0.3];   // piani z dei semi delle lastre: lì il campo non dipende da z
+const RAMP_LO = 1e4, RAMP_HI = 3e6;
+const rampT = m => Math.min(1, Math.max(0, Math.log(Math.max(m, 1e-9) / RAMP_LO) / Math.log(RAMP_HI / RAMP_LO)));
+const signOf = s => Math.sign(s.type === 'point' ? s.q : s.type === 'rod' ? s.Q : s.sigma);
+
+function fieldOf3(s, x, y, z) {
+  if (s.type === 'point') return pointField3(s.x, s.y, 0, s.q * MU, x, y, z);
+  if (s.type === 'rod') {
+    const [[ax, ay], [bx, by]] = ends(s), q = s.Q * MU / ROD_N;
+    let Ex = 0, Ey = 0, Ez = 0;
+    for (let i = 0; i < ROD_N; i++) {
+      const t = (i + 0.5) / ROD_N, e = pointField3(ax + (bx - ax) * t, ay + (by - ay) * t, 0, q, x, y, z);
+      Ex += e[0]; Ey += e[1]; Ez += e[2];
+    }
+    return [Ex, Ey, Ez];
+  }
+  const [ex, ey] = fieldOf(s, x, y);   // lastra infinita lungo z: campo uguale su ogni piano z
+  return [ex, ey, 0];
+}
+function fieldAt3(x, y, z) {
+  let Ex = 0, Ey = 0, Ez = 0;
+  for (const s of B.spec.sources) {
+    if (s.type === 'point') {
+      // Cariche puntiformi in linea (è il ciclo più caldo del tracciamento).
+      const dx = x - s.x, dy = y - s.y, r2 = dx * dx + dy * dy + z * z;
+      if (r2 < 1e-10) continue;
+      const f = K * s.q * MU / (r2 * Math.sqrt(r2));
+      Ex += f * dx; Ey += f * dy; Ez += f * z;
+      continue;
+    }
+    const e = fieldOf3(s, x, y, z); Ex += e[0]; Ey += e[1]; Ez += e[2];
+  }
+  return [Ex, Ey, Ez];
+}
+
+// Semi 2D di una lastra (vedi fieldLines): in proporzione al flusso uscente da ogni lato.
+function plateSeeds(s, sign, push) {
+  const [A0, B0] = ends(s), a = s.angle * deg, nx = -Math.sin(a), ny = Math.cos(a), off = 0.006, M = 160, ds = s.L / M;
+  for (const side of [1, -1]) {
+    let acc = 0.5;
+    for (let i = 0; i < M; i++) {
+      const t = (i + 0.5) / M, x = A0[0] + (B0[0] - A0[0]) * t + side * nx * off, y = A0[1] + (B0[1] - A0[1]) * t + side * ny * off;
+      const [ex, ey] = fieldAt(x, y);
+      acc += Math.max(0, sign * (ex * nx + ey * ny) * side) * ds / PLATE_FLUX;
+      if (acc >= 1) { acc -= 1; push(x, y); }
+    }
+  }
+}
+
+function fieldLines3() {
+  const key = JSON.stringify(B.spec.sources) + (B.drag ? '|d' : '');
+  if (key === B.l3Key) return B.l3;
+  const t0 = performance.now();
+  B.l3Key = key;
+  const src = B.spec.sources;
+  if (!src.length) { B.l3ms = 0; return (B.l3 = []); }
+  const seeds = [];
+  for (const s of src) {
+    const sign = signOf(s);
+    if (!sign) continue;
+    if (s.type === 'point') {
+      const n = clamp(Math.round(LINES3_PER_UC * Math.abs(s.q)), 8, 140), r = radius(s.q) * 1.05, d = fibonacciSphere(n);
+      for (let i = 0; i < n; i++) seeds.push({ s, sign, x: s.x + r * d[3 * i], y: s.y + r * d[3 * i + 1], z: r * d[3 * i + 2] });
+    } else if (s.type === 'rod') {
+      // Barra: semi su anelli attorno all'asse, lungo tutta la barra.
+      const [A0, B0] = ends(s), n = clamp(Math.round(Math.abs(s.Q) * LINES_PER_UC / 3), 3, 24), m = 6, off = 0.006;
+      const a = s.angle * deg, n1 = [-Math.sin(a), Math.cos(a)];
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n, x = A0[0] + (B0[0] - A0[0]) * t, y = A0[1] + (B0[1] - A0[1]) * t;
+        for (let j = 0; j < m; j++) {
+          const ph = (j + (i % 2) * 0.5) / m * 2 * Math.PI, c = Math.cos(ph) * off;
+          seeds.push({ s, sign, x: x + n1[0] * c, y: y + n1[1] * c, z: Math.sin(ph) * off });
+        }
+      }
+    } else {
+      plateSeeds(s, sign, (x, y) => { for (const z of PLATE_LAYERS) seeds.push({ s, sign, x, y, z }); });
+    }
+  }
+  const [bx0, by0, bx1, by1] = bounds(1.4), hz = Math.max(bx1 - bx0, by1 - by0) / 2, box = [bx0, by0, -hz, bx1, by1, hz];
+  const pts = src.filter(o => o.type === 'point'), drag = !!B.drag;
+  const step = (x, y, z) => {
+    let near = Infinity;
+    for (const o of pts) near = Math.min(near, Math.hypot(x - o.x, y - o.y, z));
+    return drag ? clamp(near * 0.3, 0.004, 0.03) : clamp(near * 0.2, 0.002, 0.02);
+  };
+  // Arrivo su una sorgente (dist3: distanza dalla sorgente o; per le lastre conta solo la parte disegnata).
+  const dist3 = (o, x, y, z) => o.type === 'point' ? Math.hypot(x - o.x, y - o.y, z) / (radius(o.q) * 0.9)
+    : o.type === 'rod' ? Math.hypot(segDist(x, y, ...ends(o)), z) / 0.004
+    : Math.abs(z) > PLATE_Z ? Infinity : segDist(x, y, ...ends(o)) / 0.004;
+  const onPositive = (x, y, z) => src.some(o => signOf(o) > 0 && dist3(o, x, y, z) < 1.45);
+  const out = [];
+  for (const sd of seeds) {
+    const stop = (x, y, z, i) => {
+      if (i < 3) return false;
+      for (const o of src) if (dist3(o, x, y, z) < 1 && (o.type === 'point' || o !== sd.s || i > 12)) return true;
+      return false;
+    };
+    const L = traceLine3(fieldAt3, sd.x, sd.y, sd.z, sd.sign > 0 ? 1 : -1, { box, step, stop, order: drag ? 2 : 4 });
+    const n = L.pts.length / 3;
+    if (n < 2) continue;
+    if (sd.sign > 0) { out.push({ pts: L.pts, ramp: L.mags.map(rampT), dir: 1 }); continue; }
+    if (onPositive(L.pts[3 * n - 3], L.pts[3 * n - 2], L.pts[3 * n - 1])) continue;
+    // Linea che arriva da lontano su una carica negativa: si gira, così va nel verso del campo.
+    const P = new Float32Array(3 * n), R = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = n - 1 - i;
+      P[3 * i] = L.pts[3 * j]; P[3 * i + 1] = L.pts[3 * j + 1]; P[3 * i + 2] = L.pts[3 * j + 2]; R[i] = rampT(L.mags[j]);
+    }
+    out.push({ pts: P, ramp: R, dir: 1 });
+  }
+  B.l3ms = performance.now() - t0;
+  return (B.l3 = out);
+}
+
+// Le linee piane della vista 2D nello spazio (z = 0): sfumano nelle linee 3D mentre la camera si inclina.
+function planarAs3(lines) {
+  if (B.pl3?.src === lines) return B.pl3.out;
+  const out = lines.map(L => {
+    const n = L.pts.length, P = new Float32Array(3 * n), R = new Float32Array(n);
+    L.pts.forEach(([x, y], i) => { P[3 * i] = x; P[3 * i + 1] = y; R[i] = rampT(Math.hypot(...fieldAt(x, y))); });
+    return { pts: P, ramp: R, dir: L.dir };
+  });
+  B.pl3 = { src: lines, out };
+  return out;
+}
+
+// Regia delle linee 3D (come Regia.fieldLines in 2D): Create con LaggedStart quando compaiono, dissolvenza delle
+// vecchie quando cambia la struttura (numero o segno delle sorgenti), nessuna animazione mentre si trascina.
+function create3(sig, lines) {
+  const c = B.c3 ??= { sig: undefined, t0: -1e9, frame: -9, cur: null, old: null, fast: false };
+  const gone = A.frame - c.frame > 1;
+  if (sig !== c.sig || gone) {
+    const morph = !gone && !A.still && !A.rm && c.cur?.length && c.sig !== undefined;
+    c.old = morph ? c.cur : null; c.fast = !!morph; c.sig = sig; c.t0 = A.now;
+  }
+  c.cur = lines; c.frame = A.frame;
+  if (A.still || A.rm) return { create: null, old: null, oldAlpha: 0 };
+  const n = Math.max(1, lines.length), t = A.now - c.t0;
+  const create = { t, run: c.fast ? 0.55 : 0.95, lag: c.fast ? Math.min(0.012, 0.3 / n) : Math.min(0.045, 0.75 / n) };
+  if (t > create.run + n * create.lag + 0.1) create.run = 0;   // finita: niente più calcoli nello shader
+  const oldAlpha = c.old ? 1 - rate.smooth(Math.min(1, t / 0.45)) : 0;
+  if (oldAlpha <= 0) c.old = null;
+  return { create, old: c.old, oldAlpha };
+}
+
+// Ripiego su canvas (istantanee della Lavagna, WebGL assente): linee proiettate, sfumate con la profondità.
+function drawLines3Canvas(P, V, lines, alpha, R) {
+  const ctx = P.ctx, M = A.M, [fx, fy] = V.focusPt(), d0 = V.depth(fx, fy, 0);
+  ctx.save();
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round'; ctx.lineWidth = 1.8;   // tratti contigui: niente puntini sulle giunture
+  for (const L of lines) {
+    const n = L.pts.length / 3, S = i => P.S(...V.p(L.pts[3 * i], L.pts[3 * i + 1], L.pts[3 * i + 2]));
+    for (let k = 0; k < n - 1; k += 3) {
+      const d = V.depth(L.pts[3 * k], L.pts[3 * k + 1], L.pts[3 * k + 2]) - d0, f = clamp(0.5 - d / (2 * R), 0, 1);
+      ctx.globalAlpha = alpha * M.lineA * (1 - 0.84 * f);
+      ctx.strokeStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[k], RAMP_LO, RAMP_HI);
+      ctx.beginPath();
+      for (let j = k; j <= Math.min(k + 3, n - 1); j++) { const [a, b] = S(j); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
+      ctx.stroke();
+    }
+    const m = Math.max(1, Math.floor(n / 2)), [a0, b0] = S(m - 1), [a1, b1] = S(m);
+    let dx = a1 - a0, dy = b1 - b0;
+    const dl = Math.hypot(dx, dy);
+    if (dl < 1e-6) continue;
+    dx /= dl; dy /= dl;
+    ctx.fillStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[m], RAMP_LO, RAMP_HI);
+    ctx.beginPath(); ctx.moveTo(a1 + dx * 4.5, b1 + dy * 4.5);
+    ctx.lineTo(a1 - dx * 4.5 - dy * 4.2, b1 - dy * 4.5 + dx * 4.2); ctx.lineTo(a1 - dx * 4.5 + dy * 4.2, b1 - dy * 4.5 - dx * 4.2);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Proiezione sul piano delle sorgenti: un Painter che disegna i punti (x, y) del piano z = 0 visti dalla camera.
+function planePainter(P, V) {
+  const PP = Object.create(P);
+  PP.S = (x, y) => P.cam.toScreen(...V.p(x, y, 0));
+  return PP;
+}
+
+function draw3D(P, V, ui) {
+  const M = A.M, k = V.k ?? 1, still = A.still, gl = m3.is3dActive() && !ui?.snapshot, show = B.spec.show;
+  const PP = planePainter(P, V), { x0, y0, x1, y1 } = P.cam.bounds(), span = Math.max(x1 - x0, y1 - y0);
+  // Spazio alla Manim: ThreeDAxes (e il reticolo, se acceso), come in «Cariche in campi E e B».
+  space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
+  // Ciò che esiste solo nella vista piana (assi numerati, vettori del campo sulla griglia, angolo θ, componenti)
+  // sfuma nei primi istanti della rotazione invece di sparire di colpo.
+  const f2 = still ? 0 : clamp(1 - k / 0.12, 0, 1);
+  if (f2 > 0) faded(P.ctx, P.cam, f2, g => {
+    const Q = Object.create(P);
+    Q.ctx = g;
+    drawPlaneAxes(Q, M, { unit: 'cm', k: 100 });
+    if (show.E) drawFieldVectors(Q);
+    drawPolar(planePainter(Q, V));
+  }, 1);
+  // Lastre: infinite lungo z, disegnate come un rettangolo tenue di profondità ±PLATE_Z.
+  if (gl) for (const s of B.spec.sources) if (s.type === 'plate') {
+    const [E0, E1] = ends(s), col = s.sigma >= 0 ? M.pos : M.neg;
+    m3.plane([[E0[0], E0[1], -PLATE_Z], [E1[0], E1[1], -PLATE_Z], [E1[0], E1[1], PLATE_Z], [E0[0], E0[1], PLATE_Z]],
+      { color: col, alpha: 0.16 * k, borderColor: col, borderAlpha: 0.5 * k });
+  }
+  if (show.lines) {
+    const sig = B.spec.sources.map(o => o.id + signOf(o)).join(',');
+    const l3 = fieldLines3(), r = create3(sig, l3), fogR = Math.max(0.25, span * 0.55);
+    // Le linee piane della vista 2D restano vive (regia 2D) e sfumano mentre la camera si inclina.
+    const lines2 = k < 0.999 ? fieldLines() : B.lines;
+    RL.fieldLines('lines', sig, lines2);
+    if (gl) {
+      if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR });
+      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR });
+      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create });
+    } else drawLines3Canvas(P, V, l3, k, fogR);
+  }
+  for (const s of B.spec.sources) if (s.type !== 'point') drawBar(PP, s, s.id === B.sel);
+  if (show.F && !still) {
+    const p0 = A.p;
+    A.p = key => (key === 'comp' ? p0(key) * f2 : p0(key));   // componenti x e y: solo nella vista piana
+    try { drawForces(PP); } finally { A.p = p0; }
+  }
+  // Cariche come dischi di Manim con il segno, sempre leggibili; dalla più lontana alla più vicina.
+  const pts = B.spec.sources.filter(o => o.type === 'point').sort((a, b) => V.depth(a.x, a.y, 0) - V.depth(b.x, b.y, 0));
+  for (const s of pts) drawCharge(PP, s, s.id === B.sel);
+  if (!still) drawPairNote(PP);
+  for (const h of handlesOf(srcOf(B.sel))) PP.sizeHandle(h.x, h.y, B.dragHandle === h.i);
+  if (show.probe && !still) drawProbe(PP);
+  axes3d(P, V, { origin: [0, 0, 0], lx: span * 0.45, ly: span * 0.4, lz: span * 0.35, size: 16, snap: !!ui?.snapshot });
+}
+
+// Sfondo: in 2D il NumberPlane di sempre; appena la camera si inclina il canvas si svuota e traspare lo spazio 3D
+// (WebGL, #stage3d), mentre la griglia piatta sfuma. Nelle istantanee (solid) il fondo resta pieno.
+function paintBg(ctx, cam, k, solid = false) {
+  const M = A.M;
+  B.bgK = k;
+  if (k > 0.001) {
+    if (solid) { ctx.fillStyle = M.bg; ctx.fillRect(0, 0, cam.w, cam.h); } else ctx.clearRect(0, 0, cam.w, cam.h);
+    const f = Math.min(1, k / 0.1);
+    if (f < 1) faded(ctx, cam, 1 - f, g => drawPlaneGrid(g, cam, M));
+    return;
+  }
+  ctx.fillStyle = M.bg;
+  ctx.fillRect(0, 0, cam.w, cam.h);
+  drawPlaneGrid(ctx, cam, M);
+}
+// Disegno sfumato tutto insieme (griglia, assi, sovrapposizioni solo 2D mentre la camera comincia a inclinarsi):
+// le funzioni di disegno impostano da sé le opacità, quindi si passa da una tela d'appoggio. draw(g) disegna su g.
+const fadeCv = [];
+function faded(ctx, cam, a, draw, slot = 0) {
+  const t = ctx.getTransform(), W = Math.max(1, Math.round(cam.w * t.a)), H = Math.max(1, Math.round(cam.h * t.d));
+  const cv = fadeCv[slot] ??= document.createElement('canvas');
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(t.a, 0, 0, t.d, 0, 0);
+  draw(g);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(cv, 0, 0); ctx.restore();
+}
+
+// Punto del piano z = 0 sotto il dito (coordinate mondo 2D della camera → coordinate della scena).
+const onPlane = (wx, wy) => (B.is3 && B.V ? B.V.unproject(wx, wy, 0) : [wx, wy]);
+
+// Oggetto sotto il dito in vista 3D: le distanze si misurano sullo schermo, dove si vedono le cariche.
+function hit3(sx, sy, cam) {
+  const S = (x, y) => cam.toScreen(...B.V.p(x, y, 0)), tol = 12;
+  const pr = B.spec.probe;
+  if (B.spec.show.probe) { const [a, b] = S(pr.x, pr.y); if (Math.hypot(sx - a, sy - b) < tol * 1.6) return { probe: true }; }
+  for (const s of [...B.spec.sources].reverse()) {
+    if (s.type !== 'point') continue;
+    const [a, b] = S(s.x, s.y);
+    if (Math.hypot(sx - a, sy - b) < Math.max(10, radius(s.q) * cam.scale) + tol) return { s };
+  }
+  for (const s of [...B.spec.sources].reverse()) {
+    if (s.type === 'point') continue;
+    const [p, q] = ends(s);
+    if (segDist(sx, sy, S(...p), S(...q)) < tol * 1.2) return { s };
+  }
+  return null;
 }
 
 /* ---------------- Disegno ---------------- */
@@ -519,17 +806,28 @@ export default {
       B.api.rebuildPanel(); B.api.refresh();
     }, () => B.api.recordChange());
     B.tool = 'select';
+    A.frame = 0;
+    // Il motore 3D si prepara a scena ferma: la prima accensione della vista 3D resta fluida.
+    clearTimeout(B.warm);
+    B.warm = setTimeout(() => m3.warm3d(), 1500);
   },
-  unmount() { B.tool = 'select'; },
+  unmount() { B.tool = 'select'; clearTimeout(B.warm); },
   get history() { return B.hist; },
+  debugState: () => B,   // solo per le verifiche (window.fisica.app.exp.debugState())
 
   selectionBar() {
     const s = srcOf(B.sel);
     if (!s || B.drag || B.tool !== 'select') return null;
-    const top = s.type === 'point' ? s.y + radius(s.q) : Math.max(...ends(s).map(p => p[1]));
+    let x = s.x, top = s.type === 'point' ? s.y + radius(s.q) : Math.max(...ends(s).map(p => p[1]));
+    if (B.is3 && B.V) {
+      // In vista 3D la barretta sta sopra l'oggetto visto dalla camera (coordinate proiettate).
+      const sc = B.api.cam.scale, pr = s.type === 'point' ? [B.V.p(s.x, s.y, 0)] : ends(s).map(p => B.V.p(p[0], p[1], 0));
+      x = pr.reduce((a, p) => a + p[0], 0) / pr.length;
+      top = Math.max(...pr.map(p => p[1])) + (s.type === 'point' ? Math.max(10, radius(s.q) * sc) / sc : 0);
+    }
     const key = s.type === 'point' ? 'q' : s.type === 'rod' ? 'Q' : 'sigma';
     return {
-      key: s.id, x: s.x, y: top,
+      key: s.id, x, y: top,
       actions: [
         { label: 'Duplica', run: () => { const c = add(B.spec, { ...structuredClone(s), x: snap(s.x + 0.1) }); select(c.id); save(); } },
         { label: '± Segno', run: () => { s[key] = -s[key]; changed(); B.api.rebuildPanel(); } },
@@ -552,17 +850,18 @@ export default {
 
   drawBackground(ctx, cam, c) {
     A.M = palette(c);
-    ctx.fillStyle = A.M.bg;
-    ctx.fillRect(0, 0, cam.w, cam.h);
-    drawPlaneGrid(ctx, cam, A.M);
+    paintBg(ctx, cam, B.k3 ?? 0);
   },
+
+  // Rotazione della camera con il dito o il mouse sullo spazio vuoto (solo in vista 3D).
+  orbit(dx, dy) { return orbit3d('charges', !!B.spec?.show.show3d, dx, dy); },
 
   draw(P0, s, p, ui) {
     const still = !!ui?.snapshot;
     A.still = still; A.rm = reducedMotion();   // istantanea / "riduci movimento": niente transizioni
     if (!still) {
       const now = performance.now() / 1000;
-      A.dt = Math.min(0.1, now - (A.last || now)); A.last = A.now = now;
+      A.dt = Math.min(0.1, now - (A.last || now)); A.last = A.now = now; A.frame++;
     }
     const M = A.M = palette(P0.c);
     // Painter con i colori del kit Manim (aloni del colore di fondo, maniglie e guide nel blu di Manim).
@@ -571,6 +870,13 @@ export default {
     const show = B.spec.show;
     if (!still) for (const k of ['F', 'comp', 'probe']) { if (!show[k]) A.on[k] = null; else if (A.on[k] == null) A.on[k] = A.now; }
     RL.tick(still);
+    // Vista 3D: la camera gira attorno al piano delle cariche (transizione morbida, come move_camera di Manim).
+    const S3 = { P, snap: still, still: still || A.rm, R: { now: A.now, dt: A.dt, frame: A.frame } };
+    const V = camera3d(S3, 'charges', !!show.show3d, 24 * deg, -32 * deg, { up: 'y' }), k3 = V.k ?? 0;
+    if (!still) { B.V = V; B.is3 = k3 > 0.001; B.k3 = k3; }
+    // Lo sfondo è stato dipinto con la camera del fotogramma precedente: se nel frattempo è cambiata vista, si rifà.
+    if (still || (k3 > 0.001) !== (B.bgK > 0.001)) paintBg(P.ctx, P.cam, k3, still);
+    if (k3 > 0.001) { draw3D(P, V, ui); return; }
     if (!ui?.snapshot) drawPlaneAxes(P, M, { unit: 'cm', k: 100 });
     if (show.lines) drawLinesM(P, fieldLines());
     if (show.E) drawFieldVectors(P);
@@ -712,7 +1018,9 @@ export default {
 
   // Interruttori della scena, nella barra in basso a sinistra come negli altri esperimenti.
   toggles() {
+    // Vista 3D tra i primi quattro, così resta in vista anche quando gli altri finiscono sotto «Altro».
     return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['E', 'Vettori del campo E', 'Vettori E', 'field'], ['F', 'Forze sulle cariche', 'Forze', 'force'],
+      ['show3d', 'Vista 3D: le linee di campo nello spazio', 'Vista 3D', 'cube'],
       ['comp', 'Componenti x e y delle forze', 'Componenti', 'comp'], ['probe', 'Sonda', 'Sonda', 'probe']]
       .map(([key, label, short, icon]) => ({ key, label, short, icon, get: () => !!B.spec.show[key], set: v => { B.spec.show[key] = v; changed(); } }));
   },
@@ -722,8 +1030,10 @@ export default {
     return PRESETS.map(p => ({ label: p.label, apply: api => { B.spec = { ...p.make(), show: B.spec.show }; B.sel = p.sel ?? null; changed(); api.fit(); api.rebuildPanel(); } }));
   },
 
-  pointerDown({ wx, wy, api }) {
-    const tol = 12 / api.cam.scale, t = B.tool;
+  pointerDown({ wx, wy, sx, sy, api }) {
+    const tol = 12 / api.cam.scale, t = B.tool, d3 = B.is3 && B.V;
+    // In vista 3D si lavora sul piano delle cariche (z = 0) visto dalla camera.
+    if (d3) [wx, wy] = onPlane(wx, wy);
     if (t !== 'select') {
       wx = snap(wx); wy = snap(wy);
       const s = t === 'plus' ? { type: 'point', x: wx, y: wy, q: 2 }
@@ -738,11 +1048,13 @@ export default {
     // Estremi della barra o lastra selezionata: ne cambiano lunghezza e inclinazione.
     const sel = srcOf(B.sel);
     for (const h of handlesOf(sel)) {
-      if (Math.hypot(wx - h.x, wy - h.y) < tol * 2) {
+      const near = d3 ? Math.hypot(...api.cam.toScreen(...B.V.p(h.x, h.y, 0)).map((v, i) => v - [sx, sy][i])) < 24 : Math.hypot(wx - h.x, wy - h.y) < tol * 2;
+      if (near) {
         const other = ends(sel)[1 - h.i];
         B.dragHandle = h.i;
         return {
           move: ({ wx: x, wy: y }) => {
+            [x, y] = onPlane(x, y);
             const dx = (x - other[0]) * (h.i ? 1 : -1), dy = (y - other[1]) * (h.i ? 1 : -1);
             sel.L = clamp(Math.round(Math.hypot(dx, dy) * 100) / 100, 0.05, 2);
             let a = Math.atan2(dy, dx) / deg;
@@ -756,14 +1068,19 @@ export default {
         };
       }
     }
-    const h = hit(wx, wy, tol);
-    if (!h) { if (B.sel) select(null); return { pan: true }; }
+    const h = d3 ? hit3(sx, sy, api.cam) : hit(wx, wy, tol);
+    // Spazio vuoto: in 2D si sposta la scena, in 3D (null) il dito fa girare la camera (exp.orbit).
+    if (!h) { if (B.sel) select(null); return d3 ? null : { pan: true }; }
     if (h.probe) return moveGesture(B.spec.probe, wx, wy);
     if (B.sel !== h.s.id) select(h.s.id);
     return moveGesture(h.s, wx, wy);
   },
 
-  cursorAt({ wx, wy, api }) { return B.tool !== 'select' ? 'crosshair' : hit(wx, wy, 12 / api.cam.scale) ? 'grab' : 'default'; },
+  cursorAt({ wx, wy, sx, sy, api }) {
+    if (B.tool !== 'select') return 'crosshair';
+    if (B.is3 && B.V) return hit3(sx, sy, api.cam) ? 'grab' : 'default';
+    return hit(wx, wy, 12 / api.cam.scale) ? 'grab' : 'default';
+  },
 
   onKey(e) {
     if ((e.key === 'Backspace' || e.key === 'Delete') && B.sel) {
@@ -806,6 +1123,7 @@ $$\\vec E = \\frac{\\vec F}{q_0} \\qquad [E] = \\mathrm{N/C}$$
   <li>il loro numero è proporzionale alla carica, e dove sono più fitte il campo è più intenso;</li>
   <li>non si incrociano mai (in ogni punto il campo ha una sola direzione).</li>
 </ul>
+<p>Nel piano se ne vede solo una fetta. Con la <b>Vista 3D</b> (il cubo nella barra della scena) le cariche restano nel piano xy, ma le linee partono in tutte le direzioni dello spazio: trascina sullo spazio vuoto per girare la camera. Le linee più lontane sono più tenui.</p>
 
 <h3>Distribuzioni uniformi di carica</h3>
 <p><b>Barra (filo) carico</b> con densità lineare $\\lambda = Q/L$: vicino a un filo molto lungo il campo è perpendicolare al filo e vale</p>
@@ -846,6 +1164,7 @@ function moveGesture(o, wx0, wy0) {
   const others = [[0, 0], ...B.spec.sources.filter(p => p !== o).map(p => [p.x, p.y]), ...(o === B.spec.probe ? [] : [[B.spec.probe.x, B.spec.probe.y]])];
   return {
     move: ({ wx, wy }) => {
+      [wx, wy] = onPlane(wx, wy);
       // Mezzo centimetro di griglia, più l'aggancio agli allineamenti con le altre cariche (linee guida).
       const al = alignTo(ox + wx - wx0, oy + wy - wy0, others, 10 / B.api.cam.scale);
       o.x = al.vx ?? snap(al.x); o.y = al.hy ?? snap(al.y);

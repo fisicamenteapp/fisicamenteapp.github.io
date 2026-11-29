@@ -1130,3 +1130,192 @@ export function axes({ origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null
   }
   return tips;
 }
+
+/* ---------------- Linee di campo 3D (Cariche e campo elettrico) ---------------- */
+// Fascio di linee di campo in un'unica geometria statica: si costruisce una volta sola quando cambiano le linee
+// e a ogni fotogramma cambiano solo le uniform (camera, opacità, regia). Il nastro largo widthPx e le punte del
+// verso si allargano nel vertex shader in pixel di schermo, il colore segue l'intensità del campo (rampa di 5
+// colori della palette, come drawFieldLinesM in 2D) e la profondità si legge dalla nebbia: le linee lontane
+// sfumano verso il fondo. Regia "Create": ogni linea si traccia dal seme con un piccolo ritardo (LaggedStart).
+//
+// lines: [{ pts: Float32Array (x, y, z, …), ramp: Float32Array (0..1 per punto), dir }].
+const FL_GEOS = new Map();
+const FL_ARROW_H = 9, FL_ARROW_W = 4.2;
+
+function buildFieldLineGeo(lines) {
+  let nv = 0, ni = 0;
+  for (const L of lines) {
+    const n = L.pts.length / 3;
+    if (n < 2) continue;
+    nv += 2 * n + 3; ni += 6 * (n - 1) + 3;
+  }
+  const pos = new Float32Array(nv * 3), tan = new Float32Array(nv * 3), off = new Float32Array(nv * 2);
+  const side = new Float32Array(nv), ramp = new Float32Array(nv), tt = new Float32Array(nv), li = new Float32Array(nv), kind = new Float32Array(nv);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let v = 0, k = 0;
+  const put = (x, y, z, tx, ty, tz, ox, oy, sd, rp, t, l, kd) => {
+    pos[3 * v] = x; pos[3 * v + 1] = y; pos[3 * v + 2] = z;
+    tan[3 * v] = tx; tan[3 * v + 1] = ty; tan[3 * v + 2] = tz;
+    off[2 * v] = ox; off[2 * v + 1] = oy;
+    side[v] = sd; ramp[v] = rp; tt[v] = t; li[v] = l; kind[v] = kd;
+    return v++;
+  };
+  lines.forEach((L, l) => {
+    const P = L.pts, n = P.length / 3;
+    if (n < 2) return;
+    // Lunghezza cumulata, per la rivelazione progressiva (Create).
+    const acc = new Float32Array(n);
+    for (let i = 1; i < n; i++) acc[i] = acc[i - 1] + Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]);
+    const tot = acc[n - 1] || 1, v0 = v;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+      let tx = P[3 * b] - P[3 * a], ty = P[3 * b + 1] - P[3 * a + 1], tz = P[3 * b + 2] - P[3 * a + 2];
+      const tl = Math.hypot(tx, ty, tz) || 1;
+      tx /= tl; ty /= tl; tz /= tl;
+      const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2], r = L.ramp[i] ?? 0, t = acc[i] / tot;
+      put(x, y, z, tx, ty, tz, 0, 0, -1, r, t, l, 0);
+      put(x, y, z, tx, ty, tz, 0, 0, 1, r, t, l, 0);
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const p = v0 + 2 * i;
+      idx[k++] = p; idx[k++] = p + 1; idx[k++] = p + 2;
+      idx[k++] = p + 1; idx[k++] = p + 3; idx[k++] = p + 2;
+    }
+    // Punta del verso a metà linea (nel verso del campo: dir = −1 se la linea va contro il campo).
+    const m = Math.max(1, Math.floor(n / 2)), d = L.dir ?? 1;
+    let tx = (P[3 * m] - P[3 * m - 3]) * d, ty = (P[3 * m + 1] - P[3 * m - 2]) * d, tz = (P[3 * m + 2] - P[3 * m - 1]) * d;
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    const x = P[3 * m], y = P[3 * m + 1], z = P[3 * m + 2], r = L.ramp[m] ?? 0, t = acc[m] / tot;
+    const h = FL_ARROW_H / 2;
+    idx[k++] = put(x, y, z, tx, ty, tz, h, 0, 0, r, t, l, 1);
+    idx[k++] = put(x, y, z, tx, ty, tz, -h, FL_ARROW_W, 0, r, t, l, 1);
+    idx[k++] = put(x, y, z, tx, ty, tz, -h, -FL_ARROW_W, 0, r, t, l, 1);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aTan', new THREE.BufferAttribute(tan, 3));
+  g.setAttribute('aOff', new THREE.BufferAttribute(off, 2));
+  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+  g.setAttribute('aRamp', new THREE.BufferAttribute(ramp, 1));
+  g.setAttribute('aT', new THREE.BufferAttribute(tt, 1));
+  g.setAttribute('aLine', new THREE.BufferAttribute(li, 1));
+  g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+function fieldLineGeo(lines) {
+  let g = FL_GEOS.get(lines);
+  if (g) return g;
+  g = buildFieldLineGeo(lines);
+  FL_GEOS.set(lines, g);
+  // Tiene solo le ultime geometrie (quella mostrata, quella che sfuma e qualche fotogramma di trascinamento).
+  while (FL_GEOS.size > 6) {
+    const [k0, g0] = FL_GEOS.entries().next().value;
+    FL_GEOS.delete(k0); g0.dispose();
+  }
+  return g;
+}
+
+function createFieldLineMesh() {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uViewport: { value: new THREE.Vector2(1, 1) },
+      uHalfW: { value: 0.9 },
+      uRamp: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector3(1, 1, 1)) },
+      uAlpha: { value: 1 },
+      uFogNear: { value: 0 }, uFogFar: { value: 1 }, uFogAmt: { value: 0 }, uFogMin: { value: 0.2 },
+      uT: { value: 0 }, uRun: { value: 0 }, uLag: { value: 0 },
+    },
+    vertexShader: `
+      uniform vec2 uViewport;
+      uniform float uHalfW, uAlpha, uFogNear, uFogFar, uFogAmt, uFogMin, uT, uRun, uLag;
+      uniform vec3 uRamp[5];
+      attribute vec3 aTan;
+      attribute vec2 aOff;
+      attribute float aSide, aRamp, aT, aLine, aKind;
+      varying float vSide, vAlpha, vCut;
+      varying vec3 vColor;
+      float sig(float x) { return 1.0 / (1.0 + exp(-x)); }
+      // smooth di Manim (sigmoide riscalata, inflection = 10), come rate.smooth.
+      float msmooth(float t) { float e = sig(-5.0); return clamp((sig(10.0 * (t - 0.5)) - e) / (1.0 - 2.0 * e), 0.0, 1.0); }
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec4 c0 = projectionMatrix * mv;
+        vec4 c1 = projectionMatrix * modelViewMatrix * vec4(position + aTan * 0.01, 1.0);
+        vec2 hv = uViewport * 0.5;
+        vec2 d = c1.xy / c1.w * hv - c0.xy / c0.w * hv;
+        float L = length(d);
+        d = L > 1e-6 ? d / L : vec2(1.0, 0.0);
+        vec2 n = vec2(-d.y, d.x);
+        float f = uRun > 0.0 ? (uT <= aLine * uLag ? 0.0 : msmooth((uT - aLine * uLag) / uRun)) : 1.0;
+        vec2 off;
+        if (aKind < 0.5) { off = n * aSide * (uHalfW + 0.85); vCut = aT - f; }
+        else { float hs = clamp((f - 0.5) / 0.15, 0.0, 1.0); hs = hs * hs * (3.0 - 2.0 * hs); off = (d * aOff.x + n * aOff.y) * hs; vCut = hs > 0.0 ? -1.0 : 1.0; }
+        c0.xy += off / hv * c0.w;
+        gl_Position = c0;
+        vSide = aSide;
+        float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
+        vAlpha = uAlpha * mix(1.0, uFogMin, fog * uFogAmt);
+        float r = clamp(aRamp, 0.0, 1.0) * 4.0;
+        if (r < 1.0) vColor = mix(uRamp[0], uRamp[1], r);
+        else if (r < 2.0) vColor = mix(uRamp[1], uRamp[2], r - 1.0);
+        else if (r < 3.0) vColor = mix(uRamp[2], uRamp[3], r - 2.0);
+        else vColor = mix(uRamp[3], uRamp[4], r - 3.0);
+      }
+    `,
+    fragmentShader: `
+      varying float vSide, vAlpha, vCut;
+      varying vec3 vColor;
+      void main() {
+        if (vCut > 0.0) discard;
+        float a = vAlpha * smoothstep(1.0, 0.28, abs(vSide));
+        if (a <= 0.003) discard;
+        gl_FragColor = vec4(vColor, a);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
+// Disegna un fascio di linee. opts: alpha, widthPx, fog (0..1: quanto conta la nebbia), fogNear/fogFar
+// (distanze dalla camera in unità scena; di base ±R attorno al centro ottico), create: { t, run, lag } per la regia.
+export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null } = {}) {
+  if (!st.active || !lines?.length || alpha <= 0.004) return;
+  const mesh = take('flines', createFieldLineMesh);
+  mesh.geometry = fieldLineGeo(lines);
+  const u = mesh.material.uniforms, M = st.M;
+  u.uViewport.value.set(st.w, st.h);
+  u.uHalfW.value = widthPx / 2;
+  M.ramp.forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
+  u.uAlpha.value = alpha * (M.lineA ?? 0.9);
+  const R = fogR ?? st.D * 0.25;
+  u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;
+  u.uFogAmt.value = fog; u.uFogMin.value = fogMin;
+  u.uT.value = create?.t ?? 0; u.uRun.value = create?.run ?? 0; u.uLag.value = create?.lag ?? 0;
+}
+
+// Preparazione in anticipo (a scena ferma): crea il contesto WebGL e compila gli shader delle linee e dei tratti,
+// così la prima accensione della vista 3D non perde fotogrammi. Non mostra nulla.
+export function warm3d() {
+  if (st.ready || st.failed) return;
+  if (!ensure()) return;
+  try {
+    const keep = { ...st.idx };
+    take('flines', createFieldLineMesh);
+    take('stroke', createStrokeMesh);
+    st.renderer.compile(st.scene, st.cam);
+    for (const k of ['flines', 'stroke']) for (const o of st.pools[k] ?? []) o.visible = false;
+    st.idx = keep;
+  } catch (err) {
+    console.warn('warm3d:', err);
+  }
+}
