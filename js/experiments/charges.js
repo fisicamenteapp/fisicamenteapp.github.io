@@ -149,9 +149,16 @@ function segDist(x, y, [ax, ay], [bx, by]) {
 // il loro numero è proporzionale alla carica. Si ricalcolano solo quando cambiano le sorgenti.
 function fieldLines() {
   // Durante il trascinamento il passo è più largo (ricalcolo leggero a ogni fotogramma); al rilascio torna fine.
+  // Le linee arrivano fino al bordo di quello che si vede: il riquadro di tracciamento copre le sorgenti (+1,4 m) e
+  // tutta la vista. Se dezoomando la vista esce dal riquadro, si ricalcola con un riquadro più largo (con margine,
+  // così non si ricalcola a ogni scatto della rotella).
+  const view = viewBox(), cur = B.linesBox;
+  const fits = cur && view[0] >= cur[0] && view[1] >= cur[1] && view[2] <= cur[2] && view[3] <= cur[3];
   const key = JSON.stringify(B.spec.sources) + (B.drag ? '|d' : '');
-  if (key === B.linesKey) return B.lines;
+  if (key === B.linesKey && fits) return B.lines;
   B.linesKey = key;
+  const sb = bounds(1.4), cx = (view[0] + view[2]) / 2, cy = (view[1] + view[3]) / 2, hw = (view[2] - view[0]) * 0.75, hh = (view[3] - view[1]) * 0.75;
+  B.linesBox = [Math.min(sb[0], cx - hw), Math.min(sb[1], cy - hh), Math.max(sb[2], cx + hw), Math.max(sb[3], cy + hh)];
   const src = B.spec.sources;
   if (!src.length) return (B.lines = []);
 
@@ -194,7 +201,7 @@ function fieldLines() {
   // lontano (da dietro, in un dipolo o con una carica negativa sola) si tracciano a ritroso dalle negative; di queste si
   // tengono solo quelle che non finiscono su una positiva (sarebbero doppioni) e si girano, così si disegnano da
   // lontano verso la carica, nel verso del campo.
-  const box = bounds(1.4), out = [];
+  const box = B.linesBox, out = [];
   const onPositive = ([x, y]) => src.some(o => {
     const sg = Math.sign(o.type === 'point' ? o.q : o.type === 'rod' ? o.Q : o.sigma);
     if (sg <= 0) return false;
@@ -207,6 +214,12 @@ function fieldLines() {
   }
   void pos; void neg;
   return (B.lines = out);
+}
+
+// Zona del piano visibile ora (in 2D), per far arrivare le linee fino ai bordi dello schermo.
+function viewBox() {
+  const b = B.api?.cam?.bounds?.();
+  return b ? [b.x0, b.y0, b.x1, b.y1] : bounds(1.4);
 }
 
 function bounds(m) {
