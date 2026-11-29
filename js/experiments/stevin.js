@@ -1,7 +1,7 @@
 import { clamp, rk4, tn } from '../core/math.js';
 import { tex, texBox, glowStroke, mixHex } from '../core/manim.js';
 import { uq, un } from '../core/units.js';
-import { Stage, brace, createPts, rate01, C as Ccol, arrowPx, symVal } from '../core/annot.js';
+import { Stage, brace, createPts, rate01, C as Ccol, arrowPx, symVal, CT } from '../core/annot.js';
 
 const stage = new Stage();
 
@@ -484,13 +484,13 @@ export default {
     return {
       title: 'Teorema di Torricelli',
       steps: [
-        { tex: 'p_0 + \\rho g H = p_0 + \\frac{1}{2} \\rho v^2 + \\rho g (H - h)', note: 'Bernoulli tra superficie libera (v₀ ≈ 0) e foro' },
+        { tex: CT('force', 'p_0') + ' + \\rho ' + CT('acc', 'g') + ' H = ' + CT('force', 'p_0') + ' + \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Bernoulli tra superficie libera (v₀ ≈ 0) e foro' },
         { indicate: 'p_0', note: 'La pressione atmosferica p₀ agisce su entrambi i lati e si elide' },
-        { tex: '\\rho g H = \\frac{1}{2} \\rho v^2 + \\rho g (H - h)', note: 'Sottraiamo p₀ da entrambi i membri' },
+        { tex: '\\rho ' + CT('acc', 'g') + ' H = \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Sottraiamo p₀ da entrambi i membri' },
         { indicate: '\\rho', note: 'La densità ρ compare in ogni termine e si semplifica' },
-        { tex: 'g h = \\frac{1}{2} v^2', note: 'Semplifichiamo ρ e gH: l’energia potenziale diventa cinetica' },
-        { tex: 'v = \\sqrt{2 g h}', note: 'Ricaviamo la velocità di efflusso dal foro' },
-        { box: 'v = \\sqrt{2 g h}', note: 'Teorema di Torricelli: uguale alla caduta libera da altezza h!' },
+        { tex: CT('acc', 'g') + ' h = \\frac{1}{2} ' + CT('vel', 'v^2'), note: 'Semplifichiamo ρ e gH: l’energia potenziale diventa cinetica' },
+        { tex: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' h}', note: 'Ricaviamo la velocità di efflusso dal foro' },
+        { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' h}', note: 'Teorema di Torricelli: uguale alla caduta libera da altezza h!' },
       ],
     };
   },

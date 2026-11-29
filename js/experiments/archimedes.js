@@ -1,7 +1,7 @@
 import { rk4, tn, clamp } from '../core/math.js';
 import { mixHex, tex } from '../core/manim.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, brace, symVal, rate01 } from '../core/annot.js';
+import { Stage, C, arrowPx, brace, symVal, rate01, CT } from '../core/annot.js';
 import { chartRight } from '../core/osc.js';
 
 const stage = new Stage();
@@ -529,13 +529,13 @@ const ARCHIMEDES = {
     return {
       title: 'Spinta di Archimede dalla legge di Stevino',
       steps: [
-        { tex: 'p(h) = p_0 + \\rho_f g h', note: 'Legge di Stevino: la pressione nel fluido cresce con la profondità h' },
-        { tex: 'S_A = (p_2 - p_1) A = \\rho_f g (h_2 - h_1) A', note: 'Differenza di spinta tra faccia inferiore e superiore di area A' },
-        { tex: 'S_A = \\rho_f g h_{\\mathrm{imm}} A = \\rho_f V_{\\mathrm{imm}} g', note: 'La spinta uguaglia il peso del volume di fluido spostato' },
-        { tex: '\\rho_f V_{\\mathrm{imm}} g = \\rho_c V g', note: 'All’equilibrio di galleggiamento vale S_A = P' },
+        { tex: 'p(h) = p_0 + ' + CT('field', '\\rho_f') + ' g h', note: 'Legge di Stevino: la pressione nel fluido cresce con la profondità h' },
+        { tex: CT('normal', 'S_A') + ' = (p_2 - p_1) A = ' + CT('field', '\\rho_f') + ' g (h_2 - h_1) A', note: 'Differenza di spinta tra faccia inferiore e superiore di area A' },
+        { tex: CT('normal', 'S_A') + ' = ' + CT('field', '\\rho_f') + ' g h_{\\mathrm{imm}} A = ' + CT('field', '\\rho_f') + ' V_{\\mathrm{imm}} g', note: 'La spinta uguaglia il peso del volume di fluido spostato' },
+        { tex: CT('field', '\\rho_f') + ' V_{\\mathrm{imm}} g = ' + CT('weight', '\\rho_c V g'), note: 'All’equilibrio di galleggiamento vale S_A = P' },
         { indicate: 'g', note: 'La gravità g si semplifica: la frazione immersa non dipende dal pianeta' },
-        { tex: '\\frac{V_{\\mathrm{imm}}}{V} = \\frac{\\rho_c}{\\rho_f}', note: 'Rapporto tra volume immerso e volume totale del corpo' },
-        { box: 'S_A = \\rho_f V_{\\mathrm{imm}} g \\qquad \\frac{V_{\\mathrm{imm}}}{V} = \\frac{\\rho_c}{\\rho_f}', note: 'Principio di Archimede e legge del galleggiamento' },
+        { tex: '\\frac{V_{\\mathrm{imm}}}{V} = \\frac{\\rho_c}{' + CT('field', '\\rho_f') + '}', note: 'Rapporto tra volume immerso e volume totale del corpo' },
+        { box: CT('normal', 'S_A') + ' = ' + CT('field', '\\rho_f') + ' V_{\\mathrm{imm}} g \\qquad \\frac{V_{\\mathrm{imm}}}{V} = \\frac{\\rho_c}{' + CT('field', '\\rho_f') + '}', note: 'Principio di Archimede e legge del galleggiamento' },
       ],
     };
   },

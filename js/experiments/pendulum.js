@@ -1,7 +1,7 @@
 import { rk4, tn, clamp, deg } from '../core/math.js';
 import { ballM } from '../core/manim.js';
 import { uq, un } from '../core/units.js';
-import { Stage, C, arrowPx, symVal, degTeX, angleMark, brace } from '../core/annot.js';
+import { Stage, C, arrowPx, symVal, degTeX, angleMark, brace, CT } from '../core/annot.js';
 import { chartBelow, phasor, wallM } from '../core/osc.js';
 
 const stage = new Stage();
@@ -188,13 +188,13 @@ export default {
     return {
       title: 'Periodo delle piccole oscillazioni',
       steps: [
-        { tex: 'm L \\alpha = - m g \\sin\\theta', note: 'Equazione del moto lungo l’arco' },
+        { tex: 'm L ' + CT('acc', '\\alpha') + ' = - m ' + CT('weight', 'g') + ' \\sin\\theta', note: 'Equazione del moto lungo l’arco' },
         { indicate: 'm', note: 'La massa m si semplifica: il periodo non dipende dalla massa' },
-        { tex: '\\alpha = -\\frac{g}{L} \\sin\\theta', note: 'Accelerazione angolare' },
-        { tex: '\\alpha \\approx -\\frac{g}{L} \\theta', note: 'Per piccoli angoli: sin θ ≈ θ (in radianti)' },
-        { tex: '\\omega^2 = \\frac{g}{L}', note: 'Moto armonico semplice con pulsazione ω' },
-        { tex: 'T = \\frac{2\\pi}{\\omega} = 2\\pi\\sqrt{\\frac{L}{g}}', note: 'Il periodo dipende solo da L e da g' },
-        { box: '2\\pi\\sqrt{\\frac{L}{g}}', note: 'Legge di isocronismo di Galileo' },
+        { tex: CT('acc', '\\alpha') + ' = -\\frac{' + CT('weight', 'g') + '}{L} \\sin\\theta', note: 'Accelerazione angolare' },
+        { tex: CT('acc', '\\alpha') + ' \\approx -\\frac{' + CT('weight', 'g') + '}{L} \\theta', note: 'Per piccoli angoli: sin θ ≈ θ (in radianti)' },
+        { tex: CT('vel', '\\omega') + '^2 = \\frac{' + CT('weight', 'g') + '}{L}', note: 'Moto armonico semplice con pulsazione ω' },
+        { tex: CT('acc', 'T') + ' = \\frac{2\\pi}{' + CT('vel', '\\omega') + '} = 2\\pi\\sqrt{\\frac{L}{' + CT('weight', 'g') + '}}', note: 'Il periodo dipende solo da L e da g' },
+        { box: '2\\pi\\sqrt{\\frac{L}{' + CT('weight', 'g') + '}}', note: 'Legge di isocronismo di Galileo' },
       ],
     };
   },

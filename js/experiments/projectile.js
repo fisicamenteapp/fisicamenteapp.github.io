@@ -3,7 +3,7 @@ import { ball } from '../core/shapes.js';
 import { trail } from '../core/look.js';
 import { tex, texBox } from '../core/manim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
-import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, degTeX } from '../core/annot.js';
+import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, degTeX, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, parabola che si disegna, graffe, corpi che nascono
@@ -305,13 +305,13 @@ export default {
     return {
       title: 'Gittata del moto parabolico',
       steps: [
-        { tex: 'y(t) = v_0 \\sin\\theta \\ t - \\frac{1}{2} g t^2 = 0', note: 'All’atterraggio la quota torna a zero (h₀ = 0)' },
-        { tex: 't_{\\mathrm{volo}} = \\frac{2 v_0 \\sin\\theta}{g}', note: 'Ricaviamo il tempo di volo' },
-        { tex: 'R = v_0 \\cos\\theta \\cdot t_{\\mathrm{volo}}', note: 'La gittata è lo spostamento orizzontale' },
-        { tex: 'R = v_0 \\cos\\theta \\cdot \\frac{2 v_0 \\sin\\theta}{g}', note: 'Sostituiamo il tempo di volo' },
+        { tex: 'y(t) = ' + CT('vel', 'v_0') + ' \\sin\\theta \\ t - \\frac{1}{2} ' + CT('acc', 'g') + ' t^2 = 0', note: 'All’atterraggio la quota torna a zero (h₀ = 0)' },
+        { tex: 't_{\\mathrm{volo}} = \\frac{2 ' + CT('vel', 'v_0') + ' \\sin\\theta}{' + CT('acc', 'g') + '}', note: 'Ricaviamo il tempo di volo' },
+        { tex: 'R = ' + CT('vel', 'v_0') + ' \\cos\\theta \\cdot t_{\\mathrm{volo}}', note: 'La gittata è lo spostamento orizzontale' },
+        { tex: 'R = ' + CT('vel', 'v_0') + ' \\cos\\theta \\cdot \\frac{2 ' + CT('vel', 'v_0') + ' \\sin\\theta}{' + CT('acc', 'g') + '}', note: 'Sostituiamo il tempo di volo' },
         { indicate: '2', note: 'Applichiamo l’identità 2 sin θ cos θ = sin(2θ)' },
-        { tex: 'R = \\frac{v_0^2 \\sin(2\\theta)}{g}', note: 'Massima per 2θ = 90°, cioè θ = 45°' },
-        { box: 'R = \\frac{v_0^2 \\sin(2\\theta)}{g}', note: 'Formula della gittata' },
+        { tex: 'R = \\frac{' + CT('vel', 'v_0') + '^2 \\sin(2\\theta)}{' + CT('acc', 'g') + '}', note: 'Massima per 2θ = 90°, cioè θ = 45°' },
+        { box: 'R = \\frac{' + CT('vel', 'v_0') + '^2 \\sin(2\\theta)}{' + CT('acc', 'g') + '}', note: 'Formula della gittata' },
       ],
     };
   },

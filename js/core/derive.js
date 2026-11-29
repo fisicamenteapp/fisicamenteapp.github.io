@@ -50,9 +50,10 @@ export class DerivationOverlay {
 
   // Larghezza della colonna della derivazione a sinistra della scena (0 quando è chiusa), stile video di 3Blue1Brown:
   // la scena si sposta di lato e le formule si scrivono nello spazio liberato, senza coprire il disegno.
-  columnW(cam) {
+  // freeW è l'area libera tra rail e ispettore: la colonna ne prende circa il 36% (al massimo 440 px).
+  columnW(freeW) {
     if (!this.active) return 0;
-    return Math.round(Math.max(260, Math.min(460, cam.w * 0.34)));
+    return (this.colW = Math.round(Math.max(240, Math.min(440, freeW * 0.36))));
   }
 
   open(spec) {
@@ -135,20 +136,20 @@ export class DerivationOverlay {
     const { ctx, cam } = P;
     const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 };
     // Colonna a sinistra, appena oltre la barra degli strumenti: nessun riquadro e nessun velo, solo testo sulla scena.
-    const colW = this.columnW(cam), colL = pad.left - colW + 8;
-    const maxW = colW - 28, cx = colL + colW / 2 - 6;
-    const cy = pad.top + (cam.h - pad.top - pad.bottom) * 0.42;
+    const colW = this.colW ?? 300, colL = pad.left - colW;
+    const maxW = colW - 24, x0 = colL + 8;
+    const cy = pad.top + (cam.h - pad.top - pad.bottom) * 0.5;
 
-    // La ✕ cliccabile in alto a destra della colonna.
+    // La ✕ cliccabile nell'angolo in alto a destra della colonna.
     this.closeBtn.style.left = Math.round(colL + colW - 52) + 'px';
-    this.closeBtn.style.top = Math.round(cy - 150) + 'px';
+    this.closeBtn.style.top = Math.round(Math.max(pad.top + 8, cy - 170)) + 'px';
 
     // Helper per testo in Computer Modern (titolo e didascalia) senza passare dal parser matematico (spazi sempre intatti).
     const drawProse = (str, y, size, op = 0.95, color = M.muted, wrap = false) => {
       ctx.save();
       ctx.globalAlpha = this.alpha * op;
       ctx.fillStyle = color;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       let sz = size;
       ctx.font = `${sz}px KaTeX_Main, "Times New Roman", serif`;
       if (wrap) {
@@ -160,7 +161,7 @@ export class DerivationOverlay {
           if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
         }
         if (cur) lines.push(cur);
-        lines.forEach((l, i) => ctx.fillText(l, cx, y + i * sz * 1.35));
+        lines.forEach((l, i) => ctx.fillText(l, x0, y + i * sz * 1.35));
         ctx.restore();
         return lines.length * sz * 1.35;
       }
@@ -169,16 +170,16 @@ export class DerivationOverlay {
         sz = Math.max(12, sz * (maxW / w));
         ctx.font = `${sz}px KaTeX_Main, "Times New Roman", serif`;
       }
-      ctx.fillText(str, cx, y);
+      ctx.fillText(str, x0, y);
       ctx.restore();
       return sz * 1.35;
     };
 
     // Titolo della derivazione in alto al riquadro
-    drawProse(this.title, cy - 120, 22, 1, M.sel);
+    drawProse(this.title, cy - 124, 24, 1, M.sel, true);
 
     // Adatta il corpo della formula se la derivazione ha un passo largo su schermo stretto
-    let sz = 34;
+    let sz = 38;
     const curTex = this.steps.states[this.steps.i]?.tex;
     if (curTex) {
       const w0 = texLayout(P, curTex, sz).w;
@@ -192,15 +193,15 @@ export class DerivationOverlay {
     ctx.globalAlpha = this.alpha;
     ctx.shadowColor = M.dark ? M.sel + 'cc' : M.sel + '66';
     ctx.shadowBlur = M.dark ? 18 : 8;
-    this.steps.draw(P, cx, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'center' });
+    this.steps.draw(P, x0, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'left' });
     ctx.shadowBlur = 0;
     ctx.globalAlpha = this.alpha * 0.5;
-    this.steps.draw(P, cx + 0.6, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'center' });
+    this.steps.draw(P, x0 + 0.6, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'left' });
     ctx.restore();
 
     // Didascalia del passo corrente + suggerimento frecce
     const note = this.raw[this.steps.i]?.note;
-    const hNote = note ? drawProse(note, cy + 68, 19, 0.95, M.text, true) : 0;
-    drawProse('← → o Spazio per i passi', cy + 74 + hNote, 13, 0.6);
+    const hNote = note ? drawProse(note, cy + 62, 20, 0.95, M.text, true) : 0;
+    drawProse('← → o Spazio per i passi', cy + 70 + hNote, 13, 0.6);
   }
 }

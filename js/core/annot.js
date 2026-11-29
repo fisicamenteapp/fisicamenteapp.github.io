@@ -4,7 +4,7 @@
 //   brace, angleMark, dropLines, formula: parentesi graffe con la misura, archi d'angolo con l'ampiezza,
 //          proiezioni tratteggiate e formule dal vivo sulla scena, in LaTeX classico.
 //   fc, C: i colori della scena per le formule del pannello (KaTeX \color).
-import { Regia, palette, tex, texBox, arrowLabel, vecLabel } from './manim.js';
+import { Regia, palette, tex, texBox, arrowLabel, vecLabel, isDark } from './manim.js';
 import { rate, partial, cumulate } from './anim.js';
 
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
@@ -203,3 +203,6 @@ export function fc(key) {
 }
 // Parte di una formula KaTeX nel colore della grandezza sulla scena: C('vel', 'v_0').
 export const C = (key, s) => `\\textcolor{${fc(key)}}{${s}}`;
+
+// Come C ma con la palette del tema corrente (per il canvas, es. la Deriva): stessi colori della scena.
+export const CT = (key, s) => { const M = palette({ bg: isDark() ? '#0b0b0d' : '#f6f3ea' }); return `\\textcolor{${M.vec[key] ?? M[key] ?? key}}{${s}}`; };

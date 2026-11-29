@@ -2,7 +2,7 @@ import { deg, tn, clamp } from '../core/math.js';
 import { crate } from '../core/shapes.js';
 import { tex, texBox } from '../core/manim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
-import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX } from '../core/annot.js';
+import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si trasforma, cassa che nasce
@@ -357,12 +357,12 @@ const INCLINE = {
     return {
       title: 'Accelerazione lungo il piano inclinato',
       steps: [
-        { tex: 'P_\\parallel - f_d = m a', note: 'Seconda legge di Newton lungo il piano' },
-        { tex: 'm g \\sin\\alpha - \\mu_d N = m a', note: 'Sostituiamo la componente del peso e l’attrito dinamico' },
-        { tex: 'm g \\sin\\alpha - \\mu_d m g \\cos\\alpha = m a', note: 'Sul piano la reazione normale vale N = mg cos α' },
+        { tex: CT('weight', 'P_\\parallel') + ' - ' + CT('friction', 'f_d') + ' = m ' + CT('acc', 'a'), note: 'Seconda legge di Newton lungo il piano' },
+        { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d N') + ' = m ' + CT('acc', 'a'), note: 'Sostituiamo la componente del peso e l’attrito dinamico' },
+        { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d m g \\cos\\alpha') + ' = m ' + CT('acc', 'a'), note: 'Sul piano la reazione normale vale N = mg cos α' },
         { indicate: 'm', note: 'La massa m compare in tutti i termini e si semplifica' },
-        { tex: 'a = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'L’accelerazione non dipende dalla massa!' },
-        { box: 'a = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'Legge del moto lungo il piano inclinato' },
+        { tex: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'L’accelerazione non dipende dalla massa!' },
+        { box: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'Legge del moto lungo il piano inclinato' },
       ],
     };
   },

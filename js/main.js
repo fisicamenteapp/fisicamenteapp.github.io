@@ -38,7 +38,13 @@ const cam = new Camera();
 // Margini dell'inquadratura: barra in alto, ispettore a destra (se occupa spazio), moviola in basso.
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
 const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
-cam.padFn = () => ({ top: 76, right: 24 + (insp?.reserved ?? 0), bottom: (document.body.classList.contains('has-quick') ? quickExtra() : 0) + (document.body.classList.contains('no-sim') ? (document.body.classList.contains('has-quick') ? 96 : 24) : document.body.classList.contains('has-quick') ? 124 : 72), left: 24 + (document.body.classList.contains('has-rail') && !document.body.classList.contains('lesson') ? 76 : 0) + deriveCol() });
+cam.padFn = () => {
+  const b = document.body.classList, right = 24 + (insp?.reserved ?? 0);
+  const left = 24 + (b.contains('has-rail') && !b.contains('lesson') ? 76 : 0);
+  const bottom = (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72);
+  // Deriva attiva: colonna a sinistra per le formule (stile 3Blue1Brown), la scena si sposta a destra.
+  return { top: 76, right, bottom, left: left + deriveCol(cam.w - left - right) };
+};
 const ink = new Ink();
 const lasso = new Lasso(ink);
 let colors = readColors();
@@ -77,7 +83,7 @@ insp.onSection = sec => { app.formulasDirty = true; if (sec === 'formulas') { re
 const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
 // Colonna occupata dalla derivazione (0 se chiusa); protetta perché padFn può servire prima che derive esista.
-function deriveCol() { try { return derive.columnW(cam); } catch { return 0; } }
+function deriveCol(freeW) { try { return derive.columnW(freeW); } catch { return 0; } }
 const quickNav = new QuickNav({ areas: AREAS, onPickExp: id => loadExperiment(id), onPickPreset: pr => applyPreset(pr) });
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),

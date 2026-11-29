@@ -1,7 +1,7 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
 import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
-import { Stage, arrowPx, arrowMag, brace, rate01, symVal } from '../core/annot.js';
+import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
 import { space3d } from '../core/space3d.js';
@@ -1113,12 +1113,12 @@ export default {
     return {
       title: 'Raggio di ciclotrone in campo magnetico',
       steps: [
-        { tex: 'F_L = F_c', note: 'La forza di Lorentz fornisce la forza centripeta' },
-        { tex: '|q| v B = m \\frac{v^2}{R}', note: 'Esplicitiamo entrambe le forze' },
+        { tex: CT('normal', 'F_L') + ' = ' + CT('normal', 'F_c'), note: 'La forza di Lorentz fornisce la forza centripeta' },
+        { tex: '|q| ' + CT('vel', 'v') + ' ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '^2}{R}', note: 'Esplicitiamo entrambe le forze' },
         { indicate: 'v', note: 'Semplifichiamo una potenza della velocità v' },
-        { tex: '|q| B = m \\frac{v}{R}', note: 'Isoliamo il raggio R' },
-        { tex: 'R = \\frac{m v}{|q| B}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
-        { box: 'R = \\frac{m v}{|q| B}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
+        { tex: '|q| ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '}{R}', note: 'Isoliamo il raggio R' },
+        { tex: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
+        { box: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
       ],
     };
   },
