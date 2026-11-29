@@ -282,7 +282,9 @@ function buildParams() {
   // [{ key, label, short?, icon?, get(), set(v) }].
   const baseToggles = exp.toggles ? exp.toggles(api) : exp.buildPanel ? [] : (exp.params ?? []).filter(d => d.type === 'toggle' && !d.hidden);
   const toggles = typeof exp.orbit === 'function'
-    ? [...baseToggles, { key: 'lattice3d', label: 'Reticolo spaziale 3D', short: 'Reticolo 3D', icon: 'lattice3d', get: isLattice3d, set: v => setLattice3d(v) }]
+    ? [...baseToggles, { key: 'lattice3d', label: 'Reticolo spaziale 3D', short: 'Reticolo 3D', icon: 'lattice3d', get: isLattice3d, set: v => setLattice3d(v),
+        // Solo in vista 3D: in 2D il reticolo spaziale non ha senso (scelta dell'utente, 2026-11-29).
+        visible: () => { const d3 = baseToggles.find(d => d.key === 'show3d'); return !d3 || !!(d3.get ? d3.get() : app.params.show3d); } }]
     : baseToggles;
   app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v))));
   document.body.classList.toggle('has-quick', toggles.length > 0);
