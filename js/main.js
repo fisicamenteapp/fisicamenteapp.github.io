@@ -21,7 +21,8 @@ import { pickKeyParams, buildKeyParams, openParamPopover, closeParamPopover, sho
 import { QuickNav, appendPresetPill } from './core/navpop.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
 import { isLattice3d, setLattice3d } from './core/space3d.js';
-import { isGrid2d, setGrid2d } from './core/manim.js';
+import { isGrid2d, setGrid2d, isAxesShown, setAxesShown } from './core/manim.js';
+import { ViewMenu } from './core/viewmenu.js';
 import { Tour } from './core/tour.js';
 import { AREAS, findExperiment } from './experiments/registry.js';
 
@@ -274,14 +275,24 @@ function control(def, get, set, key = def.key) {
   return c.el;
 }
 
-// Interruttore «Griglia» (scelta dell'utente, 2026-11-29): in 2D accende e spegne i quadretti del piano,
-// in vista 3D il reticolo spaziale. Le due scelte sono ricordate separatamente.
-function gridToggle(baseToggles) {
-  // Senza interruttore «Vista 3D» l'esperimento è 2D, salvo quelli solo 3D (hanno orbit ma nessun show3d).
-  const d3 = baseToggles.find(d => d.key === 'show3d');
-  const is3d = () => (d3 ? !!(d3.get ? d3.get() : app.params.show3d) : typeof app.exp.orbit === 'function');
-  return { key: 'grid', label: 'Griglia: quadretti in 2D, reticolo spaziale in 3D', short: 'Griglia', icon: 'grid2d',
-    get: () => (is3d() ? isLattice3d() : isGrid2d()), set: v => (is3d() ? setLattice3d(v) : setGrid2d(v)) };
+// Menu «Vista» (scelta dell'utente, 2026-11-29): le voci di sola visualizzazione stanno qui, non nella quickbar.
+// - Vista 3D: solo negli esperimenti con l'interruttore show3d; fa esattamente ciò che faceva l'interruttore.
+// - Griglia: in 2D i quadretti del piano, in vista 3D il reticolo spaziale (scelte ricordate separatamente).
+// - Assi e numeri: assi, tacche, numeri ed etichette degli assi, per una scena pulita.
+// - Tema scuro: la stessa toggleTheme di prima, con la sua transizione.
+const viewMenu = new ViewMenu($('viewBtn'), $('viewPop'));
+function viewItems(d3) {
+  const { exp } = app;
+  const tget = d => (d.get ? d.get() : app.params[d.key]), tset = (d, v) => (d.set ? d.set(v) : setParam(d, v));
+  // Senza «Vista 3D» l'esperimento è 2D, salvo quelli solo 3D (hanno orbit ma nessun show3d).
+  const is3d = () => (d3 ? !!tget(d3) : typeof exp.orbit === 'function');
+  const items = [];
+  if (d3) items.push({ key: 'show3d', label: 'Vista 3D', icon: icons.cube, get: () => tget(d3), set: v => { tset(d3, v); syncParams(); } });
+  if (exp.id !== 'board') items.push({ key: 'grid', label: 'Griglia', icon: icons.grid,
+    get: () => (is3d() ? isLattice3d() : isGrid2d()), set: v => (is3d() ? setLattice3d(v) : setGrid2d(v)) });
+  items.push({ key: 'axes', label: 'Assi e numeri', icon: icons.axesNum, get: isAxesShown, set: v => { setAxesShown(v); app.formulasDirty = true; } });
+  items.push({ key: 'theme', label: 'Tema scuro', icon: icons.theme, get: () => document.documentElement.dataset.theme === 'dark', set: () => toggleTheme() });
+  return items;
 }
 
 function buildParams() {
@@ -294,8 +305,10 @@ function buildParams() {
   // Un esperimento con un pannello suo (exp.buildPanel) dichiara i suoi interruttori con exp.toggles(api):
   // [{ key, label, short?, icon?, get(), set(v) }].
   const baseToggles = exp.toggles ? exp.toggles(api) : exp.buildPanel ? [] : (exp.params ?? []).filter(d => d.type === 'toggle' && !d.hidden);
-  // «Griglia» in tutti gli esperimenti tranne la Lavagna, che ha già il suo sfondo a quadretti o bianco.
-  const toggles = exp.id !== 'board' ? [...baseToggles, gridToggle(baseToggles)] : baseToggles;
+  // «Vista 3D» va nel menu «Vista» (con Griglia, Assi e numeri, Tema); nella quickbar resta solo la fisica.
+  const d3 = baseToggles.find(d => d.key === 'show3d');
+  const toggles = baseToggles.filter(d => d !== d3);
+  app.syncs.push(viewMenu.setItems(viewItems(d3)));
   app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v))));
   document.body.classList.toggle('has-quick', toggles.length > 0);
   // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider) + Casi notevoli.
@@ -417,11 +430,6 @@ function renderTheory() {
 function buildDrawer() {
   const dr = $('drawer');
   dr.innerHTML = '<h1>Fisicamente</h1>';
-  const theme = document.createElement('button');
-  theme.className = 'drawer-theme';
-  theme.innerHTML = `${icons.theme}<span>Tema chiaro / scuro</span>`;
-  theme.onclick = toggleTheme;
-  dr.appendChild(theme);
   const tourBtn = document.createElement('button');
   tourBtn.className = 'drawer-tour';
   tourBtn.innerHTML = `${icons.help}<span>Prova in 60 secondi · Guida</span>`;
@@ -1688,7 +1696,7 @@ function wakeChrome(ms = 3500) {
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => document.body.classList.add('chrome-idle'), ms);
 }
-for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('penPop'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
+for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('penPop'), $('viewPop'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
   el.addEventListener('pointerdown', () => wakeChrome(), { passive: true, capture: true });
   el.addEventListener('pointermove', () => wakeChrome(), { passive: true });
 }

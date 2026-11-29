@@ -169,10 +169,11 @@ body.lesson #inspBtn { display: none; }
 .crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 @media (max-width: 1100px) {
   /* iPad orizzontale: pulsanti un po' più stretti (restano alti 44 px) perché il nome dell'esperimento ci stia intero. */
-  .crumb { max-width: 190px; padding: 0 4px; }
+  .crumb { max-width: 240px; padding: 0 4px; }   /* si restringe da sola (flex) solo se la barra è piena */
   .crumb-chev svg { margin-left: 2px; }
   .icon-btn, .seg button { min-width: 34px; padding: 0 5px; }
-  .seg.mode button { padding: 0 9px; }
+  .seg.mode { margin: 0 2px; }
+  .seg.mode button { padding: 0 7px; }
   .topbar .group { padding: 0 2px; }
 }
 @media (max-width: 760px) { .crumb { display: none; } }
@@ -489,8 +490,24 @@ body.insp-overlay #inspector { width: min(320px, calc(100vw - 24px)); }
 body.lesson .pin { padding: 8px 6px 8px 14px; }
 body.lesson .pin-val { font-size: 18px; }
 
-/* Tema nel cassetto */
-#drawer .drawer-theme { display: flex; align-items: center; gap: 10px; color: var(--c-muted); font-size: 14px; }
+/* Menu «Vista» (js/core/viewmenu.js): voci con icona, etichetta e interruttore, alte almeno 44 px. */
+.view-pop { width: 236px; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.view-pop .vm-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--c-muted);
+  font: 400 15px var(--ui-font); text-align: left; cursor: pointer; white-space: nowrap;
+}
+.view-pop .vm-item[hidden] { display: none; }
+.view-pop .vm-item:hover { background: var(--ui-hover); color: var(--c-text); }
+.view-pop .vm-item.on { color: var(--c-text); }
+.view-pop .vm-ic svg { width: 19px; height: 19px; display: block; }
+.view-pop .vm-item.on .vm-ic { color: var(--accent); }
+.view-pop .vm-lab { flex: 1; }
+.view-pop .vm-sw { width: 38px; height: 22px; border-radius: 11px; background: var(--ui-hover); border: 1px solid var(--panel-border); position: relative; flex: none; transition: background .18s var(--ease), border-color .18s var(--ease); }
+.view-pop .vm-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--c-muted); transition: transform .18s var(--ease), background .18s var(--ease); }
+.view-pop .vm-item.on .vm-sw { background: var(--accent); border-color: var(--accent); }
+.view-pop .vm-item.on .vm-sw::after { transform: translateX(16px); background: var(--accent-ink); }
+@media (prefers-reduced-motion: reduce) { .view-pop .vm-sw, .view-pop .vm-sw::after { transition: none; } }
 
 /* ---------- Barra degli strumenti a sinistra ---------- */
 #rail {

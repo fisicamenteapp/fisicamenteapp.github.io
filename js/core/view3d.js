@@ -3,7 +3,7 @@
 // mostrare lo spazio attorno al piano,
 // dove vivono i vettori "fuori dal piano" (momento di una forza, velocità angolare, momento angolare).
 // Le coordinate proiettate sono coordinate mondo 2D, quindi si disegnano con il Painter di sempre.
-import { palette, arrowS, tex } from './manim.js';
+import { palette, arrowS, tex, isAxesShown } from './manim.js';
 import { rate } from './anim.js';
 import { niceStep } from './math.js';
 import { drawGrid } from './render.js';
@@ -361,6 +361,7 @@ export function room3d(P, V, box, { up = 'y', step = 1, alpha = 1 } = {}) {
 // Terna levogira (x, y, z antioraria, regola della mano destra) nell'origine della scena: in 3D gli assi ThreeDAxes
 // attraversano tutto lo spazio con tacche regolari (immersione ManimGL), tenendo frecce e nomi dentro l'inquadratura.
 export function axes3d(P, V, { origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null, labels = ['x', 'y', 'z'], size = 18, alpha = 1, snap = false } = {}) {
+  if (!isAxesShown()) return;
   const k = V.tilt() * alpha;
   if (k < 0.02) return;
   const M = P.M ?? palette(P.c), [ox, oy, oz] = origin;
@@ -390,6 +391,7 @@ export function axes3d(P, V, { origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, ste
 // Terna levogira (x, y, z antioraria, regola della mano destra) nell'angolo in basso a sinistra della scena:
 // gira con la camera, così si vede sempre come è orientato lo spazio. Compare man mano che la camera si inclina.
 export function triad(P, V, { size = 44, alpha = 1 } = {}) {
+  if (!isAxesShown()) return;
   const k = V.tilt() * alpha;
   if (k < 0.02) return;
   const M = P.M ?? palette(P.c), ctx = P.ctx, pad = P.cam.padFn?.() ?? { left: 20, bottom: 20 };

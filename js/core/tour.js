@@ -25,7 +25,7 @@ const GUIDE_ITEMS = [
   ['Apple Pencil e dito:', 'Col dito sposti, pizzichi per lo zoom o ruoti il 3D; l’Apple Pencil scrive subito (e con Mano sposta gli oggetti).'],
   ['Penna, Gomma e Lazo:', 'Tocca due volte Penna per spessore/pennello, due volte Gomma per la gomma precisa; usa Lazo per spostare o scalare gli appunti.'],
   ['Corpi e Puntine:', 'Tocca un corpo per vedere forze, velocità e scia; usa la puntina nei Parametri per fissare un valore sulla scena.'],
-  ['Vista 3D e Reticolo:', 'Negli esperimenti 3D trascina lo sfondo per orbitare e attiva «Reticolo 3D» in basso per immergerti nella griglia spaziale.'],
+  ['Menu Vista e 3D:', 'Dal menu «Vista» (l’occhio in alto) accendi la Vista 3D, la Griglia, gli Assi e il tema; in 3D trascina lo sfondo per orbitare.'],
   ['Modalità Spiega e Derivazioni:', '«Spiega» nasconde i pannelli per fare lezione; «Deriva ▶» mostra i passaggi matematici animati.'],
 ];
 

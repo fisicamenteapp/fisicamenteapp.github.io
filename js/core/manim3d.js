@@ -6,7 +6,7 @@
 //   - NumberPlane BLUE_D con faded_line_ratio = 4 + ThreeDAxes lunghi da orizzonte a orizzonte con tacche.
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { palette, texBox } from './manim.js';
+import { palette, texBox, isAxesShown } from './manim.js';
 import { niceStep } from './math.js';
 import { FOV_DEG } from './view3d.js';
 
@@ -1011,7 +1011,7 @@ export function plane(pts, { color = 'muted', alpha = 0.22, borderColor = null, 
 // ThreeDAxes immersivi alla ManimGL: i tre assi x, y, z attraversano tutto lo spazio da -R a +R sfumando
 // solo all'orizzonte, portano tacche regolari ogni step, e piazzano la punta e il nome dentro l'inquadratura.
 export function axes({ origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null, alpha = 1 } = {}) {
-  if (!st.active) return null;
+  if (!st.active || !isAxesShown()) return null;
   const k = st.V.tilt() * alpha;
   if (k < 0.02) return null;
 

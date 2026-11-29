@@ -54,6 +54,11 @@ let _vigKey = '', _vigGrad = null;
 let grid2d = store.get('grid2d', true);
 export const isGrid2d = () => grid2d;
 export function setGrid2d(v) { grid2d = !!v; store.set('grid2d', grid2d); }
+// Assi, tacche, numeri ed etichette degli assi accesi o spenti (menu «Vista» → «Assi e numeri», ricordato):
+// spenti lasciano una scena pulita per lezioni e video; le annotazioni di fisica restano.
+let axesOn = store.get('axes', true);
+export const isAxesShown = () => axesOn;
+export function setAxesShown(v) { axesOn = !!v; store.set('axes', axesOn); }
 
 export function drawPlaneGrid(ctx, cam, M) {
   if (!grid2d) return;
@@ -78,8 +83,8 @@ export function drawPlaneGrid(ctx, cam, M) {
   const [ox, oy] = cam.toScreen(0, 0);
   ctx.strokeStyle = M.axis; ctx.globalAlpha = M.dark ? 0.16 : 0.12; ctx.lineWidth = 1.4;
   ctx.beginPath();
-  if (ox >= 0 && ox <= cam.w) { ctx.moveTo(Math.round(ox) + .5, 0); ctx.lineTo(Math.round(ox) + .5, cam.h); }
-  if (oy >= 0 && oy <= cam.h) { ctx.moveTo(0, Math.round(oy) + .5); ctx.lineTo(cam.w, Math.round(oy) + .5); }
+  if (axesOn && ox >= 0 && ox <= cam.w) { ctx.moveTo(Math.round(ox) + .5, 0); ctx.lineTo(Math.round(ox) + .5, cam.h); }
+  if (axesOn && oy >= 0 && oy <= cam.h) { ctx.moveTo(0, Math.round(oy) + .5); ctx.lineTo(cam.w, Math.round(oy) + .5); }
   ctx.stroke();
 
   // Vignettatura radiale morbida ai bordi del NumberPlane: concentra lo sguardo sulla scena come nei video 3B1B.
@@ -99,6 +104,7 @@ export function drawPlaneGrid(ctx, cam, M) {
 // Assi con tacche e numeri in Computer Modern. Se l'origine esce dalla vista l'asse resta sul bordo.
 // k converte i metri nell'unità mostrata (100 per i centimetri).
 export function drawPlaneAxes(P, M, { unit = 'm', k = 1 } = {}) {
+  if (!axesOn) return;
   const { ctx, cam } = P;
   { const U = unitView(unit); unit = U.name; k *= U.f; }   // unità scelta nel menu Unità
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };

@@ -131,9 +131,7 @@ export function buildQuickbar(el, defs, get, set) {
   el.innerHTML = '';
   closeMore = null;
   const syncs = [];
-  // def.visible() facoltativo: l'interruttore compare solo quando ha senso (es. «Reticolo 3D» solo in vista 3D).
-  const shown = d => !d.visible || !!d.visible();
-  // Un interruttore può cambiare la visibilità di un altro: dopo ogni tocco si riallineano tutti.
+  // Un interruttore può cambiare lo stato di un altro: dopo ogni tocco si riallineano tutti.
   const syncAll = () => syncs.forEach(f => f());
   const inline = defs.length > MAX_INLINE ? defs.slice(0, MAX_INLINE - 1) : defs;
   const extra = defs.length > MAX_INLINE ? defs.slice(MAX_INLINE - 1) : [];
@@ -146,7 +144,7 @@ export function buildQuickbar(el, defs, get, set) {
     b.setAttribute('aria-label', def.label);
     b.dataset.tip = lab;
     b.innerHTML = `${quickIcon(def)}<span class="qb-tip">${lab}</span>`;
-    const sync = () => { const on = !!get(def); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.hidden = !shown(def); };
+    const sync = () => { const on = !!get(def); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
     b.onclick = () => { set(def, !get(def)); syncAll(); };
     sync();
     syncs.push(sync);
@@ -165,7 +163,7 @@ export function buildQuickbar(el, defs, get, set) {
 
     const pop = document.createElement('div');
     pop.className = 'qb-more-pop hidden';
-    const syncMore = () => { moreBtn.classList.toggle('on', extra.some(d => shown(d) && !!get(d))); wrap.hidden = !extra.some(shown); };
+    const syncMore = () => moreBtn.classList.toggle('on', extra.some(d => !!get(d)));
     for (const def of extra) {
       const item = document.createElement('button');
       item.type = 'button';
@@ -175,7 +173,6 @@ export function buildQuickbar(el, defs, get, set) {
         const on = !!get(def);
         item.classList.toggle('on', on);
         item.setAttribute('aria-pressed', on);
-        item.hidden = !shown(def);
         syncMore();
       };
       item.onclick = () => { set(def, !get(def)); syncAll(); };

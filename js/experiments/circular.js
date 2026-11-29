@@ -1,6 +1,6 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { ball, palette } from '../core/shapes.js';
-import { tex, texBox } from '../core/manim.js';
+import { tex, texBox, isAxesShown } from '../core/manim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C, symVal, degTeX } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
@@ -286,10 +286,12 @@ export default {
 
     // Assi per il centro (tenui) e traiettoria.
     const ext = R * 1.3;
-    P.line([[-ext, 0], [ext, 0]], { color: 'axis', width: 1, alpha: 0.35 });
-    P.line([[0, -ext], [0, ext]], { color: 'axis', width: 1, alpha: 0.35 });
-    if (!p.showProj) P.text(ext, 0, 'x', { color: 'muted', dx: 10 });   // con le proiezioni lì comincia il grafico del seno
-    P.text(0, ext, 'y', { color: 'muted', dy: -12, align: 'center' });
+    if (isAxesShown()) {   // menu «Vista» → «Assi e numeri»
+      P.line([[-ext, 0], [ext, 0]], { color: 'axis', width: 1, alpha: 0.35 });
+      P.line([[0, -ext], [0, ext]], { color: 'axis', width: 1, alpha: 0.35 });
+      if (!p.showProj) P.text(ext, 0, 'x', { color: 'muted', dx: 10 });   // con le proiezioni lì comincia il grafico del seno
+      P.text(0, ext, 'y', { color: 'muted', dy: -12, align: 'center' });
+    }
 
     const circle = [];
     for (let i = 0; i <= 160; i++) circle.push([R * Math.cos(TWO_PI * i / 160), R * Math.sin(TWO_PI * i / 160)]);

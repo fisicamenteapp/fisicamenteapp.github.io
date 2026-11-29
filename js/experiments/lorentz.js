@@ -1,5 +1,5 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
-import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex } from '../core/manim.js';
+import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
 import { Stage, arrowPx, arrowMag, brace, rate01, symVal } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
@@ -1026,6 +1026,7 @@ function drawVectors(P, V, S, M, s, p, an, sc, ui, lab) {
 }
 
 function drawAxes3d(P, V, M, origin, lx, ly, lz, ui, uName = unitView('cm').name) {
+  if (!isAxesShown()) return;
   const k = V.tilt();
   if (k < 0.15) return;
   const fade = Math.min(1, (k - 0.15) / 0.35);

@@ -61,6 +61,7 @@
 
     <div class="group view">
       <button class="icon-btn" id="fitBtn" data-icon="target" title="Inquadra la scena"></button>
+      <button class="icon-btn" id="viewBtn" data-icon="eye" title="Vista" aria-label="Vista"></button>
       <div class="seg mode" id="modeSeg">
         <button data-mode="explore" title="Esplora: controlli, formule e grafici">Esplora</button>
         <button data-mode="lesson" title="Spiega: solo la scena e gli appunti">Spiega</button>
@@ -82,6 +83,7 @@
     <span class="tl-label" id="tlLabel">0,00 s</span>
   </div>
 
+  <div class="popover view-pop hidden" id="viewPop" role="menu" aria-label="Vista"></div>
   <div class="popover hidden" id="penPop">
     <div class="seg wide"><button data-type="pen">Penna</button><button data-type="brush">Pennello</button></div>
     <div class="sub">Colore</div>

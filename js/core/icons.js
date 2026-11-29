@@ -44,6 +44,11 @@ export const icons = {
   help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.3 9a3 3 0 0 1 5.5 1c0 1.8-2.8 2.4-2.8 4"/><circle cx="12" cy="17.3" r=".6" fill="currentColor"/>'),
   lattice3d: svg('<path d="M12 2l8.5 4.8v10.4L12 22l-8.5-4.8V6.8z"/><path d="M12 22V11.6M20.5 6.8L12 11.6 3.5 6.8"/><path d="M7.8 4.4l8.5 4.8M16.2 4.4L7.7 9.2" stroke-opacity=".55"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  // Menu «Vista»: occhio stilizzato e le sue voci.
+  eye: svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+  cube: svg('<path d="M12 2.5l8.5 4.5v10L12 21.5 3.5 17V7z"/><path d="M3.5 7L12 11.5 20.5 7M12 11.5v10"/>'),
+  grid: svg('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 9.2h17M3.5 14.8h17M9.2 3.5v17M14.8 3.5v17" stroke-opacity=".6"/>'),
+  axesNum: svg('<path d="M5 19h16M5 19V3"/><path d="M18 16l3 3-3 3M2 6l3-3 3 3" stroke-width="1.6"/><path d="M10 17.5v3M15 17.5v3M3.5 14h3M3.5 9h3" stroke-width="1.6"/>'),
 };
 
 export function applyIcons(root = document) {

@@ -1018,8 +1018,8 @@ export default {
 
   // Interruttori della scena, nella barra in basso a sinistra come negli altri esperimenti.
   toggles() {
-    // In vista i primi quattro (scelta del 2026-11-29): linee, forze, componenti (le proiezioni chieste per le tre
-    // cariche) e Vista 3D. Vettori E, Sonda e Reticolo 3D vanno sotto «⋯».
+    // Linee, forze, componenti (le proiezioni chieste per le tre cariche), vettori E e sonda. «Vista 3D» è dichiarato
+    // qui ma main.js lo sposta nel menu «Vista» della barra in alto (scelta del 2026-11-29).
     return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['F', 'Forze sulle cariche', 'Forze', 'force'],
       ['comp', 'Componenti x e y delle forze', 'Componenti', 'comp'],
       ['show3d', 'Vista 3D: le linee di campo nello spazio', 'Vista 3D', 'cube'],

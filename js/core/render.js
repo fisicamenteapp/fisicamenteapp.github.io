@@ -1,6 +1,6 @@
 import { niceStep } from './math.js';
 import { unitView } from './units.js';
-import { palette, drawPlaneGrid, drawPlaneAxes, manimColors, arrowS, arrowLabel, vecLabel, tex, textToTeX, groundM } from './manim.js';
+import { palette, drawPlaneGrid, drawPlaneAxes, isAxesShown, manimColors, arrowS, arrowLabel, vecLabel, tex, textToTeX, groundM } from './manim.js';
 
 const STROKE = 1.35;
 const COLOR_KEYS = ['bg', 'grid', 'gridMajor', 'axis', 'text', 'muted', 'ink', 'inkRed', 'inkBlue', 'inkGreen', 'inkYellow',
@@ -146,7 +146,7 @@ export function drawGrid(ctx, cam, c, labels = true) {
   ctx.fillStyle = M.bg;
   ctx.fillRect(0, 0, cam.w, cam.h);
   drawPlaneGrid(ctx, cam, M);
-  if (!labels) return;
+  if (!labels || !isAxesShown()) return;
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
   const step = niceStep(80 / cam.scale), { x0, y0, x1, y1 } = cam.bounds();
   const U = unitView('m'), dec = Math.max(0, -Math.floor(Math.log10(step * U.f) + 1e-9));
