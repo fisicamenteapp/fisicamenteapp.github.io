@@ -5,6 +5,7 @@
 import { niceStep } from './math.js';
 import { MANIM, rate } from './anim.js';
 import { unitView } from './units.js';
+import { store } from './store.js';
 
 export const isDark = () => document.documentElement.dataset.theme === 'dark';
 
@@ -49,7 +50,13 @@ export function mixHex(c1, c2, t) {
 let _vigKey = '', _vigGrad = null;
 
 // Griglia del NumberPlane (faded_line_ratio = 4 di ManimGL): linee principali nitide, 4 suddivisioni tenui, vignettatura radiale ai bordi.
+// Quadretti del piano accesi o spenti (interruttore «Griglia», ricordato tra una sessione e l'altra).
+let grid2d = store.get('grid2d', true);
+export const isGrid2d = () => grid2d;
+export function setGrid2d(v) { grid2d = !!v; store.set('grid2d', grid2d); }
+
 export function drawPlaneGrid(ctx, cam, M) {
+  if (!grid2d) return;
   const step = niceStep(80 / cam.scale), minor = step / 4;
   const { x0, y0, x1, y1 } = cam.bounds();
   ctx.save();

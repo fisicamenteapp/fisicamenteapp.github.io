@@ -21,6 +21,7 @@ import { pickKeyParams, buildKeyParams, openParamPopover, closeParamPopover, sho
 import { QuickNav, appendPresetPill } from './core/navpop.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
 import { isLattice3d, setLattice3d } from './core/space3d.js';
+import { isGrid2d, setGrid2d } from './core/manim.js';
 import { Tour } from './core/tour.js';
 import { AREAS, findExperiment } from './experiments/registry.js';
 
@@ -271,6 +272,16 @@ function control(def, get, set, key = def.key) {
   return c.el;
 }
 
+// Interruttore «Griglia» (scelta dell'utente, 2026-11-29): in 2D accende e spegne i quadretti del piano,
+// in vista 3D il reticolo spaziale. Le due scelte sono ricordate separatamente.
+function gridToggle(baseToggles) {
+  // Senza interruttore «Vista 3D» l'esperimento è 2D, salvo quelli solo 3D (hanno orbit ma nessun show3d).
+  const d3 = baseToggles.find(d => d.key === 'show3d');
+  const is3d = () => (d3 ? !!(d3.get ? d3.get() : app.params.show3d) : typeof app.exp.orbit === 'function');
+  return { key: 'grid', label: 'Griglia: quadretti in 2D, reticolo spaziale in 3D', short: 'Griglia', icon: 'grid2d',
+    get: () => (is3d() ? isLattice3d() : isGrid2d()), set: v => (is3d() ? setLattice3d(v) : setGrid2d(v)) };
+}
+
 function buildParams() {
   const { exp } = app;
   const body = insp.paramsBody;
@@ -281,11 +292,8 @@ function buildParams() {
   // Un esperimento con un pannello suo (exp.buildPanel) dichiara i suoi interruttori con exp.toggles(api):
   // [{ key, label, short?, icon?, get(), set(v) }].
   const baseToggles = exp.toggles ? exp.toggles(api) : exp.buildPanel ? [] : (exp.params ?? []).filter(d => d.type === 'toggle' && !d.hidden);
-  const toggles = typeof exp.orbit === 'function'
-    ? [...baseToggles, { key: 'lattice3d', label: 'Reticolo spaziale 3D', short: 'Reticolo 3D', icon: 'lattice3d', get: isLattice3d, set: v => setLattice3d(v),
-        // Solo in vista 3D: in 2D il reticolo spaziale non ha senso (scelta dell'utente, 2026-11-29).
-        visible: () => { const d3 = baseToggles.find(d => d.key === 'show3d'); return !d3 || !!(d3.get ? d3.get() : app.params.show3d); } }]
-    : baseToggles;
+  // «Griglia» in tutti gli esperimenti tranne la Lavagna, che ha già il suo sfondo a quadretti o bianco.
+  const toggles = exp.id !== 'board' ? [...baseToggles, gridToggle(baseToggles)] : baseToggles;
   app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v))));
   document.body.classList.toggle('has-quick', toggles.length > 0);
   // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider) + Casi notevoli.
