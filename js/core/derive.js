@@ -127,30 +127,29 @@ export class DerivationOverlay {
     const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 };
     const cx = pad.left + (cam.w - pad.left - pad.right) / 2;
     const cy = Math.max(pad.top + 110, Math.min(cam.h * 0.44, cam.h - 190));
-    const maxW = Math.min(680, Math.max(260, cam.w - pad.left - pad.right - 32));
-    const boxW = maxW + 44, boxH = 204;
+    const maxW = Math.min(820, Math.max(280, cam.w - pad.left - pad.right - 32));
+    const boxW = maxW + 44, boxH = 250;
 
-    // Posiziona la ✕ cliccabile esattamente nell'angolo in alto a destra del riquadro.
+    // La ✕ cliccabile sta in alto a destra dell'area della derivazione (nessun riquadro disegnato).
     this.closeBtn.style.left = Math.round(cx + boxW / 2 - 46) + 'px';
     this.closeBtn.style.top = Math.round(cy - boxH / 2 + 4) + 'px';
 
+    // Niente riquadro (scelta dell'utente, 2026-11-29): la formula sta direttamente nella scena.
+    // Per leggerla sopra linee e oggetti, dietro c'è solo un alone ellittico del colore di fondo che sfuma a zero.
     ctx.save();
-    // Velatura morbida dietro la derivazione: lascia intravedere la scena fisica come in 3B1B ma rende il testo nitidissimo.
-    ctx.globalAlpha = this.alpha * (M.dark ? 0.84 : 0.9);
-    ctx.fillStyle = M.bg;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH, 18);
-    else ctx.rect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
-    ctx.fill();
-    ctx.globalAlpha = this.alpha * (M.dark ? 0.16 : 0.14);
-    ctx.strokeStyle = M.text; ctx.lineWidth = 1; ctx.stroke();
+    ctx.translate(cx, cy); ctx.scale(1, boxH / boxW);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, boxW * 0.62);
+    g.addColorStop(0, M.bg); g.addColorStop(0.55, M.bg); g.addColorStop(1, M.bg + '00');
+    ctx.globalAlpha = this.alpha * (M.dark ? 0.78 : 0.82);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, boxW * 0.62, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
     // Helper per testo in Computer Modern (titolo e didascalia) senza passare dal parser matematico (spazi sempre intatti).
-    const drawProse = (str, y, size, op = 0.95) => {
+    const drawProse = (str, y, size, op = 0.95, color = M.muted) => {
       ctx.save();
       ctx.globalAlpha = this.alpha * op;
-      ctx.fillStyle = M.muted;
+      ctx.fillStyle = color;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       let sz = size;
       ctx.font = `${sz}px KaTeX_Main, "Times New Roman", serif`;
@@ -164,25 +163,32 @@ export class DerivationOverlay {
     };
 
     // Titolo della derivazione in alto al riquadro
-    drawProse(this.title, cy - 72, 17);
+    drawProse(this.title, cy - 92, 21, 1, M.sel);
 
     // Adatta il corpo della formula se la derivazione ha un passo largo su schermo stretto
-    let sz = 23;
+    let sz = 34;
     const curTex = this.steps.states[this.steps.i]?.tex;
     if (curTex) {
       const w0 = texLayout(P, curTex, sz).w;
-      if (w0 > maxW) sz = Math.max(13, sz * (maxW / w0));
+      if (w0 > maxW) sz = Math.max(15, sz * (maxW / w0));
     }
 
     // Disegna la formula animata con TexSteps (Write / TransformMatchingTex / Indicate / Box)
+    // Lettere più marcate e luminose: bagliore del colore d'accento attorno a ogni simbolo (i termini colorati
+    // con \\textcolor restano nei loro colori), più un secondo passaggio leggero che ispessisce il tratto.
     ctx.save();
     ctx.globalAlpha = this.alpha;
-    this.steps.draw(P, cx, cy - 10, { size: sz, color: M.text, dark: M.dark, align: 'center' });
+    ctx.shadowColor = M.dark ? M.sel + 'cc' : M.sel + '66';
+    ctx.shadowBlur = M.dark ? 18 : 8;
+    this.steps.draw(P, cx, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'center' });
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = this.alpha * 0.5;
+    this.steps.draw(P, cx + 0.6, cy - 6, { size: sz, color: M.text, dark: M.dark, align: 'center' });
     ctx.restore();
 
     // Didascalia del passo corrente + suggerimento frecce
     const note = this.raw[this.steps.i]?.note;
-    if (note) drawProse(note, cy + 52, 16);
-    drawProse('Usa ← → o Spazio per passare avanti e indietro', cy + 80, 13, 0.68);
+    if (note) drawProse(note, cy + 68, 19, 0.95, M.text);
+    drawProse('Usa ← → o Spazio per passare avanti e indietro', cy + 100, 13, 0.6);
   }
 }
