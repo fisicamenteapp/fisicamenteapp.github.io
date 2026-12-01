@@ -246,11 +246,16 @@ export function arrowS(ctx, a, b, c, d, color, { width = 2.8, tip = 14, grow = 1
 //   lettere latine e greche in corsivo matematico, cifre e segni in tondo, _x _{..} pedici, ^x ^{..} apici,
 //   \vec X (freccia sopra), \mathrm{..} testo in tondo (unità), \cdot, \  (spazio), i pedici Unicode ₀..₉,
 //   \frac{..}{..} frazioni, \sqrt{..} radici, \Delta e le lettere greche comuni.
-const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ', sigma: 'σ', lambda: 'λ', mu: 'μ', omega: 'ω', varepsilon: 'ε', epsilon: 'ε', pi: 'π', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Phi: 'Φ', phi: 'φ', varphi: 'φ', rho: 'ρ', tau: 'τ' };
-const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], cdot: ['·', 3], times: ['×', 3.5], approx: ['≈', 3.5], to: ['→', 3.5], Rightarrow: ['⇒', 3.5], parallel: ['∥', 0], perp: ['⊥', 0], infty: ['∞', 0], pm: ['±', 3],
-  le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0] };
+const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ', sigma: 'σ', lambda: 'λ', mu: 'μ', omega: 'ω', varepsilon: 'ε', epsilon: 'ε', pi: 'π', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Phi: 'Φ', phi: 'φ', varphi: 'φ', rho: 'ρ', tau: 'τ', delta: 'δ', eta: 'η', kappa: 'κ', nu: 'ν', xi: 'ξ', zeta: 'ζ', chi: 'χ', psi: 'ψ',
+  Gamma: 'Γ', Theta: 'Θ', Lambda: 'Λ', Pi: 'Π', Psi: 'Ψ' };
+const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], oint: ['∮', 1.5], iint: ['∬', 1.5], partial: ['∂', 0], nabla: ['∇', 0], cdot: ['·', 3], times: ['×', 3.5], approx: ['≈', 3.5], to: ['→', 3.5], Rightarrow: ['⇒', 3.5], parallel: ['∥', 0], perp: ['⊥', 0], infty: ['∞', 0], pm: ['±', 3],
+  le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0],
+  neq: ['≠', 3.5], leq: ['≤', 3.5], geq: ['≥', 3.5], propto: ['∝', 3.5], equiv: ['≡', 3.5], sim: ['∼', 3.5], mp: ['∓', 3], ll: ['≪', 3.5], gg: ['≫', 3.5],
+  Longrightarrow: ['⟹', 3.5], Leftrightarrow: ['⇔', 3.5], rightarrow: ['→', 3.5], leftarrow: ['←', 3.5], cdots: ['⋯', 1], ldots: ['…', 1] };
+// Comandi solo tipografici, che sulla scena non cambiano nulla.
+const NOOP = new Set(['big', 'Big', 'bigg', 'Bigg', 'displaystyle', 'textstyle', 'limits', 'nolimits']);
 // Funzioni in tondo con un po' di spazio attorno (\sin\alpha, \cos\theta).
-const FUNCS = new Set(['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min']);
+const FUNCS = new Set(['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min', 'arcsin', 'arccos', 'arctan', 'lim', 'sinh', 'cosh', 'tanh', 'det']);
 const SUBS = '₀₁₂₃₄₅₆₇₈₉';
 
 // Albero dei nodi: { t: 'ch', s, font, pad, op, vec } · { t: 'sub' | 'sup', body } · { t: 'frac', num, den } · { t: 'sqrt', body }
@@ -287,7 +292,19 @@ function parseList(src) {
         if (/[\^_\\]/.test(g)) out.push(...roman(parseList(g.replace(/ /g, '\\ '))));
         else out.push({ t: 'ch', s: g, font: 'main' });
       }
-      else if (cmd === 'left' || cmd === 'right') { /* \left( \right): basta la parentesi */ }
+      else if (cmd === 'left' || cmd === 'right' || NOOP.has(cmd)) { /* \left( \right): basta la parentesi */ }
+      else if (cmd === 'hat' || cmd === 'bar' || cmd === 'dot' || cmd === 'tilde') {
+        // Accento sopra la lettera con il carattere combinante Unicode (x̂, x̄, ẋ, x̃).
+        const g = parseList(group()), acc = { hat: '\u0302', bar: '\u0304', dot: '\u0307', tilde: '\u0303' }[cmd];
+        if (g[0]?.t === 'ch') g[0].s += acc;
+        out.push(...g);
+      }
+      else if (cmd === 'not') {
+        // \not\parallel → ∦: barra combinante sul simbolo che segue.
+        const g = parseList(group());
+        if (g[0]?.t === 'ch') g[0].s += '\u0338';
+        out.push(...g);
+      }
       else if (SYMB[cmd]) out.push({ t: 'ch', s: SYMB[cmd][0], font: 'main', pad: SYMB[cmd][1], op: SYMB[cmd][1] > 0 });
       else if (cmd === ' ' || cmd === ',' || cmd === ';' || cmd === 'quad' || cmd === 'qquad') out.push({ t: 'ch', s: cmd === 'qquad' ? '      ' : cmd === 'quad' ? '   ' : ' ', font: 'main' });
       else if (GREEK[cmd]) out.push({ t: 'ch', s: GREEK[cmd], font: /^[A-Z]/.test(cmd) ? 'main' : 'math' });
