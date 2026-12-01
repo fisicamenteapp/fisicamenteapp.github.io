@@ -19,7 +19,7 @@ import { rate } from './anim.js';
 
 const DIM = 0.45;                  // opacità delle righe precedenti
 const GAP = 28;                    // distanza tra l'anchor e il blocco di formule (px)
-const SIZES = [30, 27, 24, 22];    // corpi provati per far stare il blocco accanto all'anchor
+const SIZES = [30, 27, 24];        // corpi provati per far stare il blocco accanto all'anchor
 const NOTE = 17;                   // corpo della didascalia
 const DOT_SP = 44, DOT_HIT = 22;   // passo dei puntini e semi-lato della loro area di tocco
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -54,7 +54,7 @@ export class DerivationOverlay {
   // freeW è l'area libera tra rail e ispettore: la colonna di ripiego ne prende circa il 36% (al massimo 440 px).
   reserve(freeW) {
     const z = { left: 0, right: 0, top: 0, bottom: 0 };
-    if (this.active && this.mode === 'column') z.left = this.colW = Math.round(Math.max(240, Math.min(440, freeW * 0.36)));
+    if (this.active && this.mode === 'column') z.left = this.colW = Math.round(Math.max(250, Math.min(440, freeW * 0.38)));
     if (this.active && this.mode === 'room') z[this.roomSide] = this.roomPx;
     return (this.res = z);
   }
@@ -236,11 +236,12 @@ export class DerivationOverlay {
     const F = this.free(cam, base);
     let R, a = null, size;
     if (this.mode === 'column') {
-      const colW = this.colW ?? 300, l = pad.left - colW + 8, r = pad.left - 16;
+      const baseLeft = pad.left - rv.left;
+      const colW = this.colW ?? 300, l = baseLeft + 8, r = baseLeft + colW - 24;
       R = { l, r, t: F.t, b: F.b };
       size = SIZES[0];
       const W0 = this.stack(P, size).W;
-      if (W0 > r - l) size = Math.max(15, Math.round(size * (r - l) / W0 * 2) / 2);
+      if (W0 > r - l) size = Math.max(12, Math.round(size * (r - l) / W0 * 2) / 2);
     } else {
       a = this.anchorPx(cam);
       R = this.region(F, a, this.side);
@@ -261,7 +262,7 @@ export class DerivationOverlay {
     else if (side === 'below') y0 = R.t;
     else y0 = (a ? a[1] : (R.t + R.b) / 2) - Hb / 2;
     y0 = clamp(y0, R.t, Math.max(R.t, R.b - Hb));
-    return { ...St, Hwin, x0, y0, eqX: x0 - St.ext.left, F };
+    return { ...St, Hwin, x0, y0, eqX: x0 - St.ext.left, F, R };
   }
 
   /* ---------------- Disegno ---------------- */
@@ -339,7 +340,8 @@ export class DerivationOverlay {
     }
 
     // Didascalia: piccola, in corsivo, sotto la riga corrente.
-    const noteW = clamp(Math.max(Lo.W, 260), 200, Math.max(200, Lo.F.r - Lo.x0));
+    const maxNoteW = this.mode === 'column' ? Math.max(180, Lo.R.r - Lo.x0) : Math.max(200, Lo.F.r - Lo.x0);
+    const noteW = clamp(Math.max(Lo.W, 220), 180, maxNoteW);
     const noteY = q => yOf(q) + bot[q] + 12 + NOTE * 0.6;
     const note = this.raw[i]?.note;
     if (this.oldNote) {

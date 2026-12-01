@@ -488,9 +488,9 @@ export default {
         { indicate: 'p_0', note: 'La pressione atmosferica p₀ agisce su entrambi i lati e si elide' },
         { tex: '\\rho ' + CT('acc', 'g') + ' H = \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Sottraiamo p₀ da entrambi i membri' },
         { indicate: '\\rho', note: 'La densità ρ compare in ogni termine e si semplifica' },
-        { tex: CT('acc', 'g') + ' h = \\frac{1}{2} ' + CT('vel', 'v^2'), note: 'Semplifichiamo ρ e gH: l’energia potenziale diventa cinetica' },
-        { tex: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' h}', note: 'Ricaviamo la velocità di efflusso dal foro' },
-        { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' h}', note: 'Teorema di Torricelli: uguale alla caduta libera da altezza h!' },
+        { tex: CT('acc', 'g') + ' ' + CT('normal', 'h') + ' = \\frac{1}{2} ' + CT('vel', 'v^2'), note: 'Semplifichiamo ρ e gH: l’energia potenziale diventa cinetica' },
+        { tex: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Ricaviamo la velocità di efflusso dal foro' },
+        { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Teorema di Torricelli: uguale alla caduta libera da altezza h!' },
       ],
     };
   },

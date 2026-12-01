@@ -665,17 +665,23 @@ export default {
     ].filter(Boolean);
   },
 
-  derivation() {
+  derivation(p) {
+    const pipeBot = Math.min(p.h1 - p.d1 / 2, p.h2 - p.d2 / 2);
+    const barTop = Math.min(-0.38, pipeBot - 0.38);
+    const yBot = p.showBars ? barTop - 1.55 : Math.min(-0.65, pipeBot - 0.65);
     return {
       title: 'Derivazione del teorema di Bernoulli',
+      // Sotto il tubo e le barre del trinomio, a tutta larghezza (la camera alza la scena se serve spazio).
+      anchor: [0, yBot], side: 'below', rows: 3,
       steps: [
         { tex: 'W_{\\text{press}} = \\Delta K + \\Delta U', note: 'Il lavoro delle forze di pressione varia l’energia meccanica del volumetto ΔV' },
         { tex: '(' + CT('force', 'p_1') + ' - ' + CT('force', 'p_2') + ')\\Delta V = \\tfrac{1}{2}m(' + CT('vel', 'v_2^2') + ' - ' + CT('vel', 'v_1^2') + ') + m g(h_2 - h_1)', note: 'Il lavoro netto delle pressioni alle due estremità vale (p₁ − p₂) ΔV' },
-        { tex: '(' + CT('force', 'p_1') + ' - ' + CT('force', 'p_2') + ')\\Delta V = \\tfrac{1}{2}\\rho\\Delta V(' + CT('vel', 'v_2^2') + ' - ' + CT('vel', 'v_1^2') + ') + \\rho\\Delta V\\, g(h_2 - h_1)', note: 'Sostituiamo la massa del volumetto: m = ρ ΔV' },
+        { tex: '(' + CT('force', 'p_1') + ' - ' + CT('force', 'p_2') + ')\\Delta V = \\rho\\Delta V\\left[\\tfrac{1}{2}(' + CT('vel', 'v_2^2') + ' - ' + CT('vel', 'v_1^2') + ') + g(h_2 - h_1)\\right]', note: 'Sostituiamo la massa del volumetto: m = ρ ΔV' },
         { indicate: '\\Delta V', note: 'Il volume ΔV compare in tutti i termini e si semplifica' },
         { tex: CT('force', 'p_1') + ' - ' + CT('force', 'p_2') + ' = \\tfrac{1}{2}\\rho(' + CT('vel', 'v_2^2') + ' - ' + CT('vel', 'v_1^2') + ') + \\rho g(h_2 - h_1)', note: 'Raccogliamo da una parte la sezione 1 e dall’altra la sezione 2' },
         { tex: CT('force', 'p_1') + ' + \\tfrac{1}{2}\\rho ' + CT('vel', 'v_1^2') + ' + \\rho g h_1 = ' + CT('force', 'p_2') + ' + \\tfrac{1}{2}\\rho ' + CT('vel', 'v_2^2') + ' + \\rho g h_2', note: 'La somma dei tre termini resta uguale lungo tutta la linea di corrente' },
-        { box: CT('force', 'p') + ' + \\tfrac{1}{2}\\rho ' + CT('vel', 'v^2') + ' + \\rho g h = \\text{costante}', note: 'Teorema di Bernoulli (fluido ideale, stazionario e incomprimibile)' },
+        { tex: CT('force', 'p') + ' + \\tfrac{1}{2}\\rho ' + CT('vel', 'v^2') + ' + \\rho g h = \\text{costante}', note: 'Teorema di Bernoulli (fluido ideale, stazionario e incomprimibile)' },
+        { box: CT('force', 'p') + ' + \\tfrac{1}{2}\\rho ' + CT('vel', 'v^2') + ' + \\rho g h = \\text{costante}', note: 'Conservazione dell’energia per unità di volume' },
       ],
     };
   },

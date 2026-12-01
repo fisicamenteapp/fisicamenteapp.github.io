@@ -16,9 +16,9 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Elettromagnetismo | `charges`, `lorentz` (+ `lorentz-phys.js`) | fatti; in arrivo: potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
-**Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`. Verificata il
-2026-12-01 su 2 temi × 2 dimensioni, senza errori. Aperto: nel pendolo a 1024×768 le formule cadono sull'asse x.
-Deciso dall'utente (2026-12-01, «1 A 2 B»): far spazio spostando la scena (modo `room`); il piano inclinato a corpo 17 va bene.
+**Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,
+`bernoulli`, `lorentz`. Pendolo e fluidi (`stevin`, `archimedes`, `bernoulli`) verificati il 2026-12-01 su 2 temi × 2
+dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli` ancora sotto il tubo (`side: 'below'`).
 
 ## Pattern condivisi
 - **Ciclo**: un solo `requestAnimationFrame` in `main.js`, `dt` limitato a 0,05 s; `exp.timeScale` ed `exp.dt` per i tempi.
