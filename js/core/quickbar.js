@@ -76,6 +76,7 @@ const ICONS = {
   trinomial: SVG('<path d="M2 3h16" stroke-dasharray="1.6 1.6"/><rect x="4" y="3" width="4" height="14"/><rect x="12" y="3" width="4" height="14"/>'
     + '<path d="M4 8h4M4 12h4M12 6h4M12 13h4"/><rect x="12" y="6" width="4" height="7" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="4" y="8" width="4" height="4" fill="currentColor" fill-opacity=".35" stroke="none"/>'),
   // Ripiego neutro per un interruttore senza icona propria.
+  compass: SVG('<circle cx="10" cy="10" r="7.5"/><polygon points="10,4.2 12.1,10 10,9.3 7.9,10" fill="currentColor" stroke="none"/><polygon points="10,15.8 12.1,10 10,10.7 7.9,10"/>'),
   toggle: SVG('<rect x="2" y="6" width="16" height="8" rx="4"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/>'),
 };
 
@@ -91,6 +92,7 @@ const BY_KEY = {
   b_block: ['Blocco', 'block'],
   showAreas: ['Aree uguali', 'wedge'], showConic: ['Orbita prevista', 'orbit'], keepShots: ['Colpi precedenti', 'cannon'],
   showVec: ['Vettori del campo', 'field'], showEquip: ['Equipotenziali', 'contours'], showCM: ['Centro di massa', 'cm'],
+  showB: ['Vettori B', 'field'], showCompass: ['Bussola', 'compass'],
   showTrails: ['Scie', 'trace'],
   showFields: ['Campi E e B', 'fieldsEB'],
   openHole: ['Foro di efflusso', 'jet'], drain: ['Svuotamento', 'drain'], showSym: ['Foro simmetrico', 'symHoles'],

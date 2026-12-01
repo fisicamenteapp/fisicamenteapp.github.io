@@ -34,6 +34,8 @@ export const icons = {
   chargeMinus: svg('<circle cx="12" cy="12" r="8"/><path d="M8.5 12h7"/>'),
   rodCharge: svg('<rect x="3" y="10" width="18" height="4" rx="2"/><path d="M7 12h0M12 12h0M17 12h0" stroke-width="3"/>'),
   plateCharge: svg('<path d="M4 7h16M4 17h16"/><path d="M8 7v10M12 7v10M16 7v10" stroke-dasharray="1.5 2.5" stroke-width="1.5"/>'),
+  wireOut: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>'),
+  wireIn: svg('<circle cx="12" cy="12" r="8"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>'),
   brush: svg('<path d="M9.1 11.9l8-8.1a2.9 2.9 0 1 1 4.1 4.1l-8.1 8"/><path d="M7.1 14.9c-1.7 0-3 1.4-3 3 0 1.3-2.5 1.5-2 2 1.1 1.1 2.5 2 4 2 2.2 0 4-1.8 4-4a3 3 0 0 0-3-3z"/>'),
   lasso: svg('<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8c-1.1 0-2.2-.1-3.2-.4"/><circle cx="5" cy="16" r="2"/>'),
   eraserPart: svg('<path d="M7 21l-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><circle cx="20" cy="4" r="2.2" fill="currentColor"/>'),

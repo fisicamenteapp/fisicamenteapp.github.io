@@ -13,11 +13,11 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `lorentz` (+ `lorentz-phys.js`) | fatti; in arrivo: potenziale |
+| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` viola per B); in arrivo: potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,
-`bernoulli`, `lorentz`. Pendolo e fluidi (`stevin`, `archimedes`, `bernoulli`) verificati il 2026-12-01 su 2 temi × 2
+`bernoulli`, `bfield`, `lorentz`. Pendolo e fluidi (`stevin`, `archimedes`, `bernoulli`) verificati il 2026-12-01 su 2 temi × 2
 dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli` ancora sotto il tubo (`side: 'below'`).
 
 ## Pattern condivisi

@@ -248,7 +248,7 @@ export function arrowS(ctx, a, b, c, d, color, { width = 2.8, tip = 14, grow = 1
 //   \frac{..}{..} frazioni, \sqrt{..} radici, \Delta e le lettere greche comuni.
 const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ', sigma: 'σ', lambda: 'λ', mu: 'μ', omega: 'ω', varepsilon: 'ε', epsilon: 'ε', pi: 'π', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Phi: 'Φ', phi: 'φ', varphi: 'φ', rho: 'ρ', tau: 'τ' };
 const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], cdot: ['·', 3], times: ['×', 3.5], approx: ['≈', 3.5], to: ['→', 3.5], Rightarrow: ['⇒', 3.5], parallel: ['∥', 0], perp: ['⊥', 0], infty: ['∞', 0], pm: ['±', 3],
-  le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1] };
+  le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0] };
 // Funzioni in tondo con un po' di spazio attorno (\sin\alpha, \cos\theta).
 const FUNCS = new Set(['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min']);
 const SUBS = '₀₁₂₃₄₅₆₇₈₉';
