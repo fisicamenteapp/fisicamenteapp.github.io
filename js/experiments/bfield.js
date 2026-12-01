@@ -58,8 +58,9 @@ const RL = new Regia();
 
 function smooth(key, target, tau = TAU) {
   const v = A.vals.get(key);
-  if (!v || A.still || A.rm || B.drag || v.length !== target.length) { A.vals.set(key, target.slice()); return target; }
-  const k = 1 - Math.exp(-A.dt / tau);
+  if (!v || A.still || A.rm || v.length !== target.length) { A.vals.set(key, target.slice()); return target; }
+  const effTau = B.drag ? Math.min(tau, 0.045) : tau;
+  const k = 1 - Math.exp(-A.dt / effTau);
   for (let i = 0; i < v.length; i++) v[i] += (target[i] - v[i]) * k;
   return v;
 }
@@ -149,12 +150,20 @@ function create3(sig, lines) {
 
 /* ---------------- Disegno sorgenti, vettori, bussola e sonda ---------------- */
 
-function drawWireCrossSection(ctx, M, x, y, r, I, selected, { alpha = 1 } = {}) {
+function drawWireCrossSection(ctx, M, x, y, r, I, selected, { alpha = 1, lifted = false } = {}) {
+  if (lifted) r *= 1.09;
   if (r <= 0.5 || alpha <= 0.01) return;
   const pos = I >= 0;
   const col = Math.abs(I) < 1e-6 ? M.muted : (pos ? M.pos : M.neg);
   ctx.save();
   ctx.globalAlpha = alpha;
+  if (lifted) {
+    ctx.save();
+    ctx.globalAlpha = alpha * (M.dark ? 0.28 : 0.18);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, r + 9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   if (selected) {
     ctx.strokeStyle = M.sel;
     ctx.lineWidth = 2.6;
@@ -193,7 +202,7 @@ function drawWires2D(P) {
   for (const w of B.spec.wires) {
     const [a, b] = P.S(w.x, w.y);
     const r = Math.max(10, wireRadius(w.I) * P.cam.scale) * born(w.id);
-    drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel);
+    drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel, { lifted: B.drag?.o === w });
     if (showLbl) {
       const sym = w.I > 0 ? '\\odot' : w.I < 0 ? '\\otimes' : '';
       const txt = `${wireName(w)} = ${tn(Math.abs(w.I), 1)}\\ \\mathrm{A}\\ ${sym}`;
@@ -453,7 +462,7 @@ function drawSources3D(P, V, PP, k, gl, span) {
         V.line(P, [[w.x, w.y, -zHalf], [w.x, w.y, zHalf]], { color: col, width: 3, alpha: 0.85 * k });
       }
       const [a, b] = PP.S(w.x, w.y), r = Math.max(9, wireRadius(w.I) * P.cam.scale);
-      drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel, { alpha: 0.9 });
+      drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel, { alpha: 0.9, lifted: B.drag?.o === w });
     }
     return;
   }
@@ -537,14 +546,21 @@ function hit2D(wx, wy, tol) {
   return null;
 }
 
+function segDist2(px, py, [ax, ay], [bx, by]) {
+  const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
+  const t = d2 > 1e-9 ? clamp(((px - ax) * dx + (py - ay) * dy) / d2, 0, 1) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
 function hit3D(sx, sy, cam) {
-  const S = (x, y) => cam.toScreen(...B.V.p(x, y, 0)), tol = 14, show = B.spec.show;
-  if (show.probe) { const [a, b] = S(B.spec.probe.x, B.spec.probe.y); if (Math.hypot(sx - a, sy - b) < tol * 1.6) return { probe: true }; }
-  if (show.showCompass) { const [a, b] = S(B.spec.compass.x, B.spec.compass.y); if (Math.hypot(sx - a, sy - b) < tol * 1.8) return { compass: true }; }
+  const S = (x, y, z = 0) => cam.toScreen(...B.V.p(x, y, z)), tol = 16, show = B.spec.show;
+  if (show.probe) { const [a, b] = S(B.spec.probe.x, B.spec.probe.y); if (Math.hypot(sx - a, sy - b) < tol * 2.0) return { probe: true }; }
+  if (show.showCompass) { const [a, b] = S(B.spec.compass.x, B.spec.compass.y); if (Math.hypot(sx - a, sy - b) < tol * 2.0) return { compass: true }; }
   if (B.spec.mode === 'wires') {
     for (const w of [...B.spec.wires].reverse()) {
       const [a, b] = S(w.x, w.y);
-      if (Math.hypot(sx - a, sy - b) < Math.max(10, wireRadius(w.I) * cam.scale) + tol) return { wire: w };
+      if (Math.hypot(sx - a, sy - b) < Math.max(12, wireRadius(w.I) * cam.scale) + tol) return { wire: w };
+      if (segDist2(sx, sy, S(w.x, w.y, -0.8), S(w.x, w.y, 0.8)) < 12) return { wire: w };
     }
   }
   return null;
@@ -562,12 +578,18 @@ function moveGesture(o, wx0, wy0) {
     move: ({ wx, wy }) => {
       [wx, wy] = onPlane(wx, wy);
       const al = alignTo(ox + wx - wx0, oy + wy - wy0, others, 10 / B.api.cam.scale);
-      o.x = al.vx ?? snap(al.x);
-      o.y = al.hy ?? snap(al.y);
+      o.x = al.vx ?? al.x;
+      o.y = al.hy ?? al.y;
       B.drag = { o, vx: al.vx, hy: al.hy };
       B.api.refresh();
     },
-    up: () => { B.drag = null; changed(); },
+    up: () => {
+      if (o.I != null) {
+        if (B.drag?.vx == null) o.x = snap(o.x);
+        if (B.drag?.hy == null) o.y = snap(o.y);
+      }
+      B.drag = null; changed();
+    },
     cancel: () => { B.drag = null; },
   };
 }
@@ -701,7 +723,7 @@ export default {
     if (show.showCompass && !still) drawCompass(P);
     if (show.probe && !still) drawProbe(P);
     if (B.drag) {
-      const label = B.drag.o.I != null ? `x = ${ut('cm', B.drag.o.x * 100, 1)} · y = ${ut('cm', B.drag.o.y * 100, 1)}` : null;
+      const label = `x = ${ut('cm', B.drag.o.x * 100, 1)} · y = ${ut('cm', B.drag.o.y * 100, 1)}`;
       dragGuides(P, { x: B.drag.o.x, y: B.drag.o.y, vx: B.drag.vx, hy: B.drag.hy, text: label });
     }
   },

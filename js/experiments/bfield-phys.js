@@ -291,14 +291,16 @@ export function computeLines2D(spec, box, drag = false) {
       }
     }
 
+    const dragMaxSteps = drag ? 500 : 1500;
+    const dragCap = drag ? 26 : 44;
     for (const [sx, sy] of seeds) {
       if (sx < x0 || sx > x1 || sy < y0 || sy > y1) continue;
       if (nearConductor2D(spec, sx, sy) < 0.022 || hasNear(sx, sy)) continue;
-      const line = traceClosedOrBounded2D(spec, sx, sy, box, drag, 1500);
+      const line = traceClosedOrBounded2D(spec, sx, sy, box, drag, dragMaxSteps);
       if (line.pts.length < 6) continue;
       mark(line.pts);
       out.push(line);
-      if (out.length >= 44) break;
+      if (out.length >= dragCap) break;
     }
     return out;
   }

@@ -13,7 +13,7 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` viola per B); in arrivo: potenziale |
+| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con propagazione ritardata delle linee di campo 2D/3D e trascinamento fluido 60 fps anche in `bfield`); in arrivo: onde EM, potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,

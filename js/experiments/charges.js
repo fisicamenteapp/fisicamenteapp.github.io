@@ -104,6 +104,156 @@ function fieldOf(s, x, y) {
   return [Eu * ux + Ed * nx, Eu * uy + Ed * ny];
 }
 
+const C_VIS = 1.35;                  // velocità visiva di propagazione delle onde nel campo (m/s)
+const HIST_CAP = 320;              // campioni per sorgente nel buffer circolare (> 5 s a 60 Hz)
+const W = { hist: new Map(), active: false, settle: 2.0 };
+const _S = { x: 0, y: 0, angle: 0, vx: 0, vy: 0, ax: 0, ay: 0 };
+const _P = { type: 'rod', x: 0, y: 0, Q: 0, sigma: 0, L: 0, angle: 0 };
+
+function resetWaveHist() {
+  W.hist.clear();
+  W.active = false;
+}
+
+function recordWave() {
+  if (A.still || A.rm) { W.active = false; return; }
+  const alive = new Set(B.spec.sources.map(s => s.id));
+  for (const id of W.hist.keys()) if (!alive.has(id)) W.hist.delete(id);
+  const view = viewBox();
+  const span = Math.max(view[2] - view[0], view[3] - view[1], 1);
+  W.settle = Math.max(1.8, span * 1.15) / C_VIS + 0.25;
+
+  let anyActive = !!B.drag;
+  const dt = Math.max(A.dt, 1 / 240);
+  const kv = 1 - Math.exp(-dt / 0.032), ka = 1 - Math.exp(-dt / 0.045);
+
+  for (const s of B.spec.sources) {
+    let h = W.hist.get(s.id);
+    if (!h) {
+      h = {
+        t: new Float64Array(HIST_CAP), x: new Float64Array(HIST_CAP), y: new Float64Array(HIST_CAP),
+        a: new Float64Array(HIST_CAP), vx: new Float64Array(HIST_CAP), vy: new Float64Array(HIST_CAP),
+        ax: new Float64Array(HIST_CAP), ay: new Float64Array(HIST_CAP),
+        head: 0, count: 0, lx: s.x, ly: s.y, la: s.angle || 0, svx: 0, svy: 0, sax: 0, say: 0, lastMoveT: -1e9,
+      };
+      W.hist.set(s.id, h);
+    } else {
+      const rvx = (s.x - h.lx) / dt, rvy = (s.y - h.ly) / dt;
+      const pvx = h.svx, pvy = h.svy;
+      h.svx += (rvx - h.svx) * kv;
+      h.svy += (rvy - h.svy) * kv;
+      h.sax += ((h.svx - pvx) / dt - h.sax) * ka;
+      h.say += ((h.svy - pvy) / dt - h.say) * ka;
+      if (Math.hypot(s.x - h.lx, s.y - h.ly) > 1e-6 || Math.abs((s.angle || 0) - h.la) > 1e-4
+        || Math.hypot(h.svx, h.svy) > 1e-3 || Math.hypot(h.sax, h.say) > 5e-3) {
+        h.lastMoveT = A.now;
+      }
+    }
+    const i = h.head;
+    h.t[i] = A.now; h.x[i] = s.x; h.y[i] = s.y; h.a[i] = s.angle || 0;
+    h.vx[i] = h.svx; h.vy[i] = h.svy; h.ax[i] = h.sax; h.ay[i] = h.say;
+    h.head = (i + 1) % HIST_CAP;
+    h.count = Math.min(HIST_CAP, h.count + 1);
+    h.lx = s.x; h.ly = s.y; h.la = s.angle || 0;
+    if (A.now - h.lastMoveT < W.settle) anyActive = true;
+  }
+  W.active = anyActive;
+}
+
+function sampleHist(h, tRet, out) {
+  const newest = (h.head - 1 + HIST_CAP) % HIST_CAP;
+  if (h.count <= 1 || tRet >= h.t[newest]) {
+    out.x = h.x[newest]; out.y = h.y[newest]; out.angle = h.a[newest];
+    out.vx = h.vx[newest]; out.vy = h.vy[newest]; out.ax = h.ax[newest]; out.ay = h.ay[newest];
+    return;
+  }
+  const oldest = (h.head - h.count + HIST_CAP) % HIST_CAP;
+  if (tRet <= h.t[oldest]) {
+    out.x = h.x[oldest]; out.y = h.y[oldest]; out.angle = h.a[oldest];
+    out.vx = 0; out.vy = 0; out.ax = 0; out.ay = 0;
+    return;
+  }
+  let lo = 0, hi = h.count - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (h.t[(oldest + mid) % HIST_CAP] <= tRet) lo = mid; else hi = mid;
+  }
+  const i0 = (oldest + lo) % HIST_CAP, i1 = (oldest + hi) % HIST_CAP;
+  const spanT = h.t[i1] - h.t[i0];
+  const f = spanT > 1e-9 ? (tRet - h.t[i0]) / spanT : 0;
+  out.x = h.x[i0] + (h.x[i1] - h.x[i0]) * f;
+  out.y = h.y[i0] + (h.y[i1] - h.y[i0]) * f;
+  out.angle = h.a[i0] + (h.a[i1] - h.a[i0]) * f;
+  out.vx = h.vx[i0] + (h.vx[i1] - h.vx[i0]) * f;
+  out.vy = h.vy[i0] + (h.vy[i1] - h.vy[i0]) * f;
+  out.ax = h.ax[i0] + (h.ax[i1] - h.ax[i0]) * f;
+  out.ay = h.ay[i0] + (h.ay[i1] - h.ay[i0]) * f;
+}
+
+// Campo ritardato alla Feynman / Liénard–Wiechert: usato solo per tracciare le linee di campo.
+function pointRetField(s, h, x, y, z) {
+  const r0 = Math.hypot(x - s.x, y - s.y, z);
+  sampleHist(h, A.now - r0 / C_VIS, _S);
+  const r1 = Math.hypot(x - _S.x, y - _S.y, z);
+  sampleHist(h, A.now - r1 / C_VIS, _S);
+  const dx = x - _S.x, dy = y - _S.y, dz = z, R2 = dx * dx + dy * dy + dz * dz;
+  if (R2 < 1e-10) return null;
+  const R = Math.sqrt(R2), invR = 1 / R;
+  const nx = dx * invR, ny = dy * invR, nz = dz * invR;
+  const vm = Math.hypot(_S.vx, _S.vy);
+  const vs = vm > 1e-9 ? (0.85 / Math.sqrt(1 + (vm / (0.85 * C_VIS)) ** 2)) / C_VIS : 0;
+  const bx = _S.vx * vs, by = _S.vy * vs, bn = bx * nx + by * ny;
+  const bpx = bx - bn * nx, bpy = by - bn * ny, bpz = -bn * nz;
+  const am = Math.hypot(_S.ax, _S.ay), u = (R * am) / (C_VIS * C_VIS);
+  const rf = am > 1e-9 ? (1.5 * u / Math.sqrt(1 + (u / 1.5) ** 2)) / am : 0;
+  const an = _S.ax * nx + _S.ay * ny;
+  const apx = _S.ax - an * nx, apy = _S.ay - an * ny, apz = -an * nz;
+  const coef = K * s.q * MU / R2;
+  return [coef * (nx - bpx - rf * apx), coef * (ny - bpy - rf * apy), coef * (nz - bpz - rf * apz)];
+}
+
+function fieldAtRet(x, y) {
+  if (!W.active) return fieldAt(x, y);
+  let Ex = 0, Ey = 0;
+  for (const s of B.spec.sources) {
+    const h = W.hist.get(s.id);
+    if (!h || A.now - h.lastMoveT >= W.settle) {
+      const [ex, ey] = fieldOf(s, x, y); Ex += ex; Ey += ey; continue;
+    }
+    if (s.type === 'point') {
+      const e = pointRetField(s, h, x, y, 0);
+      if (e) { Ex += e[0]; Ey += e[1]; }
+    } else {
+      const r0 = Math.hypot(x - s.x, y - s.y);
+      sampleHist(h, A.now - r0 / C_VIS, _S);
+      _P.type = s.type; _P.x = _S.x; _P.y = _S.y; _P.Q = s.Q; _P.sigma = s.sigma; _P.L = s.L; _P.angle = _S.angle;
+      const [ex, ey] = fieldOf(_P, x, y); Ex += ex; Ey += ey;
+    }
+  }
+  return [Ex, Ey];
+}
+
+function fieldAt3Ret(x, y, z) {
+  if (!W.active) return fieldAt3(x, y, z);
+  let Ex = 0, Ey = 0, Ez = 0;
+  for (const s of B.spec.sources) {
+    const h = W.hist.get(s.id);
+    if (!h || A.now - h.lastMoveT >= W.settle) {
+      const e = fieldOf3(s, x, y, z); Ex += e[0]; Ey += e[1]; Ez += e[2]; continue;
+    }
+    if (s.type === 'point') {
+      const e = pointRetField(s, h, x, y, z);
+      if (e) { Ex += e[0]; Ey += e[1]; Ez += e[2]; }
+    } else {
+      const r0 = Math.hypot(x - s.x, y - s.y, z);
+      sampleHist(h, A.now - r0 / C_VIS, _S);
+      _P.type = s.type; _P.x = _S.x; _P.y = _S.y; _P.Q = s.Q; _P.sigma = s.sigma; _P.L = s.L; _P.angle = _S.angle;
+      const e = fieldOf3(_P, x, y, z); Ex += e[0]; Ey += e[1]; Ez += e[2];
+    }
+  }
+  return [Ex, Ey, Ez];
+}
+
 function fieldAt(x, y, skip = null) {
   let Ex = 0, Ey = 0;
   for (const s of B.spec.sources) {
@@ -148,13 +298,12 @@ function segDist(x, y, [ax, ay], [bx, by]) {
 // Le linee partono dalle sorgenti positive e arrivano a quelle negative (anche da lontano, da dietro):
 // il loro numero è proporzionale alla carica. Si ricalcolano solo quando cambiano le sorgenti.
 function fieldLines() {
-  // Durante il trascinamento il passo è più largo (ricalcolo leggero a ogni fotogramma); al rilascio torna fine.
-  // Le linee arrivano fino al bordo di quello che si vede: il riquadro di tracciamento copre le sorgenti (+1,4 m) e
-  // tutta la vista. Se dezoomando la vista esce dal riquadro, si ricalcola con un riquadro più largo (con margine,
-  // così non si ricalcola a ogni scatto della rotella).
+  // Durante il trascinamento o mentre un'onda si propaga, il passo è più largo per mantenere 60 fps fluidi;
+  // a scena ferma torna fine. Le linee arrivano fino al bordo visibile.
   const view = viewBox(), cur = B.linesBox;
   const fits = cur && view[0] >= cur[0] && view[1] >= cur[1] && view[2] <= cur[2] && view[3] <= cur[3];
-  const key = JSON.stringify(B.spec.sources) + (B.drag ? '|d' : '');
+  const fast = !!B.drag || W.active;
+  const key = JSON.stringify(B.spec.sources) + (fast ? '|w:' + A.frame : '');
   if (key === B.linesKey && fits) return B.lines;
   B.linesKey = key;
   const sb = bounds(1.4), cx = (view[0] + view[2]) / 2, cy = (view[1] + view[3]) / 2, hw = (view[2] - view[0]) * 0.75, hh = (view[3] - view[1]) * 0.75;
@@ -234,14 +383,15 @@ function bounds(m) {
 function trace(seed, dir, [x0, y0, x1, y1]) {
   let x = seed.x, y = seed.y;
   const pts = [[x, y]], src = B.spec.sources;
-  const boxSpan = Math.max(x1 - x0, y1 - y0, 1);
-  const hMax = B.drag ? Math.max(0.018, boxSpan / 180) : Math.max(0.012, boxSpan / 260);
-  const unit = (px, py) => { const [ex, ey] = fieldAt(px, py), m = Math.hypot(ex, ey); return m < 1e-9 ? null : [dir * ex / m, dir * ey / m]; };
-  for (let i = 0; i < 1400; i++) {
+  const boxSpan = Math.max(x1 - x0, y1 - y0, 1), fast = !!B.drag || W.active;
+  const maxSteps = fast ? 480 : 1400;
+  const hMax = fast ? Math.max(0.024, boxSpan / 110) : Math.max(0.012, boxSpan / 260);
+  const unit = (px, py) => { const [ex, ey] = fieldAtRet(px, py), m = Math.hypot(ex, ey); return m < 1e-9 ? null : [dir * ex / m, dir * ey / m]; };
+  for (let i = 0; i < maxSteps; i++) {
     // Passo più fine vicino alle cariche puntiformi, dove il campo cambia in fretta.
     let near = Infinity;
     for (const s of src) if (s.type === 'point') near = Math.min(near, Math.hypot(x - s.x, y - s.y));
-    const h = B.drag ? clamp(near * 0.3, 0.003, hMax) : clamp(near * 0.2, 0.002, hMax);
+    const h = fast ? clamp(near * 0.3, 0.003, hMax) : clamp(near * 0.2, 0.002, hMax);
     const u1 = unit(x, y);
     if (!u1) break;
     const u2 = unit(x + u1[0] * h / 2, y + u1[1] * h / 2);
@@ -267,11 +417,12 @@ function trace(seed, dir, [x0, y0, x1, y1]) {
 const A = { M: null, now: 0, dt: 0, last: 0, frame: 0, still: false, vals: new Map(), born: new Map(), on: {} };
 const TAU = 0.09;   // tempo di risposta (s) dei valori mostrati che inseguono quelli veri
 
-// Valore mostrato che insegue il valore vero: un vettore che cambia verso si ritira e ricresce dall'altra parte.
+// Valore mostrato che insegue il valore vero: durante il trascinamento resta elastico (45 ms) per 60 fps fluidi.
 function smooth(key, target, tau = TAU) {
   const v = A.vals.get(key);
-  if (!v || A.still || A.rm || B.drag || v.length !== target.length) { A.vals.set(key, target.slice()); return target; }
-  const k = 1 - Math.exp(-A.dt / tau);
+  if (!v || A.still || A.rm || v.length !== target.length) { A.vals.set(key, target.slice()); return target; }
+  const effTau = B.drag ? Math.min(tau, 0.045) : tau;
+  const k = 1 - Math.exp(-A.dt / effTau);
   for (let i = 0; i < v.length; i++) v[i] += (target[i] - v[i]) * k;
   return v;
 }
@@ -290,7 +441,8 @@ A.p = key => (A.still || A.rm ? 1 : A.on[key] == null ? 0 : Math.min(1, (A.now -
 const RL = new Regia();
 function drawLinesM(P, lines) {
   const sig = B.spec.sources.map(o => o.id + (Math.sign(o.type === 'point' ? o.q : o.type === 'rod' ? o.Q : o.sigma))).join(',');
-  const r = RL.fieldLines('lines', sig, lines), opts = { mag: (x, y) => Math.hypot(...fieldAt(x, y)), lo: 1e4, hi: 3e6 };
+  const r = RL.fieldLines('lines', sig, lines);
+  const opts = { mag: (x, y) => Math.hypot(...(W.active ? fieldAtRet(x, y) : fieldAt(x, y))), lo: 1e4, hi: 3e6 };
   if (r.old) drawFieldLinesM(P, r.old, A.M, { ...opts, alpha: r.oldAlpha });
   drawFieldLinesM(P, lines, A.M, { ...opts, progress: r.progress });
 }
@@ -354,18 +506,20 @@ function plateSeeds(s, sign, push) {
 function fieldLines3() {
   const view = viewBox(), cur = B.l3Box;
   const fits = cur && view[0] >= cur[0] && view[1] >= cur[1] && view[2] <= cur[2] && view[3] <= cur[3];
-  const key = JSON.stringify(B.spec.sources) + (B.drag ? '|d' : '');
+  const fast = !!B.drag || W.active;
+  const key = JSON.stringify(B.spec.sources) + (fast ? '|w:' + A.frame : '');
   if (key === B.l3Key && fits) return B.l3;
   const t0 = performance.now();
   B.l3Key = key;
   const src = B.spec.sources;
   if (!src.length) { B.l3ms = 0; return (B.l3 = []); }
+  const perUc = LINES3_PER_UC;
   const seeds = [];
   for (const s of src) {
     const sign = signOf(s);
     if (!sign) continue;
     if (s.type === 'point') {
-      const n = clamp(Math.round(LINES3_PER_UC * Math.abs(s.q)), 8, 140), r = radius(s.q) * 1.05, d = fibonacciSphere(n);
+      const n = clamp(Math.round(perUc * Math.abs(s.q)), 8, 140), r = radius(s.q) * 1.05, d = fibonacciSphere(n);
       for (let i = 0; i < n; i++) seeds.push({ s, sign, x: s.x + r * d[3 * i], y: s.y + r * d[3 * i + 1], z: r * d[3 * i + 2] });
     } else if (s.type === 'rod') {
       // Barra: semi su anelli attorno all'asse, lungo tutta la barra.
@@ -387,19 +541,20 @@ function fieldLines3() {
   B.l3Box = [Math.min(sb[0], cx - hw), Math.min(sb[1], cy - hh), Math.max(sb[2], cx + hw), Math.max(sb[3], cy + hh)];
   const [bx0, by0, bx1, by1] = B.l3Box;
   const hz = Math.max(bx1 - bx0, by1 - by0) / 2, box = [bx0, by0, -hz, bx1, by1, hz];
-  const pts = src.filter(o => o.type === 'point'), drag = !!B.drag;
+  const pts = src.filter(o => o.type === 'point');
   const span3 = Math.max(bx1 - bx0, by1 - by0, 1);
-  const hMax3 = drag ? Math.max(0.03, span3 / 120) : Math.max(0.02, span3 / 180);
+  const hMax3 = fast ? Math.max(0.03, span3 / 110) : Math.max(0.02, span3 / 180);
   const step = (x, y, z) => {
     let near = Infinity;
     for (const o of pts) near = Math.min(near, Math.hypot(x - o.x, y - o.y, z));
-    return drag ? clamp(near * 0.3, 0.004, hMax3) : clamp(near * 0.2, 0.002, hMax3);
+    return fast ? clamp(near * 0.3, 0.004, hMax3) : clamp(near * 0.2, 0.002, hMax3);
   };
   // Arrivo su una sorgente (dist3: distanza dalla sorgente o; per le lastre conta solo la parte disegnata).
   const dist3 = (o, x, y, z) => o.type === 'point' ? Math.hypot(x - o.x, y - o.y, z) / (radius(o.q) * 0.9)
     : o.type === 'rod' ? Math.hypot(segDist(x, y, ...ends(o)), z) / 0.004
     : Math.abs(z) > PLATE_Z ? Infinity : segDist(x, y, ...ends(o)) / 0.004;
   const onPositive = (x, y, z) => src.some(o => signOf(o) > 0 && dist3(o, x, y, z) < 1.45);
+  const fn3 = W.active ? fieldAt3Ret : fieldAt3;
   const out = [];
   for (const sd of seeds) {
     const stop = (x, y, z, i) => {
@@ -407,7 +562,7 @@ function fieldLines3() {
       for (const o of src) if (dist3(o, x, y, z) < 1 && (o.type === 'point' || o !== sd.s || i > 12)) return true;
       return false;
     };
-    const L = traceLine3(fieldAt3, sd.x, sd.y, sd.z, sd.sign > 0 ? 1 : -1, { box, step, stop, order: drag ? 2 : 4 });
+    const L = traceLine3(fn3, sd.x, sd.y, sd.z, sd.sign > 0 ? 1 : -1, { box, step, stop, max: fast ? 320 : 1400, order: fast ? 2 : 4 });
     const n = L.pts.length / 3;
     if (n < 2) continue;
     if (sd.sign > 0) { out.push({ pts: L.pts, ramp: L.mags.map(rampT), dir: 1 }); continue; }
@@ -573,7 +728,7 @@ const onPlane = (wx, wy) => (B.is3 && B.V ? B.V.unproject(wx, wy, 0) : [wx, wy])
 function hit3(sx, sy, cam) {
   const S = (x, y) => cam.toScreen(...B.V.p(x, y, 0)), tol = 12;
   const pr = B.spec.probe;
-  if (B.spec.show.probe) { const [a, b] = S(pr.x, pr.y); if (Math.hypot(sx - a, sy - b) < tol * 1.6) return { probe: true }; }
+  if (B.spec.show.probe) { const [a, b] = S(pr.x, pr.y); if (Math.hypot(sx - a, sy - b) < tol * 2.0) return { probe: true }; }
   for (const s of [...B.spec.sources].reverse()) {
     if (s.type !== 'point') continue;
     const [a, b] = S(s.x, s.y);
@@ -620,8 +775,17 @@ function drawPairNote(P) {
 function drawCharge(P, s, selected) {
   const M = A.M, [a, b] = P.S(s.x, s.y);
   const hue = smooth('hue:' + s.id, [s.q >= 0 ? 1 : 0], 0.16)[0];
-  const r = Math.max(10, radius(s.q) * P.cam.scale) * born(s.id);
+  const lifted = B.drag?.o === s;
+  const r = Math.max(10, radius(s.q) * P.cam.scale) * born(s.id) * (lifted ? 1.09 : 1);
   if (r <= 0.5) return;
+  if (lifted) {
+    const ctx = P.ctx, col = mixHex(M.neg, M.pos, hue);
+    ctx.save();
+    ctx.globalAlpha = M.dark ? 0.28 : 0.18;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(a, b, r + 9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   chargeDisk(P.ctx, a, b, r, hue, M, selected);
   tex(P, a, b + r + 16, `${nameOf(s)} = ${uq('µC', s.q, 1)}`, { size: 16, color: M.text, halo: M.bg });
 }
@@ -825,16 +989,18 @@ export default {
     B.spec.show.comp ??= false;
     B.hist ??= new SceneHistory(() => B.spec, sc => {
       B.spec = sc; B.sel = null; B.tool = 'select';
+      resetWaveHist();
       store.set('charges.scene', sc);
       B.api.rebuildPanel(); B.api.refresh();
     }, () => B.api.recordChange());
     B.tool = 'select';
     A.frame = 0;
+    resetWaveHist();
     // Il motore 3D si prepara a scena ferma: la prima accensione della vista 3D resta fluida.
     clearTimeout(B.warm);
     B.warm = setTimeout(() => m3.warm3d(), 1500);
   },
-  unmount() { B.tool = 'select'; clearTimeout(B.warm); },
+  unmount() { B.tool = 'select'; clearTimeout(B.warm); resetWaveHist(); },
   get history() { return B.hist; },
   debugState: () => B,   // solo per le verifiche (window.fisica.app.exp.debugState())
 
@@ -886,6 +1052,7 @@ export default {
       const now = performance.now() / 1000;
       A.dt = Math.min(0.1, now - (A.last || now)); A.last = A.now = now; A.frame++;
     }
+    recordWave();
     const M = A.M = palette(P0.c);
     // Painter con i colori del kit Manim (aloni del colore di fondo, maniglie e guide nel blu di Manim).
     const P = new Painter(P0.ctx, P0.cam, { ...P0.c, bg: M.bg, text: M.text, muted: M.muted, handle: M.sel, acc: M.field });
@@ -1052,7 +1219,7 @@ export default {
 
   // Situazioni tipiche nel cassetto ☰, come sotto-voci dell'esperimento.
   get presets() {
-    return PRESETS.map(p => ({ label: p.label, apply: api => { B.spec = { ...p.make(), show: B.spec.show }; B.sel = p.sel ?? null; changed(); api.fit(); api.rebuildPanel(); } }));
+    return PRESETS.map(p => ({ label: p.label, apply: api => { B.spec = { ...p.make(), show: B.spec.show }; B.sel = p.sel ?? null; resetWaveHist(); changed(); api.fit(); api.rebuildPanel(); } }));
   },
 
   pointerDown({ wx, wy, sx, sy, api }) {
@@ -1190,13 +1357,19 @@ function moveGesture(o, wx0, wy0) {
   return {
     move: ({ wx, wy }) => {
       [wx, wy] = onPlane(wx, wy);
-      // Mezzo centimetro di griglia, più l'aggancio agli allineamenti con le altre cariche (linee guida).
+      // Movimento continuo a 60 fps durante il trascinamento, con aggancio magnetico alle linee guida.
       const al = alignTo(ox + wx - wx0, oy + wy - wy0, others, 10 / B.api.cam.scale);
-      o.x = al.vx ?? snap(al.x); o.y = al.hy ?? snap(al.y);
+      o.x = al.vx ?? al.x; o.y = al.hy ?? al.y;
       B.drag = { o, vx: al.vx, hy: al.hy };
       B.api.refresh();
     },
-    up: () => { B.drag = null; changed(); },
+    up: () => {
+      if (o !== B.spec.probe) {
+        if (B.drag?.vx == null) o.x = snap(o.x);
+        if (B.drag?.hy == null) o.y = snap(o.y);
+      }
+      B.drag = null; changed();
+    },
     cancel: () => { B.drag = null; },
   };
 }
