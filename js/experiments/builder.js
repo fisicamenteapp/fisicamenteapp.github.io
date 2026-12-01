@@ -10,7 +10,7 @@ import { trail, dust, BODY_COLORS } from '../core/look.js';
 import { coulombNote } from '../core/annot-charges.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
 import { palette, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM, chargeDisk, groundM, slabM, blockM, ballM, springM, ropeM, pulleyM, anchorM,
-  manimPainter, tex, Regia } from '../core/manim.js';
+  manimPainter, tex, Regia, reducedMotion } from '../core/manim.js';
 
 // Costruttore libero: scena composta dall'utente, simulata con Planck.js (Box2D).
 // La "spec" (oggetti + collegamenti) è la fonte di verità; a ogni modifica il mondo fisico viene ricostruito.
@@ -954,7 +954,8 @@ function draw(P0, st, ui = {}) {
     // Regia delle linee: Create alla prima comparsa, dissolvenza incrociata quando cambiano numero o segno delle
     // cariche (o il verso del campo uniforme), e linee che seguono le cariche senza ripartire durante il moto.
     const sig = list.map(c => c.id + Math.sign(c.q)).join(',') + '|' + Math.sign(spec.E ?? 0) + '|' + (spec.E ? spec.Eangle ?? 0 : 0);
-    const r = R.fieldLines('lines', sig, lines), opts = { mag: (x, y) => Math.hypot(...fieldAt(st, x, y, list)), lo: 1e3, hi: 3e5 };
+    const r = R.fieldLines('lines', sig, lines), opts = { mag: (x, y) => Math.hypot(...fieldAt(st, x, y, list)), lo: 1e3, hi: 3e5,
+      flow: ui.snapshot || reducedMotion() || B.drag ? null : { t: performance.now() / 1000, k: 1 } };
     if (r.old) drawFieldLinesM(P, r.old, M, { ...opts, alpha: r.oldAlpha });
     drawFieldLinesM(P, lines, M, { ...opts, progress: r.progress });
   }

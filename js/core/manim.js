@@ -459,11 +459,14 @@ fontsReady.then(() => cache.clear());   // le misure prese col font di riserva n
 
 // Linee colorate in base all'intensità, con la punta del verso a metà. mag(x, y) dà |E| in N/C; lo/hi la scala
 // dei colori; alpha la dissolvenza d'ingresso; progress(i) ∈ [0, 1] (facoltativo) traccia solo una parte di ogni linea.
-export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp } = {}) {
+// flow = { t, k } (facoltativo): impulsi luminosi a cometa che scorrono lungo le linee nel verso del campo, più
+// rapidi dove il campo è intenso; t è l'orologio in secondi, k ∈ [0, 1] la loro presenza (0 = spenti).
+export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp, flow = null } = {}) {
   const ctx = P.ctx;
   if (alpha <= 0) return;
+  const flowOn = flow && flow.k > 0.004;
   ctx.save();
-  ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = width; ctx.globalAlpha = M.lineA * alpha;
+  ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = width; ctx.globalAlpha = M.lineA * alpha * (flowOn ? 1 - 0.3 * flow.k : 1);
   lines.forEach((L, i) => {
     const f = progress(i);
     if (f <= 0 || L.pts.length < 2) return;
@@ -491,8 +494,85 @@ export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, 
         ctx.closePath(); ctx.fill();
       }
     }
+    if (flowOn) drawFlow2D(P, L, i, f, M, { lo, hi, ramp, width, t: flow.t, k: flow.k, aBase: M.lineA * alpha });
   });
   ctx.restore();
+}
+
+// Flusso lungo le linee: la «fase» di ogni punto è il tempo di volo τ = ∫ ds / v, con v che cresce con
+// l'intensità del campo (0,55 → 1,45). Gli impulsi distano FLOW.sp px; sulle linee chiuse la spaziatura si adatta
+// perché il giro contenga un numero intero di impulsi (niente salti alla cucitura).
+export const FLOW = { sp: 150, rate: 0.42, tail: 0.42, levels: 6 };
+const flowSpeed = r => 0.55 + 0.9 * r;
+function flowPhi(L, lo, hi) {
+  if (L.phi) return L.phi;
+  const P = L.pts, N = P.length, tau = new Float32Array(N), lg = Math.log(hi / lo);
+  for (let j = 1; j < N; j++) {
+    const k = j - 1 - ((j - 1) % 3), m = L.mags[k] || lo;
+    const r = Math.min(1, Math.max(0, Math.log(m / lo) / lg));
+    tau[j] = tau[j - 1] + Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]) / flowSpeed(r);
+  }
+  const closed = N > 3 && Math.hypot(P[0][0] - P[N - 1][0], P[0][1] - P[N - 1][1]) < 0.6 * L.acc[N - 1] / (N - 1) + 1e-9;
+  return (L.phi = { tau, T: tau[N - 1], closed });
+}
+// Soglie di fase (q ∈ [0, 1)) dove cambia la luce dell'impulso: 0 (testa ≡ fine del giro), inizio coda e gradini.
+// Ogni segmento della polilinea si spezza esattamente su queste soglie, così l'impulso scorre in modo continuo
+// anche sulle linee lontane, dove i segmenti sono lunghi (niente scatti da un vertice all'altro).
+const FLOW_TH = [0];
+for (let k = 0; k < FLOW.levels; k++) FLOW_TH.push(1 - FLOW.tail + FLOW.tail * (k / FLOW.levels) ** (1 / 1.6));
+const flowLevel = q => { let lv = 0; for (let k = 1; k < FLOW_TH.length; k++) if (q >= FLOW_TH[k]) lv = k; return lv; };
+const _bp = [];
+function drawFlow2D(P, L, idx, f, M, { lo, hi, ramp, width, t, k, aBase }) {
+  const N = L.pts.length;
+  if (N < 2 || k <= 0.004) return;
+  const F = flowPhi(L, lo, hi), ctx = P.ctx, lev = FLOW.levels;
+  let sp = FLOW.sp / P.cam.scale;
+  if (F.closed) sp = F.T / Math.max(1, Math.round(F.T / sp));
+  const lim = f < 1 ? L.acc[N - 1] * f : Infinity, d = (L.dir || 1) / sp;
+  const ph = t * FLOW.rate + ((idx * 0.6180339887) % 1), a0 = ctx.globalAlpha, w0 = ctx.lineWidth;
+  const glow = M.dark ? '#ffffff' : '#0b1416';
+  ctx.lineCap = 'butt';
+  let key = 0, level = 0;
+  const flush = () => {
+    if (!key) return;
+    const g = level / lev;
+    ctx.globalAlpha = Math.min(1, aBase * (0.4 + 0.75 * g)) * k;
+    ctx.lineWidth = width + 1.5 * g;
+    ctx.stroke();
+    key = 0;
+  };
+  for (let j = 0; j < N - 1; j++) {
+    if (L.acc[j + 1] > lim) break;
+    const ua = d * F.tau[j] - ph, ub = d * F.tau[j + 1] - ph, du = ub - ua;
+    _bp.length = 0; _bp.push(0);
+    if (Math.abs(du) > 1e-12) {
+      const u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+      for (let n = Math.floor(u0); n <= u1; n++) for (const c of FLOW_TH) { const u = n + c; if (u > u0 && u < u1) _bp.push((u - ua) / du); }
+      if (_bp.length > 2) _bp.sort((x, y) => x - y);
+    }
+    _bp.push(1);
+    const [xa, ya] = L.pts[j], [xb, yb] = L.pts[j + 1];
+    for (let s = 0; s < _bp.length - 1; s++) {
+      const t0 = _bp[s], t1 = _bp[s + 1];
+      if (t1 - t0 < 1e-9) continue;
+      const um = ua + du * (t0 + t1) * 0.5, n = Math.floor(um), lv = flowLevel(um - n);
+      const kk = lv ? n * 8 + lv + 0.5 : 0;
+      if (kk !== key) {
+        flush();
+        if (lv) {
+          key = kk; level = lv;
+          const c = rampColor(M, L.mags[j - (j % 3)] || lo, lo, hi, ramp);
+          ctx.strokeStyle = mixHex(c, glow, 0.18 + 0.32 * (lv / lev));
+          ctx.beginPath();
+          const [a, b] = P.S(xa + (xb - xa) * t0, ya + (yb - ya) * t0);
+          ctx.moveTo(a, b);
+        }
+      }
+      if (key) { const [a, b] = P.S(xa + (xb - xa) * t1, ya + (yb - ya) * t1); ctx.lineTo(a, b); }
+    }
+  }
+  flush();
+  ctx.globalAlpha = a0; ctx.lineWidth = w0; ctx.lineCap = 'round';
 }
 function cumulateLen(pts) {
   const acc = [0];

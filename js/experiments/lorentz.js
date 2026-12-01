@@ -1,5 +1,5 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
-import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown } from '../core/manim.js';
+import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown, reducedMotion } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
 import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
@@ -460,6 +460,8 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
         fogR: Math.max(span * 0.6, step * 2.2),
         fogMin: 0.14,
         ramp: M.rampB,
+        // Flusso lungo le linee di B (impulsi nel verso del campo), fermo nelle istantanee e con «riduci movimento».
+        flow: ui.snapshot || reducedMotion() ? null : { t: performance.now() / 1000, k: 1 },
       });
     } else {
       const col = M.rampB?.[Math.min(4, Math.floor(rVal * 4))] ?? bCol;

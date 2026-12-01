@@ -439,10 +439,17 @@ A.p = key => (A.still || A.rm ? 1 : A.on[key] == null ? 0 : Math.min(1, (A.now -
 // una dopo l'altra quando compaiono, le fa sfumare nelle nuove quando cambiano numero o segno delle sorgenti
 // e le lascia seguire le cariche, senza ripartire, mentre si trascina.
 const RL = new Regia();
+// Flusso lungo le linee (impulsi a cometa nel verso del campo): si spegne con dolcezza mentre si trascina, e del
+// tutto nelle istantanee e con «riduci movimento».
+function flowArg() {
+  const tgt = B.spec.show.flow !== false && !B.drag ? 1 : 0;
+  A.flowK = A.still || A.rm ? tgt : (A.flowK ?? tgt) + (tgt - (A.flowK ?? tgt)) * (1 - Math.exp(-A.dt / (tgt ? 0.35 : 0.12)));
+  return A.still || A.rm || A.flowK < 0.004 ? null : { t: A.now, k: A.flowK };
+}
 function drawLinesM(P, lines) {
   const sig = B.spec.sources.map(o => o.id + (Math.sign(o.type === 'point' ? o.q : o.type === 'rod' ? o.Q : o.sigma))).join(',');
   const r = RL.fieldLines('lines', sig, lines);
-  const opts = { mag: (x, y) => Math.hypot(...(W.active ? fieldAtRet(x, y) : fieldAt(x, y))), lo: 1e4, hi: 3e6 };
+  const opts = { mag: (x, y) => Math.hypot(...(W.active ? fieldAtRet(x, y) : fieldAt(x, y))), lo: 1e4, hi: 3e6, flow: flowArg() };
   if (r.old) drawFieldLinesM(P, r.old, A.M, { ...opts, alpha: r.oldAlpha });
   drawFieldLinesM(P, lines, A.M, { ...opts, progress: r.progress });
 }
@@ -673,9 +680,10 @@ function draw3D(P, V, ui) {
     const lines2 = k < 0.999 ? fieldLines() : B.lines;
     RL.fieldLines('lines', sig, lines2);
     if (gl) {
-      if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR });
-      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR });
-      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create });
+      const flow = flowArg();
+      if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR, flow });
+      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR, flow });
+      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, flow });
     } else drawLines3Canvas(P, V, l3, k, fogR);
   }
   for (const s of B.spec.sources) if (s.type !== 'point') drawBar(PP, s, s.id === B.sel);
@@ -1210,11 +1218,12 @@ export default {
   toggles() {
     // Linee, forze, componenti (le proiezioni chieste per le tre cariche), vettori E e sonda. «Vista 3D» è dichiarato
     // qui ma main.js lo sposta nel menu «Vista» della barra in alto (scelta del 2026-11-29).
-    return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['F', 'Forze sulle cariche', 'Forze', 'force'],
+    return [['lines', 'Linee di campo', 'Linee di campo', 'flines'], ['flow', 'Flusso lungo le linee di campo', 'Flusso', 'streamlines'],
+      ['F', 'Forze sulle cariche', 'Forze', 'force'],
       ['comp', 'Componenti x e y delle forze', 'Componenti', 'comp'],
       ['show3d', 'Vista 3D: le linee di campo nello spazio', 'Vista 3D', 'cube'],
       ['E', 'Vettori del campo E', 'Vettori E', 'field'], ['probe', 'Sonda', 'Sonda', 'probe']]
-      .map(([key, label, short, icon]) => ({ key, label, short, icon, get: () => !!B.spec.show[key], set: v => { B.spec.show[key] = v; changed(); } }));
+      .map(([key, label, short, icon]) => ({ key, label, short, icon, get: () => (key === 'flow' ? B.spec.show.flow !== false : !!B.spec.show[key]), set: v => { B.spec.show[key] = v; changed(); } }));
   },
 
   // Situazioni tipiche nel cassetto ☰, come sotto-voci dell'esperimento.

@@ -795,6 +795,33 @@ export function cylinder(c, r, w, { color = 'solid', edge = null, alpha = 0.92, 
   }
 }
 
+// Cilindro pieno di raggio r tra i centri delle basi a e b (asse qualunque), con le due corone di contorno.
+// Serve per i corpi orientati liberamente nello spazio, come il magnete a barra.
+const _yAxis = new THREE.Vector3(0, 1, 0), _rodDir = new THREE.Vector3();
+export function rod(a, b, r, { color = 'solid', edge = null, alpha = 0.92 } = {}) {
+  if (!st.active || r <= 0 || alpha <= 0.01) return;
+  const ax = a[0], ay = a[1], az = a[2] ?? 0, dx = b[0] - ax, dy = b[1] - ay, dz = (b[2] ?? 0) - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return;
+  const hex = resolveHex(st.P, color), edgeHex = resolveHex(st.P, edge ?? (st.dark ? '#d8e2ec' : '#23211c'));
+  const m = take('rodMesh', () => new THREE.Mesh(st.unitCyl));
+  m.geometry = st.unitCyl;
+  m.position.set(ax + dx / 2, ay + dy / 2, az + dz / 2);
+  m.quaternion.setFromUnitVectors(_yAxis, _rodDir.set(dx / len, dy / len, dz / len));
+  m.scale.set(r, len, r);
+  m.material = getSurfaceMat(hex, alpha, [0.30, 0.36, 0.34]);
+  m.renderOrder = alpha < 0.88 ? 2 : 0;
+  // Base ortonormale perpendicolare all'asse, per le corone delle due basi.
+  const ux = dx / len, uy = dy / len, uz = dz / len;
+  let e1 = Math.abs(uz) < 0.9 ? [-uy, ux, 0] : [0, -uz, uy];
+  const n1 = Math.hypot(...e1); e1 = e1.map(v => v / n1);
+  const e2 = [uy * e1[2] - uz * e1[1], uz * e1[0] - ux * e1[2], ux * e1[1] - uy * e1[0]];
+  for (const [cx, cy, cz] of [[ax, ay, az], [b[0], b[1], b[2] ?? 0]]) {
+    drawSegments3d(st.circleSegs, { color: edgeHex, widthPx: 1.4, alpha: alpha * 0.8,
+      transform: (x, y) => [cx + r * (x * e1[0] + y * e2[0]), cy + r * (x * e1[1] + y * e2[1]), cz + r * (x * e1[2] + y * e2[2])] });
+  }
+}
+
 // Prisma estruso lungo z tra z0 e z1 con shader add_light (bassa ombra come VCube/Prism di ManimGL) e spigoli SDF.
 export function prism(poly, z0, z1, { color = 'solid', edge = null, alpha = 0.92 } = {}) {
   if (!st.active || !poly || poly.length < 3 || alpha <= 0.01) return;
@@ -1175,6 +1202,8 @@ export function axes({ origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null
 // lines: [{ pts: Float32Array (x, y, z, …), ramp: Float32Array (0..1 per punto), dir }].
 const FL_GEOS = new Map();
 const FL_ARROW_H = 9, FL_ARROW_W = 4.2;
+// Flusso lungo le linee (stessi valori di FLOW in manim.js): passo relativo al fascio, impulsi al secondo, coda.
+const FL_FLOW_SP = 0.085, FL_FLOW_RATE = 0.42;
 
 function buildFieldLineGeo(lines) {
   let nv = 0, ni = 0;
@@ -1185,9 +1214,16 @@ function buildFieldLineGeo(lines) {
   }
   const pos = new Float32Array(nv * 3), tan = new Float32Array(nv * 3), off = new Float32Array(nv * 2);
   const side = new Float32Array(nv), ramp = new Float32Array(nv), tt = new Float32Array(nv), li = new Float32Array(nv), kind = new Float32Array(nv);
+  const phi = new Float32Array(nv);
+  // Flusso: spaziatura degli impulsi in unità scena, proporzionale all'estensione del fascio.
+  let lo = Infinity, hi = -Infinity;
+  for (const L of lines) for (let i = 0; i < L.pts.length; i++) { const v = L.pts[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const flowSp = Math.max(1e-3, (hi - lo) * FL_FLOW_SP);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0, k = 0;
+  let curPhi = 0;
   const put = (x, y, z, tx, ty, tz, ox, oy, sd, rp, t, l, kd) => {
+    phi[v] = curPhi;
     pos[3 * v] = x; pos[3 * v + 1] = y; pos[3 * v + 2] = z;
     tan[3 * v] = tx; tan[3 * v + 1] = ty; tan[3 * v + 2] = tz;
     off[2 * v] = ox; off[2 * v + 1] = oy;
@@ -1201,7 +1237,16 @@ function buildFieldLineGeo(lines) {
     const acc = new Float32Array(n);
     for (let i = 1; i < n; i++) acc[i] = acc[i - 1] + Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]);
     const tot = acc[n - 1] || 1, v0 = v;
+    // Tempo di volo τ = ∫ ds / v (v cresce con l'intensità), come drawFieldLinesM in 2D; fase = dir · τ / passo,
+    // con un numero intero di impulsi sulle linee chiuse e uno sfasamento aureo da linea a linea.
+    const tau = new Float32Array(n);
+    for (let i = 1; i < n; i++) tau[i] = tau[i - 1] + (acc[i] - acc[i - 1]) / (0.55 + 0.9 * Math.min(1, Math.max(0, L.ramp[i - 1] ?? 0)));
+    const closed = n > 3 && Math.hypot(P[0] - P[3 * n - 3], P[1] - P[3 * n - 2], P[2] - P[3 * n - 1]) < 0.6 * tot / (n - 1) + 1e-9;
+    let sp = flowSp;
+    if (closed) sp = tau[n - 1] / Math.max(1, Math.round(tau[n - 1] / sp));
+    const dirL = L.dir ?? 1, off = (l * 0.6180339887) % 1;
     for (let i = 0; i < n; i++) {
+      curPhi = dirL * tau[i] / sp + off;
       const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
       let tx = P[3 * b] - P[3 * a], ty = P[3 * b + 1] - P[3 * a + 1], tz = P[3 * b + 2] - P[3 * a + 2];
       const tl = Math.hypot(tx, ty, tz) || 1;
@@ -1222,6 +1267,7 @@ function buildFieldLineGeo(lines) {
     tx /= tl; ty /= tl; tz /= tl;
     const x = P[3 * m], y = P[3 * m + 1], z = P[3 * m + 2], r = L.ramp[m] ?? 0, t = acc[m] / tot;
     const h = FL_ARROW_H / 2;
+    curPhi = 0;
     idx[k++] = put(x, y, z, tx, ty, tz, h, 0, 0, r, t, l, 1);
     idx[k++] = put(x, y, z, tx, ty, tz, -h, FL_ARROW_W, 0, r, t, l, 1);
     idx[k++] = put(x, y, z, tx, ty, tz, -h, -FL_ARROW_W, 0, r, t, l, 1);
@@ -1235,6 +1281,7 @@ function buildFieldLineGeo(lines) {
   g.setAttribute('aT', new THREE.BufferAttribute(tt, 1));
   g.setAttribute('aLine', new THREE.BufferAttribute(li, 1));
   g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+  g.setAttribute('aPhi', new THREE.BufferAttribute(phi, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -1265,15 +1312,16 @@ function createFieldLineMesh() {
       uAlpha: { value: 1 },
       uFogNear: { value: 0 }, uFogFar: { value: 1 }, uFogAmt: { value: 0 }, uFogMin: { value: 0.2 },
       uT: { value: 0 }, uRun: { value: 0 }, uLag: { value: 0 },
+      uFlowT: { value: 0 }, uFlowK: { value: 0 }, uGlow: { value: new THREE.Vector3(1, 1, 1) },
     },
     vertexShader: `
       uniform vec2 uViewport;
-      uniform float uHalfW, uAlpha, uFogNear, uFogFar, uFogAmt, uFogMin, uT, uRun, uLag;
+      uniform float uHalfW, uAlpha, uFogNear, uFogFar, uFogAmt, uFogMin, uT, uRun, uLag, uFlowT, uFlowK;
       uniform vec3 uRamp[5];
       attribute vec3 aTan;
       attribute vec2 aOff;
-      attribute float aSide, aRamp, aT, aLine, aKind;
-      varying float vSide, vAlpha, vCut;
+      attribute float aSide, aRamp, aT, aLine, aKind, aPhi;
+      varying float vSide, vAlpha, vCut, vPhi, vKind;
       varying vec3 vColor;
       float sig(float x) { return 1.0 / (1.0 + exp(-x)); }
       // smooth di Manim (sigmoide riscalata, inflection = 10), come rate.smooth.
@@ -1289,11 +1337,12 @@ function createFieldLineMesh() {
         vec2 n = vec2(-d.y, d.x);
         float f = uRun > 0.0 ? (uT <= aLine * uLag ? 0.0 : msmooth((uT - aLine * uLag) / uRun)) : 1.0;
         vec2 off;
-        if (aKind < 0.5) { off = n * aSide * (uHalfW + 0.85); vCut = aT - f; }
+        float q = fract(aPhi - uFlowT), pv = q > 0.58 ? pow((q - 0.58) / 0.42, 1.6) : 0.0;
+        if (aKind < 0.5) { off = n * aSide * (uHalfW + 0.85 + 0.75 * pv * uFlowK); vCut = aT - f; }
         else { float hs = clamp((f - 0.5) / 0.15, 0.0, 1.0); hs = hs * hs * (3.0 - 2.0 * hs); off = (d * aOff.x + n * aOff.y) * hs; vCut = hs > 0.0 ? -1.0 : 1.0; }
         c0.xy += off / hv * c0.w;
         gl_Position = c0;
-        vSide = aSide;
+        vSide = aSide; vPhi = aPhi; vKind = aKind;
         float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
         vAlpha = uAlpha * mix(1.0, uFogMin, fog * uFogAmt);
         float r = clamp(aRamp, 0.0, 1.0) * 4.0;
@@ -1304,13 +1353,23 @@ function createFieldLineMesh() {
       }
     `,
     fragmentShader: `
-      varying float vSide, vAlpha, vCut;
+      uniform float uFlowT, uFlowK;
+      uniform vec3 uGlow;
+      varying float vSide, vAlpha, vCut, vPhi, vKind;
       varying vec3 vColor;
       void main() {
         if (vCut > 0.0) discard;
         float a = vAlpha * smoothstep(1.0, 0.28, abs(vSide));
+        vec3 col = vColor;
+        if (uFlowK > 0.0 && vKind < 0.5) {
+          // Impulso a cometa: coda che si accende verso la testa, testa netta ma anti-aliasata.
+          float q = fract(vPhi - uFlowT);
+          float p = pow(clamp((q - 0.58) / 0.42, 0.0, 1.0), 1.6) * (1.0 - smoothstep(0.986, 1.0, q));
+          a *= mix(1.0, 0.68 + 0.62 * p, uFlowK);
+          col = mix(col, uGlow, p * 0.5 * uFlowK);
+        }
         if (a <= 0.003) discard;
-        gl_FragColor = vec4(vColor, a);
+        gl_FragColor = vec4(col, min(a, 1.0));
       }
     `,
   });
@@ -1322,7 +1381,8 @@ function createFieldLineMesh() {
 
 // Disegna un fascio di linee. opts: alpha, widthPx, fog (0..1: quanto conta la nebbia), fogNear/fogFar
 // (distanze dalla camera in unità scena; di base ±R attorno al centro ottico), create: { t, run, lag } per la regia.
-export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null } = {}) {
+// flow = { t, k }: impulsi che scorrono lungo le linee nel verso del campo (t orologio in s, k presenza 0..1).
+export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null, flow = null } = {}) {
   if (!st.active || !lines?.length || alpha <= 0.004) return;
   const mesh = take('flines', createFieldLineMesh);
   mesh.geometry = fieldLineGeo(lines);
@@ -1335,6 +1395,9 @@ export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = nu
   u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;
   u.uFogAmt.value = fog; u.uFogMin.value = fogMin;
   u.uT.value = create?.t ?? 0; u.uRun.value = create?.run ?? 0; u.uLag.value = create?.lag ?? 0;
+  u.uFlowK.value = flow ? Math.max(0, Math.min(1, flow.k ?? 1)) : 0;
+  u.uFlowT.value = flow ? (flow.t * FL_FLOW_RATE) % 4096 : 0;
+  u.uGlow.value.set(...srgbArr(st.dark ? '#ffffff' : '#0b1416'));
 }
 
 // Preparazione in anticipo (a scena ferma): crea il contesto WebGL e compila gli shader delle linee e dei tratti,

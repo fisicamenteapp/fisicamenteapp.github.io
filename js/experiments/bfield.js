@@ -7,6 +7,7 @@ import {
   MU0, MU0_2PI, RAMP_LO, RAMP_HI, rampT, wireRadius, newSpec, addWire,
   fieldWires2D, forcesOnWire, fieldLoop3D, fieldSolenoid3D, fieldAt2D, fieldAt3D,
   sourceBounds, computeLines2D, computeLines3D, fmtBTeX, fmtFLTeX, PRESETS, THEORY,
+  rampScale, rampOf, newMagnet, magnetAxis, magnetCenterB, magnetAxisB, magnetMoment, magnetToWorld, magnetToLocal,
 } from './bfield-phys.js';
 import {
   palette, mixHex, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM,
@@ -33,6 +34,7 @@ const MODE_LABELS = [
   ['wires', 'Fili liberi'],
   ['loop', 'Spira'],
   ['solenoid', 'Solenoide'],
+  ['magnet', 'Magnete'],
 ];
 
 const B = { spec: null, sel: null, tool: 'select', api: null, linesKey: null, linesBox: null, lines: [] };
@@ -55,6 +57,14 @@ const wT = w => ct(wCol(w), `I_{${wireIdx(w)}}`);
 const A = { M: null, now: 0, dt: 0, last: 0, frame: 0, still: false, rm: false, vals: new Map(), born: new Map(), on: {} };
 const TAU = 0.09;
 const RL = new Regia();
+
+// Flusso lungo le linee (impulsi a cometa nel verso di B): si spegne con dolcezza mentre si trascina, e del tutto
+// nelle istantanee e con «riduci movimento».
+function flowArg() {
+  const tgt = B.spec.show.flow !== false && !B.drag ? 1 : 0;
+  A.flowK = A.still || A.rm ? tgt : (A.flowK ?? tgt) + (tgt - (A.flowK ?? tgt)) * (1 - Math.exp(-A.dt / (tgt ? 0.35 : 0.12)));
+  return A.still || A.rm || A.flowK < 0.004 ? null : { t: A.now, k: A.flowK };
+}
 
 function smooth(key, target, tau = TAU) {
   const v = A.vals.get(key);
@@ -86,11 +96,12 @@ function viewBox() {
 function sigOf(spec) {
   if (spec.mode === 'wires') return 'w:' + spec.wires.map(w => w.id + (w.I >= 0 ? '+' : '-')).join(',');
   if (spec.mode === 'loop') return 'l:' + (spec.loop.I >= 0 ? '+' : '-');
+  if (spec.mode === 'magnet') return 'm:' + (spec.magnet.Br >= 0 ? '+' : '-');
   return 's:' + (spec.solenoid.I >= 0 ? '+' : '-') + spec.solenoid.N;
 }
 
 function stateKey(spec) {
-  const core = spec.mode === 'wires' ? spec.wires : spec.mode === 'loop' ? spec.loop : spec.solenoid;
+  const core = spec.mode === 'wires' ? spec.wires : spec.mode === 'loop' ? spec.loop : spec.mode === 'magnet' ? spec.magnet : spec.solenoid;
   return spec.mode + '|' + JSON.stringify(core) + (B.drag ? '|d' : '');
 }
 
@@ -124,7 +135,7 @@ function planarAs3(lines) {
   if (B.pl3?.src === lines) return B.pl3.out;
   const out = lines.map(L => {
     const n = L.pts.length, P = new Float32Array(3 * n), R = new Float32Array(n);
-    L.pts.forEach(([x, y], i) => { P[3 * i] = x; P[3 * i + 1] = y; R[i] = rampT(Math.hypot(...fieldAt2D(B.spec, x, y))); });
+    L.pts.forEach(([x, y], i) => { P[3 * i] = x; P[3 * i + 1] = y; R[i] = rampOf(B.spec, Math.hypot(...fieldAt2D(B.spec, x, y))); });
     return { pts: P, ramp: R, dir: L.dir };
   });
   B.pl3 = { src: lines, out };
@@ -258,6 +269,55 @@ function drawCoil2D(P) {
   }
 }
 
+// Magnete a barra in pianta: corpo a due colori (N rosso, S blu, come le cariche) sotto le linee, perché si veda
+// che le linee lo attraversano e si richiudono dentro; contorno, lettere dei poli e maniglia sopra le linee.
+function magnetFrame(P) {
+  const mg = B.spec.magnet, sc = P.cam.scale, [a, b] = P.S(mg.x, mg.y), [ux, uy] = magnetAxis(mg);
+  const [ex, ey] = P.S(mg.x + ux, mg.y + uy);
+  return { mg, a, b, rot: Math.atan2(ey - b, ex - a), hl: mg.L / 2 * sc, r: mg.R * sc };
+}
+function drawMagnetBody(P, { alpha = 1 } = {}) {
+  const M = A.M, ctx = P.ctx, { mg, a, b, rot, hl, r } = magnetFrame(P), lifted = B.drag?.o === mg;
+  const north = mg.Br >= 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(a, b); ctx.rotate(rot);
+  if (lifted) {
+    ctx.globalAlpha = alpha * (M.dark ? 0.22 : 0.14);
+    ctx.fillStyle = M.text;
+    ctx.beginPath(); ctx.roundRect(-hl - 8, -r - 8, 2 * hl + 16, 2 * r + 16, 10); ctx.fill();
+  }
+  const half = (x0, x1, col) => {
+    const g = ctx.createLinearGradient(0, -r, 0, r);
+    g.addColorStop(0, mixHex(col, '#ffffff', M.dark ? 0.28 : 0.38));
+    g.addColorStop(0.42, col);
+    g.addColorStop(1, mixHex(col, M.dark ? '#0b0b0d' : '#2a261e', 0.34));
+    ctx.fillStyle = g;
+    ctx.fillRect(Math.min(x0, x1), -r, Math.abs(x1 - x0), 2 * r);
+  };
+  ctx.globalAlpha = alpha * (M.dark ? 0.6 : 0.66);
+  ctx.beginPath(); ctx.roundRect(-hl, -r, 2 * hl, 2 * r, Math.min(4, r * 0.3)); ctx.clip();
+  half(0, north * hl, M.pos);
+  half(0, -north * hl, M.neg);
+  ctx.restore();
+}
+function drawMagnetTop(P, { alpha = 1, labels = true } = {}) {
+  const M = A.M, ctx = P.ctx, { mg, a, b, rot, hl, r } = magnetFrame(P);
+  ctx.save();
+  ctx.translate(a, b); ctx.rotate(rot);
+  ctx.globalAlpha = alpha * 0.9;
+  ctx.strokeStyle = M.dark ? '#e8ecf2' : '#2a261e';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.roundRect(-hl, -r, 2 * hl, 2 * r, Math.min(4, r * 0.3)); ctx.stroke();
+  ctx.globalAlpha = alpha * 0.55; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+  ctx.restore();
+  if (!labels) return;
+  const north = mg.Br >= 0 ? 1 : -1, size = clamp(r * 1.05, 13, 24);
+  for (const [lbl, s] of [['N', north], ['S', -north]]) {
+    const [x, y] = P.S(...magnetToWorld(mg, s * mg.L / 4, 0));
+    tex(P, x, y, `\\mathrm{${lbl}}`, { size, color: '#ffffff', alpha });
+  }
+}
 function drawWireForces(P) {
   if (B.spec.mode !== 'wires') return;
   const sel = srcOf(B.sel), M = A.M, g = rate.smooth(A.p('F'));
@@ -433,7 +493,7 @@ function drawLines3Canvas(P, V, lines, alpha, R) {
     for (let k = 0; k < n - 1; k += 3) {
       const d = V.depth(L.pts[3 * k], L.pts[3 * k + 1], L.pts[3 * k + 2]) - d0, f = clamp(0.5 - d / (2 * R), 0, 1);
       ctx.globalAlpha = alpha * M.lineA * (1 - 0.84 * f);
-      ctx.strokeStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[k], RAMP_LO, RAMP_HI, M.rampB);
+      ctx.strokeStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[k], RAMP_LO, RAMP_HI, M.rampB);   // L.ramp è già in scala
       ctx.beginPath();
       for (let j = k; j <= Math.min(k + 3, n - 1); j++) { const [a, b] = S(j); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
       ctx.stroke();
@@ -486,6 +546,25 @@ function drawSources3D(P, V, PP, k, gl, span) {
     return;
   }
 
+  if (spec.mode === 'magnet') {
+    // Magnete: due semicilindri (N rosso, S blu) semitrasparenti, così si vedono le linee che lo attraversano.
+    const mg = spec.magnet, north = mg.Br >= 0 ? 1 : -1;
+    const pt = u => [...magnetToWorld(mg, u, 0), 0];
+    if (gl) {
+      m3.rod(pt(0), pt(north * mg.L / 2), mg.R, { color: M.pos, alpha: 0.46 * k });
+      m3.rod(pt(0), pt(-north * mg.L / 2), mg.R, { color: M.neg, alpha: 0.46 * k });
+    } else {
+      drawMagnetBody(PP, { alpha: k });
+      drawMagnetTop(PP, { alpha: k, labels: false });
+    }
+    const size = clamp(mg.R * P.cam.scale * 1.05, 13, 24);
+    for (const [lbl, s] of [['N', north], ['S', -north]]) {
+      const [x, y] = P.cam.toScreen(...V.p(...magnetToWorld(mg, s * mg.L / 4, 0), mg.R * 1.02));
+      tex(P, x, y, `\\mathrm{${lbl}}`, { size, color: '#ffffff', alpha: k });
+    }
+    return;
+  }
+
   // Solenoide: elica 3D lungo x ∈ [-L/2, +L/2].
   const { I, N, L, R } = spec.solenoid, col = I >= 0 ? M.pos : M.neg;
   const sg = Math.sign(I) || 1;
@@ -516,9 +595,10 @@ function draw3D(P, V, ui) {
     const lines2 = k < 0.999 ? fieldLines() : B.lines;
     RL.fieldLines('lines', sig, lines2);
     if (gl) {
-      if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR, ramp: M.rampB });
-      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR, ramp: M.rampB });
-      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, ramp: M.rampB });
+      const flow = flowArg();
+      if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR, ramp: M.rampB, flow });
+      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR, ramp: M.rampB, flow });
+      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, ramp: M.rampB, flow });
     } else drawLines3Canvas(P, V, l3, k, fogR);
   }
 
@@ -543,6 +623,10 @@ function hit2D(wx, wy, tol) {
       if (Math.hypot(wx - w.x, wy - w.y) < wireRadius(w.I) + tol) return { wire: w };
     }
   }
+  if (B.spec.mode === 'magnet') {
+    const mg = B.spec.magnet, [u, v] = magnetToLocal(mg, wx, wy);
+    if (Math.abs(u) < mg.L / 2 + tol && Math.abs(v) < mg.R + tol) return { magnet: true };
+  }
   return null;
 }
 
@@ -563,6 +647,10 @@ function hit3D(sx, sy, cam) {
       if (segDist2(sx, sy, S(w.x, w.y, -0.8), S(w.x, w.y, 0.8)) < 12) return { wire: w };
     }
   }
+  if (B.spec.mode === 'magnet') {
+    const mg = B.spec.magnet, e0 = S(...magnetToWorld(mg, -mg.L / 2, 0)), e1 = S(...magnetToWorld(mg, mg.L / 2, 0));
+    if (segDist2(sx, sy, e0, e1) < Math.max(12, mg.R * cam.scale) + 6) return { magnet: true };
+  }
   return null;
 }
 
@@ -573,6 +661,7 @@ function moveGesture(o, wx0, wy0) {
     ...B.spec.wires.filter(w => w !== o).map(w => [w.x, w.y]),
     ...(o === B.spec.probe ? [] : [[B.spec.probe.x, B.spec.probe.y]]),
     ...(o === B.spec.compass ? [] : [[B.spec.compass.x, B.spec.compass.y]]),
+    ...(B.spec.mode === 'magnet' && o !== B.spec.magnet ? [[B.spec.magnet.x, B.spec.magnet.y]] : []),
   ];
   return {
     move: ({ wx, wy }) => {
@@ -584,7 +673,7 @@ function moveGesture(o, wx0, wy0) {
       B.api.refresh();
     },
     up: () => {
-      if (o.I != null) {
+      if (o.I != null || o === B.spec.magnet) {
         if (B.drag?.vx == null) o.x = snap(o.x);
         if (B.drag?.hy == null) o.y = snap(o.y);
       }
@@ -606,6 +695,7 @@ function switchMode(mode) {
   }
   if (mode === 'loop') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.18, y: 0.08 }; B.spec.show.show3d = true; }
   if (mode === 'solenoid') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.34, y: 0.10 }; }
+  if (mode === 'magnet') { B.spec.magnet ??= newMagnet(); B.spec.probe = { x: 0.24, y: -0.12 }; B.spec.compass = { x: 0.06, y: 0.15 }; }
   B.linesKey = null; B.l3Key = null;
   changed();
   B.api.fit();
@@ -617,7 +707,7 @@ function switchMode(mode) {
 export default {
   id: 'bfield',
   title: 'Campi magnetici e correnti',
-  subtitle: 'Fili, forza di Ampère, spira circolare e solenoide',
+  subtitle: 'Fili, forza di Ampère, spira, solenoide e magnete',
   panelTitle: 'Magnetostatica',
   axes: true,
   noSim: true,
@@ -631,6 +721,7 @@ export default {
     B.spec.show ??= { lines: true, F: true, showB: false, showCompass: true, probe: true, show3d: false };
     B.spec.compass ??= { x: 0, y: 0.16 };
     B.spec.probe ??= { x: 0, y: -0.18 };
+    B.spec.magnet ??= newMagnet();
     B.hist ??= new SceneHistory(() => B.spec, sc => {
       B.spec = sc; B.sel = null; B.tool = 'select';
       store.set('bfield.scene', sc);
@@ -706,9 +797,11 @@ export default {
     if (k3 > 0.001) { draw3D(P, V, ui); return; }
 
     if (!ui?.snapshot) drawPlaneAxes(P, M, { unit: 'cm', k: 100 });
+    const isMag = B.spec.mode === 'magnet';
+    if (isMag) drawMagnetBody(P);
     if (show.lines) {
-      const lines = fieldLines(), sig = sigOf(B.spec), r = RL.fieldLines('lines', sig, lines);
-      const opts = { mag: (x, y) => Math.hypot(...fieldAt2D(B.spec, x, y)), lo: RAMP_LO, hi: RAMP_HI, ramp: M.rampB };
+      const lines = fieldLines(), sig = sigOf(B.spec), r = RL.fieldLines('lines', sig, lines), rs = rampScale(B.spec);
+      const opts = { mag: (x, y) => Math.hypot(...fieldAt2D(B.spec, x, y)), lo: RAMP_LO * rs, hi: RAMP_HI * rs, ramp: M.rampB, flow: flowArg() };
       if (r.old) drawFieldLinesM(P, r.old, M, { ...opts, alpha: r.oldAlpha });
       drawFieldLinesM(P, lines, M, { ...opts, progress: r.progress });
     }
@@ -717,6 +810,8 @@ export default {
       if (show.F && !still) drawWireForces(P);
       drawWires2D(P);
       if (!still) drawPairNote(P);
+    } else if (isMag) {
+      drawMagnetTop(P);
     } else {
       drawCoil2D(P);
     }
@@ -733,6 +828,10 @@ export default {
     if (key.startsWith('loop.')) {
       const k = key.slice(5);
       return { value: k === 'R' ? B.spec.loop.R * 100 : B.spec.loop[k], name: 'Spira' };
+    }
+    if (key.startsWith('mag.')) {
+      const k = key.slice(4), mg = B.spec.magnet;
+      return { value: k === 'Br' ? mg.Br * 1000 : k === 'ang' ? mg.ang : mg[k] * 100 * (k === 'R' ? 2 : 1), name: 'Magnete' };
     }
     if (key.startsWith('sol.')) {
       const k = key.slice(4);
@@ -767,6 +866,13 @@ export default {
       const Bc0 = MU0 * Math.abs(I) / (2 * Math.max(R, 1e-4));
       out.push({ h: 'Spira circolare al centro' });
       out.push({ tex: `${Bc('B_{\\text{centro}}')} = \\dfrac{\\mu_0\\,|I|}{2\\,R} = ${Bc(fmtBTeX(Bc0))}` });
+    } else if (spec.mode === 'magnet') {
+      const mg = spec.magnet, s0 = 0.02;
+      out.push({ h: 'Magnete a barra (cilindro)' });
+      out.push({ tex: `${Bc('B_{\\text{centro}}')} = B_r\\,\\dfrac{L/2}{\\sqrt{(L/2)^2 + R^2}} = ${Bc(fmtBTeX(Math.abs(magnetCenterB(mg))))}` });
+      out.push({ tex: `${Bc('B')}(s = ${uq('cm', s0 * 100, 0)}) = ${Bc(fmtBTeX(Math.abs(magnetAxisB(mg, s0))))}` });
+      out.push({ tex: `m = \\dfrac{B_r}{\\mu_0}\\,\\pi R^2 L = ${tn(Math.abs(magnetMoment(mg)), 1)}\\ \\mathrm{A\\,m^2}` });
+      out.push({ tex: `\\text{dentro: da S a N}\\qquad \\text{fuori: da N a S}` });
     } else {
       const { I, N, L } = spec.solenoid;
       const Binf = MU0 * (N / Math.max(L, 1e-4)) * Math.abs(I);
@@ -797,6 +903,18 @@ export default {
           { indicate: '2\\pi', note: 'Semplifichiamo 2π e una potenza di R' },
           { tex: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Campo magnetico al centro della spira' },
           { box: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Proporzionale alla corrente I e inverso al raggio R' },
+        ],
+      };
+    }
+    if (B.spec.mode === 'magnet') {
+      return {
+        title: 'Campo al centro del magnete (solenoide equivalente)',
+        steps: [
+          { tex: '\\vec M = \\frac{\\vec B_r}{\\mu_0}', note: 'Magnetizzazione: momento magnetico per unità di volume' },
+          { tex: 'K = M', note: 'Le correnti atomiche si sommano in una corrente superficiale K (A/m) attorno alla barra' },
+          { tex: 'n\\,I = K = \\frac{B_r}{\\mu_0}', note: 'Come un solenoide con n spire per metro e corrente I' },
+          { tex: CT('spring', 'B') + ' = \\mu_0\\,n I\\,\\frac{L/2}{\\sqrt{(L/2)^2 + R^2}}', note: 'Centro di un solenoide finito di lunghezza L e raggio R' },
+          { box: CT('spring', 'B') + ' = B_r\\,\\frac{L/2}{\\sqrt{(L/2)^2 + R^2}}', note: 'Per una barra lunga e sottile (L ≫ R) il campo al centro tende a Br' },
         ],
       };
     }
@@ -900,6 +1018,26 @@ export default {
       return;
     }
 
+    if (spec.mode === 'magnet') {
+      const mg = spec.magnet;
+      body.appendChild(el('div', 'hint', 'Trascina il magnete; le linee escono dal Nord, rientrano dal Sud e si richiudono dentro.'));
+      body.appendChild(api.control({ key: 'Br', label: 'Campo residuo Br', pinLabel: 'Magnete · Br', unit: 'mT', min: -1400, max: 1400, step: 10 },
+        () => mg.Br * 1000, v => { mg.Br = v / 1000; changed(); }, 'mag.Br'));
+      body.appendChild(api.control({ key: 'ang', label: 'Orientamento θ', pinLabel: 'Magnete · θ', unit: '°', min: -180, max: 180, step: 1 },
+        () => mg.ang, v => { mg.ang = v; changed(); }, 'mag.ang'));
+      const dims = api.section(body, 'Dimensioni', 'b.mag', true);
+      dims.appendChild(api.control({ key: 'L', label: 'Lunghezza L', pinLabel: 'Magnete · L', unit: 'cm', min: 4, max: 50, step: 0.5 },
+        () => mg.L * 100, v => { mg.L = v / 100; changed(); }, 'mag.L'));
+      dims.appendChild(api.control({ key: 'R', label: 'Diametro d', pinLabel: 'Magnete · d', unit: 'cm', min: 2, max: 20, step: 0.5 },
+        () => mg.R * 200, v => { mg.R = v / 200; changed(); }, 'mag.R'));
+      const row = el('div', 'btn-row'), flip = el('button', 'btn', 'Inverti i poli'), fitB = el('button', 'btn', 'Inquadra');
+      flip.onclick = () => { mg.ang = ((mg.ang + 360) % 360) - 180; changed(); api.rebuildPanel(); };
+      fitB.onclick = () => api.fit();
+      row.append(flip, fitB);
+      body.appendChild(row);
+      return;
+    }
+
     const sol = spec.solenoid;
     body.appendChild(api.control({ key: 'I', label: 'Corrente I', pinLabel: 'Solenoide · Corrente I', unit: 'A', min: -30, max: 30, step: 0.5 },
       () => sol.I, v => { sol.I = v; changed(); }, 'sol.I'));
@@ -918,6 +1056,7 @@ export default {
   toggles() {
     const list = [
       ['lines', 'Linee di campo', 'Linee di campo', 'flines'],
+      ['flow', 'Flusso lungo le linee di campo', 'Flusso', 'streamlines'],
       ...(B.spec.mode === 'wires' ? [['F', 'Forze sui fili', 'Forze', 'force']] : []),
       ['show3d', 'Vista 3D: il campo nello spazio', 'Vista 3D', 'cube'],
       ['showB', 'Vettori del campo B', 'Vettori B', 'field'],
@@ -926,7 +1065,7 @@ export default {
     ];
     return list.map(([key, label, short, icon]) => ({
       key, label, short, icon,
-      get: () => !!B.spec.show[key],
+      get: () => (key === 'flow' ? B.spec.show.flow !== false : !!B.spec.show[key]),
       set: v => { B.spec.show[key] = v; changed(); },
     }));
   },
@@ -959,6 +1098,7 @@ export default {
     if (!h) { if (B.sel) select(null); return d3 ? null : { pan: true }; }
     if (h.probe) return moveGesture(B.spec.probe, wx, wy);
     if (h.compass) return moveGesture(B.spec.compass, wx, wy);
+    if (h.magnet) return moveGesture(B.spec.magnet, wx, wy);
     if (B.sel !== h.wire.id) select(h.wire.id);
     return moveGesture(h.wire, wx, wy);
   },

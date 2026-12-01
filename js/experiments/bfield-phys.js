@@ -9,6 +9,10 @@ export const MU0_4PI = 1e-7;             // µ₀ / (4π)
 export const RAMP_LO = 2e-6;             // 2 µT (bordo tenue della rampa viola)
 export const RAMP_HI = 4e-4;             // 400 µT (punta satura della rampa)
 export const rampT = m => Math.min(1, Math.max(0, Math.log(Math.max(m, 1e-12) / RAMP_LO) / Math.log(RAMP_HI / RAMP_LO)));
+// Il magnete permanente ha campi mille volte più intensi delle correnti di laboratorio: la rampa dei colori si
+// sposta in blocco (0,5 mT → 100 mT) perché resti leggibile.
+export const rampScale = spec => (spec.mode === 'magnet' ? 250 : 1);
+export const rampOf = (spec, m) => rampT(m / rampScale(spec));
 
 const SOFT2 = 1e-6;   // protezione da divisione per zero vicino ai conduttori (r² + SOFT2)
 
@@ -20,12 +24,17 @@ export function newSpec(mode = 'wires') {
     wires: [],
     loop: { I: 10, R: 0.14 },
     solenoid: { I: 10, N: 12, L: 0.50, R: 0.12 },
+    magnet: newMagnet(),
     compass: { x: 0.16, y: 0.14 },
     probe: { x: 0.20, y: -0.14 },
     show: { lines: true, F: true, showB: false, showCompass: true, probe: true, show3d: false },
     next: 1,
   };
 }
+
+// Magnete a barra cilindrico, magnetizzato uniformemente lungo il suo asse: Br è il campo residuo (T), L la lunghezza,
+// R il raggio, (x, y) il centro e ang (°) l'orientamento del polo Nord sul piano.
+export const newMagnet = () => ({ Br: 0.4, L: 0.22, R: 0.035, x: 0, y: 0, ang: 0 });
 
 export function addWire(spec, w) {
   w.id = 'w' + spec.next++;
@@ -124,8 +133,62 @@ export function fieldSolenoid3D(sol, x, y, z) {
   return out;
 }
 
+/* ---------------- Magnete permanente (cilindro magnetizzato) ---------------- */
+
+// Integrale ellittico completo generalizzato cel(kc, p, c, s) di Bulirsch (come in Derby e Olbert, Am. J. Phys. 78,
+// 2010): converge in poche iterazioni e copre anche i punti fuori dall'asse, dentro e fuori dal magnete.
+function cel(kc, p, c, s) {
+  if (kc === 0) kc = 1e-9;
+  let k = Math.abs(kc), pp = p, cc = c, ss = s, em = 1, f, g, q;
+  if (p > 0) { pp = Math.sqrt(p); ss = s / pp; }
+  else { f = kc * kc; q = 1 - f; g = 1 - pp; f -= pp; q *= ss - c * pp; pp = Math.sqrt(f / g); cc = (c - ss) / g; ss = -q / (g * g * pp) + cc * pp; }
+  f = cc; cc += ss / pp; g = k / pp; ss = 2 * (ss + f * g); pp = g + pp; g = em; em = k + em;
+  let kk = k;
+  for (let i = 0; i < 40 && Math.abs(g - k) > g * 1e-6; i++) {
+    k = 2 * Math.sqrt(kk); kk = k * em; f = cc; cc += ss / pp; g = kk / pp; ss = 2 * (ss + f * g); pp = g + pp; g = em; em = k + em;
+  }
+  return (Math.PI / 2) * (ss + cc * em) / (em * (em + pp));
+}
+
+// Campo [B_ρ, B_z] di uno strato cilindrico di corrente (raggio a, semilunghezza b) con B0 = μ0·K/π: è il modello
+// amperiano del magnete uniformemente magnetizzato (K = M, μ0·M = Br), esatto dentro e fuori dal materiale.
+function sheetField(a, b, rho, z, B0) {
+  rho = Math.max(rho, 1e-9);
+  const zp = z + b, zm = z - b, ar = a + rho, dr = a - rho;
+  const dp = Math.hypot(zp, ar), dm = Math.hypot(zm, ar);
+  const kp = Math.max(1e-9, Math.hypot(zp, dr) / dp), km = Math.max(1e-9, Math.hypot(zm, dr) / dm);
+  const gm = dr / ar, g2 = gm * gm;
+  const Br = B0 * ((a / dp) * cel(kp, 1, 1, -1) - (a / dm) * cel(km, 1, 1, -1));
+  const Bz = B0 * (a / ar) * ((zp / dp) * cel(kp, g2, 1, gm) - (zm / dm) * cel(km, g2, 1, gm));
+  return [Br, Bz];
+}
+
+// Asse del magnete (verso il polo Nord) sul piano xy.
+export const magnetAxis = mg => [Math.cos(mg.ang * deg), Math.sin(mg.ang * deg)];
+
+export function fieldMagnet3D(mg, x, y, z) {
+  const [ca, sa] = magnetAxis(mg), dx = x - mg.x, dy = y - mg.y;
+  const u = dx * ca + dy * sa, v = -dx * sa + dy * ca, rho = Math.hypot(v, z);
+  const [br, bu] = sheetField(mg.R, mg.L / 2, rho, u, mg.Br / Math.PI);
+  const bv = rho > 1e-12 ? br * v / rho : 0, bw = rho > 1e-12 ? br * z / rho : 0;
+  return [bu * ca - bv * sa, bu * sa + bv * ca, bw];
+}
+
+// Campo sull'asse: al centro e a distanza s dalla faccia del polo (formule del liceo per il cilindro).
+export const magnetCenterB = mg => mg.Br * (mg.L / 2) / Math.hypot(mg.L / 2, mg.R);
+export const magnetAxisB = (mg, s) => (mg.Br / 2) * ((s + mg.L) / Math.hypot(s + mg.L, mg.R) - s / Math.hypot(s, mg.R));
+export const magnetMoment = mg => (mg.Br / MU0) * Math.PI * mg.R * mg.R * mg.L;
+
+// Coordinate locali (u lungo l'asse, v di traverso) → piano xy, e viceversa.
+export const magnetToWorld = (mg, u, v) => { const [c, s] = magnetAxis(mg); return [mg.x + u * c - v * s, mg.y + u * s + v * c]; };
+export const magnetToLocal = (mg, x, y) => { const [c, s] = magnetAxis(mg), dx = x - mg.x, dy = y - mg.y; return [dx * c + dy * s, -dx * s + dy * c]; };
+
 // Campo magnetico [Bx, By] sul piano xy (z = 0) per qualunque modalità attiva.
 export function fieldAt2D(spec, x, y) {
+  if (spec.mode === 'magnet') {
+    const [bx, by] = fieldMagnet3D(spec.magnet, x, y, 0);
+    return [bx, by];
+  }
   if (spec.mode === 'loop') {
     const [bx, by] = fieldLoop3D(spec.loop, x, y, 0);
     return [bx, by];
@@ -139,6 +202,7 @@ export function fieldAt2D(spec, x, y) {
 
 // Campo magnetico [Bx, By, Bz] in 3D.
 export function fieldAt3D(spec, x, y, z) {
+  if (spec.mode === 'magnet') return fieldMagnet3D(spec.magnet, x, y, z);
   if (spec.mode === 'loop') return fieldLoop3D(spec.loop, x, y, z);
   if (spec.mode === 'solenoid') return fieldSolenoid3D(spec.solenoid, x, y, z);
   const [bx, by] = fieldWires2D(spec.wires, x, y);
@@ -147,6 +211,11 @@ export function fieldAt3D(spec, x, y, z) {
 
 // Riquadro naturale delle sorgenti con margine `m` (metri).
 export function sourceBounds(spec, m = 0.22) {
+  if (spec.mode === 'magnet') {
+    const mg = spec.magnet, [c, s] = magnetAxis(mg), hx = Math.abs(c) * mg.L / 2 + Math.abs(s) * mg.R, hy = Math.abs(s) * mg.L / 2 + Math.abs(c) * mg.R;
+    const k = 1.25;   // un po' d'aria attorno ai poli, dove le linee si aprono
+    return [mg.x - hx * k - m, mg.y - hy * k - m, mg.x + hx * k + m, mg.y + hy * k + m];
+  }
   if (spec.mode === 'loop') {
     const R = spec.loop.R;
     return [-R * 1.4 - m, -R - m, R * 1.4 + m, R + m];
@@ -167,6 +236,12 @@ export function sourceBounds(spec, m = 0.22) {
 /* ---------------- Tracciamento linee di campo 2D e 3D ---------------- */
 
 function nearConductor2D(spec, x, y) {
+  if (spec.mode === 'magnet') {
+    // Distanza dallo strato di corrente equivalente (i due lati lunghi del rettangolo) e dagli spigoli dei poli.
+    const mg = spec.magnet, [u, v] = magnetToLocal(mg, x, y), b = mg.L / 2;
+    const du = Math.max(0, Math.abs(u) - b);
+    return Math.hypot(du, Math.abs(Math.abs(v) - mg.R));
+  }
   if (spec.mode === 'loop') {
     const R = spec.loop.R;
     return Math.min(Math.hypot(x, y - R), Math.hypot(x, y + R));
@@ -305,6 +380,21 @@ export function computeLines2D(spec, box, drag = false) {
     return out;
   }
 
+  if (spec.mode === 'magnet') {
+    // Magnete: semi sulla sezione centrale, dentro il materiale. Ogni linea chiusa la attraversa (da S verso N) e si
+    // richiude all'esterno (da N verso S); quelle più esterne escono dal riquadro e restano aperte.
+    const mg = spec.magnet;
+    if (Math.abs(mg.Br) < 1e-9) return out;
+    for (const f of [0, 0.2, 0.4, 0.58, 0.73, 0.85, 0.94]) {
+      for (const sg of f ? [1, -1] : [1]) {
+        const [sx, sy] = magnetToWorld(mg, 0, sg * f * mg.R);
+        const line = traceClosedOrBounded2D(spec, sx, sy, box, drag, drag ? 900 : 2400);
+        if (line.pts.length >= 4) out.push(line);
+      }
+    }
+    return out;
+  }
+
   // Spira o Solenoide: semi simmetrici lungo l'apertura centrale x = 0.
   const cfg = spec.mode === 'loop' ? spec.loop : spec.solenoid;
   if (Math.abs(cfg.I) < 1e-6) return out;
@@ -352,6 +442,26 @@ export function computeLines3D(spec, box, drag = false) {
         const g = to3D(L.pts, (x, y) => rampT(Math.hypot(...fieldWires2D(spec.wires, x, y))), z, 0);
         out.push({ pts: g.pts, ramp: g.ramp, dir: L.dir });
       }
+    }
+    return out;
+  }
+
+  if (spec.mode === 'magnet') {
+    // Piani meridiani attorno all'asse del magnete: le linee del piano ruotate di 0°, 45°, 90°, 135°.
+    const mg = spec.magnet, [ca, sa] = magnetAxis(mg);
+    for (const a of [0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4]) {
+      const c = Math.cos(a), s = Math.sin(a);
+      lines2.forEach((L, idx) => {
+        if (a > 0 && idx === 0) return;   // la linea sull'asse è una sola
+        const n = L.pts.length, P = new Float32Array(3 * n), R = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const [u, v] = magnetToLocal(mg, L.pts[i][0], L.pts[i][1]), vv = v * c;
+          const x = mg.x + u * ca - vv * sa, y = mg.y + u * sa + vv * ca, z = v * s;
+          P[3 * i] = x; P[3 * i + 1] = y; P[3 * i + 2] = z;
+          R[i] = rampOf(spec, Math.hypot(...fieldMagnet3D(mg, x, y, z)));
+        }
+        out.push({ pts: P, ramp: R, dir: L.dir });
+      });
     }
     return out;
   }
@@ -450,6 +560,16 @@ export const PRESETS = [
       return s;
     },
   },
+  {
+    label: 'Magnete a barra',
+    make() {
+      const s = newSpec('magnet');
+      s.magnet = newMagnet();
+      s.compass = { x: 0.06, y: 0.15 };
+      s.probe = { x: 0.24, y: -0.12 };
+      return s;
+    },
+  },
 ];
 
 /* ---------------- Teoria ---------------- */
@@ -480,6 +600,12 @@ $$B(x) = \\frac{\\mu_0\\,I\\,R^2}{2\\,(R^2 + x^2)^{3/2}} \\qquad B_{\\text{centr
 <p>Un solenoide è formato da $N$ spire ravvicinate su una lunghezza $L$ (densità di spire $n = N/L$). All'interno, lontano dalle estremità, il campo è intenso, parallelo all'asse e pressoché <b>uniforme</b>, mentre all'esterno è molto più debole:</p>
 $$B_{\\text{interno}} \\approx \\mu_0\\,\\frac{N}{L}\\,I = \\mu_0\\,n\\,I$$
 
+<h3>Magnete permanente</h3>
+<p>Un magnete a barra si comporta come un solenoide «congelato» nella materia: gli elettroni degli atomi sono piccole spire di corrente allineate, che equivalgono a una corrente superficiale che gira attorno alla barra. Per questo il suo campo, fuori, è identico a quello di un solenoide della stessa forma. Le linee <b>escono dal polo Nord</b>, rientrano dal polo Sud e <b>si richiudono dentro il magnete</b>, dove vanno da S a N: non hanno né inizio né fine. Se lo spezzi in due ottieni due magneti, ciascuno con il suo Nord e il suo Sud.</p>
+<p>Per un cilindro di lunghezza $L$ e raggio $R$ con campo residuo $B_r$ (circa $0{,}4\\ \\mathrm{T}$ per la ferrite, $1{,}2\\ \\mathrm{T}$ per il neodimio) il campo al centro e quello sull'asse a distanza $s$ da un polo valgono:</p>
+$$B_{\\text{centro}} = B_r\\,\\frac{L/2}{\\sqrt{(L/2)^2 + R^2}} \\qquad B(s) = \\frac{B_r}{2}\\left[\\frac{s + L}{\\sqrt{(s+L)^2 + R^2}} - \\frac{s}{\\sqrt{s^2 + R^2}}\\right]$$
+<p>Lontano dal magnete il campo cala come $1/r^3$, come quello di un dipolo di momento $m = \\dfrac{B_r}{\\mu_0}\\,\\pi R^2 L$.</p>
+
 <h3>Prova con la simulazione</h3>
 <ol>
   <li><b>Filo rettilineo</b>: sposta la sonda a distanza $r = 10\\ \\mathrm{cm}$ e poi $r = 20\\ \\mathrm{cm}$; verifica che $B$ si dimezza. Trascina la bussola attorno al filo per seguire la regola della mano destra.</li>
@@ -497,4 +623,6 @@ $$B_{\\text{interno}} \\approx \\mu_0\\,\\frac{N}{L}\\,I = \\mu_0\\,n\\,I$$
 <p>$B = \\dfrac{\\mu_0 I}{2R} = \\dfrac{4\\pi\\cdot 10^{-7}\\cdot 12}{2\\cdot 0{,}14} \\approx 53{,}9\\ \\mu\\mathrm{T}$.</p></details>
 <details><summary>4. Un solenoide lungo $50\\ \\mathrm{cm}$ ha $N = 12$ spire percorse da $I = 10\\ \\mathrm{A}$. Stima il campo al centro.</summary>
 <p>Con la formula del solenoide lungo: $B_{\\infty} = \\mu_0 (N/L) I = 4\\pi\\cdot 10^{-7} \\cdot \\dfrac{12}{0{,}50}\\cdot 10 \\approx 302\\ \\mu\\mathrm{T}$ (il valore reale di Biot-Savart per un solenoide corto $L/D \\approx 2$ è leggermente inferiore, circa $270\\ \\mu\\mathrm{T}$, come mostra la sonda!).</p></details>
+<details><summary>5. Un magnete di ferrite ($B_r = 0{,}40\\ \\mathrm{T}$) è lungo $22\\ \\mathrm{cm}$ e ha raggio $3{,}5\\ \\mathrm{cm}$. Quanto vale il campo al centro? E a $2\\ \\mathrm{cm}$ dal polo?</summary>
+<p>$B_{\\text{centro}} = 0{,}40 \\cdot \\dfrac{0{,}11}{\\sqrt{0{,}11^2 + 0{,}035^2}} \\approx 0{,}38\\ \\mathrm{T}$. A $s = 2\\ \\mathrm{cm}$: $B = 0{,}20\\left[\\dfrac{0{,}24}{\\sqrt{0{,}24^2 + 0{,}035^2}} - \\dfrac{0{,}02}{\\sqrt{0{,}02^2 + 0{,}035^2}}\\right] \\approx 0{,}20\\,(0{,}990 - 0{,}496) \\approx 99\\ \\mathrm{mT}$: verificalo con la sonda!</p></details>
 `;

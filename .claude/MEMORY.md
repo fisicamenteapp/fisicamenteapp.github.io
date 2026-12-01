@@ -13,7 +13,7 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con propagazione ritardata delle linee di campo 2D/3D e trascinamento fluido 60 fps anche in `bfield`); in arrivo: onde EM, potenziale |
+| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con propagazione ritardata delle linee di campo 2D/3D e trascinamento fluido 60 fps anche in `bfield`; `bfield` ha la modalità Magnete, cilindro magnetizzato esatto con `cel` di Derby–Olbert e rampa spostata ×250); in arrivo: onde EM, potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,
@@ -28,6 +28,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Regia**: `Stage` / `Regia` (`annot.js`, `manim.js`) contano le assenze in **fotogrammi**, non in secondi.
 - **Interfaccia**: parametri `toggle` → barra in basso (`quickbar.js`, icona in `BY_KEY`); situazioni tipiche → cassetto ☰
   (`exp.presets`); corpo libero e ΣF = m·a → `exp.bodies` (`fbd.js`); unità → `units.js`; slider → `touchSlider` (`ui.js`).
+- **Flusso lungo le linee**: `drawFieldLinesM(..., { flow: { t, k } })` in 2D e `m3.fieldLines(..., { flow })` in 3D (impulsi a
+  cometa, fase = tempo di volo ∫ds/v, interi sulle linee chiuse); interruttore `show.flow` (assente = acceso), `flowArg()` lo
+  spegne durante il trascinamento. In 2D ogni segmento si spezza sulle soglie di fase, altrimenti le linee lontane scattano.
 - **Input**: Pointer Events; la Pencil scrive, il dito manipola; palmo escluso sopra ~110 px di contatto (64 mentre si scrive).
 
 ## Trappole note (gotchas)
