@@ -1,5 +1,5 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
-import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown, reducedMotion } from '../core/manim.js';
+import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
 import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
@@ -21,6 +21,7 @@ const WALL_T = 0.42;   // spessore dello schermo con fenditura (cm)
 
 let CAM = null;
 let SC = 25;
+let bLinesKey = '', bLinesCache = [];
 
 const ptOf = q => (Array.isArray(q) ? [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0] : [q?.x ?? 0, q?.y ?? 0, q?.z ?? 0]);
 const paramDef = key => PARAMS.find(d => d.key === key);
@@ -401,7 +402,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
 
   const fProbe = fieldAt(p.region === 'spectrometer' ? -SEL_L / 2 : (p.region === 'half' ? Math.max(1, px0) : px0), py0, pz0, p);
   const bothEB = Math.abs(fProbe.Bz) > 1e-12 && Math.hypot(fProbe.Ex, fProbe.Ey) > 1e-9;
-  const pxGap = bothEB ? 220 : 175;
+  const pxGap = bothEB ? 235 : 195;
   const step = Math.max(1e-4, nice3D(pxGap / Math.max(sc, 1e-6)));
   const stepZ = step * 2.1;
   const fSpanX = Math.max(fX1 - fX0, 1e-4), fSpanY = Math.max(fY1 - fY0, 1e-4), fSpanZ = Math.max(fZ1 - fZ0, 1e-4);
@@ -409,66 +410,63 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
   const emitBGrid = (xMin, xMax, alphaB, periphFn) => {
     const bxs = qList(xMin, xMax, step, 0.5);
     const bys = qList(fY0, fY1, step, 0.5);
-    const periodZ = step * 1.75;
-    const segLen = periodZ * 0.62;
-    const flowPhase = (ui.snapshot || reducedMotion()) ? 0 : (performance.now() * 0.001 * 0.36);
     const zCenter = (fZ0 + fZ1) * 0.5;
-    const inSafe = (sx, sy) => sx >= sMinX && sx <= sMaxX && sy >= safeTopAt(sx) && sy <= sMaxY;
-    const bStreams = [];
+    const fCol0 = fieldAt((xMin + xMax) * 0.5, py0, zCenter, p);
+    const szDir = Math.sign(fCol0.Bz);
+    if (!szDir) return;
+    const rVal = clamp(Math.log10(Math.max(Math.abs(p.B), 1)) / 3, 0.28, 0.86);
+    const qz0 = Math.floor(fZ0 / step) * step - step * 0.5;
+    const qz1 = Math.ceil(fZ1 / step) * step + step * 0.5;
+    const key = [
+      p.region, szDir, step.toPrecision(4), rVal.toFixed(2),
+      Math.round(xMin / step), Math.round(xMax / step),
+      Math.round(fY0 / step), Math.round(fY1 / step),
+      Math.round(qz0 / step), Math.round(qz1 / step),
+    ].join('|');
 
-    for (const [kx, x] of bxs) {
-      for (const [ky, y] of bys) {
-        const fCol = fieldAt(x, y, zCenter, p);
-        if (Math.abs(fCol.Bz) <= 1e-12) continue;
-        const szDir = Math.sign(fCol.Bz);
-        const phase0 = fract(kx * 0.6180339887 + ky * 0.3819660113);
-        const shift = fract(phase0 + szDir * flowPhase) * periodZ;
-        const m0 = Math.floor((fZ0 - shift - segLen) / periodZ);
-        const m1 = Math.ceil((fZ1 - shift) / periodZ);
-        let bestTip = null, bestDist = Infinity;
-
-        for (let m = m0; m <= m1; m++) {
-          const z0 = shift + m * periodZ;
-          const z1 = z0 + segLen;
-          if (z1 <= fZ0 || z0 >= fZ1) continue;
-          const zMid = (z0 + z1) * 0.5;
-          const dMid = depthCam([x, y, zMid]);
-          if (dMid < dMin || dMid > dMax) continue;
-          const edgeFade = clamp(Math.min(zMid - fZ0, fZ1 - zMid) / (periodZ * 0.45), 0, 1);
-          const depthFade = clamp(1.04 - 0.68 * (dMid - dMin) / Math.max(dMax - dMin, 1e-5), 0.24, 0.96);
-          const flAlpha = depthFade * edgeFade;
-          if (flAlpha <= 0.02) continue;
-          const a = szDir > 0 ? [x, y, z0] : [x, y, z1];
-          const b = szDir > 0 ? [x, y, z1] : [x, y, z0];
-          const [sx0, sy0] = V.S(P, ...a), [sx1, sy1] = V.S(P, ...b);
-          if (!inSafe(sx0, sy0) && !inSafe(sx1, sy1)) continue;
-          if (Math.hypot(sx1 - sx0, sy1 - sy0) < 12) continue;
-          bStreams.push({ a, b, alpha: flAlpha, sx0, sy0, sx1, sy1 });
-          const dz = Math.abs(zMid - zCenter);
-          if (dz < bestDist && inSafe(sx1, sy1)) { bestDist = dz; bestTip = b; }
+    if (key !== bLinesKey) {
+      bLinesKey = key;
+      const lines = [];
+      for (const [, x] of bxs) {
+        for (const [, y] of bys) {
+          const f = fieldAt(x, y, zCenter, p);
+          if (Math.abs(f.Bz) <= 1e-12) continue;
+          const d = Math.sign(f.Bz);
+          const pts = new Float32Array(15);
+          const ramp = new Float32Array(5);
+          for (let i = 0; i < 5; i++) {
+            const z = qz0 + (qz1 - qz0) * (i / 4);
+            pts[3 * i] = x; pts[3 * i + 1] = y; pts[3 * i + 2] = z;
+            ramp[i] = rVal;
+          }
+          lines.push({ pts, ramp, dir: d, x, y });
         }
-        if (bestTip) bTips.push({ pt: bestTip, periph: periphFn(x, y), isTip: true });
       }
+      bLinesCache = lines;
     }
 
-    if (!bStreams.length) return;
+    if (!bLinesCache.length) return;
+    const inSafe = (sx, sy) => sx >= sMinX && sx <= sMaxX && sy >= safeTopAt(sx) && sy <= sMaxY;
+    for (const L of bLinesCache) {
+      const [sx, sy] = V.S(P, L.x, L.y, zCenter);
+      if (inSafe(sx, sy)) bTips.push({ pt: [L.x, L.y, zCenter], periph: periphFn(L.x, L.y), isTip: false });
+    }
+
     if (m3.is3dActive()) {
-      m3.streamLines(bStreams, { color: bCol, widthPx: M.dark ? 1.9 : 1.75, alpha: alphaB, glow: M.dark });
+      m3.fieldLines(bLinesCache, {
+        alpha: alphaB,
+        widthPx: 1.55,
+        fog: 1,
+        fogR: Math.max(span * 0.6, step * 2.2),
+        fogMin: 0.14,
+        ramp: M.rampB,
+      });
     } else {
-      const ctx = P.ctx;
-      ctx.save();
-      ctx.lineWidth = 1.7;
-      ctx.lineCap = 'round';
-      for (const fl of bStreams) {
-        const g = ctx.createLinearGradient(fl.sx0, fl.sy0, fl.sx1, fl.sy1);
-        g.addColorStop(0, bCol + '00');
-        g.addColorStop(0.68, bCol);
-        g.addColorStop(1, bCol + '00');
-        ctx.globalAlpha = alphaB * fl.alpha;
-        ctx.strokeStyle = g;
-        ctx.beginPath(); ctx.moveTo(fl.sx0, fl.sy0); ctx.lineTo(fl.sx1, fl.sy1); ctx.stroke();
+      const col = M.rampB?.[Math.min(4, Math.floor(rVal * 4))] ?? bCol;
+      for (const L of bLinesCache) {
+        const a = [L.x, L.y, qz0], b = [L.x, L.y, qz1];
+        V.line(P, L.dir > 0 ? [a, b] : [b, a], { color: col, width: 1.4, alpha: alphaB * 0.7 });
       }
-      ctx.restore();
     }
   };
 
@@ -490,7 +488,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
       }
     }
     const cxMin = 1.8, cxMax = Math.max(cxMin + step, fX1);
-    emitBGrid(cxMin, cxMax, 0.62 * fade,
+    emitBGrid(cxMin, cxMax, 0.48 * fade,
       (x, y) => Math.max((x - cxMin) / Math.max(cxMax - cxMin, 1), Math.abs(y - py0) / fSpanY));
   } else {
     // Regimi 'all' e 'half': reticolo continuo esteso sull'intero frustum dello schermo e distribuito sullo zoom.
@@ -502,7 +500,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
     const hasE = emSample > 1e-9;
 
     if (hasB) {
-      emitBGrid(xMin, xMax, (hasE ? 0.52 : 0.66) * fade,
+      emitBGrid(xMin, xMax, (hasE ? 0.38 : 0.48) * fade,
         (x, y) => Math.max(Math.abs(x - px0) / fSpanX, Math.abs(y - py0) / fSpanY));
     }
 

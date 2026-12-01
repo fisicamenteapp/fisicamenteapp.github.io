@@ -14,7 +14,9 @@ export function palette(c) {
   if (isDark()) return {
     dark: true, bg: '#0b0b0d', text: '#ece9e0', muted: MANIM.greyB, axis: '#ffffff', plane: MANIM.blueD, planeA: [0.48, 0.13],
     pos: MANIM.red, neg: MANIM.blue, force: MANIM.yellow, fx: MANIM.teal, fy: MANIM.green, field: MANIM.gold, sel: MANIM.blue,
-    ramp: [MANIM.blueE, MANIM.blueD, MANIM.blue, MANIM.teal, MANIM.green], lineA: 0.9,
+    ramp: [MANIM.blueE, MANIM.blueD, MANIM.blue, MANIM.teal, MANIM.green],
+    rampB: ['#3b2a66', '#6747a8', '#9A72AC', '#76a5d4', '#5CD0B3'],
+    lineA: 0.9,
     // Vettori del costruttore (chiavi dei colori dell'app) e colori dei corpi.
     vec: { vel: MANIM.blue, acc: MANIM.yellow, weight: MANIM.red, normal: MANIM.green, friction: MANIM.gold, applied: MANIM.pink,
       tension: '#CAA3E8', spring: MANIM.teal },
@@ -24,7 +26,9 @@ export function palette(c) {
   return {
     dark: false, bg: c.bg, text: '#23211c', muted: '#6b6658', axis: '#23211c', plane: MANIM.blueE, planeA: [0.28, 0.085],
     pos: '#d9443a', neg: '#1f86ad', force: '#b8860b', fx: '#12876c', fy: '#4b8a2a', field: '#c25e12', sel: '#1f86ad',
-    ramp: ['#9fbfd0', '#5a9cc0', '#236b8e', '#12876c', '#3f7f22'], lineA: 0.9,
+    ramp: ['#9fbfd0', '#5a9cc0', '#236b8e', '#12876c', '#3f7f22'],
+    rampB: ['#9b8ec4', '#7a5eb5', '#6b499e', '#3578a8', '#14847a'],
+    lineA: 0.9,
     vec: { vel: '#1f86ad', acc: '#b8860b', weight: '#d9443a', normal: '#4b8a2a', friction: '#c25e12', applied: '#b0359e',
       tension: '#7d55b0', spring: '#12876c' },
     body: { blue: '#2b8fbf', red: '#d9443a', green: '#5c9a35', yellow: '#d4a514', wood: '#a8495e' },
@@ -33,10 +37,10 @@ export function palette(c) {
 }
 
 // Colore di una linea di campo in base all'intensità (scala logaritmica tra lo e hi, in N/C).
-export function rampColor(M, m, lo = 1e4, hi = 3e6) {
-  const t = Math.min(1, Math.max(0, Math.log(m / lo) / Math.log(hi / lo))) * (M.ramp.length - 1);
-  const i = Math.min(M.ramp.length - 2, Math.floor(t));
-  return mixHex(M.ramp[i], M.ramp[i + 1], t - i);
+export function rampColor(M, m, lo = 1e4, hi = 3e6, ramp = M.ramp) {
+  const t = Math.min(1, Math.max(0, Math.log(m / lo) / Math.log(hi / lo))) * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(t));
+  return mixHex(ramp[i], ramp[i + 1], t - i);
 }
 export function mixHex(c1, c2, t) {
   const p = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -455,7 +459,7 @@ fontsReady.then(() => cache.clear());   // le misure prese col font di riserva n
 
 // Linee colorate in base all'intensità, con la punta del verso a metà. mag(x, y) dà |E| in N/C; lo/hi la scala
 // dei colori; alpha la dissolvenza d'ingresso; progress(i) ∈ [0, 1] (facoltativo) traccia solo una parte di ogni linea.
-export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1 } = {}) {
+export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp } = {}) {
   const ctx = P.ctx;
   if (alpha <= 0) return;
   ctx.save();
@@ -467,7 +471,7 @@ export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, 
     L.acc ??= cumulateLen(L.pts);
     const pts = f < 1 ? partialLine(L.pts, f, L.acc) : L.pts, N = pts.length;
     for (let k = 0; k < N - 1; k += 3) {
-      ctx.strokeStyle = rampColor(M, L.mags[k] || lo, lo, hi);
+      ctx.strokeStyle = rampColor(M, L.mags[k] || lo, lo, hi, ramp);
       ctx.beginPath();
       for (let j = k; j <= Math.min(k + 3, N - 1); j++) { const [a, b] = P.S(pts[j][0], pts[j][1]); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
       ctx.stroke();
@@ -481,7 +485,7 @@ export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, 
       if (d > 1e-6) {
         dx /= d; dy /= d;
         const g = hs * hs * (3 - 2 * hs), h = 9 * g, w = 4.2 * g;
-        ctx.fillStyle = rampColor(M, L.mags[m - (m % 3)] || lo, lo, hi);
+        ctx.fillStyle = rampColor(M, L.mags[m - (m % 3)] || lo, lo, hi, ramp);
         ctx.beginPath(); ctx.moveTo(p1[0] + dx * h / 2, p1[1] + dy * h / 2);
         ctx.lineTo(p1[0] - dx * h / 2 - dy * w, p1[1] - dy * h / 2 + dx * w); ctx.lineTo(p1[0] - dx * h / 2 + dy * w, p1[1] - dy * h / 2 - dx * w);
         ctx.closePath(); ctx.fill();

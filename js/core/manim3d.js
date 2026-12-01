@@ -1322,14 +1322,14 @@ function createFieldLineMesh() {
 
 // Disegna un fascio di linee. opts: alpha, widthPx, fog (0..1: quanto conta la nebbia), fogNear/fogFar
 // (distanze dalla camera in unità scena; di base ±R attorno al centro ottico), create: { t, run, lag } per la regia.
-export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null } = {}) {
+export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null } = {}) {
   if (!st.active || !lines?.length || alpha <= 0.004) return;
   const mesh = take('flines', createFieldLineMesh);
   mesh.geometry = fieldLineGeo(lines);
   const u = mesh.material.uniforms, M = st.M;
   u.uViewport.value.set(st.w, st.h);
   u.uHalfW.value = widthPx / 2;
-  M.ramp.forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
+  (ramp ?? M.ramp).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
   u.uAlpha.value = alpha * (M.lineA ?? 0.9);
   const R = fogR ?? st.D * 0.25;
   u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;
