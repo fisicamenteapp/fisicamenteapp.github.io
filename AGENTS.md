@@ -34,11 +34,12 @@
 - **Canvas** dimensionato su `innerWidth`/`innerHeight`, non su `100vh`.
 - **Bersagli di tocco** di almeno 44 px.
 
-## Sonno notturno (piano a lungo termine)
+## Fase di Sonno (/sleep)
 
-- Ogni notte alle 3 un'attività pianificata («Sonno di Fisicamente») porta avanti un pezzetto del piano e scrive un brief in `.claude/sonno/brief/`. I file `.claude/sonno/` restano solo sul Mac.
-- **Quando in chat l'utente approva un prossimo passo** («sì, fallo», «procedi», «rifalla»…) e non lo si completa nella stessa sessione, aggiungilo a `.claude/sonno/piano.md`. Indica la data, la frase dell'utente, cosa resta da fare e quando è «fatto». Il piano contiene solo passi approvati dall'utente.
-- Il sonno lavora su branch `sonno/…` e non tocca mai `main`. L'utente decide se unire.
+- **Memoria a due livelli:** `CLAUDE.md` contiene le invarianti (la «Corteccia»), `.claude/MEMORY.md` lo stato dei moduli, i pattern e le trappole (l'«Ippocampo»). **Prima di scrivere codice leggi `.claude/MEMORY.md`.**
+- Il comando `/sleep` (`.claude/commands/sleep.md`) consolida la memoria, fa un audit silenzioso e applica solo micro-fix sicuri. Lavora in un worktree su `sleep/AAAA-MM-GG` e scrive `SLEEP_REPORT.md` (ignorato da git). Lo lancia l'attività pianificata delle 3 («Sonno di Fisicamente») oppure l'utente a mano.
+- Il sonno **non fa mai push** né merge e non tocca `main`. L'utente legge il report e decide se unire.
+- **Quando in chat l'utente approva un prossimo passo** («sì, fallo», «procedi», «rifalla»…) e non lo si completa nella stessa sessione, aggiungilo a `.claude/sonno/piano.md`. Indica la data, la frase dell'utente, cosa resta da fare e quando è «fatto». Il sonno lo propone nei prossimi passi del report. I file `.claude/sonno/` restano solo sul Mac.
 
 ## Da non fare
 

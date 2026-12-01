@@ -1,0 +1,48 @@
+# Fisicamente — Ippocampo (stato dinamico)
+
+Fotografia dello stato del repository. La aggiorna e la pota `/sleep`; chi chiude un lavoro importante aggiunge qui una riga.
+Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
+
+## Moduli (`js/experiments/registry.js`)
+| Area | Esperimenti | Stato |
+|---|---|---|
+| Laboratorio | `board` (Lavagna), `builder` (costruttore Planck) | fatti; da rifinire nello stile Manim |
+| Meccanica del punto | `uniform`, `projectile`, `incline`, `circular`, `relative` | fatti |
+| Sistemi e urti | `collision1d`, `collision2d` | fatti; in arrivo: centro di massa, carrucole (c'è il branch remoto `codex/centro-di-massa`) |
+| Corpo rigido | `lever`, `rolling`, `inertia`, `angmom` | fatti, con viste 3D |
+| Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
+| Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
+| Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
+| Elettromagnetismo | `charges`, `lorentz` (+ `lorentz-phys.js`) | fatti; in arrivo: potenziale |
+| Termodinamica, Ottica | — | in arrivo |
+
+**Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`. Verificata il
+2026-12-01 su 2 temi × 2 dimensioni, senza errori. Aperto: nel pendolo a 1024×768 le formule cadono sull'asse x.
+Deciso dall'utente (2026-12-01, «1 A 2 B»): far spazio spostando la scena (modo `room`); il piano inclinato a corpo 17 va bene.
+
+## Pattern condivisi
+- **Ciclo**: un solo `requestAnimationFrame` in `main.js`, `dt` limitato a 0,05 s; `exp.timeScale` ed `exp.dt` per i tempi.
+- **Camera 2D**: `Camera.toScreen/toWorld/fit`, margini da `cam.padFn()`; la Deriva e l'ispettore riservano spazio lì.
+- **3D**: `view3d.js` (camera ortografica/giradischi, `exp.orbit`), `space3d.js` (piani coordinati sfumati), `manim3d.js`
+  (Three.js). La camera 3D resta ferma se non la si tocca. Al cambio esperimento `main.js` chiama `hide3d()`.
+- **Regia**: `Stage` / `Regia` (`annot.js`, `manim.js`) contano le assenze in **fotogrammi**, non in secondi.
+- **Interfaccia**: parametri `toggle` → barra in basso (`quickbar.js`, icona in `BY_KEY`); situazioni tipiche → cassetto ☰
+  (`exp.presets`); corpo libero e ΣF = m·a → `exp.bodies` (`fbd.js`); unità → `units.js`; slider → `touchSlider` (`ui.js`).
+- **Input**: Pointer Events; la Pencil scrive, il dito manipola; palmo escluso sopra ~110 px di contatto (64 mentre si scrive).
+
+## Trappole note (gotchas)
+- Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
+  in un ciclo con attese di 16 ms, e fare lo screenshot subito dopo.
+- Per provare uno stato: `localStorage` `fs.lastExp` e `fs.theme` (valori JSON) e poi ricaricare.
+- `manim3d.js`: renderer unico mai distrutto (voluto); geometrie e materiali in cache potate a 120 e 180 voci. Una
+  geometria creata fuori dalle cache non viene mai liberata.
+- `sw.js` è generato: dimenticare `genera-sw.py` = app installata che non si aggiorna.
+- Più sessioni lavorano nella stessa cartella e molti branch `claude/*` sono aperti in `.claude/worktrees/`: non fare
+  checkout o stash nella cartella principale, usare un worktree.
+- Nella radice ci sono file `.mp4` pesanti, esclusi via `.git/info/exclude`: non aggiungerli mai.
+- Repository e URL si chiamano ancora `Sandbox-di-Fisica`.
+
+## Debiti tecnici
+- Lavagna e Costruttore non ancora al livello Manim del resto.
+- `main.js` (~1800 righe) concentra input, pannelli e ciclo: è il primo candidato a una divisione, da decidere con l'utente.
+- Nessun test automatico: la verifica è manuale nel browser.
