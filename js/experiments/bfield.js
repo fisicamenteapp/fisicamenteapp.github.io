@@ -22,7 +22,6 @@ import * as m3 from '../core/manim3d.js';
 
 // Magnetostatica: fili rettilinei (⊙ / ⊗), forza di Ampère, spira circolare e solenoide.
 const PROBE_LEN = 0.11;
-const WIRE_Z = 0.36;
 
 const TOOLS = [
   ['select', 'select', 'Seleziona'],
@@ -312,7 +311,7 @@ function drawBGrid2D(P) {
   for (const [x, y, ux, uy, m] of pts) {
     const k = Math.min(1, (m / ref) ** 0.5), len = sp * 0.68 * Math.max(0.28, k) / P.cam.scale;
     const [a, b] = P.S(x - ux * len / 2, y - uy * len / 2), [c, d] = P.S(x + ux * len / 2, y + uy * len / 2);
-    arrowS(P.ctx, a, b, c, d, M.vec.tension, { width: 1.8, tip: 7.5, alpha: 0.28 + 0.65 * k });
+    arrowS(P.ctx, a, b, c, d, M.vec.spring, { width: 1.8, tip: 7.5, alpha: 0.28 + 0.65 * k });
   }
 }
 
@@ -332,7 +331,7 @@ function drawCompass(P) {
   ctx.save();
   ctx.globalAlpha = g;
   ctx.fillStyle = M.dark ? 'rgba(18, 20, 28, 0.82)' : 'rgba(255, 252, 245, 0.88)';
-  ctx.strokeStyle = M.vec.tension;
+  ctx.strokeStyle = M.vec.spring;
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(a, b, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
@@ -361,7 +360,7 @@ function drawProbe(P) {
   const { x, y } = B.spec.probe, [bx, by] = fieldAt2D(B.spec, x, y), m = Math.hypot(bx, by);
   const M = A.M, g = rate.smooth(A.p('probe')), [a, b] = P.S(x, y), ctx = P.ctx;
   if (g <= 0.01) return;
-  const col = M.vec.tension;
+  const col = M.vec.spring;
   if (m > 1e-12) {
     const [ux, uy] = smooth('Bdir', [bx / m, by / m]);
     const [tx, ty] = P.S(x + ux * PROBE_LEN, y + uy * PROBE_LEN);
@@ -434,19 +433,24 @@ function drawLines3Canvas(P, V, lines, alpha, R) {
   ctx.restore();
 }
 
-function drawSources3D(P, V, PP, k, gl) {
+function drawSources3D(P, V, PP, k, gl, span) {
   const M = A.M, spec = B.spec;
   if (spec.mode === 'wires') {
+    const zHalf = Math.max(1.2, span * 1.45);
+    const arrStep = Math.max(0.28, span * 0.34);
+    const arrLen = arrStep * 0.38;
     for (const w of spec.wires) {
       const col = w.I >= 0 ? M.pos : M.neg;
       if (gl) {
-        m3.line([[w.x, w.y, -WIRE_Z], [w.x, w.y, WIRE_Z]], { color: col, width: 3.4, alpha: 0.9 * k });
+        m3.line([[w.x, w.y, -zHalf], [w.x, w.y, zHalf]], { color: col, width: 3.4, alpha: 0.9 * k });
         if (Math.abs(w.I) >= 1e-6) {
           const d = Math.sign(w.I);
-          m3.arrow([w.x, w.y, -d * 0.08], [w.x, w.y, d * 0.22], { color: col, widthPx: 2.8, tipPx: 11, alpha: 0.95 * k });
+          for (let z = -arrStep * 2; z <= arrStep * 2 + 1e-4; z += arrStep) {
+            m3.arrow([w.x, w.y, z - d * arrLen * 0.5], [w.x, w.y, z + d * arrLen * 0.5], { color: col, widthPx: 2.8, tipPx: 11, alpha: 0.95 * k });
+          }
         }
       } else {
-        V.line(P, [[w.x, w.y, -WIRE_Z], [w.x, w.y, WIRE_Z]], { color: col, width: 3, alpha: 0.85 * k });
+        V.line(P, [[w.x, w.y, -zHalf], [w.x, w.y, zHalf]], { color: col, width: 3, alpha: 0.85 * k });
       }
       const [a, b] = PP.S(w.x, w.y), r = Math.max(9, wireRadius(w.I) * P.cam.scale);
       drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel, { alpha: 0.9 });
@@ -462,11 +466,13 @@ function drawSources3D(P, V, PP, k, gl) {
       pts.push([0, R * Math.cos(phi), R * Math.sin(phi)]);
     }
     if (gl) {
-      m3.tube(pts, { color: col, widthPx: 3.2, alpha: 0.94 * k, fadeTail: false });
+      m3.tube(pts, { color: col, widthPx: 3.6, alpha: 0.94 * k, fadeTail: false });
       const sg = Math.sign(I) || 1;
-      m3.arrow([0, 0, sg > 0 ? R : -R], [0, -sg * 0.08, sg > 0 ? R : -R], { color: col, widthPx: 2.6, tipPx: 11, alpha: 0.95 * k });
+      const al = Math.min(0.11, R * 0.65);
+      m3.arrow([0, 0, sg * R], [0, -sg * al, sg * R], { color: col, widthPx: 2.8, tipPx: 11, alpha: 0.95 * k });
+      m3.arrow([0, 0, -sg * R], [0, sg * al, -sg * R], { color: col, widthPx: 2.8, tipPx: 11, alpha: 0.95 * k });
     } else {
-      V.line(P, pts, { color: col, width: 2.8, alpha: 0.9 * k });
+      V.line(P, pts, { color: col, width: 3.0, alpha: 0.9 * k });
     }
     return;
   }
@@ -507,7 +513,7 @@ function draw3D(P, V, ui) {
     } else drawLines3Canvas(P, V, l3, k, fogR);
   }
 
-  drawSources3D(P, V, PP, k, gl);
+  drawSources3D(P, V, PP, k, gl, span);
   if (show.F && !still) drawWireForces(PP);
   if (!still) drawPairNote(PP);
   if (show.showCompass && !still) drawCompass(PP);
@@ -576,7 +582,7 @@ function switchMode(mode) {
     addWire(B.spec, { x: 0.16, y: 0, I: 12 });
     B.sel = B.spec.wires[0].id;
   }
-  if (mode === 'loop') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.18, y: 0.08 }; }
+  if (mode === 'loop') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.18, y: 0.08 }; B.spec.show.show3d = true; }
   if (mode === 'solenoid') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.34, y: 0.10 }; }
   B.linesKey = null; B.l3Key = null;
   changed();
@@ -663,7 +669,7 @@ export default {
       A.dt = Math.min(0.1, now - (A.last || now)); A.last = A.now = now; A.frame++;
     }
     const M = A.M = palette(P0.c);
-    const P = new Painter(P0.ctx, P0.cam, { ...P0.c, bg: M.bg, text: M.text, muted: M.muted, handle: M.sel, acc: M.vec.tension });
+    const P = new Painter(P0.ctx, P0.cam, { ...P0.c, bg: M.bg, text: M.text, muted: M.muted, handle: M.sel, acc: M.vec.spring });
     if (still) { P.arrow = P0.arrow; P.handle = P0.handle; }
     const show = B.spec.show;
     if (!still) for (const k of ['F', 'showCompass', 'probe']) {
@@ -717,7 +723,7 @@ export default {
   },
 
   formulas() {
-    const out = [], spec = B.spec, C = PAL(), Bc = x => ct(C.vec.tension, x), Fc = x => ct(C.force, x);
+    const out = [], spec = B.spec, C = PAL(), Bc = x => ct(C.vec.spring, x), Fc = x => ct(C.force, x);
 
     if (spec.mode === 'wires') {
       const w = srcOf(B.sel);
@@ -763,12 +769,12 @@ export default {
       return {
         title: 'Campo al centro della spira circolare',
         steps: [
-          { tex: '\\mathrm{d}' + CT('tension', 'B') + ' = \\frac{\\mu_0 I\\,\\mathrm{d}l}{4\\pi R^2}', note: 'Contributo di un archetto dl della spira (dl ⊥ r)' },
-          { tex: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{4\\pi R^2} \\oint \\mathrm{d}l', note: 'Tutti gli archetti contribuiscono nello stesso verso lungo l’asse' },
-          { tex: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{4\\pi R^2} \\cdot 2\\pi R', note: 'La circonferenza della spira misura 2πR' },
+          { tex: '\\mathrm{d}' + CT('spring', 'B') + ' = \\frac{\\mu_0 I\\,\\mathrm{d}l}{4\\pi R^2}', note: 'Contributo di un archetto dl della spira (dl ⊥ r)' },
+          { tex: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{4\\pi R^2} \\oint \\mathrm{d}l', note: 'Tutti gli archetti contribuiscono nello stesso verso lungo l’asse' },
+          { tex: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{4\\pi R^2} \\cdot 2\\pi R', note: 'La circonferenza della spira misura 2πR' },
           { indicate: '2\\pi', note: 'Semplifichiamo 2π e una potenza di R' },
-          { tex: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Campo magnetico al centro della spira' },
-          { box: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Proporzionale alla corrente I e inverso al raggio R' },
+          { tex: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Campo magnetico al centro della spira' },
+          { box: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2 R}', note: 'Proporzionale alla corrente I e inverso al raggio R' },
         ],
       };
     }
@@ -776,21 +782,21 @@ export default {
       return {
         title: 'Campo interno di un solenoide (Ampère)',
         steps: [
-          { tex: '\\oint ' + CT('tension', '\\vec B') + ' \\cdot \\mathrm{d}\\vec l = \\mu_0 I_{\\text{conc}}', note: 'Teorema di Ampère su una spira rettangolare interna/esterna' },
-          { tex: CT('tension', 'B') + ' \\cdot L = \\mu_0 I_{\\text{conc}}', note: 'Lungo il tratto interno di lunghezza L il campo è uniforme e parallelo' },
-          { tex: CT('tension', 'B') + ' \\cdot L = \\mu_0 N I', note: 'La superficie racchiude N spire ciascuna con corrente I' },
-          { tex: CT('tension', 'B') + ' = \\mu_0 \\frac{N}{L} I', note: 'Dividiamo per la lunghezza L (densità n = N/L)' },
-          { box: CT('tension', 'B') + ' = \\mu_0 \\frac{N}{L} I', note: 'Campo uniforme all’interno di un solenoide lungo' },
+          { tex: '\\oint ' + CT('spring', '\\vec B') + ' \\cdot \\mathrm{d}\\vec l = \\mu_0 I_{\\text{conc}}', note: 'Teorema di Ampère su una spira rettangolare interna/esterna' },
+          { tex: CT('spring', 'B') + ' \\cdot L = \\mu_0 I_{\\text{conc}}', note: 'Lungo il tratto interno di lunghezza L il campo è uniforme e parallelo' },
+          { tex: CT('spring', 'B') + ' \\cdot L = \\mu_0 N I', note: 'La superficie racchiude N spire ciascuna con corrente I' },
+          { tex: CT('spring', 'B') + ' = \\mu_0 \\frac{N}{L} I', note: 'Dividiamo per la lunghezza L (densità n = N/L)' },
+          { box: CT('spring', 'B') + ' = \\mu_0 \\frac{N}{L} I', note: 'Campo uniforme all’interno di un solenoide lungo' },
         ],
       };
     }
     return {
       title: 'Campo di un filo rettilineo (Ampère)',
       steps: [
-        { tex: '\\oint ' + CT('tension', '\\vec B') + ' \\cdot \\mathrm{d}\\vec l = \\mu_0 I', note: 'Teorema di Ampère lungo una circonferenza di raggio r' },
-        { tex: CT('tension', 'B') + ' \\cdot 2\\pi r = \\mu_0 I', note: 'Per simmetria |B| è costante e tangente al cerchio' },
-        { tex: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{2\\pi r}', note: 'Dividiamo per la circonferenza 2πr' },
-        { box: CT('tension', 'B') + ' = \\frac{\\mu_0 I}{2\\pi r}', note: 'Legge di Biot-Savart per il filo rettilineo infinito' },
+        { tex: '\\oint ' + CT('spring', '\\vec B') + ' \\cdot \\mathrm{d}\\vec l = \\mu_0 I', note: 'Teorema di Ampère lungo una circonferenza di raggio r' },
+        { tex: CT('spring', 'B') + ' \\cdot 2\\pi r = \\mu_0 I', note: 'Per simmetria |B| è costante e tangente al cerchio' },
+        { tex: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2\\pi r}', note: 'Dividiamo per la circonferenza 2πr' },
+        { box: CT('spring', 'B') + ' = \\frac{\\mu_0 I}{2\\pi r}', note: 'Legge di Biot-Savart per il filo rettilineo infinito' },
       ],
     };
   },
@@ -907,7 +913,7 @@ export default {
     return PRESETS.map(p => ({
       label: p.label,
       apply: api => {
-        B.spec = { ...p.make(), show: B.spec.show };
+        B.spec = { ...p.make(), show: { ...B.spec.show, ...(p.force3d ? { show3d: true } : {}) } };
         B.sel = p.sel ?? null;
         B.tool = 'select';
         changed();

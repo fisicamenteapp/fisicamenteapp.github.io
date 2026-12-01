@@ -15,7 +15,7 @@ export function palette(c) {
     dark: true, bg: '#0b0b0d', text: '#ece9e0', muted: MANIM.greyB, axis: '#ffffff', plane: MANIM.blueD, planeA: [0.48, 0.13],
     pos: MANIM.red, neg: MANIM.blue, force: MANIM.yellow, fx: MANIM.teal, fy: MANIM.green, field: MANIM.gold, sel: MANIM.blue,
     ramp: [MANIM.blueE, MANIM.blueD, MANIM.blue, MANIM.teal, MANIM.green],
-    rampB: ['#3c2666', '#6742a8', '#9a72ac', '#caa3e8', '#e6b8ff'],
+    rampB: ['#164e63', '#0e7490', '#29ABCA', '#5CD0B3', '#A8F0D8'],
     lineA: 0.9,
     // Vettori del costruttore (chiavi dei colori dell'app) e colori dei corpi.
     vec: { vel: MANIM.blue, acc: MANIM.yellow, weight: MANIM.red, normal: MANIM.green, friction: MANIM.gold, applied: MANIM.pink,
@@ -27,7 +27,7 @@ export function palette(c) {
     dark: false, bg: c.bg, text: '#23211c', muted: '#6b6658', axis: '#23211c', plane: MANIM.blueE, planeA: [0.28, 0.085],
     pos: '#d9443a', neg: '#1f86ad', force: '#b8860b', fx: '#12876c', fy: '#4b8a2a', field: '#c25e12', sel: '#1f86ad',
     ramp: ['#9fbfd0', '#5a9cc0', '#236b8e', '#12876c', '#3f7f22'],
-    rampB: ['#b4a0d6', '#9473c4', '#7d55b0', '#63379c', '#4c1d85'],
+    rampB: ['#7fbcc4', '#3f95a6', '#167d8c', '#0d6e6e', '#0a5448'],
     lineA: 0.9,
     vec: { vel: '#1f86ad', acc: '#b8860b', weight: '#d9443a', normal: '#4b8a2a', friction: '#c25e12', applied: '#b0359e',
       tension: '#7d55b0', spring: '#12876c' },

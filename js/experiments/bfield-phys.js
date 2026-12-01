@@ -341,8 +341,11 @@ export function computeLines3D(spec, box, drag = false) {
   };
 
   if (spec.mode === 'wires') {
-    const planes = [-0.22, 0, 0.22];
-    for (const z of planes) {
+    const span = Math.max(box[2] - box[0], box[3] - box[1], 0.8);
+    const zSpan = Math.max(0.55, span * 0.42);
+    const nPlanes = drag ? 3 : 7;
+    for (let p = 0; p < nPlanes; p++) {
+      const z = -zSpan + (2 * zSpan) * (p / (nPlanes - 1));
       for (const L of lines2) {
         const g = to3D(L.pts, (x, y) => rampT(Math.hypot(...fieldWires2D(spec.wires, x, y))), z, 0);
         out.push({ pts: g.pts, ramp: g.ramp, dir: L.dir });
@@ -426,6 +429,7 @@ export const PRESETS = [
   },
   {
     label: 'Spira circolare',
+    force3d: true,
     make() {
       const s = newSpec('loop');
       s.loop = { I: 12, R: 0.14 };
