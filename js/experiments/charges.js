@@ -234,12 +234,14 @@ function bounds(m) {
 function trace(seed, dir, [x0, y0, x1, y1]) {
   let x = seed.x, y = seed.y;
   const pts = [[x, y]], src = B.spec.sources;
+  const boxSpan = Math.max(x1 - x0, y1 - y0, 1);
+  const hMax = B.drag ? Math.max(0.018, boxSpan / 180) : Math.max(0.012, boxSpan / 260);
   const unit = (px, py) => { const [ex, ey] = fieldAt(px, py), m = Math.hypot(ex, ey); return m < 1e-9 ? null : [dir * ex / m, dir * ey / m]; };
   for (let i = 0; i < 1400; i++) {
     // Passo più fine vicino alle cariche puntiformi, dove il campo cambia in fretta.
     let near = Infinity;
     for (const s of src) if (s.type === 'point') near = Math.min(near, Math.hypot(x - s.x, y - s.y));
-    const h = B.drag ? clamp(near * 0.3, 0.003, 0.018) : clamp(near * 0.2, 0.002, 0.012);
+    const h = B.drag ? clamp(near * 0.3, 0.003, hMax) : clamp(near * 0.2, 0.002, hMax);
     const u1 = unit(x, y);
     if (!u1) break;
     const u2 = unit(x + u1[0] * h / 2, y + u1[1] * h / 2);
@@ -350,8 +352,10 @@ function plateSeeds(s, sign, push) {
 }
 
 function fieldLines3() {
+  const view = viewBox(), cur = B.l3Box;
+  const fits = cur && view[0] >= cur[0] && view[1] >= cur[1] && view[2] <= cur[2] && view[3] <= cur[3];
   const key = JSON.stringify(B.spec.sources) + (B.drag ? '|d' : '');
-  if (key === B.l3Key) return B.l3;
+  if (key === B.l3Key && fits) return B.l3;
   const t0 = performance.now();
   B.l3Key = key;
   const src = B.spec.sources;
@@ -378,12 +382,18 @@ function fieldLines3() {
       plateSeeds(s, sign, (x, y) => { for (const z of PLATE_LAYERS) seeds.push({ s, sign, x, y, z }); });
     }
   }
-  const [bx0, by0, bx1, by1] = bounds(1.4), hz = Math.max(bx1 - bx0, by1 - by0) / 2, box = [bx0, by0, -hz, bx1, by1, hz];
+  const sb = bounds(1.4), cx = (view[0] + view[2]) / 2, cy = (view[1] + view[3]) / 2;
+  const hw = (view[2] - view[0]) * 0.75, hh = (view[3] - view[1]) * 0.75;
+  B.l3Box = [Math.min(sb[0], cx - hw), Math.min(sb[1], cy - hh), Math.max(sb[2], cx + hw), Math.max(sb[3], cy + hh)];
+  const [bx0, by0, bx1, by1] = B.l3Box;
+  const hz = Math.max(bx1 - bx0, by1 - by0) / 2, box = [bx0, by0, -hz, bx1, by1, hz];
   const pts = src.filter(o => o.type === 'point'), drag = !!B.drag;
+  const span3 = Math.max(bx1 - bx0, by1 - by0, 1);
+  const hMax3 = drag ? Math.max(0.03, span3 / 120) : Math.max(0.02, span3 / 180);
   const step = (x, y, z) => {
     let near = Infinity;
     for (const o of pts) near = Math.min(near, Math.hypot(x - o.x, y - o.y, z));
-    return drag ? clamp(near * 0.3, 0.004, 0.03) : clamp(near * 0.2, 0.002, 0.02);
+    return drag ? clamp(near * 0.3, 0.004, hMax3) : clamp(near * 0.2, 0.002, hMax3);
   };
   // Arrivo su una sorgente (dist3: distanza dalla sorgente o; per le lastre conta solo la parte disegnata).
   const dist3 = (o, x, y, z) => o.type === 'point' ? Math.hypot(x - o.x, y - o.y, z) / (radius(o.q) * 0.9)

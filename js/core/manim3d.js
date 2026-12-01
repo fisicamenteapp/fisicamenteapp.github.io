@@ -942,6 +942,40 @@ export function tube(pts, { color = 'vel', widthPx = 2.6, alpha = 0.95, fadeTail
   drawSegments3d(pairs, { color, widthPx, alpha, alphas });
 }
 
+// StreamLines alla 3Blue1Brown: fascio di filamenti 3D con coda sfumata a cometa (0 → picco luminoso → 0) in un solo batch WebGL.
+// Ogni elemento di `filaments` è { a: [x,y,z], b: [x,y,z], alpha? } orientato da coda `a` a testa `b`.
+const STREAM_PROF = [0, 0.08, 0.24, 0.56, 1.0, 0.58, 0];
+export function streamLines(filaments, { color = 'tension', widthPx = 1.9, alpha = 0.85, glow = false } = {}) {
+  if (!st.active || !filaments?.length || alpha <= 0.01) return;
+  const sub = STREAM_PROF.length - 1;
+  const total = filaments.length * sub;
+  const pairs = new Float32Array(total * 6);
+  const alphas = new Float32Array(total * 2);
+  let idx = 0;
+  for (const fl of filaments) {
+    const a = fl.a, b = fl.b, fa = fl.alpha ?? 1;
+    if (fa <= 0.01) continue;
+    for (let i = 0; i < sub; i++) {
+      const t0 = i / sub, t1 = (i + 1) / sub;
+      const o = idx * 6;
+      pairs[o] = a[0] + (b[0] - a[0]) * t0;
+      pairs[o + 1] = a[1] + (b[1] - a[1]) * t0;
+      pairs[o + 2] = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t0;
+      pairs[o + 3] = a[0] + (b[0] - a[0]) * t1;
+      pairs[o + 4] = a[1] + (b[1] - a[1]) * t1;
+      pairs[o + 5] = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t1;
+      alphas[idx * 2] = STREAM_PROF[i] * fa;
+      alphas[idx * 2 + 1] = STREAM_PROF[i + 1] * fa;
+      idx++;
+    }
+  }
+  if (!idx) return;
+  const usedPairs = idx === total ? pairs : pairs.subarray(0, idx * 6);
+  const usedAlphas = idx === total ? alphas : alphas.subarray(0, idx * 2);
+  if (glow) drawSegments3d(usedPairs, { color, widthPx: widthPx * 2.5, alpha: alpha * 0.24, alphas: usedAlphas });
+  drawSegments3d(usedPairs, { color, widthPx, alpha, alphas: usedAlphas });
+}
+
 // Arco curvo 3D orientato con punta ManimGL (regola della mano destra attorno a un asse 'x', 'y' o 'z'):
 // la coda sfuma dolcemente (0.28 → 1.0) e la punta triangolare si orienta lungo la tangente finale.
 export function arcArrow(center, r, a0, a1, { axis = 'z', color = 'vel', widthPx = 2.4, tipPx = 11, alpha = 0.9 } = {}) {

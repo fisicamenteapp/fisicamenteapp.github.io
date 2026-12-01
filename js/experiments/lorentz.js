@@ -1,5 +1,5 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
-import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown } from '../core/manim.js';
+import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown, reducedMotion } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
 import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
@@ -401,27 +401,74 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
 
   const fProbe = fieldAt(p.region === 'spectrometer' ? -SEL_L / 2 : (p.region === 'half' ? Math.max(1, px0) : px0), py0, pz0, p);
   const bothEB = Math.abs(fProbe.Bz) > 1e-12 && Math.hypot(fProbe.Ex, fProbe.Ey) > 1e-9;
-  const pxGap = bothEB ? 215 : 176;
+  const pxGap = bothEB ? 220 : 175;
   const step = Math.max(1e-4, nice3D(pxGap / Math.max(sc, 1e-6)));
   const stepZ = step * 2.1;
   const fSpanX = Math.max(fX1 - fX0, 1e-4), fSpanY = Math.max(fY1 - fY0, 1e-4), fSpanZ = Math.max(fZ1 - fZ0, 1e-4);
 
   const emitBGrid = (xMin, xMax, alphaB, periphFn) => {
     const bxs = qList(xMin, xMax, step, 0.5);
-    const zMid = (fZ0 + fZ1) * 0.5;
+    const bys = qList(fY0, fY1, step, 0.5);
+    const periodZ = step * 1.75;
+    const segLen = periodZ * 0.62;
+    const flowPhase = (ui.snapshot || reducedMotion()) ? 0 : (performance.now() * 0.001 * 0.36);
+    const zCenter = (fZ0 + fZ1) * 0.5;
+    const inSafe = (sx, sy) => sx >= sMinX && sx <= sMaxX && sy >= safeTopAt(sx) && sy <= sMaxY;
+    const bStreams = [];
+
     for (const [kx, x] of bxs) {
-      // Sfasamento aureo contenuto per colonna: evita coppie sovrapposte in prospettiva senza mai toccare gli assi.
-      const yOff = 0.5 + (fract(kx * 0.6180339887498949) - 0.5) * 0.26;
-      const bys = qList(fY0, fY1, step, yOff);
       for (const [ky, y] of bys) {
-        const f = fieldAt(x, y, zMid, p);
-        if (Math.abs(f.Bz) <= 1e-12) continue;
-        const szDir = Math.sign(f.Bz);
-        const a = [x, y, szDir > 0 ? fZ0 : fZ1];
-        const b = [x, y, szDir > 0 ? fZ1 : fZ0];
-        const seed = kx * 0.6180339887 + ky * 0.3819660113;
-        emitFieldLine(a, b, bCol, 1.8, 9, alphaB, bTips, periphFn(x, y), seed);
+        const fCol = fieldAt(x, y, zCenter, p);
+        if (Math.abs(fCol.Bz) <= 1e-12) continue;
+        const szDir = Math.sign(fCol.Bz);
+        const phase0 = fract(kx * 0.6180339887 + ky * 0.3819660113);
+        const shift = fract(phase0 + szDir * flowPhase) * periodZ;
+        const m0 = Math.floor((fZ0 - shift - segLen) / periodZ);
+        const m1 = Math.ceil((fZ1 - shift) / periodZ);
+        let bestTip = null, bestDist = Infinity;
+
+        for (let m = m0; m <= m1; m++) {
+          const z0 = shift + m * periodZ;
+          const z1 = z0 + segLen;
+          if (z1 <= fZ0 || z0 >= fZ1) continue;
+          const zMid = (z0 + z1) * 0.5;
+          const dMid = depthCam([x, y, zMid]);
+          if (dMid < dMin || dMid > dMax) continue;
+          const edgeFade = clamp(Math.min(zMid - fZ0, fZ1 - zMid) / (periodZ * 0.45), 0, 1);
+          const depthFade = clamp(1.04 - 0.68 * (dMid - dMin) / Math.max(dMax - dMin, 1e-5), 0.24, 0.96);
+          const flAlpha = depthFade * edgeFade;
+          if (flAlpha <= 0.02) continue;
+          const a = szDir > 0 ? [x, y, z0] : [x, y, z1];
+          const b = szDir > 0 ? [x, y, z1] : [x, y, z0];
+          const [sx0, sy0] = V.S(P, ...a), [sx1, sy1] = V.S(P, ...b);
+          if (!inSafe(sx0, sy0) && !inSafe(sx1, sy1)) continue;
+          if (Math.hypot(sx1 - sx0, sy1 - sy0) < 12) continue;
+          bStreams.push({ a, b, alpha: flAlpha, sx0, sy0, sx1, sy1 });
+          const dz = Math.abs(zMid - zCenter);
+          if (dz < bestDist && inSafe(sx1, sy1)) { bestDist = dz; bestTip = b; }
+        }
+        if (bestTip) bTips.push({ pt: bestTip, periph: periphFn(x, y), isTip: true });
       }
+    }
+
+    if (!bStreams.length) return;
+    if (m3.is3dActive()) {
+      m3.streamLines(bStreams, { color: bCol, widthPx: M.dark ? 1.9 : 1.75, alpha: alphaB, glow: M.dark });
+    } else {
+      const ctx = P.ctx;
+      ctx.save();
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      for (const fl of bStreams) {
+        const g = ctx.createLinearGradient(fl.sx0, fl.sy0, fl.sx1, fl.sy1);
+        g.addColorStop(0, bCol + '00');
+        g.addColorStop(0.68, bCol);
+        g.addColorStop(1, bCol + '00');
+        ctx.globalAlpha = alphaB * fl.alpha;
+        ctx.strokeStyle = g;
+        ctx.beginPath(); ctx.moveTo(fl.sx0, fl.sy0); ctx.lineTo(fl.sx1, fl.sy1); ctx.stroke();
+      }
+      ctx.restore();
     }
   };
 
@@ -443,7 +490,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
       }
     }
     const cxMin = 1.8, cxMax = Math.max(cxMin + step, fX1);
-    emitBGrid(cxMin, cxMax, 0.42 * fade,
+    emitBGrid(cxMin, cxMax, 0.62 * fade,
       (x, y) => Math.max((x - cxMin) / Math.max(cxMax - cxMin, 1), Math.abs(y - py0) / fSpanY));
   } else {
     // Regimi 'all' e 'half': reticolo continuo esteso sull'intero frustum dello schermo e distribuito sullo zoom.
@@ -455,7 +502,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
     const hasE = emSample > 1e-9;
 
     if (hasB) {
-      emitBGrid(xMin, xMax, (hasE ? 0.36 : 0.43) * fade,
+      emitBGrid(xMin, xMax, (hasE ? 0.52 : 0.66) * fade,
         (x, y) => Math.max(Math.abs(x - px0) / fSpanX, Math.abs(y - py0) / fSpanY));
     }
 
@@ -763,18 +810,22 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
     if (Math.hypot(f0.Ex, f0.Ey) > 1e-6) return;
   }
 
-  // Semicerchio in x >= 0 per 'spectrometer'/'half', circonferenza intera in 'all'.
-  const ringPts = V.ring([cx, cy, sz], R, 'z', 120);
-  if (p.region === 'all') {
-    V.line(P, ringPts, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.65 * g });
-  } else {
-    let seg = [];
-    for (const q of ringPts) {
-      if (q[0] >= -0.05) seg.push(q);
-      else if (seg.length > 1) { V.line(P, seg, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.68 * g }); seg = []; }
-      else seg = [];
+  // Semicerchio in x >= 0 per 'spectrometer'/'half', circonferenza intera in 'all' (non nell'elica 3D).
+  const pitch = an.pitch_cm;
+  const isHelix3d = tilt > 0.1 && p.region === 'all' && Number.isFinite(pitch) && Math.abs(pitch) > 1e-5 && Math.abs(pitch) < 60;
+  if (!isHelix3d) {
+    const ringPts = V.ring([cx, cy, sz], R, 'z', 120);
+    if (p.region === 'all') {
+      V.line(P, ringPts, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.65 * g });
+    } else {
+      let seg = [];
+      for (const q of ringPts) {
+        if (q[0] >= -0.05) seg.push(q);
+        else if (seg.length > 1) { V.line(P, seg, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.68 * g }); seg = []; }
+        else seg = [];
+      }
+      if (seg.length > 1) V.line(P, seg, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.68 * g });
     }
-    if (seg.length > 1) V.line(P, seg, { color: 'ideal', width: 1.35, dash: [5, 5], alpha: 0.68 * g });
   }
 
   // Centro e raggio R annotato con symVal.
@@ -797,18 +848,18 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
     lab?.blockS(tx, ty, B.w / 2 + 4, (B.bot - B.top) / 2 + 3);
   }
 
-  // Elica guida e passo elicoidale p in 3D quando v_z != 0.
-  const pitch = an.pitch_cm;
-  if (tilt > 0.1 && p.region === 'all' && Number.isFinite(pitch) && Math.abs(pitch) > 1e-5 && Math.abs(pitch) < 60) {
-    const th0 = Math.atan2(sy - cy, sx - cx), turns = 1.25, n = 90, hPts = [];
+  // Elica guida e passo elicoidale p in 3D quando v_z != 0 (senza anelli a ogni giro).
+  if (isHelix3d) {
+    const th0 = Math.atan2(sy - cy, sx - cx), turns = clamp(p.cycles ?? 3, 1, 10);
+    const n = Math.min(480, Math.max(96, Math.round(turns * 72))), hPts = [];
     const dir = Math.sign(an.qOverM || 1) * (Math.sign(fieldAt(sx, sy, sz, p).Bz) || 1);
     const wSign = dir ? -dir : 1;
     for (let i = 0; i <= n; i++) {
       const f = i / n, a = th0 + wSign * 2 * Math.PI * turns * f;
       hPts.push([cx + R * Math.cos(a), cy + R * Math.sin(a), sz + pitch * turns * f]);
     }
-    V.line(P, hPts, { color: 'ideal', width: 1.2, dash: [4, 5], alpha: 0.45 * tilt * g });
-    V.line(P, V.ring([cx, cy, sz + pitch], R, 'z', 80), { color: 'ideal', width: 1, dash: [3, 5], alpha: 0.3 * tilt * g });
+    V.line(P, [[cx, cy, sz], [cx, cy, sz + pitch * turns]], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.35 * tilt * g });
+    V.line(P, hPts, { color: 'ideal', width: 1.25, dash: [4, 5], alpha: 0.48 * tilt * g });
     // Segmento del passo sul bordo esterno del cerchio (lontano dall'asse z).
     const pxW = cx + R, pyW = cy;
     V.line(P, [[pxW, pyW, sz], [pxW, pyW, sz + pitch]], { color: 'tension', width: 1.4, dash: [3, 4], alpha: 0.8 * tilt * g });
@@ -1087,7 +1138,18 @@ export default {
   // Carrellata 3D lungo l'elica e la deriva E×B, oppure inquadratura 2D.
   follow(s, p) {
     if (p.show3d) {
-      return CAM ? { mode: 'pan3d', point: [s.x, s.y, s.z], V: CAM, margin: 0.16, padPx: 32 } : null;
+      if (!CAM) return null;
+      const an = analytics(p);
+      const [sx0, sy0, sz0] = ptOf(an.startCm ?? [0, 0, 0]);
+      const f0 = fieldAt(sx0, sy0, sz0, p);
+      if (p.region === 'all' && an.centerCm && Number.isFinite(an.R_cm) && an.R_cm > 0 && Math.hypot(f0.Ex, f0.Ey) <= 1e-6) {
+        if (Number.isFinite(an.pitch_cm) && Math.abs(an.pitch_cm) > 1e-5) {
+          const [cx, cy] = ptOf(an.centerCm);
+          return { mode: 'pan3d', point: [cx, cy, s.z], V: CAM, margin: 0.28, padPx: 44 };
+        }
+        return null;
+      }
+      return { mode: 'pan3d', point: [s.x, s.y, s.z], V: CAM, margin: 0.16, padPx: 32 };
     }
     const an = analytics(p);
     const [sx0, sy0] = ptOf(an.startCm ?? [0, 0, 0]);
