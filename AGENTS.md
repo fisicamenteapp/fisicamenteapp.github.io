@@ -34,6 +34,12 @@
 - **Canvas** dimensionato su `innerWidth`/`innerHeight`, non su `100vh`.
 - **Bersagli di tocco** di almeno 44 px.
 
+## Sonno notturno (piano a lungo termine)
+
+- Ogni notte alle 3 un'attività pianificata («Sonno di Fisicamente») porta avanti un pezzetto del piano e scrive un brief in `.claude/sonno/brief/`. I file `.claude/sonno/` restano solo sul Mac.
+- **Quando in chat l'utente approva un prossimo passo** («sì, fallo», «procedi», «rifalla»…) e non lo si completa nella stessa sessione, aggiungilo a `.claude/sonno/piano.md`. Indica la data, la frase dell'utente, cosa resta da fare e quando è «fatto». Il piano contiene solo passi approvati dall'utente.
+- Il sonno lavora su branch `sonno/…` e non tocca mai `main`. L'utente decide se unire.
+
 ## Da non fare
 
 - Non scrivere nel Compendio LaTeX dell'utente: lo scrive solo lui.
