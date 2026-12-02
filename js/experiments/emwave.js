@@ -98,11 +98,9 @@ function stepHand(now) {
   while (H.hist.length > 2 && H.hist[1].t < now - keep) H.hist.shift();
 }
 
-// Costruzione di Purcell: il punto della linea «emesso» al tempo t − τ in direzione û sta sulla sfera di luce
-// |X − r(t−τ)| = c·τ, lungo la retta che esce dalla posizione proiettata r + v·τ. Al primo ordine in v/c:
-//   X = r(t−τ) + v⊥·τ + c·τ·û     (v⊥ = componente di v perpendicolare a û)
-// A velocità costante le linee escono dritte dalla carica; dopo uno strattone l'interno è già aggiornato e
-// l'esterno no: la piega che li raccorda è trasversale (∝ a⊥) e corre via a velocità c.
+// Linee «a corda»: il punto a distanza R lungo la direzione û sta in r(t − R/c) + R·û, cioè ripete con ritardo
+// la posizione della carica. Vicino alla carica coincide con la costruzione di Purcell; lontano è più docile
+// (non estrapola la velocità), quindi uno strattone produce una piega netta che corre via a velocità c.
 const HB = 7, _hb = new Float64Array(HB * H_NMAX);
 function handBase(t) {
   // Passo in tempo ritardato: fine vicino alla carica (pieghe nitide), più largo lontano, dove le linee sono dritte.
@@ -120,17 +118,25 @@ function handBase(t) {
 const hbR = i => _hb[HB * i + 6];
 
 // Intensità (0..1) lungo una linea: decresce con la distanza e si accende dove la linea è piegata (radiazione).
+// Luce lungo una linea: decresce con la distanza e si accende solo dove la corda si piega (curvatura), non dove
+// è soltanto inclinata: così dopo uno strattone brilla la piega che corre via, non tutta la scena.
 function kinkRamp(pts3, n, Rs, ux, uy, uz, out, kink, dim) {
+  const P = (i, k) => pts3[dim * i + k];
   for (let i = 0; i < n; i++) {
-    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-    const tx = pts3[dim * b] - pts3[dim * a], ty = pts3[dim * b + 1] - pts3[dim * a + 1];
-    const tz = dim === 3 ? pts3[3 * b + 2] - pts3[3 * a + 2] : 0;
-    const tl = Math.hypot(tx, ty, tz) || 1;
-    const cx = (ty * uz - tz * uy) / tl, cy = (tz * ux - tx * uz) / tl, cz = (tx * uy - ty * ux) / tl;
-    const kk = Math.min(1, Math.hypot(cx, cy, cz) * 1.6);
-    kink[i] = kk;
-    const r = Rs[i], base = (0.62 - 0.26 * Math.min(1, r / 2.6)) * (0.35 + 0.65 * edgeFade(r));
-    out[i] = Math.max(base, Math.min(1, 0.5 + 0.6 * kk) * (kk > 0.04 ? 1 : 0));
+    let ang = 0;
+    if (i > 0 && i < n - 1) {
+      const ax = P(i, 0) - P(i - 1, 0), ay = P(i, 1) - P(i - 1, 1), az = dim === 3 ? P(i, 2) - P(i - 1, 2) : 0;
+      const bx = P(i + 1, 0) - P(i, 0), by = P(i + 1, 1) - P(i, 1), bz = dim === 3 ? P(i + 1, 2) - P(i, 2) : 0;
+      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+      if (la > 1e-9 && lb > 1e-9) ang = Math.acos(clamp((ax * bx + ay * by + az * bz) / (la * lb), -1, 1));
+    }
+    kink[i] = Math.min(1, ang * 4);   // ~15° di piega tra due tratti: luce piena
+  }
+  // Un filo di morbidezza: la luce si allarga di un punto per lato, senza sfarfallare da un fotogramma all'altro.
+  for (let i = 0; i < n; i++) {
+    const kk = Math.max(kink[i], 0.6 * (i > 0 ? kink[i - 1] : 0), 0.6 * (i < n - 1 ? kink[i + 1] : 0));
+    const r = Rs[i], base = (0.5 - 0.22 * Math.min(1, r / 2.6)) * (0.35 + 0.65 * edgeFade(r));
+    out[i] = Math.max(base, Math.min(1, 0.35 + 0.65 * kk) * (kk > 0.06 ? 1 : 0));
   }
 }
 
@@ -148,15 +154,17 @@ function buildHandLines(t, dim) {
     else { const th = ((k + 0.5) / nDirs) * 2 * Math.PI; ux = Math.cos(th); uy = Math.sin(th); uz = 0; }
     let n = 0, best = -Infinity;
     for (let i = 0; i < H_N; i++) {
-      const j = HB * i, R = _hb[j + 6], dx = _hb[j + 3], dy = _hb[j + 4], dz = dim === 3 ? _hb[j + 5] : 0;
+      const j = HB * i, R = _hb[j + 6];
       const zq = dim === 3 ? _hb[j + 2] : 0;
       const prog = _hb[j] * ux + _hb[j + 1] * uy + zq * uz + R;   // avanzamento lungo û (v⊥ non conta)
       if (prog <= best + 1e-4) continue;
       best = prog;
-      const par = dx * ux + dy * uy + dz * uz;
-      flat[dim * n] = _hb[j] + dx - par * ux + R * ux;
-      flat[dim * n + 1] = _hb[j + 1] + dy - par * uy + R * uy;
-      if (dim === 3) flat[3 * n + 2] = zq + dz - par * uz + R * uz;
+      // Linee come corde attaccate alla carica: il punto a distanza R ripete la posizione che la carica aveva
+      // all'istante t − R/c. Lo spostamento non supera mai quello della carica (niente linee impazzite lontano)
+      // e la piega di radiazione corre lungo la corda a velocità c.
+      flat[dim * n] = _hb[j] + R * ux;
+      flat[dim * n + 1] = _hb[j + 1] + R * uy;
+      if (dim === 3) flat[3 * n + 2] = zq + R * uz;
       Rs[n] = R; n++;
     }
     if (n < 2) continue;
@@ -803,7 +811,7 @@ function drawDipole3D(S, V, t, p, still, k) {
       }
     }
   } else if (gl) {
-    // Carica a mano: linee di Purcell in 3D e anelli di B sui gusci di radiazione.
+    // Carica a mano: linee a corda in 3D e anelli di B sui gusci di radiazione.
     if (p.showE !== false) {
       const lines = buildHandLines(t, 3);
       for (const L of lines) handFlowPhase(L, 3);
@@ -853,7 +861,7 @@ function drawDipole2D(S, t, p, still) {
     chargeDisk(ctx, px0, py0, 9.5, 1, M, false);
     chargeDisk(ctx, px1, py1, 9.5, -1, M, false);
   } else {
-    // Carica a mano: linee di Purcell; la piega (radiazione) si accende e corre via a velocità c.
+    // Carica a mano: linee a corda; la piega (radiazione) si accende e corre via a velocità c.
     const lines = buildHandLines(t, 2);
     drawHandTrail2D(P, M);
     if (p.showE !== false) {
