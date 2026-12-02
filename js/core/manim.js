@@ -485,7 +485,7 @@ fontsReady.then(() => cache.clear());   // le misure prese col font di riserva n
 // dei colori; alpha la dissolvenza d'ingresso; progress(i) ∈ [0, 1] (facoltativo) traccia solo una parte di ogni linea.
 // flow = { t, k } (facoltativo): impulsi luminosi a cometa che scorrono lungo le linee nel verso del campo, più
 // rapidi dove il campo è intenso; t è l'orologio in secondi, k ∈ [0, 1] la loro presenza (0 = spenti).
-export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp, flow = null } = {}) {
+export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp, flow = null, smooth = false } = {}) {
   const ctx = P.ctx;
   if (alpha <= 0) return;
   const flowOn = flow && flow.k > 0.004;
@@ -497,10 +497,20 @@ export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, 
     L.mags ??= L.pts.map((pt, k) => (k % 3 ? 0 : mag(pt[0], pt[1])));
     L.acc ??= cumulateLen(L.pts);
     const pts = f < 1 ? partialLine(L.pts, f, L.acc) : L.pts, N = pts.length;
+    const scr = smooth ? pts.map(pt => P.S(pt[0], pt[1])) : null;
     for (let k = 0; k < N - 1; k += 3) {
       ctx.strokeStyle = rampColor(M, L.mags[k] || lo, lo, hi, ramp);
       ctx.beginPath();
-      for (let j = k; j <= Math.min(k + 3, N - 1); j++) { const [a, b] = P.S(pts[j][0], pts[j][1]); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
+      const jEnd = Math.min(k + 3, N - 1);
+      if (smooth) {
+        ctx.moveTo(scr[k][0], scr[k][1]);
+        for (let j = k; j < jEnd; j++) {
+          const p0 = scr[j > 0 ? j - 1 : j], p1 = scr[j], p2 = scr[j + 1], p3 = scr[j + 2 < N ? j + 2 : j + 1];
+          ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+        }
+      } else {
+        for (let j = k; j <= jEnd; j++) { const [a, b] = P.S(pts[j][0], pts[j][1]); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
+      }
       ctx.stroke();
     }
     // La punta del verso a metà linea compare (crescendo) quando il tratto l'ha superata.

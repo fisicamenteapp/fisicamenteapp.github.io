@@ -17,8 +17,8 @@ export function shortParamName(def) {
 
 // Sceglie i 2–3 parametri più importanti di un esperimento: quelli marcati `quick: true`,
 // altrimenti i primi 3 parametri numerici visibili.
-export function pickKeyParams(exp) {
-  const nums = (exp?.params ?? []).filter(d => !d.hidden && !d.type);
+export function pickKeyParams(exp, params = null) {
+  const nums = (exp?.params ?? []).filter(d => !d.hidden && !d.type && (!params || !d.showIf || d.showIf(params)));
   const flagged = nums.filter(d => d.quick);
   return (flagged.length ? flagged : nums.slice(0, 3)).slice(0, 4);
 }

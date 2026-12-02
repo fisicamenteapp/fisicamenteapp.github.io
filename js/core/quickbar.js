@@ -77,6 +77,9 @@ const ICONS = {
     + '<path d="M4 8h4M4 12h4M12 6h4M12 13h4"/><rect x="12" y="6" width="4" height="7" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="4" y="8" width="4" height="4" fill="currentColor" fill-opacity=".35" stroke="none"/>'),
   // Ripiego neutro per un interruttore senza icona propria.
   compass: SVG('<circle cx="10" cy="10" r="7.5"/><polygon points="10,4.2 12.1,10 10,9.3 7.9,10" fill="currentColor" stroke="none"/><polygon points="10,15.8 12.1,10 10,10.7 7.9,10"/>'),
+  waveE: SVG('<path d="M2 12h16" stroke-opacity=".45"/><path d="M2 12q4-11 8 0t8 0"/>' + ARROW(6, 12, 6, 4.5)),
+  waveB: SVG('<ellipse cx="10" cy="10" rx="7.5" ry="4"/><path d="M13 6l3 2.8-3.4.9"/>'),
+  poynting: SVG('<path d="M10 3l4 3.5v7L10 17l-4-3.5v-7z" stroke-opacity=".55"/>' + ARROW(3, 10, 17.5, 10)),
   toggle: SVG('<rect x="2" y="6" width="16" height="8" rx="4"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/>'),
 };
 
@@ -129,10 +132,11 @@ document.addEventListener('keydown', e => {
 
 // Costruisce la barra compatta su una sola riga: pastiglie solo icona (etichetta al passaggio/pressione)
 // e, se gli interruttori sono più di MAX_INLINE, un pulsante "⋯" con menu per i restanti.
-export function buildQuickbar(el, defs, get, set) {
+export function buildQuickbar(el, defs, get, set, isVisible = null) {
   el.innerHTML = '';
   closeMore = null;
   const syncs = [];
+  const vis = d => (!isVisible || isVisible(d));
   // Un interruttore può cambiare lo stato di un altro: dopo ogni tocco si riallineano tutti.
   const syncAll = () => syncs.forEach(f => f());
   const inline = defs.length > MAX_INLINE ? defs.slice(0, MAX_INLINE - 1) : defs;
@@ -146,7 +150,12 @@ export function buildQuickbar(el, defs, get, set) {
     b.setAttribute('aria-label', def.label);
     b.dataset.tip = lab;
     b.innerHTML = `${quickIcon(def)}<span class="qb-tip">${lab}</span>`;
-    const sync = () => { const on = !!get(def); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
+    const sync = () => {
+      b.hidden = !vis(def);
+      const on = !!get(def);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on);
+    };
     b.onclick = () => { set(def, !get(def)); syncAll(); };
     sync();
     syncs.push(sync);
@@ -165,13 +174,18 @@ export function buildQuickbar(el, defs, get, set) {
 
     const pop = document.createElement('div');
     pop.className = 'qb-more-pop hidden';
-    const syncMore = () => moreBtn.classList.toggle('on', extra.some(d => !!get(d)));
+    const syncMore = () => {
+      const anyVis = extra.some(vis);
+      wrap.hidden = !anyVis;
+      moreBtn.classList.toggle('on', extra.some(d => vis(d) && !!get(d)));
+    };
     for (const def of extra) {
       const item = document.createElement('button');
       item.type = 'button';
       item.innerHTML = `${quickIcon(def)}<span>${quickLabel(def)}</span>`;
       item.title = def.label;
       const sync = () => {
+        item.hidden = !vis(def);
         const on = !!get(def);
         item.classList.toggle('on', on);
         item.setAttribute('aria-pressed', on);

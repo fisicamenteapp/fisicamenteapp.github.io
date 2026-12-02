@@ -869,9 +869,11 @@ export function arrow(a, b, { color = 'vel', widthPx = 3.0, tipPx = 14, alpha = 
   const sEnd = pxWorld(bx, by, bz), sStart = pxWorld(ax, ay, az);
   const sMid = 0.5 * (sStart + sEnd);
 
-  const shaftHalf0 = Math.max(1.7, widthPx) * 0.62 * sStart;
-  const shaftHalf1 = Math.max(1.7, widthPx) * 0.62 * sEnd;
-  const tipLen = Math.min(len * 0.45, Math.max(12, tipPx) * 1.30 * sEnd);
+  const minW = halo ? 1.7 : 0.9;
+  const minTip = halo ? 12 : 4.5;
+  const shaftHalf0 = Math.max(minW, widthPx) * 0.62 * sStart;
+  const shaftHalf1 = Math.max(minW, widthPx) * 0.62 * sEnd;
+  const tipLen = Math.min(len * 0.45, Math.max(minTip, tipPx) * 1.30 * sEnd);
   const tipHalf = Math.min(len * 0.31, Math.max(shaftHalf1 * 3.15, tipLen * 0.43));
   const stemLen = Math.max(0, len - tipLen);
 
@@ -953,8 +955,8 @@ export function line(pts, { color = 'text', width = 1.8, alpha = 1, dashed = fal
   drawSegments3d(pairs, { color, widthPx: width, alpha, dashed, dashPx, gapPx: dashPx * 0.85 });
 }
 
-// Scia 3D luminosa a nastro orientato verso la camera con sfumatura verso la coda (fadeTail) e Z-buffer.
-export function tube(pts, { color = 'vel', widthPx = 2.6, alpha = 0.95, fadeTail = true } = {}) {
+// Scia 3D luminosa a nastro orientato verso la camera con sfumatura verso la coda (fadeTail) o profilo custom `alphas`.
+export function tube(pts, { color = 'vel', widthPx = 2.6, alpha = 0.95, fadeTail = true, alphas: ptAlphas = null } = {}) {
   if (!st.active || !pts || pts.length < 2 || alpha <= 0.01) return;
   const n = pts.length - 1;
   const pairs = new Float32Array(n * 6);
@@ -963,8 +965,8 @@ export function tube(pts, { color = 'vel', widthPx = 2.6, alpha = 0.95, fadeTail
     const p = pts[i], q = pts[i + 1], o = i * 6;
     pairs[o] = p[0]; pairs[o + 1] = p[1]; pairs[o + 2] = p[2] ?? 0;
     pairs[o + 3] = q[0]; pairs[o + 4] = q[1]; pairs[o + 5] = q[2] ?? 0;
-    alphas[i * 2] = fadeTail ? 0.12 + 0.88 * (i / n) : 1;
-    alphas[i * 2 + 1] = fadeTail ? 0.12 + 0.88 * ((i + 1) / n) : 1;
+    alphas[i * 2] = ptAlphas ? ptAlphas[i] : (fadeTail ? 0.12 + 0.88 * (i / n) : 1);
+    alphas[i * 2 + 1] = ptAlphas ? ptAlphas[i + 1] : (fadeTail ? 0.12 + 0.88 * ((i + 1) / n) : 1);
   }
   drawSegments3d(pairs, { color, widthPx, alpha, alphas });
 }

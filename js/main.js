@@ -316,10 +316,10 @@ function buildParams() {
   const d3 = baseToggles.find(d => d.key === 'show3d');
   const toggles = baseToggles.filter(d => d !== d3);
   app.syncs.push(viewMenu.setItems(viewItems(d3)));
-  app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v))));
+  app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v)), d => !d.showIf || d.showIf(app.params)));
   document.body.classList.toggle('has-quick', toggles.length > 0);
   // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider) + Casi notevoli.
-  const kps = exp.buildPanel ? [] : pickKeyParams(exp);
+  const kps = exp.buildPanel ? [] : pickKeyParams(exp, app.params);
   app.syncs.push(...buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); }));
   appendPresetPill($('keyParams'), exp, pr => applyPreset(pr));
   document.body.classList.toggle('has-kp', kps.length > 0 || !!exp.presets?.length);
@@ -341,7 +341,13 @@ function buildParams() {
   }
   for (const def of exp.params) {
     if (def.hidden || def.type === 'toggle') continue;
-    body.appendChild(control(def, () => app.params[def.key], v => setParam(def, v)));
+    const row = control(def, () => app.params[def.key], v => setParam(def, v));
+    if (def.showIf) {
+      const syncRow = () => { row.hidden = !def.showIf(app.params); };
+      app.syncs.push(syncRow);
+      syncRow();
+    }
+    body.appendChild(row);
   }
 
   // Le situazioni tipiche stanno nel cassetto ☰, come sotto-voci dell'esperimento (buildDrawer).
@@ -355,6 +361,7 @@ function applyPreset(pr) {
   if (pr?.apply) { pr.apply(api); syncParams(); return; }
   if (pr) Object.assign(app.params, pr.values); else app.params = defaults(app.exp);
   syncParams(); resetSim({ autoFit: false }); fitView();
+  if (typeof app.exp.graphs === 'function') buildGraphTabs();
 }
 
 function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [p.key, p.value])); }
@@ -366,6 +373,8 @@ function setParam(def, value) {
   if (!def.live) resetSim({ autoFit: !refit });
   // Le scelte (select) e i parametri marcati "refit" cambiano la scena: va reinquadrata.
   if (refit) fitView();
+  syncParams();
+  if (typeof app.exp.graphs === 'function') buildGraphTabs();
   keyFormulas.indicate(def.key);
   app.formulasDirty = true;
   tour.notify('param');
@@ -633,7 +642,7 @@ function loadExperiment(id) {
 function resetSim({ fit = false, autoFit = true } = {}) {
   const prevT = app.sim?.t ?? 0, wasCamUser = app.camUser;
   app.sim = app.exp.init(app.params);
-  app.running = false; app.acc = 0;
+  app.running = !!(app.exp.autoPlay && !app.sweep); app.acc = 0;
   app.samples = []; app.history = []; app.lastSampleT = -Infinity;
   app.view = null; app.viewCache = null; app.trails = {};
   app._followSettle = false; app._followRefit = false;

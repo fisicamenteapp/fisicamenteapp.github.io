@@ -740,7 +740,7 @@ body.chrome-idle .pin-x { opacity: 0; }
   max-width: calc(100vw - var(--insp-w) - 48px); display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; pointer-events: none;
 }
 body.has-rail:not(.lesson) .quickbar { left: calc(env(safe-area-inset-left) + 96px); max-width: calc(100vw - var(--insp-w) - 116px); }
-.quickbar.hidden, body.lesson .quickbar { display: none; }
+.quickbar.hidden, .quickbar [hidden], body.lesson .quickbar { display: none; }
 body.no-sim .quickbar { bottom: calc(env(safe-area-inset-bottom) + 14px); }
 .quickbar > button, .quickbar .qb-more {
   position: relative; pointer-events: auto; display: inline-grid; place-items: center;

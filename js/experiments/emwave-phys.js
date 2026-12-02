@@ -7,11 +7,11 @@ import { sciTeX } from '../core/manim.js';
 export const C0 = 2.99792458e8;          // velocità della luce nel vuoto (m/s)
 export const EPS0 = 8.854187817e-12;     // costante dielettrica del vuoto (F/m)
 export const MU0 = 4 * Math.PI * 1e-7;   // permeabilità magnetica del vuoto (T·m/A)
-export const C_VIS = 2.2;                // velocità visiva sullo schermo (m/s)
+export const C_VIS = 0.72;               // velocità visiva sullo schermo (m/s)
 
 export const PARAMS = [
   {
-    key: 'mode', type: 'select', label: 'Sorgente', value: 'plane', refit: true,
+    key: 'mode', type: 'select', label: 'Sorgente', value: 'plane', refit: true, live: true,
     options: [
       { label: 'Onda piana', value: 'plane' },
       { label: 'Dipolo oscillante', value: 'dipole' },
@@ -34,41 +34,48 @@ export const PARAMS = [
       { label: 'A mano', value: 'hand' },
     ],
   },
-  { key: 'lambda', label: 'Lunghezza d\'onda λ', unit: 'm', min: 0.5, max: 3.0, step: 0.05, value: 1.2, live: true },
-  { key: 'E0', label: 'Ampiezza campo E₀', unit: 'V/m', min: 10, max: 300, step: 5, value: 120, live: true },
-  { key: 'amp', label: 'Ampiezza oscillazione', unit: 'm', min: 0.06, max: 0.42, step: 0.02, value: 0.22, live: true, showIf: p => p.mode === 'dipole' },
-  { key: 'xp', label: 'Posizione sonda x', unit: 'm', min: -1.6, max: 1.6, step: 0.05, value: 0.45, live: true },
-  { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, refit: true },
-  { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'field', value: true, live: true },
-  { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'flines', value: true, live: true },
-  { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'vel', value: true, live: true },
+  { key: 'lambda', label: 'Lunghezza d\'onda λ', unit: 'm', min: 0.7, max: 3.2, step: 0.05, value: 1.6, quick: true, live: true, showIf: p => p.mode === 'plane' || p.drive !== 'hand' },
+  { key: 'E0', label: 'Ampiezza campo E₀', unit: 'V/m', min: 10, max: 300, step: 5, value: 120, quick: true, live: true },
+  { key: 'amp', label: 'Ampiezza oscillazione', unit: 'm', min: 0.06, max: 0.42, step: 0.02, value: 0.22, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
+  { key: 'xp', label: 'Posizione sonda x', unit: 'm', min: -1.6, max: 1.6, step: 0.05, value: 0.45, quick: true, live: true },
+  { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, refit: true, live: true },
+  { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'waveE', value: true, live: true },
+  { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
+  { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
+  { key: 'showCurl', type: 'toggle', label: 'Rotori di Maxwell (E ↔ B)', short: 'Rotori E↔B', icon: 'loop', value: true, live: true, showIf: p => p.mode === 'plane' && p.pol === 'linear' },
+  { key: 'showFronts', type: 'toggle', label: 'Fronte d\'onda sferico', short: 'Fronte sferico', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
 
 export const PRESETS = [
-  { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.2, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.2, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.2, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.1, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.1, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
+  { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
+  { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
+  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
+  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showProbe: true } },
 ];
 
-export const GRAPHS = [
-  {
-    title: 'Campi alla sonda',
-    series: [
-      { key: 'Ey', label: 'Ey (V/m)', color: 'friction' },
-      { key: 'Ez', label: 'Ez (V/m)', color: 'vel' },
-      { key: 'Bz_nT', label: 'Bz (nT)', color: 'spring' },
-    ],
-  },
-  {
-    title: 'Vettore di Poynting',
-    series: [
-      { key: 'S', label: 'S (W/m²)', color: 'acc' },
-    ],
-  },
-];
+export function graphs(s, p) {
+  const ell = p.mode === 'plane' && p.pol !== 'linear';
+  return [
+    {
+      title: 'Campo elettrico',
+      series: ell
+        ? [{ key: 'Ey', label: 'Ey (V/m)', color: 'friction' }, { key: 'Ez', label: 'Ez (V/m)', color: 'vel' }]
+        : [{ key: 'Ey', label: 'Ey (V/m)', color: 'friction' }],
+    },
+    {
+      title: 'Campo magnetico',
+      series: ell
+        ? [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'spring' }, { key: 'By_nT', label: 'By (nT)', color: 'vel' }]
+        : [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'spring' }],
+    },
+    {
+      title: 'Poynting S',
+      series: [{ key: 'S', label: 'S (W/m²)', color: 'acc' }],
+    },
+  ];
+}
 
 /* ---------------- Grandezze fisiche ---------------- */
 
@@ -107,7 +114,7 @@ export function planeField(x, t, p) {
   return { Ey, Ez, By, Bz, Emag, Bmag, S, uE, uB, u: uE + uB };
 }
 
-// Campiona la cronologia della carica mossa a mano (array di { t, y, v } ordinati nel tempo).
+// Campiona la cronologia della carica mossa a mano con interpolazione cubica di Hermite su (y, v).
 export function sampleHand(hist, tRet) {
   if (!hist || !hist.length) return { y: 0, v: 0 };
   if (tRet <= hist[0].t) return { y: hist[0].y, v: 0 };
@@ -119,10 +126,15 @@ export function sampleHand(hist, tRet) {
     if (hist[mid].t <= tRet) lo = mid; else hi = mid;
   }
   const a = hist[lo], b = hist[hi], dt = b.t - a.t;
-  const f = dt > 1e-9 ? (tRet - a.t) / dt : 0;
+  if (dt <= 1e-9) return { y: a.y, v: a.v };
+  const u = (tRet - a.t) / dt, u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+  const dh00 = 6 * (u2 - u) / dt, dh10 = 3 * u2 - 4 * u + 1;
+  const dh01 = 6 * (u - u2) / dt, dh11 = 3 * u2 - 2 * u;
   return {
-    y: a.y + (b.y - a.y) * f,
-    v: a.v + (b.v - a.v) * f,
+    y: h00 * a.y + h10 * dt * a.v + h01 * b.y + h11 * dt * b.v,
+    v: dh00 * a.y + dh10 * a.v + dh01 * b.y + dh11 * b.v,
   };
 }
 
@@ -134,20 +146,22 @@ export function dipoleChargeState(t, p, handHist = null) {
   return { y, v };
 }
 
-// Campo radiato trasversale sull'asse x da una carica che oscilla lungo y (dipolo elementare / ritardato).
+// Campo radiato hertziano sull'asse x da una carica oscillante lungo y:
+// zona lontana E_theta ∝ sin(θ)/r, B_phi = E_theta/c, I ∝ sin²(θ)/r² (r₀ = 0,65 m riferimento).
 export function dipoleFieldAt(x, t, p, handHist = null) {
   const sp = waveSpecs(p);
   const r = Math.abs(x);
+  const rEff = Math.max(0.22, r);
   const sgx = x >= 0 ? 1 : -1;
   const tRet = t - r / C_VIS;
-  const att = 1 / Math.max(0.55, 0.5 + r);
+  const att = 0.65 / rEff;
   let Ey = 0;
   if (p.drive === 'hand') {
     const dt = 0.035;
     const h0 = sampleHand(handHist, tRet - dt), h1 = sampleHand(handHist, tRet + dt);
     const accel = (h1.v - h0.v) / (2 * dt);
     const scale = sp.E0 / Math.max(p.amp * sp.omegaVis * sp.omegaVis, 1e-3);
-    Ey = -clamp(accel * scale * att, -sp.E0 * 1.4, sp.E0 * 1.4);
+    Ey = -clamp(accel * scale * att, -sp.E0 * 1.8, sp.E0 * 1.8);
   } else {
     Ey = sp.E0 * att * Math.sin(sp.omegaVis * tRet);
   }
@@ -167,9 +181,9 @@ export function fieldAtProbe(t, p, handHist = null) {
 
 /* ---------------- Simulazione e grafici ---------------- */
 
-export const init = () => ({ t: 0, tEnd: 60 });
+export const init = () => ({ t: 0, tEnd: 300 });
 export const step = (s, dt) => { s.t += dt; };
-export const done = s => s.t >= s.tEnd;
+export const done = () => false;
 export const snapshot = s => ({ t: s.t, tEnd: s.tEnd });
 export const stateAt = (a, b, f) => ({ t: a.t + (b.t - a.t) * f, tEnd: a.tEnd });
 export const resumeFrom = s => ({ t: s.t, tEnd: s.tEnd });
@@ -180,6 +194,7 @@ export function sample(s, p, handHist = null) {
     t: s.t,
     Ey: f.Ey,
     Ez: f.Ez,
+    By_nT: f.By * 1e9,
     Bz_nT: f.Bz * 1e9,
     S: Math.abs(f.S),
   };
@@ -212,7 +227,10 @@ export function formulas(s, p, handHist = null, liveT = null) {
     });
   } else {
     out.push({
-      tex: `\\text{Larmor:}\\ \\ P = \\dfrac{q^2\\,a^2}{6\\pi\\,\\varepsilon_0\\,c^3}\\qquad E_{\\mathrm{rad}} \\propto \\dfrac{a_\\perp}{r}`,
+      tex: `${C('friction', 'E_\\theta')} \\propto \\dfrac{\\sin\\theta}{r}\\qquad ${C('spring', 'B_\\phi')} = \\dfrac{${C('friction', 'E_\\theta')}}{c}\\qquad ${C('acc', 'I')} \\propto \\dfrac{\\sin^2\\theta}{r^2}`,
+    });
+    out.push({
+      tex: `\\text{Larmor:}\\ \\ P = \\dfrac{q^2\\,a^2}{6\\pi\\,\\varepsilon_0\\,c^3}`,
     });
   }
 
