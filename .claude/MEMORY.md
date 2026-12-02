@@ -13,11 +13,11 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con propagazione ritardata delle linee di campo 2D/3D e trascinamento fluido 60 fps anche in `bfield`; `bfield` ha la modalità Magnete, cilindro magnetizzato esatto con `cel` di Derby–Olbert e rampa spostata ×250); in arrivo: onde EM, potenziale |
+| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`), `emwave` (+ `emwave-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con deformazione geometrica ritardata 2D/3D `warpLines2`/`warpLines3` e `flow`; `bfield` ha la modalità Magnete con `cel` di Derby–Olbert; `emwave` con Onda piana 3D + polarizzazioni, Dipolo oscillante/a mano, sonda, grafici e Deriva); in arrivo: potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,
-`bernoulli`, `bfield`, `lorentz`. Pendolo e fluidi (`stevin`, `archimedes`, `bernoulli`) verificati il 2026-12-01 su 2 temi × 2
+`bernoulli`, `bfield`, `lorentz`, `emwave`. Pendolo e fluidi (`stevin`, `archimedes`, `bernoulli`) verificati il 2026-12-01 su 2 temi × 2
 dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli` ancora sotto il tubo (`side: 'below'`).
 
 ## Pattern condivisi

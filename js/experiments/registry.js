@@ -6,6 +6,7 @@ import board from './board.js';
 import charges from './charges.js';
 import bfield from './bfield.js';
 import lorentz from './lorentz.js';
+import emwave from './emwave.js';
 import circular from './circular.js';
 import relative from './relative.js';
 import spring from './spring.js';
@@ -36,7 +37,7 @@ export const AREAS = [
   { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [], soon: ['Gas ideale', 'Cicli termici'] },
-  { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz], soon: ['Potenziale ed equipotenziali'] },
+  { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave], soon: ['Potenziale ed equipotenziali'] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [], soon: ['Riflessione e rifrazione', 'Lenti'] },
 ];
 
