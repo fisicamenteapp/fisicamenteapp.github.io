@@ -28,12 +28,13 @@ let LAST_P = null;
 
 /* ---------------- Carica mossa a mano (libera nel piano xy) ---------------- */
 
-const H_DT = 1 / 120;                        // passo in tempo ritardato lungo le linee
+const H_DT = 1 / 75;                         // passo in tempo ritardato lungo le linee
 const H_R0 = 0.07;                           // raggio da cui partono le linee (m)
 const H_NMAX = 1200;                         // punti massimi per linea (passo che si allarga lontano)
 let H_N = 0;                                 // punti usati nel fotogramma corrente
 const handR = () => Math.max(3.2, VIEW_R);   // lunghezza delle linee della carica a mano (m)
-const HAND_W = 46;                           // pulsazione della molla carica–dito (rad/s): risposta in ~60 ms
+const HAND_W = 40;                           // molla dell'arresto, quando si lascia la carica (rad/s)
+const HAND_K = 22;                           // correzione di posizione mentre si trascina (1/s)
 const N_HAND_2D = 24;
 // In 3D: un ventaglio pieno nel piano della carica (la stessa figura del 2D, vista in prospettiva) e due coni
 // più tenui a ±50° che danno il volume senza affollare la scena. [ux, uy, uz, peso]
@@ -49,12 +50,16 @@ const HAND_DIRS_3D = (() => {
 
 let HAND = newHand();
 function newHand() {
-  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, tx: 0, ty: 0, tz: 0, fx: 0, fy: 0, fz: 0, hist: [], lastT: 0, grab: false };
+  return {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, tx: 0, ty: 0, tz: 0, fx: 0, fy: 0, fz: 0, hist: [], lastT: 0, grab: false,
+    // Dito: ultima posizione (p1, all'istante tEv) e velocità media degli ultimi ~30 ms (vf).
+    p1: [0, 0, 0], vf: [0, 0, 0], tEv: 0,
+  };
 }
 function resetHand() { HAND = newHand(); }
 
 // Un passo per fotogramma: la carica è legata al dito da una molla smorzata criticamente (niente rimbalzi,
-// accelerazione finita, quindi pieghe con uno spessore) e non supera mai 0,75 c.
+// accelerazione finita, quindi pieghe con uno spessore). Nessun limite di velocità: segue il dito anche oltre c.
 function stepHand(now) {
   const H = HAND;
   if (!H.hist.length) {
@@ -64,13 +69,25 @@ function stepHand(now) {
   }
   const dtAll = Math.min(now - H.lastT, 0.05);
   if (dtAll < 1 / 400) return;
-  const n = Math.ceil(dtAll / 0.003), dt = dtAll / n, w = HAND_W, w2 = w * w, kf = 1 - Math.exp(-dt / 0.014);
+  const n = Math.ceil(dtAll / 0.003), dt = dtAll / n, w = HAND_W, w2 = w * w, kv = 1 - Math.exp(-dt / 0.02);
   for (let i = 0; i < n; i++) {
-    // Il dito arriva a scatti (un evento per fotogramma): un primo filtro li ammorbidisce prima della molla.
-    H.fx += (H.tx - H.fx) * kf; H.fy += (H.ty - H.fy) * kf; H.fz += (H.tz - H.fz) * kf;
-    H.vx += (w2 * (H.fx - H.x) - 2 * w * H.vx) * dt;
-    H.vy += (w2 * (H.fy - H.y) - 2 * w * H.vy) * dt;
-    H.vz += (w2 * (H.fz - H.z) - 2 * w * H.vz) * dt;
+    if (H.grab) {
+      // Gli eventi del dito arrivano a gradini (uno per fotogramma, proprio prima del disegno): seguire la loro
+      // posizione darebbe velocità a scatti, che sulle linee lontane (spostamento v⊥·τ) diventano un tremolio.
+      // La carica segue invece la velocità del dito, mediata su ~50 ms, più una piccola correzione che la tiene
+      // sotto il polpastrello: velocità continua, linee che scorrono lisce.
+      const ts = H.lastT + (i + 1) * dt, since = ts - H.tEv;
+      if (since > 0.03) { const d = 1 - Math.exp(-dt / 0.02); for (let k = 0; k < 3; k++) H.vf[k] -= H.vf[k] * d; }
+      const ex = Math.min(Math.max(since, 0), 0.03);
+      const goal = [0, 1, 2].map(k => H.p1[k] + H.vf[k] * ex), pos = [H.x, H.y, H.z];
+      const want = [0, 1, 2].map(k => H.vf[k] + HAND_K * (goal[k] - pos[k]));
+      H.vx += (want[0] - H.vx) * kv; H.vy += (want[1] - H.vy) * kv; H.vz += (want[2] - H.vz) * kv;
+    } else {
+      // Lasciata: si ferma sull'ultimo punto con una molla smorzata criticamente (lo stop è uno strattone pulito).
+      H.vx += (w2 * (H.tx - H.x) - 2 * w * H.vx) * dt;
+      H.vy += (w2 * (H.ty - H.y) - 2 * w * H.vy) * dt;
+      H.vz += (w2 * (H.tz - H.z) - 2 * w * H.vz) * dt;
+    }
     const v = Math.hypot(H.vx, H.vy, H.vz);
     if (v > V_MAX_HAND) { const g = V_MAX_HAND / v; H.vx *= g; H.vy *= g; H.vz *= g; }
     H.x += H.vx * dt; H.y += H.vy * dt; H.z += H.vz * dt;
@@ -96,55 +113,70 @@ function handBase(t) {
     _hb[j] = q.x; _hb[j + 1] = q.y; _hb[j + 2] = q.z;
     _hb[j + 3] = q.vx * tau; _hb[j + 4] = q.vy * tau; _hb[j + 5] = q.vz * tau; _hb[j + 6] = R;
     if (R >= Rmax) { i++; break; }
-    tau += H_DT * Math.max(1, R / 4);
+    tau += H_DT * Math.max(1, R / 2.5);
   }
   H_N = i;
 }
 const hbR = i => _hb[HB * i + 6];
 
 // Intensità (0..1) lungo una linea: decresce con la distanza e si accende dove la linea è piegata (radiazione).
-function kinkRamp(pts3, ux, uy, uz, out, kink, dim) {
-  const N = H_N;
-  for (let i = 0; i < N; i++) {
-    const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
+function kinkRamp(pts3, n, Rs, ux, uy, uz, out, kink, dim) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
     const tx = pts3[dim * b] - pts3[dim * a], ty = pts3[dim * b + 1] - pts3[dim * a + 1];
     const tz = dim === 3 ? pts3[3 * b + 2] - pts3[3 * a + 2] : 0;
     const tl = Math.hypot(tx, ty, tz) || 1;
     const cx = (ty * uz - tz * uy) / tl, cy = (tz * ux - tx * uz) / tl, cz = (tx * uy - ty * ux) / tl;
     const kk = Math.min(1, Math.hypot(cx, cy, cz) * 1.6);
     kink[i] = kk;
-    const r = hbR(i), base = (0.62 - 0.26 * Math.min(1, r / 2.6)) * (0.35 + 0.65 * edgeFade(r));
+    const r = Rs[i], base = (0.62 - 0.26 * Math.min(1, r / 2.6)) * (0.35 + 0.65 * edgeFade(r));
     out[i] = Math.max(base, Math.min(1, 0.5 + 0.6 * kk) * (kk > 0.04 ? 1 : 0));
   }
 }
 
+// Una linea della carica a mano. Se la carica ha superato c (segue il dito, che può essere più veloce della luce),
+// alcuni punti tornerebbero indietro lungo û e la linea si ripiegherebbe: si tengono solo i punti che avanzano,
+// e al loro posto resta uno «strappo» dritto. Con v < c non si scarta nulla.
 function buildHandLines(t, dim) {
   handBase(t);
   const lines = [];
   const nDirs = dim === 3 ? HAND_DIRS_3D.length : N_HAND_2D;
+  const flat = new Float32Array(dim * H_N), Rs = new Float32Array(H_N);
   for (let k = 0; k < nDirs; k++) {
-    let ux, uy, uz;
-    let wgt = 1;
+    let ux, uy, uz, wgt = 1;
     if (dim === 3) [ux, uy, uz, wgt] = HAND_DIRS_3D[k];
     else { const th = ((k + 0.5) / nDirs) * 2 * Math.PI; ux = Math.cos(th); uy = Math.sin(th); uz = 0; }
-    const flat = new Float32Array(dim * H_N);
+    let n = 0, best = -Infinity;
     for (let i = 0; i < H_N; i++) {
       const j = HB * i, R = _hb[j + 6], dx = _hb[j + 3], dy = _hb[j + 4], dz = dim === 3 ? _hb[j + 5] : 0;
+      const zq = dim === 3 ? _hb[j + 2] : 0;
+      const prog = _hb[j] * ux + _hb[j + 1] * uy + zq * uz + R;   // avanzamento lungo û (v⊥ non conta)
+      if (prog <= best + 1e-4) continue;
+      best = prog;
       const par = dx * ux + dy * uy + dz * uz;
-      flat[dim * i] = _hb[j] + dx - par * ux + R * ux;
-      flat[dim * i + 1] = _hb[j + 1] + dy - par * uy + R * uy;
-      if (dim === 3) flat[3 * i + 2] = _hb[j + 2] + dz - par * uz + R * uz;
+      flat[dim * n] = _hb[j] + dx - par * ux + R * ux;
+      flat[dim * n + 1] = _hb[j + 1] + dy - par * uy + R * uy;
+      if (dim === 3) flat[3 * n + 2] = zq + dz - par * uz + R * uz;
+      Rs[n] = R; n++;
     }
-    const val = new Float32Array(H_N), kink = new Float32Array(H_N);
-    kinkRamp(flat, ux, uy, uz, val, kink, dim);
+    if (n < 2) continue;
+    const val = new Float32Array(n), kink = new Float32Array(n);
+    kinkRamp(flat, n, Rs, ux, uy, uz, val, kink, dim);
+    const R = Rs.slice(0, n);
     if (dim === 3) {
-      if (wgt < 1) for (let i = 0; i < H_N; i++) val[i] *= wgt;
-      lines.push({ pts: flat, ramp: val, dir: 1, kink, u: [ux, uy, uz] });
+      if (wgt < 1) for (let i = 0; i < n; i++) val[i] *= wgt;
+      lines.push({ pts: flat.slice(0, 3 * n), ramp: val, dir: 1, kink, R, u: [ux, uy, uz] });
       continue;
     }
-    const pts = new Array(H_N), mags = new Array(H_N);
-    for (let i = 0; i < H_N; i++) { pts[i] = [flat[2 * i], flat[2 * i + 1]]; mags[i] = Math.pow(1000, val[i]); }
-    lines.push({ pts, mags, dir: 1, kink, u: [ux, uy, 0] });
+    // Sui tratti dritti basta un punto ogni cinque: il disegno (colore per tratto, impulsi) costa molto meno,
+    // e le pieghe restano campionate a piena risoluzione.
+    const pts = [], mags = [], Rk = [], kk = [];
+    for (let i = 0; i < n; i++) {
+      const bent = kink[i] > 0.02 || (i > 0 && kink[i - 1] > 0.02) || (i < n - 1 && kink[i + 1] > 0.02);
+      if (!bent && i % 5 && i !== n - 1) continue;
+      pts.push([flat[2 * i], flat[2 * i + 1]]); mags.push(Math.pow(1000, val[i])); Rk.push(R[i]); kk.push(kink[i]);
+    }
+    lines.push({ pts, mags, dir: 1, kink: kk, R: Float32Array.from(Rk), u: [ux, uy, 0] });
   }
   return lines;
 }
@@ -152,7 +184,7 @@ function buildHandLines(t, dim) {
 // Gusci di radiazione: ogni strattone (massimo locale di |a| nella cronologia) emette una sfera di luce di raggio
 // c·τ centrata nella posizione ritardata. Sul guscio E_rad ∝ n̂ × (n̂ × a) segue i meridiani attorno ad a e
 // B = n̂ × E / c ∝ a × n̂ gira sui paralleli: sono gli anelli di B che si allontanano dalla carica.
-const A_SHELL = 10;   // accelerazione minima (m/s²) perché un guscio si disegni
+const A_SHELL = 35;   // accelerazione minima (m/s²) perché un guscio si disegni
 function radShells(t) {
   const out = [], h = HAND.hist;
   if (h.length < 4) return out;
@@ -166,8 +198,14 @@ function radShells(t) {
     }
     m2 = m1; m1 = m; a1 = a;
   }
+  // Solo gli strattoni veri: i più intensi, ben separati tra loro (almeno 0,15 s), al massimo tre.
   out.sort((x, y) => y.m - x.m);
-  return out.slice(0, 6);
+  const pick = [];
+  for (const sh of out) {
+    if (pick.length >= 3) break;
+    if (pick.every(q => Math.abs(q.R - sh.R) > 0.15 * C_HAND)) pick.push(sh);
+  }
+  return pick;
 }
 const shellAlpha = sh => Math.min(1, sh.m / 35) * edgeFade(sh.R) * (0.5 + 0.5 * Math.min(1, 1.6 / sh.R));
 
@@ -590,7 +628,9 @@ function drawHandDisk(P, M, a, b, k = 1) {
   chargeDisk(ctx, a, b, HAND.grab ? r * 1.09 : r, 1, M, false);
   ctx.restore();
   const beta = Math.hypot(HAND.vx, HAND.vy, HAND.vz) / C_HAND;
-  const lab = beta > 0.04 ? `q\qquad v = ${beta.toFixed(2).replace('.', '{,}')}\,c` : 'q';
+  // Oltre c la carica segue il dito ma non è più fisica: l'etichetta lo dice.
+  const vb = (beta < 10 ? beta.toFixed(2) : beta.toFixed(1)).replace('.', '{,}');
+  const lab = beta < 0.04 ? 'q' : beta < 1 ? `q\\qquad v = ${vb}\\,c` : `q\\qquad v = ${vb}\\,c > c`;
   tex(P, a, b + r + 16, lab, { size: 16, color: M.text, halo: M.bg, alpha: k });
 }
 
@@ -698,10 +738,9 @@ function create3(key, sig, n) {
 // Fase del flusso legata alla distanza di emissione (non alla lunghezza d'arco): quando passa una piega gli
 // impulsi la seguono senza saltare.
 function handFlowPhase(L, dim) {
-  const tau = new Float32Array(H_N);
-  for (let i = 0; i < H_N; i++) tau[i] = hbR(i);
+  const tau = L.R;
   if (dim === 3) { L.tau = tau; L.sp = 0.42; }
-  else L.phi = { tau, T: tau[H_N - 1], closed: false };
+  else L.phi = { tau, T: tau[tau.length - 1], closed: false };
 }
 
 const HERTZ_PLANES = [[0, 1], [Math.PI / 4, 0.62], [Math.PI / 2, 0.5], [(3 * Math.PI) / 4, 0.62]];
@@ -941,17 +980,20 @@ export default {
     }
     H.grab = true;
     H.tx = H.x; H.ty = H.y; H.tz = q0[2];
+    H.p1 = [H.tx, H.ty, H.tz]; H.vf = [0, 0, 0]; H.tEv = performance.now() / 1000;
     return {
       move: ({ wx: x, wy: y }) => {
         const dX = x - wx, dY = y - wy;
         let t3 = V
           ? [0, 1, 2].map(k => q0[k] + (R[k] * dX + U[k] * dY) / persp)
           : [q0[0] + dX, q0[1] + dY, 0];
-        H.tx = clamp(t3[0], -HAND_BOX.x, HAND_BOX.x);
-        H.ty = clamp(t3[1], -HAND_BOX.y, HAND_BOX.y);
-        H.tz = clamp(t3[2], -HAND_BOX.z, HAND_BOX.z);
+        const now = performance.now() / 1000, gap = Math.max(now - H.tEv, 1 / 240);
+        const pNew = [clamp(t3[0], -HAND_BOX.x, HAND_BOX.x), clamp(t3[1], -HAND_BOX.y, HAND_BOX.y), clamp(t3[2], -HAND_BOX.z, HAND_BOX.z)];
+        const a = 1 - Math.exp(-gap / 0.05);   // velocità del dito mediata su ~50 ms
+        for (let k = 0; k < 3; k++) H.vf[k] += ((pNew[k] - H.p1[k]) / gap - H.vf[k]) * a;
+        H.p1 = pNew; H.tEv = now;
       },
-      up: () => { H.grab = false; },
+      up: () => { H.grab = false; [H.tx, H.ty, H.tz] = H.p1; H.vf = [0, 0, 0]; },
     };
   },
 

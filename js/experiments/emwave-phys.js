@@ -114,12 +114,12 @@ export function planeField(x, t, p) {
   return { Ex: 0, Ey, Ez, By, Bz, Emag, Bmag, S, nx: 1, ny: 0, uE, uB, u: uE + uB };
 }
 
-// Carica mossa a mano, libera nel piano xy. Per leggere la radiazione serve una c visiva più alta di quella
-// dell'onda armonica: la carica può così seguire il dito e la «piega» attraversa la scena in circa un secondo.
-export const C_HAND = 4.0;               // velocità della luce visiva per la carica a mano (m/s)
-export const V_MAX_HAND = 0.75 * C_HAND; // v ≤ 0,75 c: la carica sta dietro al dito e le linee non si ripiegano mai
+// Carica mossa a mano. Segue il dito senza ritardo, anche più veloce di c: è una scelta didattica (le pieghe
+// restano lente e leggibili), e quando succede l'etichetta della carica segnala v > c.
+export const C_HAND = 1.5;               // velocità della luce visiva per la carica a mano (m/s): le pieghe si seguono a occhio
+export const V_MAX_HAND = 25;            // (m/s) solo un tetto di sicurezza: la carica segue il dito, anche oltre c
 export const HAND_BOX = { x: 1.5, y: 0.95, z: 0.9 };
-const A_REF = 60;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
+const A_REF = 45;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
 
 // Stato della carica all'istante t dalla cronologia {t, x, y, z, vx, vy, vz} (interpolazione lineare tra i fotogrammi).
 const K6 = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
@@ -334,7 +334,7 @@ $$\\vec S = \\frac{1}{\\mu_0}\\,(\\vec E \\times \\vec B) \\qquad I = \\langle S
 <ol>
   <li><b>Onda piana 3D:</b> ruota la camera con il dito sullo sfondo vuoto per osservare i piani ortogonali di $\\vec E$ (oro) e $\\vec B$ (verde acqua). Premi Play per vedere la propagazione.</li>
   <li><b>Polarizzazione circolare:</b> attiva la modalità Circolare e guarda lungo l'asse $x$: vedrai la punta di $\\vec E$ disegnare un cerchio completo sul piano della sonda.</li>
-  <li><b>Scuoti la carica a mano:</b> scegli il moto «A mano» e trascina la carica rossa in qualunque direzione, poi fermala di colpo. Dentro la sfera di raggio $c\\,\\Delta t$ le linee partono già dalla nuova posizione, fuori ancora da quella vecchia: la <b>piega</b> che le raccorda è la radiazione, e corre via alla velocità della luce. Più brusco è lo strattone, più la piega è netta e intensa ($E_{\\mathrm{rad}} \\propto a\\sin\\theta / r$).</li>
+  <li><b>Scuoti la carica a mano:</b> scegli il moto «A mano» e trascina la carica rossa in qualunque direzione, poi fermala di colpo. Dentro la sfera di raggio $c\\,\\Delta t$ le linee partono già dalla nuova posizione, fuori ancora da quella vecchia: la <b>piega</b> che le raccorda è la radiazione, e corre via alla velocità della luce. Più brusco è lo strattone, più la piega è netta e intensa ($E_{\\mathrm{rad}} \\propto a\\sin\\theta / r$). Sul guscio che si allontana compaiono anche gli anelli di $\\vec B$, attorno alla direzione dell'accelerazione. Nella simulazione $c$ è rallentata a 1,5 m/s per seguire le pieghe a occhio, e la carica resta attaccata al dito anche se lo muovi più veloce: quando $v > c$ (lo segnala l'etichetta) le linee mostrano uno strappo, una situazione impossibile per una carica vera.</li>
 </ol>
 
 <h3>Esercizi</h3>
