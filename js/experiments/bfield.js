@@ -693,6 +693,7 @@ function switchMode(mode) {
     addWire(B.spec, { x: 0.16, y: 0, I: 12 });
     B.sel = B.spec.wires[0].id;
   }
+  if (mode === 'wires') B.spec.show.show3d = true;   // i fili si aprono subito in 3D, come la spira
   if (mode === 'loop') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.18, y: 0.08 }; B.spec.show.show3d = true; }
   if (mode === 'solenoid') { B.spec.probe = { x: 0, y: 0 }; B.spec.compass = { x: 0.34, y: 0.10 }; }
   if (mode === 'magnet') { B.spec.magnet ??= newMagnet(); B.spec.probe = { x: 0.24, y: -0.12 }; B.spec.compass = { x: 0.06, y: 0.15 }; }
@@ -718,7 +719,9 @@ export default {
   mount(api) {
     B.api = api;
     B.spec ??= store.get('bfield.scene', null) ?? PRESETS[1].make();
-    B.spec.show ??= { lines: true, F: true, showB: false, showCompass: true, probe: true, show3d: false };
+    B.spec.show ??= { lines: true, F: true, showB: false, showCompass: true, probe: true, show3d: true };
+    // Aprendo l'esperimento sui fili si parte in 3D (scelta dell'utente, 2026-12-02); poi si può tornare al 2D.
+    if (B.spec.mode === 'wires') B.spec.show.show3d = true;
     B.spec.compass ??= { x: 0, y: 0.16 };
     B.spec.probe ??= { x: 0, y: -0.18 };
     B.spec.magnet ??= newMagnet();

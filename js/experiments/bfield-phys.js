@@ -506,6 +506,7 @@ export function fmtFLTeX(f_Nm, d = 2) {
 export const PRESETS = [
   {
     label: 'Filo rettilineo (Biot-Savart)',
+    force3d: true,
     make() {
       const s = newSpec('wires');
       addWire(s, { x: 0, y: 0, I: 12 });
@@ -517,6 +518,7 @@ export const PRESETS = [
   },
   {
     label: 'Due fili equiversi (attrazione)',
+    force3d: true,
     make() {
       const s = newSpec('wires');
       addWire(s, { x: -0.16, y: 0, I: 12 });
@@ -529,6 +531,7 @@ export const PRESETS = [
   },
   {
     label: 'Due fili opposti (repulsione)',
+    force3d: true,
     make() {
       const s = newSpec('wires');
       addWire(s, { x: -0.16, y: 0, I: 12 });
