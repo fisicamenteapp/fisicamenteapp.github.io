@@ -43,7 +43,7 @@ export const PARAMS = [
   { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
   { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
-  { key: 'showGrid', type: 'toggle', label: 'Griglia di vettori E', short: 'Griglia E', icon: 'field', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
+  { key: 'flow', type: 'toggle', label: 'Flusso lungo le linee di campo', short: 'Flusso', icon: 'streamlines', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
 
@@ -51,8 +51,8 @@ export const PRESETS = [
   { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showGrid: true, showProbe: true } },
-  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showGrid: true, showProbe: true } },
+  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
+  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showProbe: true } },
 ];
 
 export function graphs(s, p) {
@@ -116,63 +116,66 @@ export function planeField(x, t, p) {
 
 // Carica mossa a mano, libera nel piano xy. Per leggere la radiazione serve una c visiva più alta di quella
 // dell'onda armonica: la carica può così seguire il dito e la «piega» attraversa la scena in circa un secondo.
-export const C_HAND = 2.8;               // velocità della luce visiva per la carica a mano (m/s)
-export const V_MAX_HAND = 0.5 * C_HAND;  // v ≤ c/2: le linee restano leggibili (e nessuna carica raggiunge c)
-export const HAND_BOX = { x: 1.5, y: 0.95 };
-const A_REF = 40;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
+export const C_HAND = 4.0;               // velocità della luce visiva per la carica a mano (m/s)
+export const V_MAX_HAND = 0.75 * C_HAND; // v ≤ 0,75 c: la carica sta dietro al dito e le linee non si ripiegano mai
+export const HAND_BOX = { x: 1.5, y: 0.95, z: 0.9 };
+const A_REF = 60;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
 
-// Stato della carica all'istante t dalla cronologia {t, x, y, vx, vy} (interpolazione lineare tra i fotogrammi).
+// Stato della carica all'istante t dalla cronologia {t, x, y, z, vx, vy, vz} (interpolazione lineare tra i fotogrammi).
+const K6 = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
 export function handAt(hist, t) {
-  if (!hist || !hist.length) return { x: 0, y: 0, vx: 0, vy: 0 };
+  if (!hist || !hist.length) return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   const a0 = hist[0];
-  if (t <= a0.t) return { x: a0.x, y: a0.y, vx: 0, vy: 0 };
+  if (t <= a0.t) return { x: a0.x, y: a0.y, z: a0.z, vx: 0, vy: 0, vz: 0 };
   const last = hist[hist.length - 1];
-  if (t >= last.t) return { x: last.x, y: last.y, vx: last.vx, vy: last.vy };
+  if (t >= last.t) return { ...last };
   let lo = 0, hi = hist.length - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
     if (hist[mid].t <= t) lo = mid; else hi = mid;
   }
-  const a = hist[lo], b = hist[hi], u = (t - a.t) / Math.max(b.t - a.t, 1e-9);
-  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, vx: a.vx + (b.vx - a.vx) * u, vy: a.vy + (b.vy - a.vy) * u };
+  const a = hist[lo], b = hist[hi], u = (t - a.t) / Math.max(b.t - a.t, 1e-9), out = { t };
+  for (const k of K6) out[k] = a[k] + (b[k] - a[k]) * u;
+  return out;
 }
 
 // Accelerazione media su ±25 ms (smussa il rumore del dito senza cancellare gli strattoni).
 export function handAccel(hist, t) {
   const h = 0.025, a = handAt(hist, t - h), b = handAt(hist, t + h);
-  return { ax: (b.vx - a.vx) / (2 * h), ay: (b.vy - a.vy) / (2 * h) };
+  return { ax: (b.vx - a.vx) / (2 * h), ay: (b.vy - a.vy) / (2 * h), az: (b.vz - a.vz) / (2 * h) };
 }
 
 // Tempo ritardato: |P − r(t_r)| = c (t − t_r). Con v < c l'iterazione è una contrazione e converge in pochi passi.
-export function handRetarded(hist, t, px, py) {
+export function handRetarded(hist, t, px, py, pz = 0) {
   let tr = t;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 10; i++) {
     const q = handAt(hist, tr);
-    tr = t - Math.hypot(px - q.x, py - q.y) / C_HAND;
+    tr = t - Math.hypot(px - q.x, py - q.y, pz - q.z) / C_HAND;
   }
   return tr;
 }
 
-// Campo di radiazione (non relativistico) nel punto (px, py): E_rad ∝ n × (n × a) / r, B = n × E / c.
+// Campo di radiazione (non relativistico) nel punto (px, py, 0): E_rad ∝ n × (n × a) / r, B = n × E / c.
 export function handFieldAt(px, py, t, p, hist) {
-  const tr = handRetarded(hist, t, px, py), q = handAt(hist, tr);
-  let nx = px - q.x, ny = py - q.y;
-  const R = Math.max(Math.hypot(nx, ny), 1e-6);
-  nx /= R; ny /= R;
-  const { ax, ay } = handAccel(hist, tr), na = nx * ax + ny * ay;
+  const tr = handRetarded(hist, t, px, py, 0), q = handAt(hist, tr);
+  let nx = px - q.x, ny = py - q.y, nz = -q.z;
+  const R = Math.max(Math.hypot(nx, ny, nz), 1e-6);
+  nx /= R; ny /= R; nz /= R;
+  const { ax, ay, az } = handAccel(hist, tr), na = nx * ax + ny * ay + nz * az;
   const k = (p.E0 / A_REF) * (0.65 / Math.max(R, 0.22));
-  let Ex = (na * nx - ax) * k, Ey = (na * ny - ay) * k;
-  const m = Math.hypot(Ex, Ey), lim = 2 * p.E0;
-  if (m > lim) { Ex *= lim / m; Ey *= lim / m; }
-  const Emag = Math.min(m, lim), Bz = (nx * Ey - ny * Ex) / C0, Bmag = Math.abs(Bz);
-  const S = (Emag * Emag) / (MU0 * C0);
+  let Ex = (na * nx - ax) * k, Ey = (na * ny - ay) * k, Ez = (na * nz - az) * k;
+  const m = Math.hypot(Ex, Ey, Ez), lim = 2 * p.E0;
+  if (m > lim) { Ex *= lim / m; Ey *= lim / m; Ez *= lim / m; }
+  const Emag = Math.min(m, lim);
+  const Bx = (ny * Ez - nz * Ey) / C0, By = (nz * Ex - nx * Ez) / C0, Bz = (nx * Ey - ny * Ex) / C0;
+  const Bmag = Math.hypot(Bx, By, Bz), S = (Emag * Emag) / (MU0 * C0);
   const uE = 0.5 * EPS0 * Emag * Emag, uB = (Bmag * Bmag) / (2 * MU0);
-  return { Ex, Ey, Ez: 0, By: 0, Bz, Emag, Bmag, S, nx, ny, uE, uB, u: uE + uB };
+  return { Ex, Ey, Ez, Bx, By, Bz, Emag, Bmag, S, nx, ny, nz, uE, uB, u: uE + uB };
 }
 
 export function dipoleChargeState(t, p, handHist = null) {
   const sp = waveSpecs(p);
-  if (p.drive === 'hand') { const q = handAt(handHist, t); return { x: q.x, y: q.y, v: q.vy }; }
+  if (p.drive === 'hand') { const q = handAt(handHist, t); return { x: q.x, y: q.y, z: q.z, v: q.vy }; }
   const y = p.amp * Math.sin(sp.omegaVis * t);
   const v = p.amp * sp.omegaVis * Math.cos(sp.omegaVis * t);
   return { x: 0, y, v };

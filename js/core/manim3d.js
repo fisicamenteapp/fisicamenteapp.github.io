@@ -1241,10 +1241,15 @@ function buildFieldLineGeo(lines) {
     const tot = acc[n - 1] || 1, v0 = v;
     // Tempo di volo τ = ∫ ds / v (v cresce con l'intensità), come drawFieldLinesM in 2D; fase = dir · τ / passo,
     // con un numero intero di impulsi sulle linee chiuse e uno sfasamento aureo da linea a linea.
-    const tau = new Float32Array(n);
-    for (let i = 1; i < n; i++) tau[i] = tau[i - 1] + (acc[i] - acc[i - 1]) / (0.55 + 0.9 * Math.min(1, Math.max(0, L.ramp[i - 1] ?? 0)));
+    // Una linea può portare la sua fase (L.tau, in unità scena, e L.sp): serve alle linee ricostruite a ogni
+    // fotogramma (radiazione), dove la fase deve restare legata al punto di emissione e non alla lunghezza d'arco.
+    let tau = L.tau;
+    if (!tau) {
+      tau = new Float32Array(n);
+      for (let i = 1; i < n; i++) tau[i] = tau[i - 1] + (acc[i] - acc[i - 1]) / (0.55 + 0.9 * Math.min(1, Math.max(0, L.ramp[i - 1] ?? 0)));
+    }
     const closed = n > 3 && Math.hypot(P[0] - P[3 * n - 3], P[1] - P[3 * n - 2], P[2] - P[3 * n - 1]) < 0.6 * tot / (n - 1) + 1e-9;
-    let sp = flowSp;
+    let sp = L.sp ?? flowSp;
     if (closed) sp = tau[n - 1] / Math.max(1, Math.round(tau[n - 1] / sp));
     const dirL = L.dir ?? 1, off = (l * 0.6180339887) % 1;
     for (let i = 0; i < n; i++) {
