@@ -252,6 +252,9 @@ const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], oint: [
   le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0],
   neq: ['≠', 3.5], leq: ['≤', 3.5], geq: ['≥', 3.5], propto: ['∝', 3.5], equiv: ['≡', 3.5], sim: ['∼', 3.5], mp: ['∓', 3], ll: ['≪', 3.5], gg: ['≫', 3.5],
   Longrightarrow: ['⟹', 3.5], Leftrightarrow: ['⇔', 3.5], rightarrow: ['→', 3.5], leftarrow: ['←', 3.5], cdots: ['⋯', 1], ldots: ['…', 1] };
+// Operatori grandi (∫ ∮ ∑ …): glifi alti del font KaTeX_Size2, come nelle formule in display di KaTeX.
+const BIGOP = new Set(['sum', 'prod', 'int', 'oint', 'iint']);
+export const BIG = { k: 0.8, dy: -0.1, gap: 0.2 };
 // Comandi solo tipografici, che sulla scena non cambiano nulla.
 const NOOP = new Set(['big', 'Big', 'bigg', 'Bigg', 'displaystyle', 'textstyle', 'limits', 'nolimits']);
 // Funzioni in tondo con un po' di spazio attorno (\sin\alpha, \cos\theta).
@@ -305,7 +308,7 @@ function parseList(src) {
         if (g[0]?.t === 'ch') g[0].s += '\u0338';
         out.push(...g);
       }
-      else if (SYMB[cmd]) out.push({ t: 'ch', s: SYMB[cmd][0], font: 'main', pad: SYMB[cmd][1], op: SYMB[cmd][1] > 0 });
+      else if (SYMB[cmd]) out.push({ t: 'ch', s: SYMB[cmd][0], font: BIGOP.has(cmd) ? 'big' : 'main', pad: SYMB[cmd][1], op: SYMB[cmd][1] > 0 });
       else if (cmd === ' ' || cmd === ',' || cmd === ';' || cmd === 'quad' || cmd === 'qquad') out.push({ t: 'ch', s: cmd === 'qquad' ? '      ' : cmd === 'quad' ? '   ' : ' ', font: 'main' });
       else if (GREEK[cmd]) out.push({ t: 'ch', s: GREEK[cmd], font: /^[A-Z]/.test(cmd) ? 'main' : 'math' });
       else out.push({ t: 'ch', s: cmd, font: 'main' });
@@ -338,7 +341,8 @@ function roman(nodes) {
 function box(ctx, nodes, size) {
   const ops = [];
   let x = 0, top = -size * 0.5, bot = size * 0.5, lastBase = null;
-  const fontOf = (font, sz) => `${font === 'math' ? 'italic ' : ''}${sz}px ${font === 'math' ? 'KaTeX_Math' : 'KaTeX_Main'}, "Times New Roman", serif`;
+  const fontOf = (font, sz) => font === 'big' ? `${sz * BIG.k}px KaTeX_Size2, KaTeX_Main, "Times New Roman", serif`
+    : `${font === 'math' ? 'italic ' : ''}${sz}px ${font === 'math' ? 'KaTeX_Math' : 'KaTeX_Main'}, "Times New Roman", serif`;
   const place = (B, dx, dy) => { for (const o of B.ops) ops.push({ ...o, x: o.x + dx, y: o.y + dy, ...(o.x2 != null ? { x2: o.x2 + dx, y2: o.y2 + dy } : {}), ...(o.pts ? { pts: o.pts.map(([a, b]) => [a + dx, b + dy]) } : {}) }); top = Math.min(top, B.top + dy); bot = Math.max(bot, B.bot + dy); };
   for (let k = 0; k < nodes.length; k++) {
     const n = nodes[k];
@@ -347,10 +351,13 @@ function box(ctx, nodes, size) {
       ctx.font = font;
       const pd = (n.pad ?? 0) * size / 16;   // spazi attorno ai segni, proporzionali al corpo del testo
       x += pd;
-      const w = ctx.measureText(n.s).width;
-      ops.push({ k: 'text', s: n.s, font, x, y: 0, w, vec: n.vec, size });
+      // Gli integrali del font grande sono inclinati: la loro coda sporge oltre la larghezza misurata.
+      const w = ctx.measureText(n.s).width + (n.font === 'big' && /[∫∮∬]/.test(n.s) ? size * BIG.gap : 0);
+      const big = n.font === 'big', h = big ? size * 0.92 : size * 0.5;
+      ops.push({ k: 'text', s: n.s, font, x, y: big ? size * BIG.dy : 0, w, vec: n.vec, size });
       if (n.vec) top = Math.min(top, -size * 0.78);
-      lastBase = { x, w, top: -size * 0.5, bot: size * 0.5 };
+      if (big) { top = Math.min(top, -h); bot = Math.max(bot, h); }
+      lastBase = { x, w, top: -h, bot: h };
       x += w + pd + (n.font === 'math' ? size * 0.04 : 0);
     } else if (n.t === 'sub' || n.t === 'sup') {
       const B = box(ctx, n.body, size * 0.7);
@@ -467,7 +474,7 @@ export function sciTeX(v, d = 2) {
 
 // I font di KaTeX vanno caricati prima di disegnare sul canvas (altrimenti si vede il serif di sistema).
 export const fontsReady = (document.fonts?.load
-  ? Promise.all([document.fonts.load('italic 16px KaTeX_Math'), document.fonts.load('16px KaTeX_Main')]).catch(() => {})
+  ? Promise.all([document.fonts.load('italic 16px KaTeX_Math'), document.fonts.load('16px KaTeX_Main'), document.fonts.load('16px KaTeX_Size2')]).catch(() => {})
   : Promise.resolve());
 
 fontsReady.then(() => cache.clear());   // le misure prese col font di riserva non valgono più
