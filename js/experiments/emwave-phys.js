@@ -42,8 +42,9 @@ export const PARAMS = [
   { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'waveE', value: true, live: true },
   { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
-  { key: 'showCurl', type: 'toggle', label: 'Rotori di Maxwell (E ↔ B)', short: 'Rotori E↔B', icon: 'loop', value: true, live: true, showIf: p => p.mode === 'plane' && p.pol === 'linear' },
-  { key: 'showFronts', type: 'toggle', label: 'Fronte d\'onda sferico', short: 'Fronte sferico', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' },
+  { key: 'showCurl', type: 'toggle', label: 'Spire di Maxwell (Faraday / Ampère)', short: 'Spire E↔B', icon: 'loop', value: true, live: true, showIf: p => p.mode === 'plane' && p.pol === 'linear' },
+  { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
+  { key: 'showGrid', type: 'toggle', label: 'Griglia di vettori E', short: 'Griglia E', icon: 'field', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
 
@@ -51,8 +52,8 @@ export const PRESETS = [
   { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
   { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
   { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
-  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
-  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showProbe: true } },
+  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showGrid: true, showProbe: true } },
+  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showGrid: true, showProbe: true } },
 ];
 
 export function graphs(s, p) {
@@ -171,6 +172,29 @@ export function dipoleFieldAt(x, t, p, handHist = null) {
   const uE = 0.5 * EPS0 * Emag * Emag;
   const uB = (Bmag * Bmag) / (2 * MU0);
   return { Ey, Ez: 0, By: 0, Bz, Emag, Bmag, S, uE, uB, u: uE + uB };
+}
+
+// Funzione di flusso radiale g(r,t) per le linee chiuse di Hertz: Λ(r,θ,t) = sin²θ · g(r,t).
+export function hertzStreamG(r, t, p) {
+  const sp = waveSpecs(p);
+  const kr = sp.k * r;
+  const psi = sp.omegaVis * t - kr;
+  return Math.cos(psi) + Math.sin(psi) / Math.max(kr, 1e-4);
+}
+
+// Campo elettrico analitico del dipolo di Hertz nel piano meridiano (ρ ≥ 0, y), normalizzato sull'ampiezza in far-field.
+export function hertzField2D(rho, y, t, p) {
+  const r = Math.hypot(rho, y);
+  if (r < 0.08) return { E_rho: 0, E_y: 0, Emag: 0 };
+  const sp = waveSpecs(p), kr = sp.k * r, psi = sp.omegaVis * t - kr;
+  const sP = Math.sin(psi), cP = Math.cos(psi);
+  const sinTh = rho / r, cosTh = y / r;
+  const inv = 1 / Math.max(kr, 0.25), inv2 = inv * inv;
+  const Er = ((2 * cosTh) / (r * r)) * (cP + sP * inv) / sp.k;
+  const Etheta = -(sinTh / r) * (sP - cP * inv - sP * inv2);
+  const E_rho = Er * sinTh + Etheta * cosTh;
+  const E_y = Er * cosTh - Etheta * sinTh;
+  return { E_rho, E_y, Emag: Math.hypot(E_rho, E_y) };
 }
 
 export function fieldAtProbe(t, p, handHist = null) {

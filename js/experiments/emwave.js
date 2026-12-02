@@ -11,7 +11,7 @@ import { space3d } from '../core/space3d.js';
 import * as m3 from '../core/manim3d.js';
 import {
   C0, C_VIS, PARAMS, PRESETS,
-  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, fieldAtProbe,
+  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG, hertzField2D, fieldAtProbe,
   init, step, done, snapshot, stateAt, resumeFrom, sample, formulas, graphs, THEORY,
 } from './emwave-phys.js';
 
@@ -109,11 +109,36 @@ function drawProbeDot2D(ctx, ox, oy, M) {
 
 /* ---------------- Onda piana (gerarchia Manim a 3 livelli) ---------------- */
 
+function drawLoopEdges3D(corners, sg, color, alpha) {
+  for (let i = 0; i < 4; i++) {
+    const u0 = corners[sg > 0 ? i : (i + 1) % 4];
+    const u1 = corners[sg > 0 ? (i + 1) % 4 : i];
+    const mx = 0.5 * (u0[0] + u1[0]), my = 0.5 * (u0[1] + u1[1]), mz = 0.5 * (u0[2] + u1[2]);
+    const dx = (u1[0] - u0[0]) * 0.23, dy = (u1[1] - u0[1]) * 0.23, dz = (u1[2] - u0[2]) * 0.23;
+    m3.arrow([mx - dx, my - dy, mz - dz], [mx + dx, my + dy, mz + dz],
+      { color, widthPx: 2.0, tipPx: 8.0, alpha, halo: false });
+  }
+}
+
+function drawLoopEdges2D(P, corners, sg, color, alpha) {
+  for (let i = 0; i < 4; i++) {
+    const u0 = corners[sg > 0 ? i : (i + 1) % 4];
+    const u1 = corners[sg > 0 ? (i + 1) % 4 : i];
+    const mx = 0.5 * (u0[0] + u1[0]), my = 0.5 * (u0[1] + u1[1]);
+    const dx = (u1[0] - u0[0]) * 0.23, dy = (u1[1] - u0[1]) * 0.23;
+    const [a, b] = P.S(mx - dx, my - dy), [c, d] = P.S(mx + dx, my + dy);
+    if (Math.hypot(c - a, d - b) > 5) arrowS(P.ctx, a, b, c, d, color, { width: 1.85, tip: 7.4, alpha });
+  }
+}
+
 function drawPlaneWave3D(S, V, t, p, still, k) {
   const { P, M } = S;
   const hMax = visAmp(p), scVis = hMax / Math.max(p.E0, 1);
   const scB = scVis * C0 * 0.80;
   const gl = m3.is3dActive() && !still;
+  const xpProbe = clamp(p.xp, -1.6, 1.6);
+  const dxL = clamp(p.lambda * 0.16, 0.18, 0.28);
+  const showLoops = p.pol === 'linear' && p.showCurl !== false;
 
   // Onda piana come pura serie di vettori ortogonali E (oro) e B (verde acqua), senza contorno né veli.
   const eA = (M.dark ? 0.86 : 0.90) * k, bA = (M.dark ? 0.80 : 0.84) * k;
@@ -121,75 +146,74 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
     const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
     const ef = endFade(x);
     if (ef < 0.06) continue;
+    const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
     const f = planeField(x, t, p);
     const ey = f.Ey * scVis, ez = f.Ez * scVis;
     const by = f.By * scB, bz = f.Bz * scB;
     const eL = Math.hypot(ey, ez), bL = Math.hypot(by, bz);
     if (gl) {
       if (p.showE && eL > 0.015) {
-        m3.arrow([x, 0, 0], [x, ey, ez], { color: M.field, widthPx: 1.45, tipPx: 6.8, alpha: eA * ef * smooth01(0.015, 0.09, eL), halo: false });
+        m3.arrow([x, 0, 0], [x, ey, ez], { color: M.field, widthPx: 1.45, tipPx: 6.8, alpha: eA * ef * hole * smooth01(0.015, 0.09, eL), halo: false });
       }
       if (p.showB && bL > 0.015) {
-        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.spring, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * smooth01(0.015, 0.09, bL), halo: false });
+        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.spring, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * hole * smooth01(0.015, 0.09, bL), halo: false });
       }
     } else {
       const draw2 = (v0, v1, col, a) => {
         const [a0, b0] = P.S(...V.p(...v0)), [c0, d0] = P.S(...V.p(...v1));
-        if (Math.hypot(c0 - a0, d0 - b0) > 4) arrowS(P.ctx, a0, b0, c0, d0, col, { width: 1.45, tip: 6.4, alpha: a * ef });
+        if (Math.hypot(c0 - a0, d0 - b0) > 4) arrowS(P.ctx, a0, b0, c0, d0, col, { width: 1.45, tip: 6.4, alpha: a * ef * hole });
       };
       if (p.showE) draw2([x, 0, 0], [x, ey, ez], M.field, eA);
       if (p.showB) draw2([x, 0, 0], [x, by, bz], M.vec.spring, bA);
     }
   }
 
-  const curlLabels = [];
-  if (p.pol === 'linear' && p.showCurl !== false && (p.showE || p.showB)) {
-    const sp = waveSpecs(p), xLim = X_EXT - 0.30;
-    const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
-    const mMin = Math.ceil((-xLim * sp.k - sp.omegaVis * t - Math.PI / 2) / Math.PI);
-    const mMax = Math.floor((xLim * sp.k - sp.omegaVis * t - Math.PI / 2) / Math.PI);
-    const rC = clamp(0.14 + 0.14 * hMax, 0.17, 0.25), aC = rC * 0.72;
-    let bestAmp = null, bestFar = null, dAmp = 99, dFar = 99;
-    for (let m = mMin; m <= mMax; m++) {
-      const xm = (sp.omegaVis * t + Math.PI / 2 + m * Math.PI) / sp.k;
-      const isEven = (((m % 2) + 2) % 2) === 0;
-      const pFade = p.showProbe !== false ? (0.45 + 0.55 * smooth01(0.08, 0.34, Math.abs(xm - xpProbe))) : 1;
-      const cA = endFade(xm) * pFade * k;
-      if (cA < 0.08) continue;
-      if (isEven && p.showB) {
-        if (gl) {
-          // Ampère-Maxwell: ∂E/∂t (+y) genera rotore ∇×B in senso orario da +y (cos a, 0, sin a con a decrescente).
-          m3.arcArrow([xm, 0, 0], rC, 165 * deg, 25 * deg, { axis: 'y', color: M.vec.spring, widthPx: 2.0, tipPx: 8.2, alpha: 0.86 * cA });
-          m3.arcArrow([xm, 0, 0], rC, 345 * deg, 205 * deg, { axis: 'y', color: M.vec.spring, widthPx: 2.0, tipPx: 8.2, alpha: 0.86 * cA });
-          m3.arrow([xm, -aC, 0], [xm, aC, 0], { color: M.field, widthPx: 1.85, tipPx: 7.5, alpha: 0.88 * cA, halo: false });
+  // Spire rettangolari "a libro aperto" di Faraday (xy) e Ampère-Maxwell (xz) sulla sonda x = xp.
+  const loopLabels = [];
+  if (showLoops && (p.showE || p.showB)) {
+    const sp = waveSpecs(p), x0 = xpProbe - dxL, x1 = xpProbe + dxL, hL = hMax * 0.56;
+    const ph = sp.k * xpProbe - sp.omegaVis * t, sPh = Math.sin(ph), rate = Math.abs(sPh);
+    const w = 0.24 + 0.76 * rate, aLen = 0.07 + 0.11 * rate;
+    const sgF = -sPh >= 0 ? 1 : -1, sgA = sPh >= 0 ? 1 : -1;
+    const aLoop = (0.32 + 0.65 * rate) * k;
+
+    if (p.showE) {
+      if (gl) {
+        const rectF = [[x0, 0, 0], [x1, 0, 0], [x1, hL, 0], [x0, hL, 0]];
+        m3.plane(rectF, { color: M.vec.spring, alpha: (M.dark ? 0.15 : 0.12) * w * k, borderColor: M.field, borderAlpha: 0.58 * w * k });
+        drawLoopEdges3D(rectF, sgF, M.field, aLoop);
+        if (p.showB && rate > 0.10) {
+          m3.arrow([xpProbe, hL * 0.5, -sgF * aLen], [xpProbe, hL * 0.5, sgF * aLen],
+            { color: M.vec.spring, widthPx: 1.9, tipPx: 7.5, alpha: (0.35 + 0.62 * rate) * k, halo: false });
         }
-        const score = Math.abs(xm + 0.25) + (Math.abs(xm - xpProbe) < 0.36 ? 2.5 : 0);
-        if (score < dAmp) { dAmp = score; bestAmp = { x: xm, a: cA }; }
-      } else if (!isEven && p.showE) {
-        if (gl) {
-          // Faraday-Lenz: −∂B/∂t (+z) genera rotore ∇×E nel piano xy (a crescente).
-          m3.arcArrow([xm, 0, 0], rC, 25 * deg, 165 * deg, { axis: 'z', color: M.field, widthPx: 2.0, tipPx: 8.2, alpha: 0.86 * cA });
-          m3.arcArrow([xm, 0, 0], rC, 205 * deg, 345 * deg, { axis: 'z', color: M.field, widthPx: 2.0, tipPx: 8.2, alpha: 0.86 * cA });
-          m3.arrow([xm, 0, -aC], [xm, 0, aC], { color: M.vec.spring, widthPx: 1.85, tipPx: 7.5, alpha: 0.88 * cA, halo: false });
-        }
-        const score = Math.abs(xm - 0.15) + (Math.abs(xm - xpProbe) < 0.36 ? 2.5 : 0);
-        if (score < dFar) { dFar = score; bestFar = { x: xm, a: cA }; }
+      }
+      if (!still && k > 0.25) {
+        const [lx, ly] = P.S(...V.p(x0 - 0.04, hL + 0.08, 0));
+        loopLabels.push({ x: lx - 18, y: ly - 10, text: '\\oint \\vec E\\cdot d\\vec l = -\\dot\\Phi_B', color: M.field, size: 13.5, alpha: (0.62 + 0.38 * rate) * k });
       }
     }
-    if (bestAmp && bestAmp.a > 0.35) {
-      const [lx, ly] = P.S(...V.p(bestAmp.x, -rC * 0.55, rC * 0.95));
-      curlLabels.push({ x: lx, y: ly + 12, text: '\\nabla\\times\\vec B', color: M.vec.spring, alpha: bestAmp.a });
-    }
-    if (bestFar && bestFar.a > 0.35) {
-      const [lx, ly] = P.S(...V.p(bestFar.x, rC * 0.95, 0));
-      curlLabels.push({ x: lx, y: ly - 14, text: '\\nabla\\times\\vec E', color: M.field, alpha: bestFar.a });
+
+    if (p.showB) {
+      if (gl) {
+        const rectA = [[x0, 0, 0], [x0, 0, hL], [x1, 0, hL], [x1, 0, 0]];
+        m3.plane(rectA, { color: M.field, alpha: (M.dark ? 0.14 : 0.11) * w * k, borderColor: M.vec.spring, borderAlpha: 0.58 * w * k });
+        drawLoopEdges3D(rectA, sgA, M.vec.spring, aLoop);
+        if (p.showE && rate > 0.10) {
+          m3.arrow([xpProbe, -sgA * aLen, hL * 0.5], [xpProbe, sgA * aLen, hL * 0.5],
+            { color: M.field, widthPx: 1.9, tipPx: 7.5, alpha: (0.35 + 0.62 * rate) * k, halo: false });
+        }
+      }
+      if (!still && k > 0.25) {
+        const [lx, ly] = P.S(...V.p(x1 + 0.08, -0.06, hL + 0.08));
+        loopLabels.push({ x: lx + 24, y: ly + 12, text: '\\oint \\vec B\\cdot d\\vec l = \\mu_0\\varepsilon_0\\dot\\Phi_E', color: M.vec.spring, size: 13.5, alpha: (0.62 + 0.38 * rate) * k });
+      }
     }
   }
 
   // Livello 3 — Sonda Hero sulla sezione x = xp (nessun rettangolo coprente).
   const probeLabels = [];
   if (p.showProbe !== false) {
-    const xp = clamp(p.xp, -1.6, 1.6);
+    const xp = xpProbe;
     const fp = planeField(xp, t, p);
     const rG = hMax * 1.08;
     const ev = [xp, fp.Ey * scVis, fp.Ez * scVis];
@@ -249,95 +273,70 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
       if (p.showS && nudge(sxP, syP)) probeLabels.push({ ...nudge(sxP, syP), text: '\\vec S', color: M.force, alpha: k });
     }
   }
-  if (!still && k > 0.25) labelAvoid(P, M, [...probeLabels, ...curlLabels]);
+  if (!still && k > 0.25) labelAvoid(P, M, [...probeLabels, ...loopLabels]);
 }
 
 function drawPlaneWave2D(S, t, p, still) {
   const { P, M } = S;
   const hMax = visAmp(p), scVis = hMax / Math.max(p.E0, 1);
+  const xpProbe = clamp(p.xp, -1.6, 1.6);
+  const dxL = clamp(p.lambda * 0.16, 0.18, 0.28);
+  const showLoops = p.pol === 'linear' && p.showCurl !== false;
 
   // Solo vettori verticali nitidi di E: le punte disegnano la sinusoide senza contorno né velo.
   if (p.showE) {
     const eA = M.dark ? 0.86 : 0.90;
     for (let i = 1; i < N_COMB; i++) {
       const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
+      const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
       const ef = endFade(x), y = planeField(x, t, p).Ey * scVis;
       const [a, b] = P.S(x, 0), [c, d] = P.S(x, y);
-      if (Math.abs(d - b) > 4 && ef > 0.06) arrowS(P.ctx, a, b, c, d, M.field, { width: 1.5, tip: 6.6, alpha: eA * ef });
+      if (Math.abs(d - b) > 4 && ef > 0.06) arrowS(P.ctx, a, b, c, d, M.field, { width: 1.5, tip: 6.6, alpha: eA * ef * hole });
     }
   }
 
   // Campo B entrante/uscente (⊙ / ⊗) con alone opaco che evita il taglio dell'asse x.
   if (p.showB) {
-    const xp = clamp(p.xp, -1.6, 1.6);
     for (let i = 2; i < N_COMB; i += 2) {
       const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
-      if (p.showProbe !== false && Math.abs(x - xp) < 0.10) continue;
+      if (p.showProbe !== false && Math.abs(x - xpProbe) < 0.10) continue;
+      const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
       const f = planeField(x, t, p), ef = endFade(x);
       const frac = Math.abs(f.Bz * C0) / Math.max(p.E0, 1);
       if (frac < 0.10 || ef < 0.08) continue;
       const [cx, cy] = P.S(x, 0);
-      drawBSymbol(P.ctx, cx, cy, 3.8 + 3.6 * Math.sqrt(frac), f.Bz >= 0, M, (0.34 + 0.60 * frac) * ef, 1.55);
+      drawBSymbol(P.ctx, cx, cy, 3.8 + 3.6 * Math.sqrt(frac), f.Bz >= 0, M, (0.34 + 0.60 * frac) * ef * hole, 1.55);
     }
   }
 
-  // Rotori di Maxwell ai nodi dell'onda lineare in 2D (Faraday ∇×E e Ampère-Maxwell ∇×B).
-  const curl2Labels = [];
-  if (p.pol === 'linear' && p.showCurl !== false && (p.showE || p.showB)) {
-    const sp = waveSpecs(p), xLim = X_EXT - 0.30, ctx = P.ctx;
-    const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
-    const mMin = Math.ceil((-xLim * sp.k - sp.omegaVis * t - Math.PI / 2) / Math.PI);
-    const mMax = Math.floor((xLim * sp.k - sp.omegaVis * t - Math.PI / 2) / Math.PI);
-    const rC = clamp(0.12 + 0.11 * hMax, 0.14, 0.21), rPx = rC * P.cam.scale;
-    let bestAmp = null, bestFar = null, dAmp = 99, dFar = 99;
-    for (let m = mMin; m <= mMax; m++) {
-      const xm = (sp.omegaVis * t + Math.PI / 2 + m * Math.PI) / sp.k;
-      const isEven = (((m % 2) + 2) % 2) === 0;
-      const pFade = p.showProbe !== false ? (0.42 + 0.58 * smooth01(0.10, 0.36, Math.abs(xm - xpProbe))) : 1;
-      const cA = endFade(xm) * pFade;
-      if (cA < 0.08) continue;
-      if (!isEven && p.showE) {
-        // Faraday: −∂B/∂t (+z, ⊙) induce rotore antiorario di E nel piano xy.
-        const [cx, cy] = P.S(xm, 0);
-        drawBSymbol(ctx, cx, cy, 4.8, true, M, 0.84 * cA, 1.6);
-        for (const aStart of [22 * deg, 202 * deg]) {
-          ctx.save();
-          ctx.strokeStyle = M.field; ctx.lineWidth = 1.75; ctx.globalAlpha = 0.85 * cA;
-          ctx.beginPath();
-          for (let j = 0; j <= 16; j++) {
-            const a = aStart + (132 * deg) * (j / 16);
-            const [px, py] = P.S(xm + rC * Math.cos(a), rC * Math.sin(a));
-            if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-          }
-          ctx.stroke();
-          ctx.restore();
-          const a1 = aStart + 114 * deg, a2 = aStart + 136 * deg;
-          const [tx0, ty0] = P.S(xm + rC * Math.cos(a1), rC * Math.sin(a1));
-          const [tx1, ty1] = P.S(xm + rC * Math.cos(a2), rC * Math.sin(a2));
-          arrowS(ctx, tx0, ty0, tx1, ty1, M.field, { width: 1.75, tip: 7.2, alpha: 0.88 * cA });
-        }
-        const score = Math.abs(xm - 0.15) + (xm < -0.85 ? 1.2 : 0) + (Math.abs(xm - xpProbe) < 0.36 ? 2.0 : 0);
-        if (score < dFar) { dFar = score; bestFar = { x: xm, cx, cy, a: cA }; }
-      } else if (isEven && p.showB) {
-        // Ampère-Maxwell: ∂E/∂t (+y) genera B uscente a sinistra (⊙) e entrante a destra (⊗).
-        const aC = rC * 0.72;
-        const [bx0, by0] = P.S(xm, -aC), [bx1, by1] = P.S(xm, aC);
-        arrowS(ctx, bx0, by0, bx1, by1, M.field, { width: 1.75, tip: 7.2, alpha: 0.84 * cA });
-        const [lx, ly] = P.S(xm - rC * 0.58, 0), [rx, ry] = P.S(xm + rC * 0.58, 0);
-        drawBSymbol(ctx, lx, ly, 4.4, true, M, 0.82 * cA, 1.5);
-        drawBSymbol(ctx, rx, ry, 4.4, false, M, 0.82 * cA, 1.5);
-        const score = Math.abs(xm + 0.15) + (xm < -0.85 ? 1.2 : 0) + (Math.abs(xm - xpProbe) < 0.36 ? 2.0 : 0);
-        if (score < dAmp) { dAmp = score; bestAmp = { cx: (lx + rx) * 0.5, cy: ly - rPx * 0.85, a: cA }; }
-      }
+  // Spira rettangolare di Faraday nel piano xy attorno alla sonda x = xp.
+  const loop2Labels = [];
+  if (showLoops && p.showE) {
+    const sp = waveSpecs(p), ctx = P.ctx, x0 = xpProbe - dxL, x1 = xpProbe + dxL, hL = hMax * 0.56;
+    const ph = sp.k * xpProbe - sp.omegaVis * t, sPh = Math.sin(ph), rate = Math.abs(sPh);
+    const w = 0.24 + 0.76 * rate, sgF = -sPh >= 0 ? 1 : -1;
+    const [sx0, sy0] = P.S(x0, 0), [sx1, sy1] = P.S(x1, hL);
+    ctx.save();
+    ctx.fillStyle = M.vec.spring; ctx.globalAlpha = (M.dark ? 0.14 : 0.11) * w;
+    ctx.fillRect(Math.min(sx0, sx1), Math.min(sy0, sy1), Math.abs(sx1 - sx0), Math.abs(sy1 - sy0));
+    ctx.strokeStyle = M.field; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.64 * w;
+    ctx.strokeRect(Math.min(sx0, sx1), Math.min(sy0, sy1), Math.abs(sx1 - sx0), Math.abs(sy1 - sy0));
+    ctx.restore();
+    drawLoopEdges2D(P, [[x0, 0], [x1, 0], [x1, hL], [x0, hL]], sgF, M.field, 0.32 + 0.65 * rate);
+    if (p.showB && rate > 0.08) {
+      const [cx, cy] = P.S(xpProbe, hL * 0.5);
+      drawBSymbol(ctx, cx, cy, 4.5 + 3.2 * rate, sgF > 0, M, 0.35 + 0.62 * rate, 1.65);
     }
-    if (bestFar && bestFar.a > 0.35) curl2Labels.push({ x: bestFar.cx, y: bestFar.cy - rPx - 14, text: '\\nabla\\times\\vec E', color: M.field, alpha: bestFar.a });
-    if (bestAmp && bestAmp.a > 0.35) curl2Labels.push({ x: bestAmp.cx, y: bestAmp.cy - 12, text: '\\nabla\\times\\vec B', color: M.vec.spring, alpha: bestAmp.a });
+    if (!still) {
+      const [lx, ly] = P.S(x0 - 0.04, hL);
+      loop2Labels.push({ x: lx - 26, y: ly - 14, text: '\\oint \\vec E\\cdot d\\vec l = -\\dot\\Phi_B', color: M.field, size: 13.5, alpha: 0.62 + 0.38 * rate });
+    }
   }
 
   // Livello 3: Sonda sulla sezione x = xp con E, B e S.
   const probe2Labels = [];
   if (p.showProbe !== false) {
-    const xp = clamp(p.xp, -1.6, 1.6), fp = planeField(xp, t, p);
+    const xp = xpProbe, fp = planeField(xp, t, p);
     const ey = fp.Ey * scVis, hG = hMax * 1.1;
     P.line([[xp, -hG], [xp, hG]], { color: M.muted, width: 1.1, dash: [4, 5], alpha: 0.45 });
     const [ox, oy] = P.S(xp, 0), [ex, eyS] = P.S(xp, ey);
@@ -358,7 +357,7 @@ function drawPlaneWave2D(S, t, p, still) {
       probe2Labels.push({ x: ex + 14, y: eyS, text: '\\vec E', color: M.field, alpha: 1 });
     }
   }
-  if (!still) labelAvoid(P, M, [...probe2Labels, ...curl2Labels]);
+  if (!still) labelAvoid(P, M, [...probe2Labels, ...loop2Labels]);
 }
 
 /* ---------------- Dipolo oscillante (copertura completa 360°/4π + B radiante) ---------------- */
@@ -449,12 +448,110 @@ function wireCircle3D(r, plane, color, widthPx, alpha) {
   m3.tube(pts, { color, widthPx, alpha, fadeTail: false });
 }
 
+// Calcola gli anelli chiusi (e i lobi vicini) della funzione di flusso Λ(r,θ,t) = sin²θ · g(r,t) di Hertz.
+function buildHertzLoops(t, p) {
+  const LEVELS = [0.24, 0.54, 0.82];
+  const rMin = 0.14, rMaxScan = R_MAX_DIP + 0.45, N_SCAN = 240, nHalf = 28;
+  const rs = new Float64Array(N_SCAN + 1), gs = new Float64Array(N_SCAN + 1);
+  for (let i = 0; i <= N_SCAN; i++) {
+    const r = rMin + ((rMaxScan - rMin) * i) / N_SCAN;
+    rs[i] = r;
+    gs[i] = hertzStreamG(r, t, p);
+  }
+  const bisect = (ra, rb, sgC, lvl) => {
+    let lo = ra, hi = rb, fLo = sgC * hertzStreamG(lo, t, p) - lvl;
+    for (let k = 0; k < 6; k++) {
+      const mid = 0.5 * (lo + hi);
+      if ((sgC * hertzStreamG(mid, t, p) - lvl) * fLo >= 0) lo = mid;
+      else hi = mid;
+    }
+    return 0.5 * (lo + hi);
+  };
+  const loops = [];
+  for (const lvl of LEVELS) {
+    for (const sgC of [1, -1]) {
+      const intervals = [];
+      let inSpan = sgC * gs[0] >= lvl, rStart = inSpan ? rMin : 0, attached = inSpan;
+      for (let i = 1; i <= N_SCAN; i++) {
+        const now = sgC * gs[i] >= lvl;
+        if (!inSpan && now) {
+          rStart = bisect(rs[i - 1], rs[i], sgC, lvl);
+          attached = false;
+          inSpan = true;
+        } else if (inSpan && !now) {
+          const rEnd = bisect(rs[i - 1], rs[i], sgC, lvl);
+          intervals.push({ rA: rStart, rB: rEnd, attached });
+          inSpan = false;
+        }
+      }
+      for (const { rA, rB, attached: isAtt } of intervals) {
+        if (rB - rA < 0.03) continue;
+        const rMid = 0.5 * (rA + rB);
+        if (rMid > R_MAX_DIP) continue;
+        const upper = [];
+        for (let j = 0; j <= nHalf; j++) {
+          const u = j / nHalf, s = 0.5 * (1 - Math.cos(Math.PI * u)), r = rA + (rB - rA) * s;
+          let rho, y;
+          if ((!isAtt && j === 0) || j === nHalf) {
+            rho = r; y = 0;
+          } else {
+            const gv = sgC * hertzStreamG(r, t, p);
+            const ratio = clamp(lvl / Math.max(gv, 1e-6), 0, 1);
+            const sinTh = Math.sqrt(ratio), cosTh = Math.sqrt(Math.max(0, 1 - ratio));
+            rho = r * sinTh; y = r * cosTh;
+          }
+          upper.push([rho, y]);
+        }
+        const pts = [];
+        if (isAtt) {
+          for (let j = 0; j <= nHalf; j++) pts.push([upper[j][0], -upper[j][1]]);
+          for (let j = nHalf - 1; j >= 0; j--) pts.push([upper[j][0], upper[j][1]]);
+        } else {
+          for (let j = 0; j <= nHalf; j++) pts.push(upper[j]);
+          for (let j = nHalf - 1; j >= 0; j--) pts.push([upper[j][0], -upper[j][1]]);
+        }
+        loops.push({ pts, closed: !isAtt, rMid, rA, rB, sgC, level: lvl });
+      }
+    }
+  }
+  return loops;
+}
+
+function drawDipoleSource3D(P, M, V, t, p, gl, k) {
+  const qy = dipoleChargeState(t, p, HAND.hist).y;
+  if (p.drive === 'hand') {
+    if (gl) {
+      m3.line([[0, -0.55, 0], [0, 0.55, 0]], { color: M.muted, width: 1.1, dashed: true, alpha: 0.38 * k });
+      m3.sphere([0, qy, 0], 0.056, { color: M.pos, glow: true, alpha: 0.96 * k });
+    }
+    const [qx, qyS] = P.S(...V.p(0, qy, 0));
+    if (!gl) chargeDisk(P.ctx, qx, qyS, Math.max(11, 0.056 * P.cam.scale), 1, M, true);
+    else {
+      P.ctx.save();
+      P.ctx.strokeStyle = '#ffffff'; P.ctx.lineWidth = 2;
+      P.ctx.beginPath(); P.ctx.moveTo(qx - 5, qyS); P.ctx.lineTo(qx + 5, qyS); P.ctx.moveTo(qx, qyS - 5); P.ctx.lineTo(qx, qyS + 5); P.ctx.stroke();
+      P.ctx.restore();
+    }
+    return;
+  }
+  const qOff = qy * 0.42;
+  if (gl) {
+    m3.rod([0, -0.10, 0], [0, 0.10, 0], 0.011, { color: M.muted, alpha: 0.65 * k });
+    m3.sphere([0, qOff, 0], 0.036, { color: M.pos, glow: true, alpha: 0.96 * k });
+    m3.sphere([0, -qOff, 0], 0.036, { color: M.neg, glow: true, alpha: 0.96 * k });
+  } else {
+    const [x0, y0] = P.S(...V.p(0, qOff, 0)), [x1, y1] = P.S(...V.p(0, -qOff, 0));
+    chargeDisk(P.ctx, x0, y0, 9, 1, M, false);
+    chargeDisk(P.ctx, x1, y1, 9, -1, M, false);
+  }
+}
+
 function drawDipoleProbe3D(S, V, t, p, still, k) {
   if (p.showProbe === false) return;
   const { P, M } = S;
   const xp = clamp(p.xp, -1.6, 1.6);
   const fp = dipoleFieldAt(xp, t, p, HAND.hist);
-  const scVis = (2.6 * visAmp(p)) / Math.max(p.E0, 1);
+  const scVis = (1.15 * visAmp(p)) / Math.max(p.E0, 1);
   const scB = scVis * C0 * 0.82;
   const gl = m3.is3dActive() && !still;
   const sgx = xp >= 0 ? 1 : -1;
@@ -494,67 +591,85 @@ function drawDipoleProbe3D(S, V, t, p, still, k) {
 function drawDipole3D(S, V, t, p, still, k) {
   const { P, M } = S;
   const gl = m3.is3dActive() && !still;
-  const qy = dipoleChargeState(t, p, HAND.hist).y;
-  const showFronts = p.showFronts !== false;
   const fronts = magneticWaveFronts(t, p);
 
-  if (showFronts && gl) {
-    // Fronti d'onda sferici puliti a reticolo wireframe (zero gusci blu opachi, zero gomitolo di linee).
-    const ths = [52 * deg, 90 * deg, 128 * deg];
-    for (const fr of fronts) {
-      const a = fr.alpha * k;
-      if (a < 0.06 || fr.r < 0.20) continue;
-      wireCircle3D(fr.r, 'xz', M.sel, 1.25, a * (M.dark ? 0.42 : 0.36));
-      wireCircle3D(fr.r, 'xy', M.sel, 1.20, a * (M.dark ? 0.38 : 0.32));
-      wireCircle3D(fr.r, 'yz', M.sel, 1.00, a * 0.20);
-      if (p.showE) {
-        // E_θ tangente lungo i 4 meridiani cardinali (∝ sinθ / r).
-        for (let m = 0; m < 4; m++) {
-          const phi = (m / 4) * 2 * Math.PI, cP = Math.cos(phi), sP = Math.sin(phi);
-          for (const th of ths) {
-            const sT = Math.sin(th), cT = Math.cos(th);
-            const len = clamp(0.24 * (0.72 / Math.max(0.35, fr.r)) * sT, 0.06, 0.28);
-            const px = fr.r * sT * cP, py = fr.r * cT, pz = fr.r * sT * sP;
-            const tx = -fr.sg * cT * cP, ty = fr.sg * sT, tz = -fr.sg * cT * sP;
-            m3.arrow([px, py, pz], [px + tx * len, py + ty * len, pz + tz * len],
-              { color: M.field, widthPx: 1.55, tipPx: 6.8, alpha: a * 0.92, halo: false });
+  if (p.drive !== 'hand' && gl) {
+    // Mix scelto: griglia equatoriale di vettori 3B1B + anelli chiusi di Hertz (E) concatenati con anelli di B.
+    if (p.showGrid !== false && p.showE) {
+      const rGrid = [0.46, 0.86, 1.26, 1.66];
+      const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
+      for (const r of rGrid) {
+        const env = 1 - smooth01(1.48, R_MAX_DIP, r);
+        const f = hertzField2D(r, 0, t, p);
+        const len = Math.sign(f.E_y) * clamp(Math.abs(f.E_y) * 0.26, 0, 0.34);
+        if (Math.abs(len) < 0.03) continue;
+        for (let j = 0; j < 8; j++) {
+          const phi = (j + 0.5) * (Math.PI / 4), gx = r * Math.cos(phi), gz = r * Math.sin(phi);
+          if (Math.hypot(gx - xpProbe, gz) < 0.18) continue;
+          m3.arrow([gx, 0, gz], [gx, len, gz], { color: M.field, widthPx: 1.45, tipPx: 6.2, alpha: 0.62 * env * k, halo: false });
+        }
+      }
+    }
+
+    if (p.showFronts !== false && p.showE) {
+      const loops = buildHertzLoops(t, p);
+      for (const lp of loops) {
+        const env = (1 - smooth01(1.55, R_MAX_DIP, lp.rMid)) * (0.55 + 0.45 * (1 - lp.level * 0.4));
+        if (env < 0.05) continue;
+        for (const [plane, alphaMul, wPx] of [['xy', 1.0, 1.75], ['yz', 0.52, 1.35]]) {
+          for (const sgX of [1, -1]) {
+            const pts3 = lp.pts.map(([rho, y]) => (plane === 'xy' ? [sgX * rho, y, 0] : [0, y, sgX * rho]));
+            m3.tube(pts3, { color: M.field, widthPx: wPx, alpha: 0.88 * env * alphaMul * k, fadeTail: false });
+          }
+        }
+        if (Math.abs(lp.level - 0.54) < 0.05 && lp.rB < 1.80) {
+          const dA = 0.055;
+          for (const sgX of [1, -1]) {
+            const dOuter = -lp.sgC;
+            m3.arrow([sgX * lp.rB, -dOuter * dA, 0], [sgX * lp.rB, dOuter * dA, 0],
+              { color: M.field, widthPx: 1.5, tipPx: 6.5, alpha: 0.90 * env * k, halo: false });
+            if (lp.closed && lp.rA > 0.22) {
+              const dInner = lp.sgC;
+              m3.arrow([sgX * lp.rA, -dInner * dA, 0], [sgX * lp.rA, dInner * dA, 0],
+                { color: M.field, widthPx: 1.5, tipPx: 6.5, alpha: 0.90 * env * k, halo: false });
+            }
           }
         }
       }
-      if (p.showB) {
-        const spanA = 68 * deg;
-        for (let q = 0; q < 4; q++) {
-          const aMid = q * (Math.PI / 2), a0 = aMid - fr.sg * spanA * 0.5, a1 = aMid + fr.sg * spanA * 0.5;
-          m3.arcArrow([0, 0, 0], fr.r, a0, a1, { axis: 'y', color: M.vec.spring, widthPx: 2.2, tipPx: 9.0, alpha: a * 0.90 });
+    }
+
+    if (p.showB) {
+      for (const fr of fronts) {
+        const a = fr.alpha * k;
+        if (a < 0.05 || fr.r < 0.24) continue;
+        wireCircle3D(fr.r, 'xz', M.vec.spring, 1.35, a * 0.42);
+        const spanA = 64 * deg;
+        for (const aMid of [45 * deg, 225 * deg]) {
+          m3.arcArrow([0, 0, 0], fr.r, aMid - fr.sg * spanA * 0.5, aMid + fr.sg * spanA * 0.5,
+            { axis: 'y', color: M.vec.spring, widthPx: 2.1, tipPx: 8.8, alpha: a * 0.90 });
         }
       }
     }
-
-    // Treno radiale equatoriale lungo +x che evidenzia il decadimento 1/r fino alla sonda.
-    const scVis = (2.6 * visAmp(p)) / Math.max(p.E0, 1), scB = scVis * C0 * 0.82;
-    const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
-    const r0 = 0.24, r1 = 1.88, nTrain = 18;
-    for (let i = 0; i < nTrain; i++) {
-      const rx = r0 + ((r1 - r0) * i) / (nTrain - 1);
-      if (Math.abs(rx - xpProbe) < 0.07) continue;
-      const env = smooth01(r0 - 0.04, 0.36, rx) * (1 - smooth01(1.55, r1 + 0.06, rx));
-      if (env < 0.06) continue;
-      const fr = dipoleFieldAt(rx, t, p, HAND.hist);
-      const ey = fr.Ey * scVis, bz = fr.Bz * scB;
-      if (p.showE && Math.abs(ey) > 0.025) {
-        m3.arrow([rx, 0, 0], [rx, ey, 0], { color: M.field, widthPx: 1.4, tipPx: 6.2, alpha: 0.78 * env * k, halo: false });
-      }
-      if (p.showB && Math.abs(bz) > 0.025) {
-        m3.arrow([rx, 0, 0], [rx, 0, bz], { color: M.vec.spring, widthPx: 1.3, tipPx: 5.8, alpha: 0.62 * env * k, halo: false });
-      }
-    }
-  } else {
-    // Modalità linee di campo (ideale per "Scuoti la carica a mano").
-    if (p.showE !== false && gl) {
+  } else if (gl) {
+    // Scuoti la carica a mano: linee di campo ritardate morbide + griglia equatoriale opzionale + B.
+    if (p.showE !== false) {
       const l3 = buildDipoleLines(t, p, 3);
       m3.fieldLines(l3, { alpha: 0.90 * k, fog: k, fogR: 1.95, ramp: rampE(M), widthPx: 1.65 });
     }
-    if (p.showB && gl) {
+    if (p.showGrid !== false && p.showE) {
+      const scVis = (1.15 * visAmp(p)) / Math.max(p.E0, 1);
+      for (const r of [0.55, 1.05, 1.55]) {
+        const ey = dipoleFieldAt(r, t, p, HAND.hist).Ey * scVis;
+        if (Math.abs(ey) < 0.03) continue;
+        const env = 1 - smooth01(1.48, R_MAX_DIP, r);
+        for (let j = 0; j < 8; j++) {
+          const phi = (j + 0.5) * (Math.PI / 4);
+          m3.arrow([r * Math.cos(phi), 0, r * Math.sin(phi)], [r * Math.cos(phi), ey, r * Math.sin(phi)],
+            { color: M.field, widthPx: 1.4, tipPx: 6.0, alpha: 0.58 * env * k, halo: false });
+        }
+      }
+    }
+    if (p.showB) {
       for (const fr of fronts) {
         const a = fr.alpha * k;
         if (a < 0.05) continue;
@@ -568,69 +683,107 @@ function drawDipole3D(S, V, t, p, still, k) {
     }
   }
 
-  if (p.drive === 'hand' && gl) {
-    m3.line([[0, -0.55, 0], [0, 0.55, 0]], { color: M.muted, width: 1.1, dashed: true, alpha: 0.38 * k });
-  }
-
-  if (gl) m3.sphere([0, qy, 0], 0.056, { color: M.pos, glow: true, alpha: 0.96 * k });
-  const [qx, qyS] = P.S(...V.p(0, qy, 0));
-  if (!gl) chargeDisk(P.ctx, qx, qyS, Math.max(11, 0.056 * P.cam.scale), 1, M, p.drive === 'hand');
-  else {
-    P.ctx.save();
-    P.ctx.strokeStyle = '#ffffff'; P.ctx.lineWidth = 2;
-    P.ctx.beginPath(); P.ctx.moveTo(qx - 5, qyS); P.ctx.lineTo(qx + 5, qyS); P.ctx.moveTo(qx, qyS - 5); P.ctx.lineTo(qx, qyS + 5); P.ctx.stroke();
-    P.ctx.restore();
-  }
-
+  drawDipoleSource3D(P, M, V, t, p, gl, k);
   drawDipoleProbe3D(S, V, t, p, still, k);
 }
 
 function drawDipole2D(S, t, p, still) {
   const { P, M } = S;
+  const ctx = P.ctx;
   const qy = dipoleChargeState(t, p, HAND.hist).y;
-  const showFronts = p.showFronts !== false;
   const fronts = magneticWaveFronts(t, p);
-  const scVis = (2.6 * visAmp(p)) / Math.max(p.E0, 1);
+  const scVis = (1.15 * visAmp(p)) / Math.max(p.E0, 1);
+  const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
 
-  if (showFronts) {
-    const elevs = [-42 * deg, 0, 42 * deg], ctx = P.ctx, [ox, oy] = P.S(0, 0);
-    for (const fr of fronts) {
-      if (fr.alpha < 0.06 || fr.r < 0.20) continue;
-      ctx.save();
-      ctx.strokeStyle = M.sel; ctx.lineWidth = 1.25; ctx.setLineDash([5, 5]); ctx.globalAlpha = fr.alpha * 0.42;
-      ctx.beginPath(); ctx.arc(ox, oy, fr.r * P.cam.scale, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-      for (const side of [1, -1]) {
-        for (const al of elevs) {
-          const sinTh = Math.cos(al), wx = side * fr.r * sinTh, wy = fr.r * Math.sin(al);
-          if (p.showE) {
-            const len = clamp(0.24 * (0.72 / Math.max(0.35, fr.r)) * sinTh, 0.06, 0.28);
-            const tx = -fr.sg * side * Math.sin(al), ty = fr.sg * sinTh;
-            const [a, b] = P.S(wx, wy), [c, d] = P.S(wx + tx * len, wy + ty * len);
-            if (Math.hypot(c - a, d - b) > 5) arrowS(ctx, a, b, c, d, M.field, { width: 1.55, tip: 6.6, alpha: fr.alpha * 0.90 });
-          }
-          if (p.showB) {
-            const [cx, cy] = P.S(wx, wy);
-            drawBSymbol(ctx, cx, cy, (3.8 + 3.4 * fr.frac) * (0.65 + 0.35 * sinTh), side * fr.sg > 0, M, fr.alpha * 0.88, 1.55);
+  if (p.drive !== 'hand') {
+    // Livello 1 — Griglia regolare di vettori E stile 3Blue1Brown.
+    if (p.showGrid !== false && p.showE) {
+      for (let gx = -1.85; gx <= 1.86; gx += 0.37) {
+        for (let gy = -1.10; gy <= 1.11; gy += 0.36) {
+          const r = Math.hypot(gx, gy);
+          if (r < 0.28 || r > R_MAX_DIP) continue;
+          if (Math.abs(gx - xpProbe) < 0.16 && Math.abs(gy) < 0.18) continue;
+          const f = hertzField2D(Math.abs(gx), gy, t, p);
+          if (f.Emag < 1e-3) continue;
+          const ex = (gx >= 0 ? 1 : -1) * f.E_rho, ey = f.E_y, mag = f.Emag;
+          const sat = mag / (mag + 0.85), len = 0.21 * sat;
+          const vx = (ex / mag) * len * 0.5, vy = (ey / mag) * len * 0.5;
+          const alpha = (0.18 + 0.46 * sat) * (1 - smooth01(1.65, 2.08, r));
+          const [a, b] = P.S(gx - vx, gy - vy), [c, d] = P.S(gx + vx, gy + vy);
+          if (Math.hypot(c - a, d - b) > 3.5) arrowS(ctx, a, b, c, d, M.field, { width: 1.25, tip: 5.2, alpha });
+        }
+      }
+    }
+
+    // Livello 2 — Anelli chiusi di Hertz (E) su entrambi i lati.
+    if (p.showFronts !== false && p.showE) {
+      const loops = buildHertzLoops(t, p);
+      for (const lp of loops) {
+        const env = (1 - smooth01(1.55, R_MAX_DIP, lp.rMid)) * (0.55 + 0.45 * (1 - lp.level * 0.4));
+        if (env < 0.05) continue;
+        const alpha = (M.dark ? 0.88 : 0.90) * env;
+        for (const side of [1, -1]) {
+          ctx.save();
+          ctx.strokeStyle = M.field; ctx.lineWidth = 1.75; ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          lp.pts.forEach(([rho, y], idx) => {
+            const [sx, sy] = P.S(side * rho, y);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          if (lp.closed) ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+          if (Math.abs(lp.level - 0.54) < 0.05 && lp.rB < 1.80) {
+            const dA = 0.055, dOuter = -lp.sgC;
+            const [o0, o1] = P.S(side * lp.rB, -dOuter * dA), [o2, o3] = P.S(side * lp.rB, dOuter * dA);
+            arrowS(ctx, o0, o1, o2, o3, M.field, { width: 1.65, tip: 6.4, alpha });
+            if (lp.closed && lp.rA > 0.22) {
+              const dInner = lp.sgC;
+              const [i0, i1] = P.S(side * lp.rA, -dInner * dA), [i2, i3] = P.S(side * lp.rA, dInner * dA);
+              arrowS(ctx, i0, i1, i2, i3, M.field, { width: 1.65, tip: 6.4, alpha });
+            }
           }
         }
       }
     }
 
-    // Treno radiale 1/r lungo +x in 2D.
-    if (p.showE) {
-      const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
-      const r0 = 0.24, r1 = 1.88, nTrain = 18;
-      for (let i = 0; i < nTrain; i++) {
-        const rx = r0 + ((r1 - r0) * i) / (nTrain - 1);
-        if (Math.abs(rx - xpProbe) < 0.07) continue;
-        const env = smooth01(r0 - 0.04, 0.36, rx) * (1 - smooth01(1.55, r1 + 0.06, rx));
-        const ey = dipoleFieldAt(rx, t, p, HAND.hist).Ey * scVis;
-        const [a, b] = P.S(rx, 0), [c, d] = P.S(rx, ey);
-        if (Math.abs(d - b) > 4 && env > 0.06) arrowS(ctx, a, b, c, d, M.field, { width: 1.45, tip: 6.2, alpha: 0.82 * env });
+    // Livello 3 — Campo magnetico B_φ (⊙ / ⊗) lungo i massimi di flusso.
+    if (p.showB) {
+      const elevs = [-32 * deg, 0, 32 * deg];
+      for (const fr of fronts) {
+        if (fr.alpha < 0.05 || fr.r < 0.22) continue;
+        for (const side of [1, -1]) {
+          for (const al of elevs) {
+            const sinTh = Math.cos(al), wx = side * fr.r * sinTh, wy = fr.r * Math.sin(al);
+            if (Math.abs(wx - xpProbe) < 0.14 && Math.abs(wy) < 0.14) continue;
+            const [cx, cy] = P.S(wx, wy);
+            drawBSymbol(ctx, cx, cy, (3.8 + 3.2 * fr.frac) * (0.65 + 0.35 * sinTh), side * fr.sg > 0, M, fr.alpha * 0.88, 1.55);
+          }
+        }
       }
     }
+
+    const qOff = qy * 0.42;
+    P.line([[0, -0.10], [0, 0.10]], { color: M.muted, width: 3.0, alpha: 0.72 });
+    const [px0, py0] = P.S(0, qOff), [px1, py1] = P.S(0, -qOff);
+    chargeDisk(ctx, px0, py0, 9.5, 1, M, false);
+    chargeDisk(ctx, px1, py1, 9.5, -1, M, false);
   } else {
+    if (p.showGrid !== false && p.showE) {
+      for (let gx = -1.85; gx <= 1.86; gx += 0.37) {
+        for (let gy = -1.10; gy <= 1.11; gy += 0.36) {
+          const r = Math.hypot(gx, gy);
+          if (r < 0.30 || r > R_MAX_DIP) continue;
+          if (Math.abs(gx - xpProbe) < 0.16 && Math.abs(gy) < 0.18) continue;
+          const sinTh = Math.abs(gx) / r, ey = dipoleFieldAt(r, t, p, HAND.hist).Ey * sinTh * scVis;
+          const sat = clamp(Math.abs(ey) / 0.35, 0, 1);
+          if (sat < 0.08) continue;
+          const tx = -Math.sign(gx) * (gy / r), ty = Math.abs(gx) / r, sgn = Math.sign(ey), hL = 0.10 * sat * sgn;
+          const [a, b] = P.S(gx - tx * hL, gy - ty * hL), [c, d] = P.S(gx + tx * hL, gy + ty * hL);
+          arrowS(ctx, a, b, c, d, M.field, { width: 1.25, tip: 5.2, alpha: (0.16 + 0.44 * sat) * (1 - smooth01(1.65, 2.08, r)) });
+        }
+      }
+    }
     if (p.showE !== false) {
       const l2 = buildDipoleLines(t, p, 2);
       drawFieldLinesM(P, l2, M, {
@@ -644,38 +797,35 @@ function drawDipole2D(S, t, p, still) {
         if (fr.alpha < 0.05) continue;
         for (const side of [1, -1]) {
           for (const al of elevs) {
-            const [cx, cy] = P.S(side * fr.r * Math.cos(al), fr.r * Math.sin(al));
-            drawBSymbol(P.ctx, cx, cy, 3.8 + 3.4 * fr.frac, side * fr.sg > 0, M, fr.alpha * 0.88, 1.5);
+            const wx = side * fr.r * Math.cos(al), wy = fr.r * Math.sin(al);
+            if (Math.abs(wx - xpProbe) < 0.14 && Math.abs(wy) < 0.14) continue;
+            const [cx, cy] = P.S(wx, wy);
+            drawBSymbol(ctx, cx, cy, 3.8 + 3.4 * fr.frac, side * fr.sg > 0, M, fr.alpha * 0.88, 1.5);
           }
         }
       }
     }
-  }
-
-  if (p.drive === 'hand') {
     P.line([[0, -0.55], [0, 0.55]], { color: M.muted, width: 1.1, dash: [4, 5], alpha: 0.42 });
+    const [qx, qyS] = P.S(0, qy);
+    chargeDisk(ctx, qx, qyS, Math.max(12, 0.055 * P.cam.scale), 1, M, true);
   }
-
-  const [qx, qyS] = P.S(0, qy);
-  chargeDisk(P.ctx, qx, qyS, Math.max(12, 0.055 * P.cam.scale), 1, M, p.drive === 'hand');
 
   if (p.showProbe !== false) {
-    const xp = clamp(p.xp, -1.6, 1.6);
-    const fp = dipoleFieldAt(xp, t, p, HAND.hist);
+    const xp = xpProbe, fp = dipoleFieldAt(xp, t, p, HAND.hist);
     const [ox, oy] = P.S(xp, 0), [ex, eyS] = P.S(xp, fp.Ey * scVis);
-    if (p.showE && Math.abs(eyS - oy) > 5) arrowS(P.ctx, ox, oy, ex, eyS, M.field, { width: 3.0, tip: 11, halo: M.bg });
+    if (p.showE && Math.abs(eyS - oy) > 5) arrowS(ctx, ox, oy, ex, eyS, M.field, { width: 3.0, tip: 11, halo: M.bg });
     if (p.showS && fp.Emag > 1e-3) {
       const sgx = xp >= 0 ? 1 : -1;
       const sLen = 0.24 + 0.24 * clamp(fp.Emag / Math.max(p.E0 * 0.22, 1), 0, 1.2);
       const [sxP, syP] = P.S(xp + sgx * sLen, 0);
-      arrowS(P.ctx, ox, oy, sxP, syP, M.force, { width: 2.7, tip: 10.5, halo: M.bg });
+      arrowS(ctx, ox, oy, sxP, syP, M.force, { width: 2.7, tip: 10.5, halo: M.bg });
       if (!still) tex(P, sxP + sgx * 13, syP - 13, '\\vec S', { size: 16, color: M.force, halo: M.bg });
     }
     if (p.showB && fp.Bmag > 1e-18) {
-      drawBSymbol(P.ctx, ox, oy, 9.2, fp.Bz >= 0, M, 0.94, 1.9);
+      drawBSymbol(ctx, ox, oy, 9.2, fp.Bz >= 0, M, 0.94, 1.9);
       if (!still) tex(P, ox - 16, oy + 16, '\\vec B', { size: 16, color: M.vec.spring, halo: M.bg });
     } else {
-      drawProbeDot2D(P.ctx, ox, oy, M);
+      drawProbeDot2D(ctx, ox, oy, M);
     }
     if (!still && p.showE && Math.abs(eyS - oy) > 10) {
       tex(P, ex + 14, eyS, '\\vec E', { size: 16, color: M.field, halo: M.bg });
