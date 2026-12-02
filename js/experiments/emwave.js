@@ -192,36 +192,12 @@ function drawProbeDot2D(ctx, ox, oy, M) {
 
 /* ---------------- Onda piana (gerarchia Manim a 3 livelli) ---------------- */
 
-function drawLoopEdges3D(corners, sg, color, alpha) {
-  for (let i = 0; i < 4; i++) {
-    const u0 = corners[sg > 0 ? i : (i + 1) % 4];
-    const u1 = corners[sg > 0 ? (i + 1) % 4 : i];
-    const mx = 0.5 * (u0[0] + u1[0]), my = 0.5 * (u0[1] + u1[1]), mz = 0.5 * (u0[2] + u1[2]);
-    const dx = (u1[0] - u0[0]) * 0.23, dy = (u1[1] - u0[1]) * 0.23, dz = (u1[2] - u0[2]) * 0.23;
-    m3.arrow([mx - dx, my - dy, mz - dz], [mx + dx, my + dy, mz + dz],
-      { color, widthPx: 2.0, tipPx: 8.0, alpha, halo: false });
-  }
-}
-
-function drawLoopEdges2D(P, corners, sg, color, alpha) {
-  for (let i = 0; i < 4; i++) {
-    const u0 = corners[sg > 0 ? i : (i + 1) % 4];
-    const u1 = corners[sg > 0 ? (i + 1) % 4 : i];
-    const mx = 0.5 * (u0[0] + u1[0]), my = 0.5 * (u0[1] + u1[1]);
-    const dx = (u1[0] - u0[0]) * 0.23, dy = (u1[1] - u0[1]) * 0.23;
-    const [a, b] = P.S(mx - dx, my - dy), [c, d] = P.S(mx + dx, my + dy);
-    if (Math.hypot(c - a, d - b) > 5) arrowS(P.ctx, a, b, c, d, color, { width: 1.85, tip: 7.4, alpha });
-  }
-}
-
 function drawPlaneWave3D(S, V, t, p, still, k) {
   const { P, M } = S;
   const hMax = visAmp(p), scVis = hMax / Math.max(p.E0, 1);
   const scB = scVis * C0 * 0.80;
   const gl = m3.is3dActive() && !still;
   const xpProbe = clamp(p.xp, -1.6, 1.6);
-  const dxL = clamp(p.lambda * 0.16, 0.18, 0.28);
-  const showLoops = p.pol === 'linear' && p.showCurl !== false;
 
   // Onda piana come pura serie di vettori ortogonali E (oro) e B (verde acqua), senza contorno né veli.
   const eA = (M.dark ? 0.86 : 0.90) * k, bA = (M.dark ? 0.80 : 0.84) * k;
@@ -229,59 +205,24 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
     const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
     const ef = endFade(x);
     if (ef < 0.06) continue;
-    const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
     const f = planeField(x, t, p);
     const ey = f.Ey * scVis, ez = f.Ez * scVis;
     const by = f.By * scB, bz = f.Bz * scB;
     const eL = Math.hypot(ey, ez), bL = Math.hypot(by, bz);
     if (gl) {
       if (p.showE && eL > 0.015) {
-        m3.arrow([x, 0, 0], [x, ey, ez], { color: M.field, widthPx: 1.45, tipPx: 6.8, alpha: eA * ef * hole * smooth01(0.015, 0.09, eL), halo: false });
+        m3.arrow([x, 0, 0], [x, ey, ez], { color: M.field, widthPx: 1.45, tipPx: 6.8, alpha: eA * ef * smooth01(0.015, 0.09, eL), halo: false });
       }
       if (p.showB && bL > 0.015) {
-        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.spring, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * hole * smooth01(0.015, 0.09, bL), halo: false });
+        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.spring, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * smooth01(0.015, 0.09, bL), halo: false });
       }
     } else {
       const draw2 = (v0, v1, col, a) => {
         const [a0, b0] = P.S(...V.p(...v0)), [c0, d0] = P.S(...V.p(...v1));
-        if (Math.hypot(c0 - a0, d0 - b0) > 4) arrowS(P.ctx, a0, b0, c0, d0, col, { width: 1.45, tip: 6.4, alpha: a * ef * hole });
+        if (Math.hypot(c0 - a0, d0 - b0) > 4) arrowS(P.ctx, a0, b0, c0, d0, col, { width: 1.45, tip: 6.4, alpha: a * ef });
       };
       if (p.showE) draw2([x, 0, 0], [x, ey, ez], M.field, eA);
       if (p.showB) draw2([x, 0, 0], [x, by, bz], M.vec.spring, bA);
-    }
-  }
-
-  // Spire rettangolari "a libro aperto" di Faraday (xy) e Ampère-Maxwell (xz) sulla sonda x = xp.
-  const loopLabels = [];
-  if (showLoops && (p.showE || p.showB)) {
-    const sp = waveSpecs(p), x0 = xpProbe - dxL, x1 = xpProbe + dxL, hL = hMax * 0.56;
-    const ph = sp.k * xpProbe - sp.omegaVis * t, sPh = Math.sin(ph), rate = Math.abs(sPh);
-    const w = 0.24 + 0.76 * rate, aLen = 0.07 + 0.11 * rate;
-    const sgF = -sPh >= 0 ? 1 : -1, sgA = sPh >= 0 ? 1 : -1;
-    const aLoop = (0.32 + 0.65 * rate) * k;
-
-    if (p.showE) {
-      if (gl) {
-        const rectF = [[x0, 0, 0], [x1, 0, 0], [x1, hL, 0], [x0, hL, 0]];
-        m3.plane(rectF, { color: M.vec.spring, alpha: (M.dark ? 0.15 : 0.12) * w * k, borderColor: M.field, borderAlpha: 0.58 * w * k });
-        drawLoopEdges3D(rectF, sgF, M.field, aLoop);
-        if (p.showB && rate > 0.10) {
-          m3.arrow([xpProbe, hL * 0.5, -sgF * aLen], [xpProbe, hL * 0.5, sgF * aLen],
-            { color: M.vec.spring, widthPx: 1.9, tipPx: 7.5, alpha: (0.35 + 0.62 * rate) * k, halo: false });
-        }
-      }
-    }
-
-    if (p.showB) {
-      if (gl) {
-        const rectA = [[x0, 0, 0], [x0, 0, hL], [x1, 0, hL], [x1, 0, 0]];
-        m3.plane(rectA, { color: M.field, alpha: (M.dark ? 0.14 : 0.11) * w * k, borderColor: M.vec.spring, borderAlpha: 0.58 * w * k });
-        drawLoopEdges3D(rectA, sgA, M.vec.spring, aLoop);
-        if (p.showE && rate > 0.10) {
-          m3.arrow([xpProbe, -sgA * aLen, hL * 0.5], [xpProbe, sgA * aLen, hL * 0.5],
-            { color: M.field, widthPx: 1.9, tipPx: 7.5, alpha: (0.35 + 0.62 * rate) * k, halo: false });
-        }
-      }
     }
   }
 
@@ -348,25 +289,22 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
       if (p.showS && nudge(sxP, syP)) probeLabels.push({ ...nudge(sxP, syP), text: '\\vec S', color: M.force, alpha: k });
     }
   }
-  if (!still && k > 0.25) labelAvoid(P, M, [...probeLabels, ...loopLabels]);
+  if (!still && k > 0.25) labelAvoid(P, M, probeLabels);
 }
 
 function drawPlaneWave2D(S, t, p, still) {
   const { P, M } = S;
   const hMax = visAmp(p), scVis = hMax / Math.max(p.E0, 1);
   const xpProbe = clamp(p.xp, -1.6, 1.6);
-  const dxL = clamp(p.lambda * 0.16, 0.18, 0.28);
-  const showLoops = p.pol === 'linear' && p.showCurl !== false;
 
   // Solo vettori verticali nitidi di E: le punte disegnano la sinusoide senza contorno né velo.
   if (p.showE) {
     const eA = M.dark ? 0.86 : 0.90;
     for (let i = 1; i < N_COMB; i++) {
       const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
-      const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
       const ef = endFade(x), y = planeField(x, t, p).Ey * scVis;
       const [a, b] = P.S(x, 0), [c, d] = P.S(x, y);
-      if (Math.abs(d - b) > 4 && ef > 0.06) arrowS(P.ctx, a, b, c, d, M.field, { width: 1.5, tip: 6.6, alpha: eA * ef * hole });
+      if (Math.abs(d - b) > 4 && ef > 0.06) arrowS(P.ctx, a, b, c, d, M.field, { width: 1.5, tip: 6.6, alpha: eA * ef });
     }
   }
 
@@ -375,32 +313,11 @@ function drawPlaneWave2D(S, t, p, still) {
     for (let i = 2; i < N_COMB; i += 2) {
       const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
       if (p.showProbe !== false && Math.abs(x - xpProbe) < 0.10) continue;
-      const hole = (showLoops && Math.abs(x - xpProbe) < dxL + 0.03) ? 0.26 : 1;
       const f = planeField(x, t, p), ef = endFade(x);
       const frac = Math.abs(f.Bz * C0) / Math.max(p.E0, 1);
       if (frac < 0.10 || ef < 0.08) continue;
       const [cx, cy] = P.S(x, 0);
-      drawBSymbol(P.ctx, cx, cy, 3.8 + 3.6 * Math.sqrt(frac), f.Bz >= 0, M, (0.34 + 0.60 * frac) * ef * hole, 1.55);
-    }
-  }
-
-  // Spira rettangolare di Faraday nel piano xy attorno alla sonda x = xp.
-  const loop2Labels = [];
-  if (showLoops && p.showE) {
-    const sp = waveSpecs(p), ctx = P.ctx, x0 = xpProbe - dxL, x1 = xpProbe + dxL, hL = hMax * 0.56;
-    const ph = sp.k * xpProbe - sp.omegaVis * t, sPh = Math.sin(ph), rate = Math.abs(sPh);
-    const w = 0.24 + 0.76 * rate, sgF = -sPh >= 0 ? 1 : -1;
-    const [sx0, sy0] = P.S(x0, 0), [sx1, sy1] = P.S(x1, hL);
-    ctx.save();
-    ctx.fillStyle = M.vec.spring; ctx.globalAlpha = (M.dark ? 0.14 : 0.11) * w;
-    ctx.fillRect(Math.min(sx0, sx1), Math.min(sy0, sy1), Math.abs(sx1 - sx0), Math.abs(sy1 - sy0));
-    ctx.strokeStyle = M.field; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.64 * w;
-    ctx.strokeRect(Math.min(sx0, sx1), Math.min(sy0, sy1), Math.abs(sx1 - sx0), Math.abs(sy1 - sy0));
-    ctx.restore();
-    drawLoopEdges2D(P, [[x0, 0], [x1, 0], [x1, hL], [x0, hL]], sgF, M.field, 0.32 + 0.65 * rate);
-    if (p.showB && rate > 0.08) {
-      const [cx, cy] = P.S(xpProbe, hL * 0.5);
-      drawBSymbol(ctx, cx, cy, 4.5 + 3.2 * rate, sgF > 0, M, 0.35 + 0.62 * rate, 1.65);
+      drawBSymbol(P.ctx, cx, cy, 3.8 + 3.6 * Math.sqrt(frac), f.Bz >= 0, M, (0.34 + 0.60 * frac) * ef, 1.55);
     }
   }
 
@@ -428,7 +345,7 @@ function drawPlaneWave2D(S, t, p, still) {
       probe2Labels.push({ x: ex + 14, y: eyS, text: '\\vec E', color: M.field, alpha: 1 });
     }
   }
-  if (!still) labelAvoid(P, M, [...probe2Labels, ...loop2Labels]);
+  if (!still) labelAvoid(P, M, probe2Labels);
 }
 
 /* ---------------- Dipolo oscillante (copertura completa 360°/4π + B radiante) ---------------- */

@@ -42,16 +42,15 @@ export const PARAMS = [
   { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'waveE', value: true, live: true },
   { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
-  { key: 'showCurl', type: 'toggle', label: 'Spire di Maxwell (Faraday / Ampère)', short: 'Spire E↔B', icon: 'loop', value: true, live: true, showIf: p => p.mode === 'plane' && p.pol === 'linear' },
   { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
   { key: 'showGrid', type: 'toggle', label: 'Griglia di vettori E', short: 'Griglia E', icon: 'field', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
 
 export const PRESETS = [
-  { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
-  { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
-  { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showCurl: true, showProbe: true } },
+  { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showGrid: true, showProbe: true } },
   { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showGrid: true, showProbe: true } },
 ];
@@ -269,7 +268,7 @@ export function formulas(s, p, handHist = null, liveT = null) {
     out.push({
       tex: `${C('acc', 'I')} = \\langle S\\rangle = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${C('friction', 'E_0')}^2${sp.kPol ? `\\,(1 + ${tn(sp.kPol * sp.kPol, 2)})` : ''} = ${tn(sp.Iavg, 1)}\\ \\mathrm{W/m^2}`,
     });
-    if (p.pol === 'linear' && p.showCurl !== false) {
+    {
       out.push({
         tex: `\\oint ${C('friction', '\\vec E')}\\cdot d\\vec l = -\\dfrac{d\\Phi_B}{dt}\\qquad \\oint ${C('spring', '\\vec B')}\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\dfrac{d\\Phi_E}{dt}`,
       });
