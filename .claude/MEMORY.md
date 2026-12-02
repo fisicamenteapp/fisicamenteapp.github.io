@@ -13,7 +13,7 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`), `emwave` (+ `emwave-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con deformazione geometrica ritardata 2D/3D `warpLines2`/`warpLines3` e `flow`; `bfield` ha la modalità Magnete con `cel` di Derby–Olbert; `emwave` con Onda piana 3D + polarizzazioni, Dipolo oscillante/a mano, sonda, grafici e Deriva); in arrivo: potenziale |
+| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`), `emwave` (+ `emwave-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con deformazione geometrica ritardata 2D/3D `warpLines2`/`warpLines3` e `flow`; `bfield` ha la modalità Magnete con `cel` di Derby–Olbert; `emwave` con Onda piana 3D + polarizzazioni, Dipolo oscillante (anelli di Hertz su un solo piano meridiano), sonda con frecce a saturazione `probeVec`, grafici e Deriva; carica «a mano» libera nel piano xy con gesto proprio `pointerDown`, molla critica + filtro, v ≤ c/2 con `C_HAND` = 2,8 m/s, linee di Purcell X = r + v⊥τ + cτû: mai v intero, altrimenti le linee si ripiegano); in arrivo: potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,

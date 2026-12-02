@@ -44,7 +44,7 @@ export const PARAMS = [
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
   { key: 'showCurl', type: 'toggle', label: 'Spire di Maxwell (Faraday / Ampère)', short: 'Spire E↔B', icon: 'loop', value: true, live: true, showIf: p => p.mode === 'plane' && p.pol === 'linear' },
   { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
-  { key: 'showGrid', type: 'toggle', label: 'Griglia di vettori E', short: 'Griglia E', icon: 'field', value: true, live: true, showIf: p => p.mode === 'dipole' },
+  { key: 'showGrid', type: 'toggle', label: 'Griglia di vettori E', short: 'Griglia E', icon: 'field', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
 
@@ -112,66 +112,89 @@ export function planeField(x, t, p) {
   const S = (Ey * Bz - Ez * By) / MU0;
   const uE = 0.5 * EPS0 * Emag * Emag;
   const uB = (Bmag * Bmag) / (2 * MU0);
-  return { Ey, Ez, By, Bz, Emag, Bmag, S, uE, uB, u: uE + uB };
+  return { Ex: 0, Ey, Ez, By, Bz, Emag, Bmag, S, nx: 1, ny: 0, uE, uB, u: uE + uB };
 }
 
-// Campiona la cronologia della carica mossa a mano con interpolazione cubica di Hermite su (y, v).
-export function sampleHand(hist, tRet) {
-  if (!hist || !hist.length) return { y: 0, v: 0 };
-  if (tRet <= hist[0].t) return { y: hist[0].y, v: 0 };
+// Carica mossa a mano, libera nel piano xy. Per leggere la radiazione serve una c visiva più alta di quella
+// dell'onda armonica: la carica può così seguire il dito e la «piega» attraversa la scena in circa un secondo.
+export const C_HAND = 2.8;               // velocità della luce visiva per la carica a mano (m/s)
+export const V_MAX_HAND = 0.5 * C_HAND;  // v ≤ c/2: le linee restano leggibili (e nessuna carica raggiunge c)
+export const HAND_BOX = { x: 1.5, y: 0.95 };
+const A_REF = 40;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
+
+// Stato della carica all'istante t dalla cronologia {t, x, y, vx, vy} (interpolazione lineare tra i fotogrammi).
+export function handAt(hist, t) {
+  if (!hist || !hist.length) return { x: 0, y: 0, vx: 0, vy: 0 };
+  const a0 = hist[0];
+  if (t <= a0.t) return { x: a0.x, y: a0.y, vx: 0, vy: 0 };
   const last = hist[hist.length - 1];
-  if (tRet >= last.t) return { y: last.y, v: last.v };
+  if (t >= last.t) return { x: last.x, y: last.y, vx: last.vx, vy: last.vy };
   let lo = 0, hi = hist.length - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (hist[mid].t <= tRet) lo = mid; else hi = mid;
+    if (hist[mid].t <= t) lo = mid; else hi = mid;
   }
-  const a = hist[lo], b = hist[hi], dt = b.t - a.t;
-  if (dt <= 1e-9) return { y: a.y, v: a.v };
-  const u = (tRet - a.t) / dt, u2 = u * u, u3 = u2 * u;
-  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u;
-  const h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
-  const dh00 = 6 * (u2 - u) / dt, dh10 = 3 * u2 - 4 * u + 1;
-  const dh01 = 6 * (u - u2) / dt, dh11 = 3 * u2 - 2 * u;
-  return {
-    y: h00 * a.y + h10 * dt * a.v + h01 * b.y + h11 * dt * b.v,
-    v: dh00 * a.y + dh10 * a.v + dh01 * b.y + dh11 * b.v,
-  };
+  const a = hist[lo], b = hist[hi], u = (t - a.t) / Math.max(b.t - a.t, 1e-9);
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, vx: a.vx + (b.vx - a.vx) * u, vy: a.vy + (b.vy - a.vy) * u };
+}
+
+// Accelerazione media su ±25 ms (smussa il rumore del dito senza cancellare gli strattoni).
+export function handAccel(hist, t) {
+  const h = 0.025, a = handAt(hist, t - h), b = handAt(hist, t + h);
+  return { ax: (b.vx - a.vx) / (2 * h), ay: (b.vy - a.vy) / (2 * h) };
+}
+
+// Tempo ritardato: |P − r(t_r)| = c (t − t_r). Con v < c l'iterazione è una contrazione e converge in pochi passi.
+export function handRetarded(hist, t, px, py) {
+  let tr = t;
+  for (let i = 0; i < 8; i++) {
+    const q = handAt(hist, tr);
+    tr = t - Math.hypot(px - q.x, py - q.y) / C_HAND;
+  }
+  return tr;
+}
+
+// Campo di radiazione (non relativistico) nel punto (px, py): E_rad ∝ n × (n × a) / r, B = n × E / c.
+export function handFieldAt(px, py, t, p, hist) {
+  const tr = handRetarded(hist, t, px, py), q = handAt(hist, tr);
+  let nx = px - q.x, ny = py - q.y;
+  const R = Math.max(Math.hypot(nx, ny), 1e-6);
+  nx /= R; ny /= R;
+  const { ax, ay } = handAccel(hist, tr), na = nx * ax + ny * ay;
+  const k = (p.E0 / A_REF) * (0.65 / Math.max(R, 0.22));
+  let Ex = (na * nx - ax) * k, Ey = (na * ny - ay) * k;
+  const m = Math.hypot(Ex, Ey), lim = 2 * p.E0;
+  if (m > lim) { Ex *= lim / m; Ey *= lim / m; }
+  const Emag = Math.min(m, lim), Bz = (nx * Ey - ny * Ex) / C0, Bmag = Math.abs(Bz);
+  const S = (Emag * Emag) / (MU0 * C0);
+  const uE = 0.5 * EPS0 * Emag * Emag, uB = (Bmag * Bmag) / (2 * MU0);
+  return { Ex, Ey, Ez: 0, By: 0, Bz, Emag, Bmag, S, nx, ny, uE, uB, u: uE + uB };
 }
 
 export function dipoleChargeState(t, p, handHist = null) {
   const sp = waveSpecs(p);
-  if (p.drive === 'hand') return sampleHand(handHist, t);
+  if (p.drive === 'hand') { const q = handAt(handHist, t); return { x: q.x, y: q.y, v: q.vy }; }
   const y = p.amp * Math.sin(sp.omegaVis * t);
   const v = p.amp * sp.omegaVis * Math.cos(sp.omegaVis * t);
-  return { y, v };
+  return { x: 0, y, v };
 }
 
 // Campo radiato hertziano sull'asse x da una carica oscillante lungo y:
 // zona lontana E_theta ∝ sin(θ)/r, B_phi = E_theta/c, I ∝ sin²(θ)/r² (r₀ = 0,65 m riferimento).
 export function dipoleFieldAt(x, t, p, handHist = null) {
+  if (p.drive === 'hand') return handFieldAt(x, 0, t, p, handHist);
   const sp = waveSpecs(p);
   const r = Math.abs(x);
   const rEff = Math.max(0.22, r);
   const sgx = x >= 0 ? 1 : -1;
   const tRet = t - r / C_VIS;
-  const att = 0.65 / rEff;
-  let Ey = 0;
-  if (p.drive === 'hand') {
-    const dt = 0.035;
-    const h0 = sampleHand(handHist, tRet - dt), h1 = sampleHand(handHist, tRet + dt);
-    const accel = (h1.v - h0.v) / (2 * dt);
-    const scale = sp.E0 / Math.max(p.amp * sp.omegaVis * sp.omegaVis, 1e-3);
-    Ey = -clamp(accel * scale * att, -sp.E0 * 1.8, sp.E0 * 1.8);
-  } else {
-    Ey = sp.E0 * att * Math.sin(sp.omegaVis * tRet);
-  }
+  const Ey = sp.E0 * (0.65 / rEff) * Math.sin(sp.omegaVis * tRet);
   const Bz = (sgx * Ey) / C0;
   const S = sgx * (Ey * Bz) / MU0;   // segno lungo +x (positivo per x > 0, negativo per x < 0: uscente)
   const Emag = Math.abs(Ey), Bmag = Math.abs(Bz);
   const uE = 0.5 * EPS0 * Emag * Emag;
   const uB = (Bmag * Bmag) / (2 * MU0);
-  return { Ey, Ez: 0, By: 0, Bz, Emag, Bmag, S, uE, uB, u: uE + uB };
+  return { Ex: 0, Ey, Ez: 0, By: 0, Bz, Emag, Bmag, S, nx: sgx, ny: 0, uE, uB, u: uE + uB };
 }
 
 // Funzione di flusso radiale g(r,t) per le linee chiuse di Hertz: Λ(r,θ,t) = sin²θ · g(r,t).
@@ -246,6 +269,11 @@ export function formulas(s, p, handHist = null, liveT = null) {
     out.push({
       tex: `${C('acc', 'I')} = \\langle S\\rangle = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${C('friction', 'E_0')}^2${sp.kPol ? `\\,(1 + ${tn(sp.kPol * sp.kPol, 2)})` : ''} = ${tn(sp.Iavg, 1)}\\ \\mathrm{W/m^2}`,
     });
+    if (p.pol === 'linear' && p.showCurl !== false) {
+      out.push({
+        tex: `\\oint ${C('friction', '\\vec E')}\\cdot d\\vec l = -\\dfrac{d\\Phi_B}{dt}\\qquad \\oint ${C('spring', '\\vec B')}\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\dfrac{d\\Phi_E}{dt}`,
+      });
+    }
     out.push({
       tex: `\\text{Banda}\\ (\\lambda = ${tn(sp.lambda, 2)}\\ \\mathrm{m}):\\ \\text{${sp.band.replace(/ /g, '\\ ')}}`,
     });
@@ -304,7 +332,7 @@ $$\\vec S = \\frac{1}{\\mu_0}\\,(\\vec E \\times \\vec B) \\qquad I = \\langle S
 <ol>
   <li><b>Onda piana 3D:</b> ruota la camera con il dito sullo sfondo vuoto per osservare i piani ortogonali di $\\vec E$ (oro) e $\\vec B$ (verde acqua). Premi Play per vedere la propagazione.</li>
   <li><b>Polarizzazione circolare:</b> attiva la modalità Circolare e guarda lungo l'asse $x$: vedrai la punta di $\\vec E$ disegnare un cerchio completo sul piano della sonda.</li>
-  <li><b>Scuoti la carica a mano:</b> seleziona il preset o il moto «A mano», poi trascina su e giù la carica rossa al centro per inviare increspature che si propagano verso l'esterno.</li>
+  <li><b>Scuoti la carica a mano:</b> scegli il moto «A mano» e trascina la carica rossa in qualunque direzione, poi fermala di colpo. Dentro la sfera di raggio $c\\,\\Delta t$ le linee partono già dalla nuova posizione, fuori ancora da quella vecchia: la <b>piega</b> che le raccorda è la radiazione, e corre via alla velocità della luce. Più brusco è lo strattone, più la piega è netta e intensa ($E_{\\mathrm{rad}} \\propto a\\sin\\theta / r$).</li>
 </ol>
 
 <h3>Esercizi</h3>
