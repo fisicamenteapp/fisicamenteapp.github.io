@@ -1,7 +1,7 @@
 # Fisicamente — Ippocampo (stato dinamico)
 
 Fotografia dello stato del repository. La aggiorna e la pota `/sleep`; chi chiude un lavoro importante aggiunge qui una riga.
-Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
+Ultimo consolidamento: 2026-12-04 (fino a f7bce36 su `main`).
 
 ## Moduli (`js/experiments/registry.js`)
 | Area | Esperimenti | Stato |
@@ -13,7 +13,7 @@ Ultimo consolidamento: 2026-12-01 (prima stesura, da 84 commit su `main`).
 | Oscillazioni e onde | `spring`, `pendulum`, `string`, `sources` | fatti (`string` e `sources` analitici: stato = solo t) |
 | Gravitazione | `orbits`, `cannon`, `gfield`, `threebody` | fatti |
 | Fluidi | `stevin`, `archimedes`, `bernoulli` | fatti |
-| Elettromagnetismo | `charges`, `bfield` (+ `bfield-phys.js`), `lorentz` (+ `lorentz-phys.js`), `emwave` (+ `emwave-phys.js`) | fatti (rampa `M.rampB` verde acqua/teal per B; `charges` con deformazione geometrica ritardata 2D/3D `warpLines2`/`warpLines3` e `flow`; `bfield` ha la modalità Magnete con `cel` di Derby–Olbert; `emwave` in stile «Cariche»: anelli di Hertz come linee vive (`hertzLines` + flusso, Create con `stage.R.fieldLines`/`create3`), niente griglia di frecce E, sonda con valori (`tipLabel`, `LBL`), pettine dell'onda piana in LaggedStart (`waveGrow`); carica «a mano» attaccata al dito (segue la velocità del dito mediata su 50 ms + correzione di posizione: niente scalini, niente tremolio; 3D sul piano parallelo allo schermo), c = `C_HAND` = 1,5 m/s, può superare c (l'etichetta dice v > c, i tratti che si ripiegherebbero si scartano); linee «a corda» X = r(t − R/c) + R·û (niente v⊥τ: lontano impazzivano), luce solo sulla curvatura; gusci di B sugli strattoni veri (`radShells`, max 3); anelli di Hertz su 4 piani meridiani in 3D; linee lunghe quanto la vista (`VIEW_R`)); in arrivo: potenziale |
+| Elettromagnetismo | `charges`, `bfield` «Campi magnetici e correnti» (+ `bfield-phys.js`: fili, Ampère, spira, solenoide, magnete a barra; fili e spira si aprono già in 3D, fili infiniti su 7 piani), `lorentz` (+ `lorentz-phys.js`), `emwave` (+ `emwave-phys.js`) | fatti (rampa `M.rampB` ciano/smeraldo per B in `manim.js`, distinta da E; `charges` con deformazione geometrica ritardata 2D/3D `warpLines2`/`warpLines3` e `flow`; `bfield` ha la modalità Magnete con `cel` di Derby–Olbert; `emwave` in stile «Cariche»: anelli di Hertz come linee vive (`hertzLines` + flusso, Create con `stage.R.fieldLines`/`create3`), niente griglia di frecce E, sonda con valori (`tipLabel`, `LBL`), pettine dell'onda piana in LaggedStart (`waveGrow`); carica «a mano» attaccata al dito (segue la velocità del dito mediata su 50 ms + correzione di posizione: niente scalini, niente tremolio; 3D sul piano parallelo allo schermo), c = `C_HAND` = 1,5 m/s, può superare c (l'etichetta dice v > c, i tratti che si ripiegherebbero si scartano); linee «a corda» X = r(t − R/c) + R·û (niente v⊥τ: lontano impazzivano), luce solo sulla curvatura; gusci di B sugli strattoni veri (`radShells`, max 3); anelli di Hertz su 4 piani meridiani in 3D; linee lunghe quanto la vista (`VIEW_R`)); in arrivo: potenziale |
 | Termodinamica, Ottica | — | in arrivo |
 
 **Deriva** (`js/core/derive.js`, hook `exp.derivation`): c'è in `projectile`, `incline`, `pendulum`, `stevin`, `archimedes`,
@@ -31,6 +31,8 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Flusso lungo le linee**: `drawFieldLinesM(..., { flow: { t, k } })` in 2D e `m3.fieldLines(..., { flow })` in 3D (impulsi a
   cometa, fase = tempo di volo ∫ds/v, interi sulle linee chiuse); interruttore `show.flow` (assente = acceso), `flowArg()` lo
   spegne durante il trascinamento. In 2D ogni segmento si spezza sulle soglie di fase, altrimenti le linee lontane scattano.
+- **Mini-TeX** (`manim.js`): ∮, ∝, ≠, accenti, ⟹, lim; integrali e sommatorie coi glifi grandi KaTeX (Size2); i comandi solo
+  tipografici non si stampano.
 - **Input**: Pointer Events; la Pencil scrive, il dito manipola; palmo escluso sopra ~110 px di contatto (64 mentre si scrive).
 
 ## Trappole note (gotchas)
@@ -44,6 +46,8 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   checkout o stash nella cartella principale, usare un worktree.
 - Nella radice ci sono file `.mp4` pesanti, esclusi via `.git/info/exclude`: non aggiungerli mai.
 - Repository e URL si chiamano ancora `Sandbox-di-Fisica`.
+- I branch `sleep/…` partono da `main` del loro giorno: non unirli dopo giorni senza guardare `git diff main sleep/…`
+  (un branch vecchio, unito, cancellerebbe il lavoro nato dopo, es. `emwave`).
 
 ## Debiti tecnici
 - Lavagna e Costruttore non ancora al livello Manim del resto.
