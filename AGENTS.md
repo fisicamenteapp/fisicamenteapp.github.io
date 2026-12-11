@@ -1,6 +1,6 @@
 # Istruzioni per gli agenti (Claude, Gemini, Codex…)
 
-**Fisicamente** (repository e URL hanno ancora il vecchio nome `Sandbox-di-Fisica`) è una sandbox interattiva di fisica classica per ripetizioni: livello liceo e primi anni di università. Si usa soprattutto su **iPad con Apple Pencil**, ma anche su Mac. Obiettivo a lungo termine: renderla vendibile, con un piano Pro.
+**Fisicamente** (repository `fisicamenteapp/fisicamenteapp.github.io`, sito https://fisicamenteapp.github.io) è una sandbox interattiva di fisica classica per ripetizioni: livello liceo e primi anni di università. Si usa soprattutto su **iPad con Apple Pencil**, ma anche su Mac. Obiettivo a lungo termine: renderla vendibile, con un piano Pro.
 
 ## Come si lavora
 

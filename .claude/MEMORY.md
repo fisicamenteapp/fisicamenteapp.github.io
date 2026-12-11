@@ -45,7 +45,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - Più sessioni lavorano nella stessa cartella e molti branch `claude/*` sono aperti in `.claude/worktrees/`: non fare
   checkout o stash nella cartella principale, usare un worktree.
 - Nella radice ci sono file `.mp4` pesanti, esclusi via `.git/info/exclude`: non aggiungerli mai.
-- Repository e URL si chiamano ancora `Sandbox-di-Fisica`.
+- Dal 2026-12-11 il repo è `fisicamenteapp/fisicamenteapp.github.io` e il sito è https://fisicamenteapp.github.io; il vecchio URL dà 404 (sull'iPad va reinstallata l'app).
 - I branch `sleep/…` partono da `main` del loro giorno: non unirli dopo giorni senza guardare `git diff main sleep/…`
   (un branch vecchio, unito, cancellerebbe il lavoro nato dopo, es. `emwave`).
 
