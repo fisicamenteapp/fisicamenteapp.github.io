@@ -536,11 +536,29 @@ function drawSegments3d(flatPairs, { color = '#dddddd', widthPx = 1.6, alpha = 1
   const mesh = take('stroke', createStrokeMesh);
 
   const vCount = segCount * 4, iCount = segCount * 6;
-  const pos = new Float32Array(vCount * 3);
-  const side = new Float32Array(vCount);
-  const vAl = new Float32Array(vCount);
-  const dist = new Float32Array(vCount);
-  const idx = vCount > 65535 ? new Uint32Array(iCount) : new Uint16Array(iCount);
+  // Buffer riusati da un fotogramma all'altro: crescono solo quando servono più tratti (niente BufferAttribute nuovi
+  // a ogni fotogramma, che su iPad farebbero crescere la memoria GPU in attesa del garbage collector).
+  const g = mesh.geometry;
+  let B = mesh.userData.strokeBuf;
+  if (!B || B.cap < segCount) {
+    const cap = Math.max(segCount, Math.ceil((B?.cap ?? 0) * 1.5), 64), vc = cap * 4;
+    if (B) g.dispose(); // libera subito i buffer GL vecchi
+    B = mesh.userData.strokeBuf = {
+      cap,
+      pos: new THREE.BufferAttribute(new Float32Array(vc * 3), 3),
+      side: new THREE.BufferAttribute(new Float32Array(vc), 1),
+      vAl: new THREE.BufferAttribute(new Float32Array(vc), 1),
+      dist: new THREE.BufferAttribute(new Float32Array(vc), 1),
+      idx: new THREE.BufferAttribute(vc > 65535 ? new Uint32Array(cap * 6) : new Uint16Array(cap * 6), 1),
+    };
+    for (const a of [B.pos, B.side, B.vAl, B.dist, B.idx]) a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', B.pos);
+    g.setAttribute('aSide', B.side);
+    g.setAttribute('aAlpha', B.vAl);
+    g.setAttribute('aDist', B.dist);
+    g.setIndex(B.idx);
+  }
+  const pos = B.pos.array, side = B.side.array, vAl = B.vAl.array, dist = B.dist.array, idx = B.idx.array;
 
   const cp = st.camPos;
   const padPx = widthPx * 0.5 + 0.85; // margine per il bordo anti-aliasato
@@ -556,7 +574,7 @@ function drawSegments3d(flatPairs, { color = '#dddddd', widthPx = 1.6, alpha = 1
     }
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     const segLen = Math.hypot(dx, dy, dz);
-    if (segLen < 1e-7) continue;
+    if (segLen < 1e-7) { idx.fill(0, s * 6, s * 6 + 6); continue; } // triangoli degeneri: niente resti del fotogramma prima
 
     const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5, mz = (z0 + z1) * 0.5;
     const vx = cp[0] - mx, vy = cp[1] - my, vz = cp[2] - mz;
@@ -588,12 +606,8 @@ function drawSegments3d(flatPairs, { color = '#dddddd', widthPx = 1.6, alpha = 1
     idx[io + 3] = ao + 1; idx[io + 4] = ao + 3; idx[io + 5] = ao + 2;
   }
 
-  const g = mesh.geometry;
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
-  g.setAttribute('aAlpha', new THREE.BufferAttribute(vAl, 1));
-  g.setAttribute('aDist', new THREE.BufferAttribute(dist, 1));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  for (const a of [B.pos, B.side, B.vAl, B.dist, B.idx]) a.needsUpdate = true;
+  g.setDrawRange(0, iCount);
 
   const u = mesh.material.uniforms;
   u.uColor.value.set(...srgbArr(hex));

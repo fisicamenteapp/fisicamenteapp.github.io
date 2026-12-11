@@ -239,7 +239,7 @@ body.lesson #inspBtn { display: none; }
   background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow);
   border-radius: 14px; overflow: hidden;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-  display: flex; flex-direction: column; max-height: calc(100vh - 90px);
+  display: flex; flex-direction: column; max-height: calc(100vh - 90px); max-height: calc(100dvh - 90px);
 }
 .panel.hidden { display: none; }
 .panel-head {
@@ -417,7 +417,7 @@ body.no-sim .topbar .group.tools { margin-left: auto; }
   --glass-open: color-mix(in srgb, var(--panel-solid) 90%, transparent);
   --hair: color-mix(in srgb, var(--c-text) 11%, transparent);
   position: fixed; z-index: 18; right: 12px; top: calc(var(--bar-h) + 12px); width: 320px;
-  max-height: calc(100vh - var(--bar-h) - 24px - env(safe-area-inset-bottom));
+  max-height: calc(100vh - var(--bar-h) - 24px - env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--bar-h) - 24px - env(safe-area-inset-bottom));
   max-height: calc(100dvh - var(--bar-h) - 24px - env(safe-area-inset-bottom));
   display: flex; flex-direction: column; border-radius: 16px;
   background: var(--glass); border: 1px solid transparent;
@@ -515,7 +515,7 @@ body.lesson .pin-val { font-size: 18px; }
 /* ---------- Barra degli strumenti a sinistra ---------- */
 #rail {
   position: fixed; z-index: 16; left: 10px; top: calc(var(--bar-h) + 10px);
-  max-height: calc(100vh - var(--bar-h) - 82px - env(safe-area-inset-bottom));
+  max-height: calc(100vh - var(--bar-h) - 82px - env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--bar-h) - 82px - env(safe-area-inset-bottom));
   max-height: calc(100dvh - var(--bar-h) - 82px - env(safe-area-inset-bottom));
   width: 66px; display: flex; flex-direction: column; gap: 2px; padding: 5px; overflow-y: auto; touch-action: pan-y;
   background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow); border-radius: 16px;
@@ -946,7 +946,7 @@ body.chrome-idle.playing .kp-pill { opacity: .45; }
 
 .tour-card {
   position: fixed; z-index: 34; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 74px);
-  width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - var(--bar-h) - 96px); overflow-y: auto;
+  width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - var(--bar-h) - 96px); max-height: calc(100dvh - var(--bar-h) - 96px); overflow-y: auto;
   touch-action: pan-y; -webkit-overflow-scrolling: touch; pointer-events: auto;
   background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow);
   border-radius: 16px; padding: 12px 14px;

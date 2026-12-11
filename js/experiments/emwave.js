@@ -15,6 +15,7 @@ import {
 } from './emwave-phys.js';
 
 const stage = new Stage();
+let warmTimer = 0;                           // setTimeout del riscaldamento 3D, annullato in unmount
 const X_EXT = 2.10;      // semilunghezza dell'onda lungo x (ampia e leggibile)
 const N_COMB = 46;       // vettori equispaziati che disegnano la sinusoide (niente contorno)
 // Raggio della scena visibile (m), aggiornato a ogni disegno: le linee arrivano sempre fino ai bordi, anche
@@ -922,9 +923,10 @@ export default {
   mount() {
     stage.reset();
     resetHand();
-    setTimeout(() => m3.warm3d(), 800);
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(() => m3.warm3d(), 800);
   },
-  unmount() { resetHand(); },
+  unmount() { resetHand(); clearTimeout(warmTimer); },
 
   init(p) { return init(p); },
   step(s, dt, p) { step(s, dt, p); },

@@ -225,7 +225,9 @@ export default {
       // Ogni riga ha la sua cella di 170 px: le frecce coda-punta, lunghe in tutto al più 88 px, ci stanno sempre.
       const [u1x, u1y, u2x, u2y] = vel0(p);
       const pmax = Math.max(p.m1 * p.v1 + p.m2 * p.v2, 1e-6), ks = 88 / pmax;
-      const x0 = pad.left + 30, y0 = pad.top + 104;
+      // Con le pillole dei parametri chiave in alto a sinistra il pannello scende sotto di loro.
+      const kp = document.body.classList.contains('has-kp') ? 40 : 0;
+      const x0 = pad.left + 30, y0 = pad.top + 104 + kp;
       panelBg(P, x0 - 18, y0 - 98, 480, 196, g);
       const row = (label, v1x, v1y, v2x, v2y, ox) => ({ label, origin: [ox, y0], labelAt: [ox + 20, y0 + 84], titleAt: [x0, y0 - 80],
         vecs: [{ x: p.m1 * v1x * ks, y: p.m1 * v1y * ks, color: c1 }, { x: p.m2 * v2x * ks, y: p.m2 * v2y * ks, color: c2 }] });

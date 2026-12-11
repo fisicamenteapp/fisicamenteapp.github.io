@@ -180,7 +180,9 @@ export default {
     if (p.showBal) {
       const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
       const id = ideal(p), pmax = Math.max(Math.abs(p.m1 * p.v1) + Math.abs(p.m2 * p.v2), Math.abs(p.m1 * id.u1) + Math.abs(p.m2 * id.u2), 1e-6);
-      const ks = 150 / pmax, x0 = pad.left + 70, w = 300, oX = x0 + w / 2, y0 = pad.top + 50;
+      // Con le pillole dei parametri chiave in alto a sinistra il pannello scende sotto di loro.
+      const kp = document.body.classList.contains('has-kp') ? 40 : 0;
+      const ks = 150 / pmax, x0 = pad.left + 70, w = 300, oX = x0 + w / 2, y0 = pad.top + 50 + kp;
       panelBg(P, x0 - 64, y0 - 44, w + 64 + 150, 150, g);
       const row = (label, v1, v2, y) => ({ label, origin: [oX, y], labelAt: [x0 - 4, y], sumOffset: [0, 9],
         vecs: [{ x: p.m1 * v1 * ks, y: 0, color: c1 }, { x: p.m2 * v2 * ks, y: 0, color: c2 }] });
