@@ -19,6 +19,10 @@
 - **Esperimenti:** in `js/experiments/*.js`, registrati in `js/experiments/registry.js`. Ogni esperimento espone `params`, `init`, `step`, `draw`, `formulas`, la teoria e gli hook opzionali (`pinInfo`, `drawBackground`, `history`…). Prendi come modello un esperimento esistente.
 - **Layout:** barra unica in alto; ispettore a destra (`js/core/inspector.js`) con i parametri e le schede Formule · Grafici · Teoria; rail degli strumenti a sinistra; interruttore Esplora/Spiega.
 
+## Libertà negli esperimenti (deciso il 2026-12-11)
+
+- Ogni esperimento offre **più casi** (preset utili a lezione), lascia **trascinare tutto** (oggetti, sonde e frecce di velocità o forza, con i parametri che restano coerenti) e ha **limiti ampi**, uguali per slider e maniglie.
+
 ## Stile grafico: 3Blue1Brown / Manim (deciso)
 
 - **Kit grafico:** `js/core/manim.js` (palette, NumberPlane, frecce, mini-LaTeX su canvas con `\frac` e `\sqrt`, `Regia`), `js/core/anim.js` (curve e timeline di Manim), `js/core/annot.js` (graffe, archi d'angolo, formule dal vivo), `js/core/morph.js` (formule che si trasformano).
