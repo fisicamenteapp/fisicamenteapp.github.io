@@ -50,6 +50,7 @@ export const PARAMS = [
   {
     key: 'particle',
     type: 'select',
+    cols: 2,
     label: 'Particella',
     options: [
       { value: 'p', label: 'Protone (p⁺)' },
@@ -747,7 +748,11 @@ export function formulas(s, p) {
   if (part.qC !== 0 && Bz !== 0 && EyActive === 0) {
     out.push({
       key: true,
-      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('tension', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}\\qquad T = \\dfrac{2\\pi m}{|q|\\,${C('tension', '|B_z|')}} = ${fmtTimeSecTeX(an.T_s)}`,
+      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('tension', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}`,
+    });
+    out.push({
+      key: true,
+      tex: `T = \\dfrac{2\\pi m}{|q|\\,${C('tension', '|B_z|')}} = ${fmtTimeSecTeX(an.T_s)}`,
     });
   } else if (part.qC !== 0 && Bz !== 0 && EyActive !== 0) {
     const second = p.region === 'spectrometer'
@@ -755,12 +760,20 @@ export function formulas(s, p) {
       : `R = ${fmtCmTeX(an.R_cm)}`;
     out.push({
       key: true,
-      tex: `v_{\\text{sel}} = \\dfrac{${C('field', 'E_y')}}{${C('tension', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}\\qquad ${second}`,
+      tex: `v_{\\text{sel}} = \\dfrac{${C('field', 'E_y')}}{${C('tension', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}`,
+    });
+    out.push({
+      key: true,
+      tex: second,
     });
   } else if (part.qC !== 0 && Bz === 0 && EyActive !== 0) {
     out.push({
       key: true,
-      tex: `${C('applied', 'F_E')} = q\\,${C('field', 'E_y')}\\qquad a_E = \\dfrac{q\\,${C('field', 'E_y')}}{m} = ${sciTeX(an.aE_ms2)}\\ \\mathrm{m/s^2}`,
+      tex: `${C('applied', 'F_E')} = q\\,${C('field', 'E_y')}`,
+    });
+    out.push({
+      key: true,
+      tex: `a_E = \\dfrac{q\\,${C('field', 'E_y')}}{m} = ${sciTeX(an.aE_ms2)}\\ \\mathrm{m/s^2}`,
     });
   } else {
     out.push({
@@ -775,7 +788,10 @@ export function formulas(s, p) {
     tex: `q = ${qSign}${tn(part.qE, 1)}\\,e = ${sciTeX(part.qC)}\\ \\mathrm{C}`,
   });
   out.push({
-    tex: `m = ${sciTeX(part.mKg)}\\ \\mathrm{kg}\\qquad \\dfrac{q}{m} = ${sciTeX(an.qOverM)}\\ \\mathrm{C/kg}`,
+    tex: `m = ${sciTeX(part.mKg)}\\ \\mathrm{kg}`,
+  });
+  out.push({
+    tex: `\\dfrac{q}{m} = ${sciTeX(an.qOverM)}\\ \\mathrm{C/kg}`,
   });
   const zoneLabel =
     fld.zone === 'selector' ? 'selettore' :

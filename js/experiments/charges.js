@@ -1261,7 +1261,8 @@ export default {
 
 <h3>Legge di Coulomb</h3>
 <p>Due cariche puntiformi $q_1$ e $q_2$ a distanza $r$ si scambiano una forza diretta lungo la congiungente, di modulo</p>
-$$F = k\\,\\frac{|q_1\\,q_2|}{r^2} \\qquad k = \\frac{1}{4\\pi\\varepsilon_0} = 8{,}99\\cdot 10^{9}\\ \\mathrm{\\frac{N\\,m^2}{C^2}}$$
+$$F = k\\,\\frac{|q_1\\,q_2|}{r^2}$$
+$$k = \\frac{1}{4\\pi\\varepsilon_0} = 8{,}99\\cdot 10^{9}\\ \\mathrm{\\frac{N\\,m^2}{C^2}}$$
 <p>Le due forze sono uguali e opposte (terza legge della dinamica). Raddoppiando la distanza la forza diventa <b>quattro volte</b> più piccola.</p>
 
 <h3>Principio di sovrapposizione</h3>

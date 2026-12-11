@@ -24,7 +24,8 @@ const PARAM_SYM = {
   x0: ['x_0', 'x(t)'], y0: ['y_0', 'y(t)'], h0: ['h_0', 'y(t)', 'R'], s0: ['s_0'],
   L: ['L', 'T_0', 'T', '\\lambda', '\\omega'], r: ['r', 'I', '\\omega', 'R'], r0: ['r_0', 'r', 'a', 'E', 'T'], R: ['R', 'v', 'a_c'],
   k: ['k', 'T', 'f', 'E', 'I', 'a'], b: ['b'], gam: ['\\gamma'], mus: ['\\mu_s'], muk: ['\\mu_d', '\\mu_k'], e: ['e', "v_1'", "v_2'"],
-  q: ['q', 'R', 'T'], q1: ['q_1'], q2: ['q_2'], Q: ['Q'], sigma: ['\\sigma'], E: ['E', '\\vec E'], B: ['B', 'B_z', '\\vec B', 'R', 'T'],
+  q: ['q', 'R', 'T'], q1: ['q_1'], q2: ['q_2'], Q: ['Q'], sigma: ['\\sigma'], E: ['E', 'E_y', '\\vec E'], B: ['B', 'B_z', '\\vec B', 'R', 'T'],
+  E0: ['E_0', 'B_0', 'I', 'S'], Br: ['B_r', 'B_{\\text{centro}}', 'm'], I: ['I', 'B', 'B_{\\text{centro}}', 'B_{\\infty}', 'F'], N: ['N', 'B_{\\infty}'], amp: ['y'],
   f: ['f', '\\lambda', 'T'], f1: ['f_1', '\\lambda', 'f_b'], f2: ['f_2', '\\lambda_2', 'f_b'], ff: ['f_F', '\\Omega'], F0: ['F_0', 'A_F'],
   T: ['T'], omega: ['\\omega', 'v', 'a_c'], w0: ['\\omega_0', '\\omega', 'L'], lambda: ['\\lambda'],
   F: ['F', '\\vec F', '\\tau_F', '\\sum\\tau'], d: ['d', 'r_1', 'r_2'], dF: ['\\tau_F', 'b', '\\sum\\tau'], xf: ['\\sum\\tau', '\\tau', 'I'],
@@ -163,7 +164,8 @@ export class KeyFormulas {
     const indT = this.indTerm ? (now - this.indT0) / IND_S : 2;
     if (indT >= 1) this.indTerm = null;
 
-    let y = rect.top + 8;
+    const rows = [];
+    let y = rect.top + 8, maxLineW = 0;
     for (const l of this.lines) {
       let sz = baseSize;
       let L = texLayout(P, l.tex, sz);
@@ -172,7 +174,35 @@ export class KeyFormulas {
         L = texLayout(P, l.tex, sz);
       }
       const lineH = Math.max(26, L.bot - L.top + 10);
-      const cy = y - L.top + 3;
+      maxLineW = Math.max(maxLineW, L.w);
+      rows.push({ l, sz, cy: y - L.top + 3 });
+      y += lineH;
+    }
+    const totalH = Math.ceil(y - rect.top + 4);
+
+    // Velo radiale morbido del colore di fondo dietro le formule chiave: nessuna cornice visibile,
+    // ma attenua linee di campo, simboli ed eliche 3D che passano nell'angolo in alto a destra.
+    if (maxLineW > 4 && P.ctx) {
+      const ctx = P.ctx;
+      const cx = rect.left + maxLineW * 0.52, cy = rect.top + totalH * 0.52;
+      const rx = maxLineW * 0.70 + 34, ry = totalH * 0.72 + 24;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(rx, ry);
+      const g = ctx.createRadialGradient(0, 0, 0.16, 0, 0, 1);
+      const bg = M.bg || (M.dark ? '#0b0b0d' : '#f6f3ea');
+      g.addColorStop(0, bg);
+      g.addColorStop(0.58, bg);
+      g.addColorStop(1, M.dark ? 'rgba(11,11,13,0)' : 'rgba(246,243,234,0)');
+      ctx.globalAlpha = alpha * (M.dark ? 0.84 : 0.82);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const { l, sz, cy } of rows) {
       const col = l.cls === 'ok' ? M.vec.normal : l.cls === 'warn' ? M.vec.weight : M.text;
       const opts = { x: rect.left + 2, y: cy, size: sz, color: col, align: 'left', alpha, halo: M.bg };
 
@@ -189,9 +219,8 @@ export class KeyFormulas {
       } else {
         drawTeX(P, l.tex, opts);
       }
-      y += lineH;
     }
-    this.lastHeight = Math.ceil(y - rect.top + 4);
+    this.lastHeight = totalH;
     return this.lastHeight;
   }
 }
