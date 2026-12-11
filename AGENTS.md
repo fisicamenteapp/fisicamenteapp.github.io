@@ -21,7 +21,7 @@
 
 ## Libertà negli esperimenti (deciso il 2026-12-11)
 
-- Ogni esperimento offre **più casi** (preset utili a lezione), lascia **trascinare tutto** (oggetti, sonde e frecce di velocità o forza, con i parametri che restano coerenti) e ha **limiti ampi**, uguali per slider e maniglie.
+- «Libertà» significa **solo** aggiungere le **casistiche da esercizio** che ancora mancano (le situazioni tipiche dei problemi di liceo e primo anno), come scenari o preset dell'esperimento. Non vuol dire riscrivere l'interazione o allargare i limiti.
 
 ## Stile grafico: 3Blue1Brown / Manim (deciso)
 
