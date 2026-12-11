@@ -21,8 +21,8 @@ const mu = p => scaleOf(p).G * (p.M + mPlanet(p));
 // Raggi disegnati (px): crescono con la radice cubica della massa, su scale diverse per stella e pianeta
 // (quella vera non entrerebbe in nessuno schermo); la maniglia quadrata li ingrandisce ancora.
 const sunPx = p => 12 + 6 * Math.cbrt(p.M);
-// Terra ≈ 5 px, Giove ≈ 14 px; mai più grande di quattro quinti della stella.
-const planetPx = p => Math.min(0.8 * sunPx(p), 3 + 1.6 * Math.cbrt(p.scale === 'solar' ? (p.mp ?? 1) : (p.mp ?? 0.001) / 0.001 / 300));
+// Terra ≈ 7 px, Giove ≈ 16 px; mai più grande di quattro quinti della stella.
+const planetPx = p => Math.min(0.8 * sunPx(p), 5 + 1.6 * Math.cbrt(p.scale === 'solar' ? (p.mp ?? 1) : (p.mp ?? 0.001) / 0.001 / 300));
 const vCirc = p => Math.sqrt(mu(p) / p.r0);
 // Stato iniziale: pianeta in (r0, 0), velocità k·v_circ inclinata di φ rispetto alla direzione radiale.
 const init0 = p => { const v = p.k * vCirc(p); return { x: p.r0, y: 0, vx: v * Math.cos(p.phi * deg), vy: v * Math.sin(p.phi * deg) }; };
@@ -66,6 +66,7 @@ export default {
     { label: 'Parabola: velocità di fuga', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 1.41, phi: 90 } },
     { label: 'Iperbole', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 1.7, phi: 90 } },
     { label: 'Lancio obliquo', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 0.9, phi: 60 } },
+    { label: 'Caduta radiale (da ferma)', values: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 0, phi: 90, showAreas: false } },
   ],
 
   view(p) {
@@ -319,6 +320,7 @@ $$E = \\tfrac12 m v^2 - \\frac{G M m}{r}$$
   <li>Con «Una cometa», guarda come cambiano forma e velocità degli spicchi vicino e lontano dal Sole.</li>
   <li>Porta la velocità a $\\sqrt2\\,v_c \\approx 1{,}41\\,v_c$: che succede?</li>
   <li>Inclina la velocità iniziale (angolo minore di 90°): dove finisce il perielio?</li>
+  <li>Con «Caduta radiale», la Terra ferma cade dritta sul Sole: guarda nel grafico l'energia potenziale che diventa cinetica.</li>
 </ol>
 
 <h3>Esercizi</h3>
@@ -328,6 +330,8 @@ $$E = \\tfrac12 m v^2 - \\frac{G M m}{r}$$
 <p>$v_f = \\sqrt2 \\cdot 30 \\approx 42$ km/s.</p></details>
 <details><summary>3. Una cometa passa al perielio a 0,6 UA e all'afelio a 35 UA. Quanto vale il suo periodo?</summary>
 <p>$a = (0{,}6 + 35)/2 = 17{,}8$ UA; $T = \\sqrt{17{,}8^3} \\approx 75$ anni (come la cometa di Halley).</p></details>
+<details><summary>4. Se la Terra si fermasse di colpo, quanto tempo impiegherebbe a cadere sul Sole?</summary>
+<p>La caduta è mezza orbita di un'ellisse schiacciata del tutto, con semiasse $a = 0{,}5$ UA: $t = \\tfrac12\\sqrt{0{,}5^3} = \\tfrac{1}{4\\sqrt2} \\approx 0{,}177$ anni, circa 65 giorni.</p></details>
 `,
 };
 

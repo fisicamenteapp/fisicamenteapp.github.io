@@ -34,7 +34,7 @@ export default {
     { key: 'm1', label: 'Massa 1  m₁', unit: 'kg', min: 0, max: 200, step: 0.1, value: 10 },
     { key: 'm2', label: 'Massa 2  m₂', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0 },
     { key: 'm3', label: 'Massa 3  m₃', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0 },
-    { key: 'v0', label: 'Velocità della massa di prova v₀', unit: 'm/s', min: 0, max: 20, step: 0.05, value: 0 },
+    { key: 'v0', label: 'Velocità della massa di prova v₀', unit: 'm/s', min: 0, max: 20, step: 0.05, value: 1.3 },
     { key: 'phi', label: 'Direzione di v₀', unit: '°', min: -180, max: 180, step: 1, value: 90 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
     { key: 'x1', label: 'x₁', unit: 'm', min: -8, max: 8, step: 0.05, value: 0, hidden: true },
@@ -44,14 +44,17 @@ export default {
     { key: 'x3', label: 'x₃', unit: 'm', min: -8, max: 8, step: 0.05, value: 0, hidden: true },
     { key: 'y3', label: 'y₃', unit: 'm', min: -6, max: 6, step: 0.05, value: 2.5, hidden: true },
     { key: 'px', label: 'x della prova', unit: 'm', min: -8, max: 8, step: 0.05, value: 3, hidden: true },
-    { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 2, hidden: true },
+    { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
     { key: 'showVec', type: 'toggle', label: 'Vettori del campo', value: true, live: true },
     { key: 'showEquip', type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
   ],
 
   presets: [
-    { label: 'Una massa', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 2, v0: 0 } },
-    { label: 'Orbita attorno a una massa', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 1.83, phi: 90 } },
+    { label: 'Orbita ellittica', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 1.3, phi: 90 } },
+    { label: 'Orbita circolare', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 1.83, phi: 90 } },
+    // v_f = √(2GM/r) = √(20/3) ≈ 2,58 m/s: la massa di prova se ne va e rallenta senza fermarsi.
+    { label: 'Velocità di fuga', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 2.58, phi: 90, tMax: 60 } },
+    { label: 'Caduta da ferma', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 2, v0: 0 } },
     { label: 'Due masse uguali', values: { m1: 10, m2: 10, m3: 0, x1: -2, y1: 0, x2: 2, y2: 0, px: 0, py: 3, v0: 0 } },
     { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1.2, py: 0.4, v0: 0 } },
     { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 0, py: 0.2, v0: 0.6, phi: 0 } },
@@ -159,14 +162,14 @@ export default {
 
     // Vettori del campo su una griglia di 56 px: verso le masse, colore e lunghezza secondo l'intensità.
     if (p.showVec && ms.length) {
-      const step = 56, g0 = S.grow('vec', 0.8);
+      const step = 64, g0 = S.grow('vec', 0.8);
       for (let b = step / 2; b < cam.h; b += step) for (let a = step / 2; a < cam.w; a += step) {
         const [x, y] = cam.toWorld(a, b);
         if (ms.some(q => Math.hypot(q.x - x, q.y - y) < rad(q.m) + 0.25)) continue;
-        const g = gAt(p, x, y), L = Math.min(24, 8 + 16 * Math.sqrt(Math.min(1, g.g / (gRef * 4)))) * g0;
+        const g = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, g.g / (gRef * 4)))) * g0;
         if (g.g < 1e-9 || L < 2) continue;
         const col = rampColor(M, g.g, gRef / 20, gRef * 6);
-        arrowS(ctx, a - g.gx / g.g * L / 2, b + g.gy / g.g * L / 2, a + g.gx / g.g * L / 2, b - g.gy / g.g * L / 2, col, { width: 1.8, tip: 7, alpha: 0.9 });
+        arrowS(ctx, a - g.gx / g.g * L / 2, b + g.gy / g.g * L / 2, a + g.gx / g.g * L / 2, b - g.gy / g.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 });
       }
     }
 
@@ -218,17 +221,24 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 <h3>Potenziale e superfici equipotenziali</h3>
 <p>Il <b>potenziale</b> gravitazionale è l'energia potenziale per unità di massa: $\\varphi = -GM/r$ (zero all'infinito, negativo ovunque). Le linee gialle uniscono i punti con lo stesso potenziale: muoversi lungo una di esse non costa lavoro. Il campo è sempre <b>perpendicolare</b> alle equipotenziali e punta verso potenziali più bassi, come l'acqua che scende lungo la massima pendenza.</p>
 
+<h3>Velocità di fuga</h3>
+<p>L'energia per unità di massa della massa di prova, $E = \\tfrac12 v^2 + \\varphi$, si conserva. Se $E < 0$ resta legata e torna indietro; se $E \\ge 0$ si allontana per sempre. Il confine è la <b>velocità di fuga</b>:</p>
+$$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
+
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Con «Due masse uguali», trova il punto di campo nullo. È di equilibrio stabile?</li>
   <li>Lascia andare la massa di prova da ferma: la traiettoria segue i vettori del campo?</li>
-  <li>Con «Orbita attorno a una massa», cambia di poco la velocità iniziale: che forma prende l'orbita?</li>
+  <li>Con «Orbita circolare», cambia di poco la velocità iniziale: che forma prende l'orbita?</li>
+  <li>Con «Velocità di fuga», guarda il grafico dell'energia: resta a zero, e la massa di prova rallenta senza mai tornare indietro.</li>
   <li>Con «Terra e Luna», dove si trova il punto in cui le due attrazioni si bilanciano? È più vicino alla Terra o alla Luna?</li>
 </ol>
 
 <h3>Esercizi</h3>
 <details><summary>1. Quanto vale $g$ a un'altezza pari al raggio terrestre?</summary>
 <p>A distanza $2R$ dal centro: $g = 9{,}81/4 \\approx 2{,}45$ N/kg.</p></details>
+<details><summary>3. Quanto vale la velocità di fuga dalla superficie terrestre ($g = 9{,}81$ N/kg, $R = 6370$ km)?</summary>
+<p>$v_f = \\sqrt{2GM/R} = \\sqrt{2 g R} = \\sqrt{2 \\cdot 9{,}81 \\cdot 6{,}37 \\cdot 10^6} \\approx 11{,}2$ km/s.</p></details>
 <details><summary>2. Due masse uguali $M$ distano $d$. Quanto vale il campo nel punto medio? E a metà sull'asse, a distanza $d/2$ dalla congiungente?</summary>
 <p>Nel punto medio è nullo. Sull'asse i due contributi hanno componenti lungo l'asse che si sommano: $g = 2 \\cdot \\frac{GM}{d^2/2} \\cdot \\frac{\\sqrt2}{2} = \\frac{2\\sqrt2\\,GM}{d^2}$.</p></details>
 `,

@@ -72,6 +72,8 @@ export default {
     PRESET('Problema pitagorico (caos)', 'simple', [[3, 1, 3, 0, 0], [4, -2, -1, 0, 0], [5, 1, -1, 0, 0]]),
     PRESET('Sole, Giove e un asteroide troiano', 'solar', [[1, 0, 0, 0, 0], [0.001, 5.2, 0, 0, 2.755], [1e-9, 2.6, 4.503, -2.386, 1.3775]], { tMax: 120 }),
     PRESET('Sole, Terra e Luna (unità semplici)', 'simple', [[100, 0, 0, 0, 0], [1, 5, 0, 0, 4.472], [0.01, 5.35, 0, 0, 6.162]]),
+    // Sonda legata al Sole (E < 0) che passa dietro al pianeta in moto e ne esce con E > 0: lascia il sistema.
+    PRESET('Fionda gravitazionale', 'simple', [[100, 0, 0, 0, -0.09], [2, 5, 0, 0, 4.517], [1e-6, 1.928, -2.298, 5.307, 4.453]], { tMax: 15 }),
   ],
 
   view(p) {
@@ -152,12 +154,15 @@ export default {
       L += ms[i] * (st[4 * i] * st[4 * i + 3] - st[4 * i + 1] * st[4 * i + 2]);
       for (let j = i + 1; j < 3; j++) U -= G * ms[i] * ms[j] / (Math.hypot(st[4 * j] - st[4 * i], st[4 * j + 1] - st[4 * i + 1]) + EPS);
     }
-    return { t: s.t, K, U, E: K + U, L };
+    // Energia per unità di massa del corpo 3 rispetto al corpo 1 (la sonda e il Sole nella fionda): negativa = legato.
+    const r13 = Math.hypot(st[8] - st[0], st[9] - st[1]) + EPS, E3 = 0.5 * ((st[10] - st[2]) ** 2 + (st[11] - st[3]) ** 2) - G * ms[0] / r13;
+    return { t: s.t, K, U, E: K + U, L, E3 };
   },
 
   graphs: [
     { title: 'Energia', series: [{ key: 'K', label: 'K', color: 'vel' }, { key: 'U', label: 'U', color: 'normal' }, { key: 'E', label: 'E totale', color: 'friction' }] },
     { title: 'Momento angolare totale', series: [{ key: 'L', label: 'L', color: 'friction' }] },
+    { title: 'Energia del corpo 3 rispetto al corpo 1 (per unità di massa)', series: [{ key: 'E3', label: 'E₃', color: 'friction' }] },
   ],
 
   handles(s, p) {
@@ -191,7 +196,7 @@ export default {
         forces.push({ name: `F_{${i + 1}${o.i + 1}}`, fx: F * dx / r, fy: F * dy / r, color: KEYS[o.i] });
         ax += F * dx / r / b.m; ay += F * dy / r / b.m;
       }
-      return { key: 'b' + i, title: `il corpo ${i + 1}`, x, y, rPx: Math.max(8, rad(b.m, Mmax) * SC * size('b' + i)), m: b.m, color: KEYS[i],
+      return { key: 'b' + i, title: `il corpo ${i + 1}`, x, y, rPx: Math.max(11, rad(b.m, Mmax) * SC * size('b' + i)), m: b.m, color: KEYS[i],
         forces, a: [ax, ay], v: [st[4 * i + 2], st[4 * i + 3]] };
     });
   },
@@ -216,7 +221,7 @@ export default {
 
     bs.forEach((b, i) => {
       if (b.m <= 0) return;
-      const x = s.st[4 * i], y = s.st[4 * i + 1], r = Math.max(6, rad(b.m, Mmax) * sc) * (ui.size?.('b' + i) ?? 1);
+      const x = s.st[4 * i], y = s.st[4 * i + 1], r = Math.max(9, rad(b.m, Mmax) * sc) * (ui.size?.('b' + i) ?? 1);
       if (b.m >= Mmax * 50 && Mmax > 0) star(P, x, y, r); else planet(P, x, y, r, COLORS[i], { alpha: S.born('b' + i) });
       // Velocità iniziali (trascinabili) a simulazione ferma.
       if (s.t === 0) {
@@ -265,12 +270,16 @@ export default {
   <li><b>La figura a otto</b> (Chenciner e Montgomery, 2000): tre masse uguali si inseguono lungo la stessa curva a forma di otto.</li>
 </ul>
 
+<h3>La fionda gravitazionale</h3>
+<p>Una sonda che passa vicino a un pianeta, nel sistema del pianeta, entra ed esce con la stessa velocità: cambia solo direzione. Ma il pianeta si muove attorno al Sole: se la sonda gli passa <b>dietro</b>, esce trascinata nel suo verso e, vista dal Sole, è più veloce. L'energia che guadagna la cede il pianeta, che rallenta di pochissimo perché ha una massa enorme. Così le sonde Voyager hanno raggiunto i pianeti esterni.</p>
+
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Con la «Figura a otto», sposta di pochissimo uno dei corpi: quanto resiste l'otto?</li>
   <li>Con il «Triangolo di Lagrange», cambia leggermente una velocità: il triangolo è stabile?</li>
   <li>Guarda il grafico dell'energia: le singole $K$ e $U$ cambiano molto, la somma no.</li>
   <li>Tocca un corpo: il diagramma di corpo libero mostra le due attrazioni che subisce.</li>
+  <li>Con la «Fionda gravitazionale», guarda il grafico dell'energia del corpo 3: prima del passaggio è negativa (la sonda è legata al Sole), dopo è positiva e la sonda se ne va.</li>
 </ol>
 `,
 };
