@@ -229,20 +229,16 @@ function initFloor() {
 /* ---------------- Materiali Shader ManimGL ---------------- */
 
 // Riproduce finalize_color.wgsl -> add_light(color, point, normal) di 3b1b/manim in view space.
-// vAlpha: opacità anche per vertice (attributo aAlpha), per superfici che sfumano ai bordi (telo elastico).
-function getSurfaceMat(hex, alpha = 1, shading = [0.30, 0.34, 0.34], vAlpha = false) {
+function getSurfaceMat(hex, alpha = 1, shading = [0.30, 0.34, 0.34]) {
   const a = Math.round(Math.max(0, Math.min(1, alpha)) * 100) / 100;
   const shKey = shading.map(v => v.toFixed(2)).join(',');
-  const key = `${hex}|${a}|${shKey}|${st.dark ? 1 : 0}|${vAlpha ? 1 : 0}`;
+  const key = `${hex}|${a}|${shKey}|${st.dark ? 1 : 0}`;
   let m = st.surfMatCache.get(key);
   if (m) return m;
-  const transparent = a < 0.88 || vAlpha;
+  const transparent = a < 0.88;
   m = new THREE.ShaderMaterial({
     transparent,
-    // Il telo (vAlpha) scrive la profondità: la parte davanti di una buca nasconde le linee dietro; polygonOffset
-    // lo spinge appena indietro, così il reticolo posato sopra non sfarfalla.
-    depthWrite: !transparent || vAlpha,
-    polygonOffset: vAlpha, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+    depthWrite: !transparent,
     side: transparent ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: {
       uColor: { value: srgbVec3(hex) },
@@ -251,18 +247,10 @@ function getSurfaceMat(hex, alpha = 1, shading = [0.30, 0.34, 0.34], vAlpha = fa
       uLightViewPos: { value: st.lightViewPos },
       uOpacity: { value: transparent ? a : 1.0 },
     },
-    defines: vAlpha ? { V_ALPHA: 1 } : {},
     vertexShader: `
       varying vec3 vViewPos;
       varying vec3 vViewNormal;
-      #ifdef V_ALPHA
-      attribute float aAlpha;
-      varying float vAlpha;
-      #endif
       void main() {
-        #ifdef V_ALPHA
-        vAlpha = aAlpha;
-        #endif
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vViewPos = mv.xyz;
         vViewNormal = normalize(normalMatrix * normal);
@@ -277,9 +265,6 @@ function getSurfaceMat(hex, alpha = 1, shading = [0.30, 0.34, 0.34], vAlpha = fa
       uniform float uOpacity;
       varying vec3 vViewPos;
       varying vec3 vViewNormal;
-      #ifdef V_ALPHA
-      varying float vAlpha;
-      #endif
 
       void main() {
         vec3 n = normalize(vViewNormal);
@@ -297,12 +282,7 @@ function getSurfaceMat(hex, alpha = 1, shading = [0.30, 0.34, 0.34], vAlpha = fa
         if (l_dot_n < 0.0) {
           rgb = mix(rgb, uShadowColor, clamp(-l_dot_n * uShading.z, 0.0, 0.72));
         }
-        #ifdef V_ALPHA
-        if (vAlpha <= 0.004) discard;
-        gl_FragColor = vec4(rgb, uOpacity * vAlpha);
-        #else
         gl_FragColor = vec4(rgb, uOpacity);
-        #endif
       }
     `,
   });
@@ -1103,68 +1083,6 @@ export function plane(pts, { color = 'muted', alpha = 0.22, borderColor = null, 
   if (borderColor && borderAlpha > 0.01) {
     line([...pts, pts[0]], { color: borderColor, width: 1.5, alpha: borderAlpha });
   }
-}
-
-// Tratti 3D sciolti (array piatto x0,y0,z0, x1,y1,z1, …) con spessore in px: reticoli e curve di livello.
-export function segments(pairs, opts = {}) { drawSegments3d(pairs, opts); }
-
-// Superficie z = fn(x, y) su una griglia regolare nx × ny in [x0, x1] × [y0, y1] (telo elastico, potenziali), con
-// la luce di add_light. Una mesh per chiamata con buffer riusati: posizioni e normali si ricalcolano solo quando
-// cambia `key`. Altezze da fn(x, y) oppure già pronte in zs (nx·ny valori, riga per riga in y); opacità per vertice da
-// edgeFn(x, y) o da alphas, per sfumare i bordi. zScale alza o schiaccia il telo (regia) senza ricalcolare.
-export function surface(key, { x0, x1, y0, y1, nx, ny, fn = null, zs = null, edgeFn = null, alphas = null, zScale = 1, color = 'vel', alpha = 0.4, shading = [0.32, 0.30, 0.40] } = {}) {
-  if (!st.active || alpha <= 0.005 || nx < 2 || ny < 2) return;
-  const mesh = take('surface', () => {
-    const m = new THREE.Mesh(new THREE.BufferGeometry());
-    m.frustumCulled = false;
-    m.renderOrder = 1;
-    return m;
-  });
-  const g = mesh.geometry, n = nx * ny;
-  let B = mesh.userData.surfBuf;
-  if (!B || B.nx !== nx || B.ny !== ny) {
-    if (B) g.dispose();
-    const idx = new (n > 65535 ? Uint32Array : Uint16Array)((nx - 1) * (ny - 1) * 6);
-    let o = 0;
-    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
-      idx[o++] = a; idx[o++] = b; idx[o++] = d; idx[o++] = a; idx[o++] = d; idx[o++] = c;
-    }
-    B = mesh.userData.surfBuf = {
-      nx, ny, key: null,
-      pos: new THREE.BufferAttribute(new Float32Array(n * 3), 3),
-      nor: new THREE.BufferAttribute(new Float32Array(n * 3), 3),
-      al: new THREE.BufferAttribute(new Float32Array(n), 1),
-    };
-    g.setAttribute('position', B.pos);
-    g.setAttribute('normal', B.nor);
-    g.setAttribute('aAlpha', B.al);
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-  }
-  const fullKey = `${key}|${x0},${x1},${y0},${y1}`;
-  if (B.key !== fullKey) {
-    B.key = fullKey;
-    const P = B.pos.array, A = B.al.array, dx = (x1 - x0) / (nx - 1), dy = (y1 - y0) / (ny - 1);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const k = j * nx + i, x = x0 + i * dx, y = y0 + j * dy;
-      P[k * 3] = x; P[k * 3 + 1] = y; P[k * 3 + 2] = zs ? zs[k] : fn(x, y);
-      A[k] = alphas ? alphas[k] : edgeFn ? edgeFn(x, y) : 1;
-    }
-    // Normali dalle differenze centrali (il telo è un grafico z = f(x, y)): niente computeVertexNormals.
-    const N = B.nor.array;
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const k = j * nx + i;
-      const iL = Math.max(0, i - 1), iR = Math.min(nx - 1, i + 1), jD = Math.max(0, j - 1), jU = Math.min(ny - 1, j + 1);
-      const fx = (P[(j * nx + iR) * 3 + 2] - P[(j * nx + iL) * 3 + 2]) / ((iR - iL) * dx);
-      const fy = (P[(jU * nx + i) * 3 + 2] - P[(jD * nx + i) * 3 + 2]) / ((jU - jD) * dy);
-      const l = Math.hypot(fx, fy, 1);
-      N[k * 3] = -fx / l; N[k * 3 + 1] = -fy / l; N[k * 3 + 2] = 1 / l;
-    }
-    B.pos.needsUpdate = true; B.nor.needsUpdate = true; B.al.needsUpdate = true;
-  }
-  mesh.position.set(0, 0, 0);
-  mesh.scale.set(1, 1, Math.max(1e-3, zScale));
-  mesh.material = getSurfaceMat(resolveHex(st.P, color), alpha, shading, true);
 }
 
 // ThreeDAxes immersivi alla ManimGL: i tre assi x, y, z attraversano tutto lo spazio da -R a +R sfumando

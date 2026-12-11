@@ -3,8 +3,6 @@ import { tex, rampColor, arrowS } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { planet } from '../core/grav.js';
-import { camera3d, background3d, orbit3d } from '../core/view3d.js';
-import * as m3 from '../core/manim3d.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
@@ -14,13 +12,7 @@ const deg = Math.PI / 180;
 const VA = { min: 34, max: 110 };
 let SC = 50;
 let equipCache = { key: '', segs: null };
-let CAM = null;                                  // camera della vista 3D (per maniglie e trascinamenti)
 
-// Telo elastico (Vista 3D): l'altezza del telo segue il potenziale, z ∝ φ, solo per l'occhio. Vicino alle masse la
-// buca è arrotondata (AV) e molto in basso si satura (DSAT), così anche 200 kg restano nella scena.
-const TX = 10, TY = 7.5, TH = 0.125;            // semilati del telo e passo dei campioni (m)
-const AV = 0.7, KZ = 0.3, DSAT = 5;
-let teloCache = { key: '', major: null, minor: null, equip: null };
 const masses = p => [1, 2, 3].map(i => ({ i, m: p['m' + i], x: p['x' + i], y: p['y' + i] })).filter(q => q.m > 0);
 const rad = m => 0.12 + 0.1 * Math.cbrt(m);
 function gAt(p, x, y) {
@@ -32,107 +24,7 @@ function gAt(p, x, y) {
   return { gx, gy, g: Math.hypot(gx, gy), phi };
 }
 
-function zOf(ms, x, y) {
-  let u = 0;
-  for (const q of ms) { const dx = q.x - x, dy = q.y - y; u += G * q.m / Math.sqrt(dx * dx + dy * dy + AV * AV); }
-  return -DSAT * (1 - Math.exp(-KZ * u / DSAT));
-}
-// Sfumatura del telo verso i bordi: si perde all'orizzonte come i piani di Manim.
-const edgeFade = (x, y) => { const t = Math.hypot(x / TX, y / TY); return t >= 1 ? 0 : t <= 0.5 ? 1 : (1 - (t - 0.5) / 0.5) ** 2 * (1 + 2 * (t - 0.5) / 0.5); };
-
-// Reticolo del telo (linee ogni metro e ogni mezzo metro) e curve di livello del potenziale, posate sul telo.
-// Tutto nasce da una sola griglia di altezze e potenziali (passo TH), ricalcolata solo quando cambiano le masse:
-// trascinando una massa in 3D il telo si rifà a ogni fotogramma, quindi niente lavoro doppio.
-const NX = Math.round(2 * TX / TH) + 1, NY = Math.round(2 * TY / TH) + 1;
-function teloLines(p, ms) {
-  const key = ms.map(q => `${q.m},${q.x},${q.y}`).join('|');
-  if (teloCache.key === key) return teloCache;
-  const n = NX * NY, Z = teloCache.Z ?? new Float32Array(n), PH = teloCache.PH ?? new Float64Array(n), A = teloCache.A ?? new Float32Array(n);
-  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
-    const x = -TX + i * TH, y = -TY + j * TH, k = j * NX + i;
-    let u = 0, ph = 0;
-    for (const q of ms) {
-      const dx = q.x - x, dy = q.y - y, r2 = dx * dx + dy * dy;
-      u += G * q.m / Math.sqrt(r2 + AV * AV); ph -= G * q.m / Math.sqrt(r2 + EPS * EPS);
-    }
-    Z[k] = -DSAT * (1 - Math.exp(-KZ * u / DSAT)); PH[k] = ph; A[k] = edgeFade(x, y);
-  }
-  const major = [], majA = [], minor = [], minA = [];
-  const seg = (k0, k1, maj) => {
-    if (A[k0] < 0.02 && A[k1] < 0.02) return;
-    const x0 = -TX + (k0 % NX) * TH, y0 = -TY + Math.floor(k0 / NX) * TH, x1 = -TX + (k1 % NX) * TH, y1 = -TY + Math.floor(k1 / NX) * TH;
-    (maj ? major : minor).push(x0, y0, Z[k0], x1, y1, Z[k1]);
-    (maj ? majA : minA).push(A[k0], A[k1]);
-  };
-  const per = Math.round(0.5 / TH);   // campioni per mezzo metro
-  for (let j = 0; j < NY; j += per) { const maj = (j / per) % 2 === 0; for (let i = 0; i < NX - 1; i++) seg(j * NX + i, j * NX + i + 1, maj); }
-  for (let i = 0; i < NX; i += per) { const maj = (i / per) % 2 === 0; for (let j = 0; j < NY - 1; j++) seg(j * NX + i, (j + 1) * NX + i, maj); }
-  // Equipotenziali: marching squares sulla stessa griglia, agli stessi livelli della vista piana.
-  const mTot = ms.reduce((a, q) => a + q.m, 0) || 1, eq = [], eqA = [];
-  const levels = []; for (let k = 0; k < 14; k += 2) levels.push(-G * mTot / (0.6 * 1.35 ** k));   // un livello su due: sul telo bastano
-  const pts = [];
-  const edge = (k1, k2, L) => {
-    const v1 = PH[k1], v2 = PH[k2];
-    if ((v1 - L) * (v2 - L) >= 0) return;
-    const t = (L - v1) / (v2 - v1), x1 = -TX + (k1 % NX) * TH, y1 = -TY + Math.floor(k1 / NX) * TH;
-    const x2 = -TX + (k2 % NX) * TH, y2 = -TY + Math.floor(k2 / NX) * TH;
-    pts.push(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, Z[k1] + (Z[k2] - Z[k1]) * t, A[k1] + (A[k2] - A[k1]) * t);
-  };
-  for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) {
-    const a = j * NX + i, b = a + 1, c = a + NX + 1, d = a + NX;
-    if (A[a] < 0.02 && A[c] < 0.02) continue;
-    const lo = Math.min(PH[a], PH[b], PH[c], PH[d]), hi = Math.max(PH[a], PH[b], PH[c], PH[d]);
-    for (const L of levels) {
-      if (L <= lo || L >= hi) continue;
-      pts.length = 0;
-      edge(a, b, L); edge(b, c, L); edge(c, d, L); edge(d, a, L);
-      for (let m = 0; m + 7 < pts.length; m += 8) {
-        eq.push(pts[m], pts[m + 1], pts[m + 2], pts[m + 4], pts[m + 5], pts[m + 6]); eqA.push(pts[m + 3], pts[m + 7]);
-      }
-    }
-  }
-  const F = a => new Float32Array(a);
-  return (teloCache = { key, Z, PH, A, major: F(major), majA: F(majA), minor: F(minor), minA: F(minA), equip: F(eq), eqA: F(eqA) });
-}
-
-// Vista 3D: il telo elastico. Il telo si incurva mentre la camera si inclina (k da 0 a 1); masse nelle buche, la
-// massa di prova e la sua scia posate sul telo. Il moto resta quello calcolato nel piano.
-function drawTelo(P, S, V, s, p, ui, ms, gRef) {
-  const M = S.M, k = V.k ?? 1, dark = M.dark, z = (x, y) => zOf(ms, x, y) * k;
-  const T = teloLines(p, ms), tf = k < 0.999 ? (x, y, zz) => [x, y, zz * k] : null;
-  const grow = S.grow('telo', 0.9);
-  m3.surface('gfield|' + T.key, { x0: -TX, x1: TX, y0: -TY, y1: TY, nx: NX, ny: NY, zs: T.Z, alphas: T.A, zScale: k, color: dark ? '#111C24' : '#E9E6DC', alpha: 0.94 * grow, shading: [0.12, 0.05, 0.35] });
-  const gc = dark ? '#58C4DD' : '#236B8E';
-  m3.segments(T.major, { color: gc, widthPx: 1.4, alpha: (dark ? 0.85 : 0.75) * grow, alphas: T.majA, transform: tf });
-  m3.segments(T.minor, { color: gc, widthPx: 0.9, alpha: (dark ? 0.18 : 0.16) * grow, alphas: T.minA, transform: tf });
-  if (p.showEquip) m3.segments(T.equip, { color: M.vec.acc, widthPx: 1.3, alpha: 0.5 * S.grow('equip3', 0.8), alphas: T.eqA, transform: tf });
-
-  // Le masse, adagiate in fondo alle loro buche.
-  for (const q of ms) {
-    const r = rad(q.m), zc = z(q.x, q.y) + r * 0.85;
-    m3.sphere([q.x, q.y, zc], r, { color: M.body[q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green'], mesh: true, alpha: S.born('m' + q.i) });
-    const [a, b] = V.S(P, q.x, q.y, zc);
-    tex(P, a + r * P.cam.scale + 46, b, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 * k });
-  }
-
-  // Scia e massa di prova sul telo, con il campo nel punto in cui si trova (tangente al telo).
-  const lift = 0.02;
-  m3.tube(s.path.concat([[s.x, s.y]]).map(([x, y]) => [x, y, z(x, y) + lift]), { color: 'vel', widthPx: 2.6, alpha: 0.9, fadeTail: false });
-  const rp = 0.13, zp = z(s.x, s.y) + rp;
-  m3.sphere([s.x, s.y, zp], rp, { color: dark ? '#ece9e0' : '#3a3834', mesh: false });
-  const g = gAt(p, s.x, s.y);
-  if (ui.sel !== 'probe' && g.g > 1e-9) {
-    const L = arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / P.cam.scale, ex = s.x + g.gx / g.g * L, ey = s.y + g.gy / g.g * L;
-    V.arrow(P, [s.x, s.y, zp], [ex, ey, z(ex, ey) + rp], { color: 'weight', key: 'g', width: 3, label: 'g' });
-  }
-  if (s.t === 0 && p.v0 > 0) {
-    const L = arrowPx(p.v0, 20, VA) / P.cam.scale, ex = p.px + L * Math.cos(p.phi * deg), ey = p.py + L * Math.sin(p.phi * deg);
-    V.arrow(P, [p.px, p.py, z(p.px, p.py) + rp], [ex, ey, z(ex, ey) + rp], { color: 'vel', key: 'v0', width: 3, label: 'v_0' });
-  }
-  if (s.t === 0) for (const h of gfield.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
-}
-
-const gfield = {
+export default {
   id: 'gfield',
   title: 'Campo gravitazionale',
   subtitle: 'Vettori, equipotenziali, una massa di prova',
@@ -155,7 +47,6 @@ const gfield = {
     { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
     { key: 'showVec', type: 'toggle', label: 'Vettori del campo', value: true, live: true },
     { key: 'showEquip', type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D: il telo elastico', value: false, live: true },
   ],
 
   presets: [
@@ -208,22 +99,10 @@ const gfield = {
     h.push({ id: 'probe', x: p.px, y: p.py });
     const L = Math.max(arrowPx(p.v0, 20, VA), VA.min) / SC;
     h.push({ id: 'v0', x: p.px + L * Math.cos(p.phi * deg), y: p.py + L * Math.sin(p.phi * deg) });
-    if (!p.show3d || !CAM) return h;
-    // Vista 3D: le maniglie stanno sul telo, proiettate dalla camera.
-    const ms = masses(p), k = CAM.k ?? 1;
-    return h.map(o => { const [x, y] = CAM.p(o.x, o.y, zOf(ms, o.x, o.y) * k); return { ...o, x, y, wx: o.x, wy: o.y }; });
+    return h;
   },
 
-  drag(id, sx, sy, p) {
-    let wx = sx, wy = sy;
-    if (p.show3d && CAM) {
-      // Dal punto sullo schermo al telo, sul piano all'altezza dell'oggetto. Una massa resta in fondo alla sua buca,
-      // che si sposta con lei; la massa di prova si corregge una volta sull'altezza del punto nuovo.
-      const ms = masses(p), k = CAM.k ?? 1, i = id[1], probe = id === 'probe' || id === 'v0';
-      const [ox, oy] = probe ? [p.px, p.py] : [p['x' + i], p['y' + i]];
-      [wx, wy] = CAM.unproject(sx, sy, zOf(ms, ox, oy) * k);
-      if (id === 'probe') [wx, wy] = CAM.unproject(sx, sy, zOf(ms, wx, wy) * k);
-    }
+  drag(id, wx, wy, p) {
     const x = clamp(Math.round(wx * 20) / 20, -8, 8), y = clamp(Math.round(wy * 20) / 20, -6, 6);
     if (id === 'probe') { p.px = x; p.py = y; return; }
     if (id === 'v0') {
@@ -237,7 +116,6 @@ const gfield = {
 
   // La massa di prova (1 kg): una forza per ogni massa che la attira; la loro somma è m·g.
   bodies(s, p) {
-    if (p.show3d) return [];
     const forces = masses(p).map(q => {
       const dx = q.x - s.x, dy = q.y - s.y, r2 = dx * dx + dy * dy + EPS * EPS, r = Math.sqrt(r2), F = G * q.m / r2;
       return { name: `F_${q.i}`, fx: F * dx / r, fy: F * dy / r, color: q.i === 1 ? 'vel' : q.i === 2 ? 'weight' : 'normal' };
@@ -247,18 +125,13 @@ const gfield = {
       forces, a: [g.gx, g.gy], v: [s.vx, s.vy] }];
   },
 
-  mount() { stage.reset(); equipCache = { key: '', segs: null }; teloCache = { key: '' }; },
-  drawBackground: background3d('gfield'),
-  orbit(dx, dy, p) { return orbit3d('gfield', p.show3d, dx, dy); },
+  mount() { stage.reset(); equipCache = { key: '', segs: null }; },
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx;
     if (!ui.snapshot) SC = cam.scale;
     const ms = masses(p), mTot = ms.reduce((a, q) => a + q.m, 0) || 1;
     const gRef = G * mTot / 9;   // campo a 3 m da tutta la massa: riferimento per colori e frecce
-    const V = camera3d(S, 'gfield', p.show3d, -66 * deg, -22 * deg, { up: 'z' });
-    if (!ui.snapshot) CAM = V;
-    if (m3.is3dActive()) return drawTelo(P, S, V, s, p, ui, ms, gRef);
 
     // Equipotenziali: marching squares su una griglia di celle di 14 px, livelli in progressione geometrica.
     if (p.showEquip && ms.length) {
@@ -352,9 +225,6 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 <p>L'energia per unità di massa della massa di prova, $E = \\tfrac12 v^2 + \\varphi$, si conserva. Se $E < 0$ resta legata e torna indietro; se $E \\ge 0$ si allontana per sempre. Il confine è la <b>velocità di fuga</b>:</p>
 $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
 
-<h3>Il telo elastico</h3>
-<p>Accendi «Vista 3D»: il piano diventa un telo che si incurva sotto le masse. L'altezza del telo segue il potenziale $\\varphi$: le masse scavano buche, il campo $\\vec g$ punta lungo la discesa più ripida e le equipotenziali diventano anelli orizzontali. È solo un'immagine del potenziale: la massa di prova si muove come nel piano, e il telo è disegnato sopra. Ricorda la relatività generale di Einstein, in cui la gravità è la curvatura dello spaziotempo; qui però è solo un modo di vedere il potenziale.</p>
-
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Con «Due masse uguali», trova il punto di campo nullo. È di equilibrio stabile?</li>
@@ -373,5 +243,3 @@ $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
 <p>Nel punto medio è nullo. Sull'asse i due contributi hanno componenti lungo l'asse che si sommano: $g = 2 \\cdot \\frac{GM}{d^2/2} \\cdot \\frac{\\sqrt2}{2} = \\frac{2\\sqrt2\\,GM}{d^2}$.</p></details>
 `,
 };
-
-export default gfield;
