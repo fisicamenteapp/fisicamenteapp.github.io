@@ -14,11 +14,12 @@ const CELLS = 22000;
 const uOf = p => Math.min(p.vs, 0.95 * p.v);
 
 // Distanza percorsa dall'onda che arriva in (x, y) all'istante t dalla sorgente i, e istante di emissione.
-// La sorgente 1 parte da (−d/2, 0) e si muove lungo x con velocità u; la 2 è ferma in (d/2, 0).
+// Le sorgenti stanno a distanza d attorno al punto medio (cx, cy), lungo la direzione ang (gradi): si trascinano
+// libere sul piano. La sorgente 1 parte dalla sua posizione e si muove lungo x con velocità u; la 2 è ferma.
 // Restituisce solo l'istante di emissione (nessun oggetto: la funzione gira decine di migliaia di volte per fotogramma);
 // la distanza percorsa è v (t − τ).
-function emitted(p, i, x, y, t) {
-  const dx = x - (i === 1 ? -p.d / 2 : p.d / 2), v = p.v;
+function emitted(p, i, x, y0, t) {
+  const [bx, by] = base(p, i), dx = x - bx, y = y0 - by, v = p.v;
   const u = i === 1 ? uOf(p) : 0;
   if (u < 1e-9) return t - Math.sqrt(dx * dx + y * y) / v;
   // |(dx, y) − (u τ, 0)| = v (t − τ): equazione di secondo grado in τ; per u < v una sola radice ha τ ≤ t.
@@ -26,6 +27,12 @@ function emitted(p, i, x, y, t) {
   const D = Math.sqrt(Math.max(0, B * B - 4 * A * Cc));
   // A < 0: la radice più piccola è quella fisica (l'altra, con τ > t, nasce solo dall'elevamento al quadrato).
   return (-B + D) / (2 * A);
+}
+
+// Posizione di partenza della sorgente i (ferma).
+function base(p, i) {
+  const A = (p.ang ?? 0) * Math.PI / 180, h = (i === 1 ? -p.d : p.d) / 2;
+  return [(p.cx ?? 0) + h * Math.cos(A), (p.cy ?? 0) + h * Math.sin(A)];
 }
 
 // Contributo di una sorgente: sinusoide emessa all'istante tau, che si attenua allontanandosi (onda circolare).
@@ -39,7 +46,17 @@ function wave(p, i, x, y, t) {
 }
 const field = (p, x, y, t) => wave(p, 1, x, y, t) + wave(p, 2, x, y, t);
 
-const srcPos = (p, i, t) => (i === 1 ? [-p.d / 2 + uOf(p) * Math.max(0, t), 0] : [p.d / 2, 0]);
+const srcPos = (p, i, t) => { const [x, y] = base(p, i); return i === 1 ? [x + uOf(p) * Math.max(0, t), y] : [x, y]; };
+
+// Trascinando una sorgente l'altra resta ferma: si ricavano d, punto medio e direzione.
+function place(p, i, wx, wy) {
+  const r = v => Math.round(v * 10) / 10, [ox, oy] = base(p, i === 1 ? 2 : 1);
+  const [x1, y1, x2, y2] = i === 1 ? [r(wx), r(wy), ox, oy] : [ox, oy, r(wx), r(wy)];
+  const d = Math.min(30, Math.hypot(x2 - x1, y2 - y1));
+  if (d < 0.05) return;
+  p.d = Math.round(d * 10) / 10; p.cx = (x1 + x2) / 2; p.cy = (y1 + y2) / 2;
+  p.ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+}
 
 let buf = null;   // canvas fuori schermo per il campo
 
@@ -64,14 +81,17 @@ export default {
     { key: 'showTrace', type: 'toggle', label: 'Segnale nella sonda', short: 'Segnale sonda', icon: 'probe', value: true, live: true },
     { key: 'px', label: 'Sonda x', unit: 'm', min: -20, max: 20, step: 0.1, value: 3, live: true, hidden: true },
     { key: 'py', label: 'Sonda y', unit: 'm', min: -20, max: 20, step: 0.1, value: 4, live: true, hidden: true },
+    { key: 'cx', label: 'Punto medio x', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true },
+    { key: 'cy', label: 'Punto medio y', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true },
+    { key: 'ang', label: 'Direzione S₁S₂', unit: '°', min: -180, max: 180, step: 0.1, value: 0, hidden: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 60 },
   ],
 
   presets: [
-    { label: 'Interferenza', values: { look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, on2: true, showLines: true } },
-    { label: 'Sorgenti in opposizione', values: { look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 180, vs: 0, on2: true, showLines: true } },
-    { label: 'Battimenti', values: { look: 'field', f1: 1, f2: 1.15, v: 2, d: 0.6, phi: 0, vs: 0, on2: true, showLines: false } },
-    { label: 'Effetto Doppler', values: { look: 'fronts', f1: 1, v: 2, d: 6, vs: 1, on2: false, showLines: false } },
+    { label: 'Interferenza', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, on2: true, showLines: true } },
+    { label: 'Sorgenti in opposizione', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 180, vs: 0, on2: true, showLines: true } },
+    { label: 'Battimenti', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1.15, v: 2, d: 0.6, phi: 0, vs: 0, on2: true, showLines: false } },
+    { label: 'Effetto Doppler', values: { cx: 0, cy: 0, ang: 0, look: 'fronts', f1: 1, v: 2, d: 6, vs: 1, on2: false, showLines: false } },
   ],
 
   view(p) {
@@ -94,13 +114,14 @@ export default {
 
   handles(s, p) {
     const h = [{ id: 'probe', x: p.px, y: p.py }];
-    if (p.on2) h.push({ id: 'src2', x: p.d / 2, y: 0 });
+    if (p.on2) { const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2); h.push({ id: 'src2', x: x2, y: y2 }, { id: 'src1', x: x1, y: y1 }); }
     return h;
   },
 
   drag(id, wx, wy, p) {
     if (id === 'probe') { p.px = Math.round(wx * 10) / 10; p.py = Math.round(wy * 10) / 10; return 'live'; }
-    if (id === 'src2') p.d = clamp(Math.round(wx * 2 * 10) / 10, 0, 12);
+    if (id === 'src1') place(p, 1, wx, wy);
+    if (id === 'src2') place(p, 2, wx, wy);
   },
 
   mount() { stage.reset(); },
@@ -159,13 +180,15 @@ export default {
     const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && uOf(p) < 1e-9 && p.d > 0;
     if (p.showLines && same) {
       const lam = p.v / p.f1, c = p.d / 2, g = S.grow('lines', 1);
+      const A = (p.ang ?? 0) * Math.PI / 180, ca = Math.cos(A), sa = Math.sin(A);
+      const toW = ([x, y]) => [(p.cx ?? 0) + x * ca - y * sa, (p.cy ?? 0) + x * sa + y * ca];
       for (let m = -40; m <= 40; m++) {
         const D = (m + 0.5 - p.phi / 360) * lam;
         if (Math.abs(D) >= p.d - 1e-6) continue;
         const a = Math.abs(D) / 2, b = Math.sqrt(c * c - a * a), sg = Math.sign(D) || 1, pts = [];
         for (let k = -60; k <= 60; k++) { const u = k / 60 * 3.2 * g; pts.push([sg * a * Math.cosh(u), b * Math.sinh(u)]); }
         if (a < 1e-9) { pts.length = 0; pts.push([0, -40 * g], [0, 40 * g]); }
-        P.line(pts, { color: 'text', width: 1.2, dash: [6, 6], alpha: 0.7 });
+        P.line(pts.map(toW), { color: 'text', width: 1.2, dash: [6, 6], alpha: 0.7 });
       }
     }
 
@@ -179,8 +202,10 @@ export default {
     }
     // Distanza d, solo se le sorgenti sono ferme.
     if (p.on2 && uOf(p) < 1e-9 && p.d * cam.scale > 30) {
-      const [a] = P.S(-p.d / 2, 0), [c, b] = P.S(p.d / 2, 0);
-      tex(P, (a + c) / 2, b - 20, symVal(P, 'd', uq('m', p.d)), { size: 16, color: M.text, halo: M.bg, alpha: 0.85 });
+      const [a, b0] = P.S(...base(p, 1)), [c, b1] = P.S(...base(p, 2));
+      const L = Math.hypot(c - a, b1 - b0), nx = (b1 - b0) / L, ny = -(c - a) / L, sg = ny <= 0 ? 1 : -1;
+      P.line([base(p, 1), base(p, 2)], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.6 });
+      tex(P, (a + c) / 2 + sg * nx * 20, (b0 + b1) / 2 + sg * ny * 20, symVal(P, 'd', uq('m', p.d)), { size: 16, color: M.text, halo: M.bg, alpha: 0.85 });
     }
 
     // Sonda, con il suo segnale scritto dal vivo accanto (il tempo scorre verso destra, l'adesso è sulla sonda).
@@ -192,12 +217,13 @@ export default {
     }
     P.circle(p.px, p.py, 5, { fill: 'weight' });
     P.handle(p.px, p.py, ui.active === 'probe');
-    if (p.on2) P.handle(p.d / 2, 0, ui.active === 'src2');
+    if (p.on2) { P.handle(...base(p, 2), ui.active === 'src2'); P.handle(...base(p, 1), ui.active === 'src1'); }
   },
 
   formulas(s, p) {
     const lam1 = p.v / p.f1, lam2 = p.v / p.f2, u = uOf(p);
-    const r1 = Math.hypot(p.px + p.d / 2, p.py), r2 = Math.hypot(p.px - p.d / 2, p.py);
+    const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2);
+    const r1 = Math.hypot(p.px - x1, p.py - y1), r2 = Math.hypot(p.px - x2, p.py - y2);
     const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && u < 1e-9;
     const q = (r1 - r2) / lam1 + p.phi / 360;   // differenza di fase in giri
     const frac = ((q % 1) + 1) % 1, kind = frac < 0.12 || frac > 0.88 ? 'costruttiva' : Math.abs(frac - 0.5) < 0.12 ? 'distruttiva' : 'intermedia';
@@ -230,7 +256,7 @@ export default {
   <li>se $|r_1 - r_2| = n\\lambda$ arrivano in fase: <b>interferenza costruttiva</b>, l'acqua oscilla al massimo;</li>
   <li>se $|r_1 - r_2| = \\left(n + \\tfrac12\\right)\\lambda$ arrivano in opposizione: <b>interferenza distruttiva</b>, l'acqua resta ferma.</li>
 </ul>
-<p>I punti di interferenza distruttiva stanno su <b>iperboli</b> con i fuochi nelle sorgenti, le <b>linee nodali</b>. Più le sorgenti sono distanti (rispetto a $\\lambda$), più linee nodali ci sono. Accendi «Linee nodali» e sposta la sonda su una di esse.</p>
+<p>I punti di interferenza distruttiva stanno su <b>iperboli</b> con i fuochi nelle sorgenti, le <b>linee nodali</b>. Più le sorgenti sono distanti (rispetto a $\\lambda$), più linee nodali ci sono. Accendi «Linee nodali» e sposta la sonda su una di esse. Puoi trascinare $S_1$ e $S_2$ dove vuoi sul piano: le iperboli ruotano con loro.</p>
 <div class="box">È lo stesso fenomeno dell'esperimento di Young con la luce: lì le due sorgenti sono due fenditure e le linee nodali diventano frange scure su uno schermo.</div>
 
 <h3>Battimenti</h3>

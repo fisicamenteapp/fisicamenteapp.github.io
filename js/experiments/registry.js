@@ -13,6 +13,8 @@ import spring from './spring.js';
 import pendulum from './pendulum.js';
 import string from './string.js';
 import sources from './sources.js';
+import slit1 from './slit1.js';
+import slit2 from './slit2.js';
 import collision1d from './collision1d.js';
 import collision2d from './collision2d.js';
 import lever from './lever.js';
@@ -33,7 +35,7 @@ export const AREAS = [
   { id: 'meccanica', title: 'Meccanica del punto', experiments: [uniform, projectile, incline, circular, relative], soon: [] },
   { id: 'sistemi', title: 'Sistemi e urti', experiments: [collision1d, collision2d], soon: ['Centro di massa', 'Carrucole e funi'] },
   { id: 'rigido', title: 'Corpo rigido', experiments: [lever, rolling, inertia, angmom], soon: [] },
-  { id: 'oscillazioni', title: 'Oscillazioni e onde', experiments: [spring, pendulum, string, sources], soon: [] },
+  { id: 'oscillazioni', title: 'Oscillazioni e onde', experiments: [spring, pendulum, string, sources, slit1, slit2], soon: [] },
   { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [], soon: ['Gas ideale', 'Cicli termici'] },
