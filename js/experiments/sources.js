@@ -11,19 +11,22 @@ const TWO_PI = 2 * Math.PI;
 const CELLS = 22000;
 
 // Velocità effettiva della sorgente 1: sempre sotto quella dell'onda (oltre si formerebbe un'onda d'urto).
-const uOf = p => Math.min(p.vs, 0.95 * p.v);
+const uOf = (p, i = 1) => (i === 2 && !p.on2 ? 0 : Math.min(i === 1 ? p.vs : p.vs2 ?? 0, 0.95 * p.v));
+// Vettore velocità della sorgente i: modulo uOf, direzione dir1/dir2 (gradi da +x).
+const uVec = (p, i) => { const u = uOf(p, i), a = (i === 1 ? p.dir1 ?? 0 : p.dir2 ?? 0) * Math.PI / 180; return [u * Math.cos(a), u * Math.sin(a)]; };
+const moving = p => uOf(p, 1) > 1e-9 || uOf(p, 2) > 1e-9;
 
 // Distanza percorsa dall'onda che arriva in (x, y) all'istante t dalla sorgente i, e istante di emissione.
 // Le sorgenti stanno a distanza d attorno al punto medio (cx, cy), lungo la direzione ang (gradi): si trascinano
-// libere sul piano. La sorgente 1 parte dalla sua posizione e si muove lungo x con velocità u; la 2 è ferma.
+// libere sul piano. Ognuna parte dalla sua posizione e si muove di moto rettilineo uniforme con velocità u (vettore).
 // Restituisce solo l'istante di emissione (nessun oggetto: la funzione gira decine di migliaia di volte per fotogramma);
 // la distanza percorsa è v (t − τ).
 function emitted(p, i, x, y0, t) {
   const [bx, by] = base(p, i), dx = x - bx, y = y0 - by, v = p.v;
-  const u = i === 1 ? uOf(p) : 0;
-  if (u < 1e-9) return t - Math.sqrt(dx * dx + y * y) / v;
-  // |(dx, y) − (u τ, 0)| = v (t − τ): equazione di secondo grado in τ; per u < v una sola radice ha τ ≤ t.
-  const A = u * u - v * v, B = 2 * v * v * t - 2 * dx * u, Cc = dx * dx + y * y - v * v * t * t;
+  const [ux, uy] = uVec(p, i), u2 = ux * ux + uy * uy;
+  if (u2 < 1e-18) return t - Math.sqrt(dx * dx + y * y) / v;
+  // |(dx, y) − u τ| = v (t − τ): equazione di secondo grado in τ; per |u| < v una sola radice ha τ ≤ t.
+  const A = u2 - v * v, B = 2 * v * v * t - 2 * (dx * ux + y * uy), Cc = dx * dx + y * y - v * v * t * t;
   const D = Math.sqrt(Math.max(0, B * B - 4 * A * Cc));
   // A < 0: la radice più piccola è quella fisica (l'altra, con τ > t, nasce solo dall'elevamento al quadrato).
   return (-B + D) / (2 * A);
@@ -46,7 +49,22 @@ function wave(p, i, x, y, t) {
 }
 const field = (p, x, y, t) => wave(p, 1, x, y, t) + wave(p, 2, x, y, t);
 
-const srcPos = (p, i, t) => { const [x, y] = base(p, i); return i === 1 ? [x + uOf(p) * Math.max(0, t), y] : [x, y]; };
+const srcPos = (p, i, t) => { const [x, y] = base(p, i), [ux, uy] = uVec(p, i), tt = Math.max(0, t); return [x + ux * tt, y + uy * tt]; };
+
+// Freccia della velocità: lunga k (0,8 + 3 u/v) metri, con k che segue l'inquadratura; la maniglia sta sulla punta
+// (a velocità nulla resta a 0,8 k, nella direzione scelta, per poterla afferrare).
+const arrowK = p => viewW(p) / 10;
+function arrowTip(p, i, t) {
+  const [x, y] = srcPos(p, i, t), a = (i === 1 ? p.dir1 ?? 0 : p.dir2 ?? 0) * Math.PI / 180, L = arrowK(p) * (0.8 + 3 * uOf(p, i) / p.v);
+  return [x + L * Math.cos(a), y + L * Math.sin(a)];
+}
+function aimArrow(p, i, wx, wy) {
+  const [x, y] = base(p, i), dx = wx - x, dy = wy - y, r = Math.hypot(dx, dy) / arrowK(p);
+  const u = clamp(Math.round((r - 0.8) / 3 * p.v * 20) / 20, 0, 50);
+  if (r > 0.2) p[i === 1 ? 'dir1' : 'dir2'] = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+  p[i === 1 ? 'vs' : 'vs2'] = u;
+}
+const viewW = p => clamp(Math.max(p.d * 0.75 + 3, 4 * p.v / p.f1), 5, 30);
 
 // Trascinando una sorgente l'altra resta ferma: si ricavano d, punto medio e direzione.
 function place(p, i, wx, wy) {
@@ -57,6 +75,10 @@ function place(p, i, wx, wy) {
   p.d = Math.round(d * 10) / 10; p.cx = (x1 + x2) / 2; p.cy = (y1 + y2) / 2;
   p.ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
 }
+
+// Valori di partenza comuni ai casi: ogni caso cambia solo ciò che lo distingue.
+const Z = { look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, dir1: 0, vs2: 0, dir2: 180, on2: true, showLines: false,
+  cx: 0, cy: 0, ang: 0, px: 3, py: 4 };
 
 let buf = null;   // canvas fuori schermo per il campo
 
@@ -76,11 +98,14 @@ export default {
     { key: 'd', label: 'Distanza tra le sorgenti d', unit: 'm', min: 0, max: 30, step: 0.1, value: 4 },
     { key: 'phi', label: 'Sfasamento della sorgente 2  φ', unit: '°', min: 0, max: 360, step: 1, value: 0 },
     { key: 'vs', label: 'Velocità della sorgente 1 (Doppler)', unit: 'm/s', min: 0, max: 50, step: 0.05, value: 0 },
+    { key: 'dir1', label: 'Direzione del moto di S₁', unit: '°', min: -180, max: 180, step: 1, value: 0 },
+    { key: 'vs2', label: 'Velocità della sorgente 2 (Doppler)', unit: 'm/s', min: 0, max: 50, step: 0.05, value: 0 },
+    { key: 'dir2', label: 'Direzione del moto di S₂', unit: '°', min: -180, max: 180, step: 1, value: 180 },
     { key: 'on2', type: 'toggle', label: 'Seconda sorgente', value: true },
     { key: 'showLines', type: 'toggle', label: 'Linee nodali', value: false, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Segnale nella sonda', short: 'Segnale sonda', icon: 'probe', value: true, live: true },
-    { key: 'px', label: 'Sonda x', unit: 'm', min: -20, max: 20, step: 0.1, value: 3, live: true, hidden: true },
-    { key: 'py', label: 'Sonda y', unit: 'm', min: -20, max: 20, step: 0.1, value: 4, live: true, hidden: true },
+    { key: 'px', label: 'Sonda x', unit: 'm', min: -40, max: 40, step: 0.1, value: 3, live: true, hidden: true },
+    { key: 'py', label: 'Sonda y', unit: 'm', min: -40, max: 40, step: 0.1, value: 4, live: true, hidden: true },
     { key: 'cx', label: 'Punto medio x', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true },
     { key: 'cy', label: 'Punto medio y', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true },
     { key: 'ang', label: 'Direzione S₁S₂', unit: '°', min: -180, max: 180, step: 0.1, value: 0, hidden: true },
@@ -88,14 +113,23 @@ export default {
   ],
 
   presets: [
-    { label: 'Interferenza', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, on2: true, showLines: true } },
-    { label: 'Sorgenti in opposizione', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 180, vs: 0, on2: true, showLines: true } },
-    { label: 'Battimenti', values: { cx: 0, cy: 0, ang: 0, look: 'field', f1: 1, f2: 1.15, v: 2, d: 0.6, phi: 0, vs: 0, on2: true, showLines: false } },
-    { label: 'Effetto Doppler', values: { cx: 0, cy: 0, ang: 0, look: 'fronts', f1: 1, v: 2, d: 6, vs: 1, on2: false, showLines: false } },
+    { label: 'Interferenza', values: { ...Z, showLines: true } },
+    { label: 'Sorgenti in opposizione', values: { ...Z, phi: 180, showLines: true } },
+    { label: 'Sorgenti in quadratura', values: { ...Z, phi: 90, showLines: true } },
+    { label: 'Sorgenti vicine (d < λ)', values: { ...Z, d: 1.2, showLines: true } },
+    { label: 'Sorgenti su una diagonale', values: { ...Z, d: 6, ang: 45, showLines: true } },
+    { label: 'Onda stazionaria (sorgenti lontane)', values: { ...Z, d: 30, px: 0.5, py: 0, showLines: true } },
+    { label: 'Onde quasi piane che si incrociano', values: { ...Z, d: 28.3, cx: -10, cy: -10, ang: -45, px: 0, py: 0, showLines: false } },
+    { label: 'Battimenti', values: { ...Z, f2: 1.15, d: 0.6 } },
+    { label: 'Battimenti nello spazio', values: { ...Z, f2: 1.1, d: 6, showLines: false } },
+    { label: 'Effetto Doppler', values: { ...Z, look: 'fronts', d: 6, vs: 1, on2: false } },
+    { label: 'Quasi onda d\'urto (v_s ≈ v)', values: { ...Z, look: 'fronts', d: 6, cx: -6, vs: 1.85, on2: false, px: 6, py: 0 } },
+    { label: 'Doppler in diagonale', values: { ...Z, look: 'fronts', d: 6, cx: 3, cy: 3, vs: 1, dir1: -135, on2: false, px: -4, py: -3 } },
+    { label: 'Due sorgenti che si incrociano', values: { ...Z, look: 'fronts', d: 10, vs: 0.8, dir1: 0, vs2: 0.8, dir2: 180 } },
   ],
 
   view(p) {
-    const W = clamp(Math.max(p.d * 0.75 + 3, 4 * p.v / p.f1), 5, 30);
+    const W = viewW(p);
     return { xmin: -W, xmax: W, ymin: -0.7 * W, ymax: 0.7 * W };
   },
 
@@ -114,14 +148,19 @@ export default {
 
   handles(s, p) {
     const h = [{ id: 'probe', x: p.px, y: p.py }];
-    if (p.on2) { const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2); h.push({ id: 'src2', x: x2, y: y2 }, { id: 'src1', x: x1, y: y1 }); }
+    for (const i of p.on2 ? [1, 2] : [1]) {
+      const [x, y] = srcPos(p, i, s.t), [ax, ay] = arrowTip(p, i, s.t);
+      h.push({ id: `src${i}`, x, y }, { id: `vel${i}`, x: ax, y: ay });
+    }
     return h;
   },
 
   drag(id, wx, wy, p) {
-    if (id === 'probe') { p.px = Math.round(wx * 10) / 10; p.py = Math.round(wy * 10) / 10; return 'live'; }
+    if (id === 'probe') { p.px = clamp(Math.round(wx * 10) / 10, -40, 40); p.py = clamp(Math.round(wy * 10) / 10, -40, 40); return 'live'; }
     if (id === 'src1') place(p, 1, wx, wy);
     if (id === 'src2') place(p, 2, wx, wy);
+    if (id === 'vel1') aimArrow(p, 1, wx, wy);
+    if (id === 'vel2') aimArrow(p, 2, wx, wy);
   },
 
   mount() { stage.reset(); },
@@ -177,7 +216,7 @@ export default {
     }
 
     // Linee nodali (interferenza distruttiva): iperboli con fuochi nelle sorgenti, solo per sorgenti uguali e ferme.
-    const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && uOf(p) < 1e-9 && p.d > 0;
+    const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && !moving(p) && p.d > 0;
     if (p.showLines && same) {
       const lam = p.v / p.f1, c = p.d / 2, g = S.grow('lines', 1);
       const A = (p.ang ?? 0) * Math.PI / 180, ca = Math.cos(A), sa = Math.sin(A);
@@ -198,10 +237,10 @@ export default {
       P.circle(x, y, 7, { fill: col });
       P.circle(x, y, 11, { stroke: col, width: 1.4, alpha: 0.6 });
       tex(P, a, b + 24, `S_${i}`, { size: 17, color: col, halo: M.bg });
-      if (i === 1 && uOf(p) > 0) P.arrow(x, y, x + Math.max(1, uOf(p)) * 1.2, y, { color: 'text', key: 'vs', width: 2.5, label: 'v_s' });
+      if (uOf(p, i) > 0) { const [ax, ay] = arrowTip(p, i, t); P.arrow(x, y, ax, ay, { color: 'text', key: i === 1 ? 'vs' : 'vs2', width: 2.5, label: `v_{${i}}` }); }
     }
     // Distanza d, solo se le sorgenti sono ferme.
-    if (p.on2 && uOf(p) < 1e-9 && p.d * cam.scale > 30) {
+    if (p.on2 && !moving(p) && p.d * cam.scale > 30) {
       const [a, b0] = P.S(...base(p, 1)), [c, b1] = P.S(...base(p, 2));
       const L = Math.hypot(c - a, b1 - b0), nx = (b1 - b0) / L, ny = -(c - a) / L, sg = ny <= 0 ? 1 : -1;
       P.line([base(p, 1), base(p, 2)], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.6 });
@@ -217,14 +256,29 @@ export default {
     }
     P.circle(p.px, p.py, 5, { fill: 'weight' });
     P.handle(p.px, p.py, ui.active === 'probe');
-    if (p.on2) { P.handle(...base(p, 2), ui.active === 'src2'); P.handle(...base(p, 1), ui.active === 'src1'); }
+    for (const i of p.on2 ? [1, 2] : [1]) {
+      P.handle(...srcPos(p, i, t), ui.active === `src${i}`);
+      P.handle(...arrowTip(p, i, t), ui.active === `vel${i}`);
+    }
   },
 
   formulas(s, p) {
-    const lam1 = p.v / p.f1, lam2 = p.v / p.f2, u = uOf(p);
+    const lam1 = p.v / p.f1, lam2 = p.v / p.f2, mov = moving(p);
     const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2);
     const r1 = Math.hypot(p.px - x1, p.py - y1), r2 = Math.hypot(p.px - x2, p.py - y2);
-    const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && u < 1e-9;
+    const same = p.on2 && Math.abs(p.f1 - p.f2) < 1e-9 && !mov;
+    // Doppler: per ogni sorgente in moto, frequenze davanti e dietro e quella che arriva nella sonda.
+    const dop = [];
+    for (const i of p.on2 ? [1, 2] : [1]) {
+      const u = uOf(p, i), f = i === 1 ? p.f1 : p.f2, raw = i === 1 ? p.vs : p.vs2 ?? 0;
+      if (u <= 0) continue;
+      const tau = emitted(p, i, p.px, p.py, s.t), [ex, ey] = srcPos(p, i, tau), [ux, uy] = uVec(p, i);
+      const rr = Math.hypot(p.px - ex, p.py - ey) || 1, un = (ux * (p.px - ex) + uy * (p.py - ey)) / rr;
+      dop.push({ h: `Effetto Doppler (sorgente ${i} in moto)` },
+        { key: true, tex: `f_{\text{davanti}}=f_${i}\,\dfrac{v}{v-v_${i}}=${uq('Hz', f * p.v / (p.v - u))}\qquad f_{\text{dietro}}=f_${i}\,\dfrac{v}{v+v_${i}}=${uq('Hz', f * p.v / (p.v + u))}` },
+        tau >= 0 && { tex: `\text{nella sonda: } f'=f_${i}\,\dfrac{v}{v-v_${i}\cos\alpha}=${uq('Hz', f * p.v / (p.v - un))}` },
+        raw >= 0.95 * p.v && { tex: `v_${i}\ge v:\ \text{onda d'urto (limitata a } 0{,}95\,v)`, cls: 'warn' });
+    }
     const q = (r1 - r2) / lam1 + p.phi / 360;   // differenza di fase in giri
     const frac = ((q % 1) + 1) % 1, kind = frac < 0.12 || frac > 0.88 ? 'costruttiva' : Math.abs(frac - 0.5) < 0.12 ? 'distruttiva' : 'intermedia';
     const S1 = t => C('vel', t), S2 = t => C('acc', t);
@@ -237,10 +291,7 @@ export default {
       same && { tex: p.phi === 0 ? `\\text{costruttiva: } |r_1-r_2|=n\\lambda\\qquad \\text{distruttiva: } |r_1-r_2|=\\left(n+\\tfrac12\\right)\\lambda` : `\\text{con lo sfasamento } \\varphi=${p.phi}°\\ \\text{le condizioni si spostano}` },
       p.on2 && p.f1 !== p.f2 && { h: 'Battimenti' },
       p.on2 && p.f1 !== p.f2 && { key: true, tex: `f_b=|f_1-f_2|=${uq('Hz', Math.abs(p.f1 - p.f2))}\\qquad T_b=${uq('s', 1 / Math.abs(p.f1 - p.f2))}` },
-      u > 0 && { h: 'Effetto Doppler (sorgente 1 in moto)' },
-      u > 0 && { key: true, tex: `f_{\\text{davanti}}=f\\,\\dfrac{v}{v-v_s}=${uq('Hz', p.f1 * p.v / (p.v - u))}` },
-      u > 0 && { tex: `f_{\\text{dietro}}=f\\,\\dfrac{v}{v+v_s}=${uq('Hz', p.f1 * p.v / (p.v + u))}` },
-      p.vs >= 0.95 * p.v && { tex: `v_s\\ge v:\\ \\text{onda d'urto (limitata a } 0{,}95\\,v)`, cls: 'warn' },
+      ...dop,
       { h: 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}` },
     ].filter(Boolean);
@@ -276,6 +327,8 @@ $$f' = f\\,\\frac{v}{v \\mp v_s}$$
   <li>Con «Sorgenti in opposizione», cosa succede sull'asse tra le due sorgenti?</li>
   <li>Con «Battimenti» misura il periodo delle pulsazioni nel segnale della sonda e confrontalo con $1/|f_1 - f_2|$.</li>
   <li>Con «Effetto Doppler» passa alla vista «Fronti d'onda»: dove sono più fitte le creste?</li>
+  <li>Trascina la punta della freccia $v$ di una sorgente: cambi direzione e modulo del moto. Metti la sonda davanti e poi dietro: come cambia la frequenza che riceve?</li>
+  <li>Con «Onda stazionaria» sposta la sonda lungo l'asse: trovi punti fermi (nodi) distanti $\\lambda/2$?</li>
 </ol>
 
 <h3>Esercizi</h3>
