@@ -8,7 +8,7 @@ import { space3d } from '../core/space3d.js';
 import {
   SEL_L, SEL_H, SLIT_H, PARAMS, PRESETS, GRAPHS, THEORY,
   particleOf, timeUnitOf, timeScale, fieldAt, lorentzForces, analytics, fmtCmTeX,
-  init, step, done, snapshot, stateAt, resumeFrom, sample, formulas,
+  init, step, done, snapshot, stateAt, resumeFrom, sample, formulas, retune, setBase, baseKey,
 } from './lorentz-phys.js';
 
 const stage = new Stage();
@@ -665,7 +665,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
 // (in memoria finché i parametri non cambiano) per stendere il reticolo dei campi su tutto il moto.
 let TB_KEY = '', TB = null;
 function trajBox(p) {
-  const key = JSON.stringify(['particle', 'q', 'mA', 'region', 'v0', 'theta', 'vz', 'B', 'E', 'cycles'].map(k => p[k]));
+  const key = JSON.stringify(['particle', 'q', 'mA', 'region', 'v0', 'theta', 'vz', 'B', 'E', 'cycles'].map(k => p[k]).concat(baseKey()));
   if (key === TB_KEY && TB) return TB;
   const s = init(p);
   const box = { x0: s.x, x1: s.x, y0: s.y, y1: s.y, z0: s.z, z1: s.z };
@@ -1162,7 +1162,8 @@ export default {
       padPx: 24,
     };
   },
-  init(p) { return init(p); },
+  init(p) { setBase(null); return init(p); },
+  retune(s, p, old) { retune(s, p, old); },
   step(s, dtUnit, p) { step(s, dtUnit, p); },
   done(s) { return done(s); },
   snapshot(s) { return snapshot(s); },

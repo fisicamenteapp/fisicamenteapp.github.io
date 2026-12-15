@@ -22,7 +22,7 @@ export default {
 
   params: [
     { key: 'x0', label: 'Posizione iniziale x₀', unit: 'm', min: -20, max: 20, step: 0.5, value: -6 },
-    { key: 'v', label: 'Velocità v', unit: 'm/s', min: -10, max: 10, step: 0.1, value: 2 },
+    { key: 'v', label: 'Velocità v', unit: 'm/s', min: -10, max: 10, step: 0.1, value: 2, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 60, step: 1, value: 8 },
     { key: 'showTrace', type: 'toggle', label: 'Grafico x(t) sulla scena', value: true, live: true, refit: true },
     { key: 'strobe', type: 'toggle', label: 'Posizioni ogni secondo', value: true, live: true },
@@ -58,14 +58,17 @@ export default {
     };
   },
 
-  init(p) { return { t: 0, x: p.x0, tEnd: p.tMax, trace: [[0, p.x0]], strobe: [p.x0] }; },
+  init(p) { return { t: 0, x: p.x0, b: null, tEnd: p.tMax, trace: [[0, p.x0]], strobe: [p.x0] }; },
 
   step(s, dt, p) {
-    s.t = Math.min(s.t + dt, s.tEnd);
-    s.x = p.x0 + p.v * s.t;
+    const t1 = Math.min(s.t + dt, s.tEnd);
+    s.x += p.v * (t1 - s.t); s.t = t1;
     s.trace.push([s.t, s.x]);
-    if (Math.floor(s.t + 1e-9) > s.strobe.length - 1) s.strobe.push(p.x0 + p.v * Math.floor(s.t + 1e-9));
+    if (Math.floor(s.t + 1e-9) > s.strobe.length - 1) s.strobe.push(s.x - p.v * (s.t - Math.floor(s.t + 1e-9)));
   },
+
+  // In corsa il corpo non salta: dall'istante del cambio prosegue con la nuova velocità.
+  retune(s, p, old) { if (p.v !== old.v) s.b = { t: s.t, x: s.x }; },
 
   done: s => s.t >= s.tEnd,
 
@@ -154,17 +157,19 @@ export default {
   formulas(s, p) {
     const X = t => C('vel', t), Vv = C('vel', 'v');
     const m = uname('m'), ms = uname('m/s');
-    const tO = Math.abs(p.v) > 1e-9 ? -p.x0 / p.v : null;
+    const b = s.t > 0 ? s.b : null;   // istante dell'ultimo cambio di velocità
+    const tO = Math.abs(p.v) > 1e-9 ? (b ? b.t - b.x / p.v : -p.x0 / p.v) : null;
     return [
       { h: 'Legge oraria' },
-      { key: true, tex: `${X('x(t)')}=x_0+${Vv}\\,t` },
-      { tex: `${X('x(t)')}=${un('m', p.x0, 1)}\\ ${m}${sgn(p.v)}${un('m/s', Math.abs(p.v), 1)}\\ ${ms}\\cdot t` },
+      { key: true, tex: b ? `${X('x(t)')}=x_1+${Vv}\\,(t-t_1)` : `${X('x(t)')}=x_0+${Vv}\\,t` },
+      b && { tex: `t_1=${uq('s', b.t)}\\qquad x_1=${uq('m', b.x)}\\quad\\text{(cambio di velocità)}` },
+      !b && { tex: `${X('x(t)')}=${un('m', p.x0, 1)}\\ ${m}${sgn(p.v)}${un('m/s', Math.abs(p.v), 1)}\\ ${ms}\\cdot t` },
       { h: 'Velocità costante' },
       { key: true, tex: `${Vv}=\\dfrac{\\Delta x}{\\Delta t}=${uq('m/s', p.v, 1)}\\qquad a=0` },
-      tO != null && tO > 0 && tO <= p.tMax && { tex: `\\text{passa per O a }t=-\\dfrac{x_0}{${Vv}}=${uq('s', tO)}` },
+      tO != null && tO > (b?.t ?? 0) && tO <= p.tMax && { tex: `\\text{passa per O a }t=${b ? '' : `-\\dfrac{x_0}{${Vv}}=`}${uq('s', tO)}` },
       { h: s.t >= s.tEnd ? 'Alla fine' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad ${X('x')}=${uq('m', s.x)}` },
-      { tex: `\\Delta x=${Vv}\\,t=${uq('m', s.x - p.x0)}` },
+      { tex: `\\Delta x=${b ? '' : `${Vv}\\,t=`}${uq('m', s.x - p.x0)}` },
       p.v === 0 && { tex: `${Vv}=0:\\ \\text{il corpo è fermo}`, cls: 'warn' },
     ].filter(Boolean);
   },

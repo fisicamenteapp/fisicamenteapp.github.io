@@ -26,10 +26,11 @@ const planetPx = p => Math.min(0.8 * sunPx(p), 5 + 1.6 * Math.cbrt(p.scale === '
 const vCirc = p => Math.sqrt(mu(p) / p.r0);
 // Stato iniziale: pianeta in (r0, 0), velocità k·v_circ inclinata di φ rispetto alla direzione radiale.
 const init0 = p => { const v = p.k * vCirc(p); return { x: p.r0, y: 0, vx: v * Math.cos(p.phi * deg), vy: v * Math.sin(p.phi * deg) }; };
-const el0 = p => { const s = init0(p); return elements(s.x, s.y, s.vx, s.vy, mu(p)); };
+// Elementi dell'orbita: dal lancio, oppure dallo stato b in cui una massa è cambiata in corsa.
+const el0 = (p, s) => { const q = (s?.t > 0 && s.b) || init0(p); return elements(q.x, q.y, q.vx, q.vy, mu(p)); };
 const rStar = p => 0.03 * p.r0;          // il "Sole": urto se il pianeta ci finisce dentro
 // Intervallo uguale per gli spicchi: un dodicesimo di periodo, o un tempo caratteristico per le orbite aperte.
-const dtWedge = p => { const e = el0(p); return e.bound ? e.T / NW : 0.25 * p.r0 / Math.max(p.k * vCirc(p), 1e-6); };
+const dtWedge = (p, s) => { const e = el0(p, s); return e.bound ? e.T / NW : 0.25 * p.r0 / Math.max(p.k * vCirc(p), 1e-6); };
 
 export default {
   id: 'orbits',
@@ -38,15 +39,15 @@ export default {
   timeUnit: p => scaleOf(p).T,
   // Il tempo scorre in proporzione all'orbita: un giro dura circa otto secondi, che sia Mercurio o una cometa.
   timeScale(s, p) {
-    const e = el0(p), Tc = e.bound ? e.T : 4 * p.r0 / Math.max(p.k * vCirc(p), 1e-9);
+    const e = el0(p, s), Tc = e.bound ? e.T : 4 * p.r0 / Math.max(p.k * vCirc(p), 1e-9);
     return Math.min(500, Math.max(1e-3, Tc / 8));
   },
   axes: true,
 
   params: [
     scaleParam('solar'),
-    { key: 'M', label: 'Massa centrale M', unit: '', min: 0.01, max: 1000, step: 0.1, value: 1, refit: true },
-    { key: 'mp', label: 'Massa del pianeta (masse terrestri o unità)', unit: '', min: 0.001, max: 1000, step: 0.001, value: 1 },
+    { key: 'M', label: 'Massa centrale M', unit: '', min: 0.01, max: 1000, step: 0.1, value: 1, refit: true, tune: true },
+    { key: 'mp', label: 'Massa del pianeta (masse terrestri o unità)', unit: '', min: 0.001, max: 1000, step: 0.001, value: 1, tune: true },
     { key: 'r0', label: 'Distanza iniziale r₀', unit: '', min: 0.05, max: 100, step: 0.01, value: 1, refit: true },
     { key: 'k', label: 'Velocità iniziale (in v circolari)', unit: '', min: 0, max: 3, step: 0.01, value: 1, refit: true },
     { key: 'phi', label: 'Angolo tra v₀ e il raggio', unit: '°', min: 0, max: 180, step: 1, value: 90, refit: true },
@@ -69,8 +70,8 @@ export default {
     { label: 'Caduta radiale (da ferma)', values: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 0, phi: 90, showAreas: false } },
   ],
 
-  view(p) {
-    const e = el0(p), ra = e.bound ? e.a * (1 + e.e) : 3 * p.r0, R = Math.max(ra, p.r0) * 1.2;
+  view(p, s) {
+    const e = el0(p, s), ra = e.bound ? e.a * (1 + e.e) : 3 * p.r0, R = Math.max(ra, p.r0) * 1.2;
     if (!e.bound) return { xmin: -R, xmax: R, ymin: -R, ymax: R };
     // L'ellisse ha il centro in −a·e lungo la direzione del perielio: la vista la segue.
     const cx = -e.a * e.ex, cy = -e.a * e.ey, b = e.a * Math.sqrt(Math.max(0, 1 - e.e * e.e)), w = Math.max(e.a, b) * 1.25;
@@ -93,7 +94,7 @@ export default {
 
   init(p) {
     const q = init0(p);
-    return { t: 0, ...q, path: [[q.x, q.y]], cuts: [0], next: dtWedge(p), hit: false, tEnd: p.tMax };
+    return { t: 0, ...q, path: [[q.x, q.y]], cuts: [0], next: dtWedge(p), b: null, cut0: 0, hit: false, tEnd: p.tMax };
   },
 
   step(s, dt, p) {
@@ -112,9 +113,17 @@ export default {
       s.t += h; left -= h;
       const last = s.path[s.path.length - 1];
       if (Math.hypot(s.x - last[0], s.y - last[1]) > 0.004 * p.r0 || s.t >= s.next) s.path.push([s.x, s.y]);
-      if (s.t >= s.next) { s.cuts.push(s.path.length - 1); s.next += dtWedge(p); }
+      if (s.t >= s.next) { s.cuts.push(s.path.length - 1); s.next += dtWedge(p, s); }
       if (Math.hypot(s.x, s.y) < rStar(p)) s.hit = true;
     }
+  },
+
+  // In corsa posizione e velocità restano: cambia l'orbita. Gli spicchi ripartono da qui, con il nuovo periodo.
+  retune(s, p, old) {
+    if (p.M === old.M && p.mp === old.mp) return;
+    s.b = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
+    s.path.push([s.x, s.y]); s.cuts.push(s.path.length - 1);
+    s.cut0 = s.cuts.length - 1; s.next = s.t + dtWedge(p, s);
   },
 
   done: s => s.hit || s.t >= s.tEnd,
@@ -171,7 +180,7 @@ export default {
     const V = camera3d(S, 'orbits', p.show3d, -60 * deg, -30 * deg, { up: 'z' }), tilt = V.tilt();
     if (!ui.snapshot) CAM = V;
     const pr = (x, y, z = 0) => V.p(x, y, z), line = (pts, o) => P.line(pts.map(q => pr(q[0], q[1], q[2] ?? 0)), o);
-    const e0 = el0(p), ext = (e0.bound ? e0.a * (1 + e0.e) : 3 * p.r0) * 1.3;
+    const e0 = el0(p, s), ext = (e0.bound ? e0.a * (1 + e0.e) : 3 * p.r0) * 1.3;
     space3d(P, V, { origin: [0, 0, 0], up: 'z', step: niceGrid(ext) });   // griglia a perdita d'occhio, fissa nel mondo
 
     // Orbita prevista (conica) con il secondo fuoco e l'asse maggiore.
@@ -195,9 +204,9 @@ export default {
     }
 
     // Seconda legge: spicchi in tempi uguali, colori alternati; sull'ultimo completo il valore dell'area.
-    if (p.showAreas && s.cuts.length > 1) {
+    if (p.showAreas && s.cuts.length - s.cut0 > 1) {
       // Solo l'ultimo giro: dopo molte rivoluzioni gli spicchi sovrapposti diventerebbero colore pieno.
-      const cuts = s.cuts.slice(-(NW + 1)), first = s.cuts.length - cuts.length;
+      const cuts = s.cuts.slice(Math.max(s.cut0, s.cuts.length - NW - 1)), first = s.cuts.length - cuts.length;
       const cols = first % 2 ? [M.vec.acc, M.vec.vel] : [M.vec.vel, M.vec.acc];
       if (m3.is3dActive()) {
         for (let i = 0; i + 1 < cuts.length; i++) {
@@ -268,22 +277,22 @@ export default {
   },
 
   formulas(s, p) {
-    const sc = scaleOf(p), m = mu(p), e = el0(p), r = Math.hypot(s.x, s.y), v = Math.hypot(s.vx, s.vy), L = sc.L, T = sc.T;
+    const sc = scaleOf(p), m = mu(p), e = el0(p, s), r = Math.hypot(s.x, s.y), v = Math.hypot(s.vx, s.vy), L = sc.L, T = sc.T;
     const vu = `${L}/${T === 'anni' ? 'anno' : T}`;
     const kind = !e.bound ? (Math.abs(e.e - 1) < 0.01 ? 'parabola' : 'iperbole') : e.e < 0.01 ? 'circonferenza' : 'ellisse';
-    const n = s.cuts.length - 1, A = n >= 1 ? sectorArea(s.path, s.cuts[n - 1], s.cuts[n]) : null;
+    const n = s.cuts.length - 1, A = n >= s.cut0 + 1 ? sectorArea(s.path, s.cuts[n - 1], s.cuts[n]) : null;
     return [
       { h: 'Gravitazione universale' },
       { tex: `F=\\dfrac{G M m}{r^2}\\qquad G=${p.scale === 'solar' ? '4\\pi^2\\ \\mathrm{UA^3/(anni^2\\,M_\\odot)}' : '1'}` },
       { h: `Orbita: ${kind}` },
-      { tex: `v_0=${tn(p.k, 2)}\\,v_c=${uq(vu, p.k * vCirc(p))}\\qquad v_c=\\sqrt{\\dfrac{GM}{r_0}}\\qquad v_f=\\sqrt2\\,v_c` },
+      !s.b && { tex: `v_0=${tn(p.k, 2)}\\,v_c=${uq(vu, p.k * vCirc(p))}\\qquad v_c=\\sqrt{\\dfrac{GM}{r_0}}\\qquad v_f=\\sqrt2\\,v_c` },
       { key: true, tex: `${C('friction', 'E')}=\\tfrac12 ${C('vel', 'v')}^2-\\dfrac{GM}{r}=${tn(e.E, 3)}\\ \\Rightarrow\\ \\text{${e.bound ? 'orbita chiusa (E < 0)' : 'orbita aperta (E ≥ 0)'}}` },
       { tex: `e=${tn(e.e, 3)}` + (e.bound ? `\\qquad a=${uq(L, e.a, 3)}` : '') },
       e.bound && { tex: `r_{\\min}=${uq(L, e.a * (1 - e.e), 3)}\\qquad r_{\\max}=${uq(L, e.a * (1 + e.e), 3)}` },
       { h: 'Leggi di Keplero' },
       e.bound && { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{a^3}{GM}}=${uq(T, e.T, 3)}` + (p.scale === 'solar' && Math.abs(p.M - 1) < 1e-9 ? `\\qquad ${C('vel', 'T')}^2=a^3` : '') },
       { tex: `\\dfrac{\\Delta A}{\\Delta t}=\\dfrac{L}{2m}=${tn(Math.abs(e.h) / 2, 3)}\\ \\ \\text{costante}` },
-      A != null && { tex: `\\text{ultimo spicchio: } A=${uq(L + '²', A, 3)}\\ \\ \\text{in } \\Delta t=${uq(T, dtWedge(p), 3)}` },
+      A != null && { tex: `\\text{ultimo spicchio: } A=${uq(L + '²', A, 3)}\\ \\ \\text{in } \\Delta t=${uq(T, dtWedge(p, s), 3)}` },
       { h: s.hit ? 'Il pianeta è caduto sul Sole' : 'Istante attuale' },
       { tex: `t=${uq(T, s.t)}\\qquad r=${uq(L, r, 3)}\\qquad v=${uq(vu, v, 2)}` },
       s.hit && { tex: `\\text{con poca velocità tangenziale il pianeta precipita}`, cls: 'warn' },

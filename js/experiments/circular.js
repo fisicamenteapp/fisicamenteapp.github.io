@@ -14,15 +14,17 @@ const GX = 1.6, GW = 2.6;   // grafici di seno e coseno: distanza dal centro e l
 
 // Leggi orarie esatte del moto circolare uniformemente accelerato.
 // Se la velocità e l'accelerazione tangenziale hanno segno opposto, il corpo frena e si ferma a tStop.
-function kin(p) {
-  const w0 = p.v0 / p.R, al = p.at / p.R, th0 = p.th0 * deg;
-  const tStop = p.v0 * p.at < 0 ? -p.v0 / p.at : null;
+// b (facoltativo): istante, angolo e velocità da cui riparte la legge oraria dopo un cambio in corsa.
+function kin(p, b = null) {
+  const v0 = b ? b.v : p.v0, t0 = b ? b.t : 0;
+  const w0 = v0 / p.R, al = p.at / p.R, th0 = b ? b.th : p.th0 * deg;
+  const tStop = v0 * p.at < 0 ? t0 - v0 / p.at : null;
   const tEnd = tStop ?? (p.tMax ?? 30);   // durata scelta dall'utente (parametro "Durata")
-  return { w0, al, th0, tStop, tEnd };
+  return { w0, al, th0, t0, tStop, tEnd };
 }
 
 function at(p, k, t) {
-  const te = Math.min(t, k.tEnd);
+  const te = Math.min(t, k.tEnd) - k.t0;
   const th = k.th0 + k.w0 * te + 0.5 * k.al * te * te;
   const w = k.w0 + k.al * te;
   return { th, w, v: w * p.R };
@@ -165,9 +167,9 @@ export default {
   params: [
     { key: 'scene', type: 'select', label: 'Ambientazione', value: 'carousel', live: true,
       options: [{ label: 'Giostra', value: 'carousel' }, { label: 'Strada', value: 'road' }, { label: 'Ruota', value: 'wheel' }, { label: 'Punto', value: 'point' }] },
-    { key: 'R', label: 'Raggio R', unit: 'm', min: 0.1, max: 200, step: 0.05, value: 4 },
+    { key: 'R', label: 'Raggio R', unit: 'm', min: 0.1, max: 200, step: 0.05, value: 4, tune: true },
     { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -100, max: 100, step: 0.1, value: 3 },
-    { key: 'at', label: 'Accelerazione tangenziale aₜ', unit: 'm/s²', min: -20, max: 20, step: 0.05, value: 0 },
+    { key: 'at', label: 'Accelerazione tangenziale aₜ', unit: 'm/s²', min: -20, max: 20, step: 0.05, value: 0, tune: true },
     { key: 'th0', label: 'Angolo iniziale θ₀', unit: '°', min: 0, max: 360, step: 1, value: 0 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'showAcc', type: 'toggle', label: 'Vettori accelerazione', value: true, live: true },
@@ -191,11 +193,18 @@ export default {
 
   init(p) {
     const k = kin(p), c = at(p, k, 0);
-    return { t: 0, tEnd: k.tEnd, th: c.th, w: c.w, v: c.v, stopped: false, strobe: [c.th] };
+    return { t: 0, tEnd: k.tEnd, th: c.th, w: c.w, v: c.v, stopped: false, b: null, strobe: [c.th] };
+  },
+
+  // In corsa angolo e velocità v non saltano: con un altro raggio cambia ω = v/R.
+  retune(s, p, old) {
+    if (p.R !== old.R || p.at !== old.at) { s.b = { t: s.t, th: s.th, v: s.v }; s.w = s.v / p.R; }
+    const k = kin(p, s.b);
+    s.tEnd = k.tEnd; s.stopped = k.tStop != null && s.t >= k.tStop;
   },
 
   step(s, dt, p) {
-    const k = kin(p);
+    const k = kin(p, s.b);
     s.t = Math.min(s.t + dt, k.tEnd);
     Object.assign(s, at(p, k, s.t));
     s.stopped = k.tStop != null && s.t >= k.tStop;
@@ -376,7 +385,7 @@ export default {
   },
 
   formulas(s, p) {
-    const k = kin(p), u = x => `\\ \\mathrm{${x}}`;
+    const k = kin(p, s.t > 0 ? s.b : null), tau = k.t0 > 0 ? '\\tau' : 't', u = x => `\\ \\mathrm{${x}}`;
     const v = Math.abs(s.v), w = Math.abs(s.w);
     const ac = s.v * s.v / p.R, aT = s.stopped ? 0 : p.at;
     const T = w > 1e-9 ? `${uq('s', TWO_PI / w)}` : '\\infty';
@@ -387,27 +396,28 @@ export default {
     const Vv = x => C('vel', x), Ac = C('acc', 'a_c'), At = C('friction', 'a_t');
     // Argomento di seno e coseno: θ(t) = θ₀ + ω₀ t (+ ½ α t²), in radianti.
     const th0 = Math.abs(k.th0) > 1e-9 ? tn(k.th0, 3) : '', s0 = th0 ? sgn(k.w0) : k.w0 < 0 ? '-' : '';
-    const thArg = `${th0}${s0}${tn(Math.abs(k.w0), 3)}\\,t` + (uniform ? '' : `${sgn(k.al)}${tn(Math.abs(k.al) / 2, 3)}\\,t^2`);
+    const thArg = `${th0}${s0}${tn(Math.abs(k.w0), 3)}\\,${tau}` + (uniform ? '' : `${sgn(k.al)}${tn(Math.abs(k.al) / 2, 3)}\\,${tau}^2`);
     return [
       { h: 'Grandezze angolari' },
-      { tex: `\\omega_0=\\dfrac{${Vv('v_0')}}{R}=${uq('rad/s', k.w0, 3)}` },
+      { tex: `${k.t0 > 0 ? `\\omega(\\tau{=}0)=\\dfrac{${Vv('v')}}{R}` : `\\omega_0=\\dfrac{${Vv('v_0')}}{R}`}=${uq('rad/s', k.w0, 3)}` },
       !uniform && { tex: `\\alpha=\\dfrac{${At}}{R}=${uq('rad/s²', k.al, 3)}` },
       { h: 'Leggi orarie' },
+      k.t0 > 0 && { tex: `\\tau=t-${uq('s', k.t0)}\\quad\\text{(tempo dal cambio)}` },
       { tex: `\\theta(t)=${thArg}` },
-      !uniform && { tex: `\\omega(t)=${tn(k.w0, 3)}${sgn(k.al)}${tn(Math.abs(k.al), 3)}\\,t` },
+      !uniform && { tex: `\\omega(t)=${tn(k.w0, 3)}${sgn(k.al)}${tn(Math.abs(k.al), 3)}\\,${tau}` },
       // Proiezioni sugli assi: x(t) = R cos θ(t), y(t) = R sin θ(t), con la stessa θ(t) di sopra.
       { key: uniform, tex: `${C('vel', 'x(t)')}=R\\cos\\theta(t)=${un('m', p.R)}\\cos(${thArg})` },
       { tex: `${C('weight', 'y(t)')}=R\\sin\\theta(t)=${un('m', p.R)}\\sin(${thArg})` },
       k.tStop != null && { tex: `\\text{valide fino a }t_{\\text{stop}}\\text{: poi }\\theta\\text{ resta costante}` },
       { h: s.stopped ? 'All\'arresto' : 'Istante attuale' },
-      { tex: `t=${uq('s', s.t)}\\qquad \\theta=${uq('rad', s.th, 2)}\\ \\ (${tn((s.th - k.th0) / TWO_PI, 2)}\\ \\text{giri})` },
+      { tex: `t=${uq('s', s.t)}\\qquad \\theta=${uq('rad', s.th, 2)}\\ \\ (${tn((s.th - p.th0 * deg) / TWO_PI, 2)}\\ \\text{giri})` },
       { key: true, tex: `${Vv('v')}=\\omega R=${uq('m/s', v)}\\qquad \\omega=${uq('rad/s', w, 3)}` },
       { tex: `T=\\dfrac{2\\pi}{\\omega}=${T}\\qquad f=\\dfrac1T=${uq('Hz', f, 3)}` },
       { h: 'Accelerazioni' },
       { key: true, tex: `${Ac}=\\dfrac{${Vv('v^2')}}{R}=\\omega^2R=${uq('m/s²', ac)}` },
       !uniform && { tex: `${At}=\\alpha R=${uq('m/s²', aT)}\\qquad |${C('weight', '\\vec a')}|=\\sqrt{${C('acc', 'a_c^2')}+${C('friction', 'a_t^2')}}=${uq('m/s²', Math.hypot(ac, aT))}` },
       ac > 9.81 && { tex: `${Ac}\\approx${tn(ac / 9.81, 1)}\\,g`, cls: 'warn' },
-      k.tStop != null && { tex: `t_{\\text{stop}}=-\\dfrac{\\omega_0}{\\alpha}=${uq('s', k.tStop)}\\qquad \\Delta\\theta=\\dfrac{\\omega_0^2}{2|\\alpha|}=${uq('rad', k.w0 * k.w0 / (2 * Math.abs(k.al)), 2)}` },
+      k.tStop != null && { tex: `t_{\\text{stop}}=${k.t0 > 0 ? '' : '-\\dfrac{\\omega_0}{\\alpha}='}${uq('s', k.tStop)}\\qquad \\Delta\\theta=\\dfrac{\\omega_0^2}{2|\\alpha|}=${uq('rad', k.w0 * k.w0 / (2 * Math.abs(k.al)), 2)}` },
     ].filter(Boolean);
   },
 

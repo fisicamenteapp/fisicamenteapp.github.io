@@ -24,12 +24,12 @@ export default {
   axes: true,   // niente numeri sulla griglia: sotto il suolo scorre la traccia, dove l'asse verticale è il tempo
 
   params: [
-    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.05, max: 50, step: 0.05, value: 1 },
-    { key: 'k', label: 'Costante elastica k', unit: 'N/m', min: 1, max: 2000, step: 1, value: 40 },
+    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.05, max: 50, step: 0.05, value: 1, tune: true },
+    { key: 'k', label: 'Costante elastica k', unit: 'N/m', min: 1, max: 2000, step: 1, value: 40, tune: true },
     { key: 'x0', label: 'Spostamento iniziale x₀', unit: 'm', min: -0.8, max: 0.8, step: 0.01, value: 0.3 },
-    { key: 'b', label: 'Smorzamento b', unit: 'kg/s', min: 0, max: 50, step: 0.05, value: 0 },
-    { key: 'F0', label: 'Forzante F₀', unit: 'N', min: 0, max: 100, step: 0.1, value: 0 },
-    { key: 'ff', label: 'Frequenza della forzante f_F', unit: 'Hz', min: 0.05, max: 10, step: 0.01, value: 0.5 },
+    { key: 'b', label: 'Smorzamento b', unit: 'kg/s', min: 0, max: 50, step: 0.05, value: 0, tune: true },
+    { key: 'F0', label: 'Forzante F₀', unit: 'N', min: 0, max: 100, step: 0.1, value: 0, tune: true },
+    { key: 'ff', label: 'Frequenza della forzante f_F', unit: 'Hz', min: 0.05, max: 10, step: 0.01, value: 0.5, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'showPhasor', type: 'toggle', label: 'Fasore (moto circolare)', value: false, live: true, refit: true },
     { key: 'showTrace', type: 'toggle', label: 'Traccia x(t)', value: true, live: true, refit: true },
@@ -49,7 +49,8 @@ export default {
     return { xmin: XW - 0.6, xmax: 0.75, ymin: p.showTrace ? -1.25 * top : -0.3, ymax: top };
   },
 
-  init(p) { return { t: 0, x: p.x0, v: 0, trace: [[0, p.x0]], hit: false, tEnd: p.tMax }; },
+  init(p) { return { t: 0, x: p.x0, v: 0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
+  retune(s, p, old) { if (['m', 'k', 'b', 'F0', 'ff'].some(k => p[k] !== old[k])) s.tuned = true; },
 
   step(s, dt, p) {
     const [x, v, t] = rk4([s.x, s.v, s.t], dt, ([x, v, t]) => [v, accel(p, x, v, t), 1]);
@@ -150,7 +151,7 @@ export default {
 
     if (p.showEnergy) {
       const K = 0.5 * p.m * v * v, U = 0.5 * p.k * x * x;
-      const Emax = Math.max(0.5 * p.k * p.x0 * p.x0, 0.5 * p.k * 0.0625);
+      const Emax = Math.max(0.5 * p.k * p.x0 * p.x0, 0.5 * p.k * 0.0625, s.tuned ? K + U : 0);
       // A sinistra della parete, dove la scena è libera.
       const [wx] = P.S(XW, 0), padT = P.cam.padFn?.().top ?? 70, h = Math.min(140, gy - 14 - padT - 30);
       if (h > 40) energyBars(P, wx - 3 * 26 - 18, gy - 14, [
@@ -199,8 +200,10 @@ export default {
       { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{m}{${C('spring', 'k')}}}=${uq('s', T)}\\qquad ${C('vel', 'f')}=\\dfrac1T=${uq('Hz', f)}` },
       { tex: `\\omega=\\sqrt{\\dfrac{k}{m}}=${uq('rad/s', w)}` },
       { h: 'Legge oraria' },
-      ...law,
-      !forced && !damped && { tex: `A=|x_0|=${uq('m', Math.abs(p.x0))}\\qquad v_{\\max}=\\omega A\\qquad a_{\\max}=\\omega^2 A` },
+      // Dopo un cambio in corsa il corpo non è più «partito fermo da x₀»: vale l'ampiezza ricavata dallo stato.
+      ...(s.tuned && !forced ? [{ key: true, tex: `${X('x(t)')}=A\\,${damped ? 'e^{-\\gamma t}\\cos(\\omega_d t+\\varphi)' : '\\cos(\\omega t+\\varphi)'}` }] : law),
+      s.tuned && !forced && !damped && { tex: `A=\\sqrt{x^2+v^2/\\omega^2}=${uq('m', Math.hypot(s.x, s.v / w))}\\qquad v_{\\max}=\\omega A` },
+      !s.tuned && !forced && !damped && { tex: `A=|x_0|=${uq('m', Math.abs(p.x0))}\\qquad v_{\\max}=\\omega A\\qquad a_{\\max}=\\omega^2 A` },
       { h: s.hit ? 'Spire a contatto' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad ${X('x')}=${uq('m', s.x)}\\qquad v=${uq('m/s', s.v)}` },
       { tex: `K=\\tfrac12 m v^2=${uq('J', K)}\\qquad U=\\tfrac12 k x^2=${uq('J', U)}` },

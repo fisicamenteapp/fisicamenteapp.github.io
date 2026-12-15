@@ -46,6 +46,9 @@ export const SEL_L = 10;    // lunghezza del selettore di velocità (cm): x ∈ 
 export const SEL_H = 5;     // semialtezza delle armature del selettore (cm): y ∈ [−SEL_H, +SEL_H]
 export const SLIT_H = 1.2;  // semiapertura della fenditura d'ingresso a x = 0 (cm): |y| ≤ SLIT_H
 
+// In corsa solo con i campi ovunque: con la camera o lo spettrometro l'orbita dipende da come la particella entra.
+const everywhere = (s, p) => p.region === 'all';
+
 export const PARAMS = [
   {
     key: 'particle',
@@ -61,8 +64,8 @@ export const PARAMS = [
     value: 'p',
     refit: true,
   },
-  { key: 'q', label: 'Carica q (personalizzata)', unit: 'e', min: -4, max: 4, step: 1, value: 1, refit: true },
-  { key: 'mA', label: 'Massa m (personalizzata)', unit: 'u', min: 0.5, max: 20, step: 0.5, value: 1, refit: true },
+  { key: 'q', label: 'Carica q (personalizzata)', unit: 'e', min: -4, max: 4, step: 1, value: 1, refit: true, tune: everywhere },
+  { key: 'mA', label: 'Massa m (personalizzata)', unit: 'u', min: 0.5, max: 20, step: 0.5, value: 1, refit: true, tune: everywhere },
   {
     key: 'region',
     type: 'select',
@@ -78,9 +81,9 @@ export const PARAMS = [
   { key: 'v0', label: 'Velocità nel piano v₀', unit: '×10⁶ m/s', min: 0.2, max: 20, step: 0.1, value: 2.0, refit: true },
   { key: 'theta', label: 'Angolo di lancio θ', unit: '°', min: -90, max: 90, step: 1, value: 0, refit: true },
   { key: 'vz', label: 'Velocità lungo B (v_z)', unit: '×10⁶ m/s', min: -10, max: 10, step: 0.1, value: 0, refit: true },
-  { key: 'B', label: 'Campo magnetico B_z', unit: 'mT', min: -1000, max: 1000, step: 1, value: 300, refit: true },
-  { key: 'E', label: 'Campo elettrico E_y', unit: 'kV/m', min: -2000, max: 2000, step: 10, value: 0, refit: true },
-  { key: 'cycles', label: 'Durata (periodi / corsa)', unit: '', min: 1, max: 10, step: 0.5, value: 3 },
+  { key: 'B', label: 'Campo magnetico B_z', unit: 'mT', min: -1000, max: 1000, step: 1, value: 300, refit: true, tune: everywhere },
+  { key: 'E', label: 'Campo elettrico E_y', unit: 'kV/m', min: -2000, max: 2000, step: 10, value: 0, refit: true, tune: everywhere },
+  { key: 'cycles', label: 'Durata (periodi / corsa)', unit: '', min: 1, max: 10, step: 0.5, value: 3, tune: everywhere },
   { key: 'show3d', type: 'toggle', label: 'Vista 3D (elica e spazio)', value: false, live: true },
   { key: 'showFields', type: 'toggle', label: 'Campi E e B', value: true, live: true },
   { key: 'showForces', type: 'toggle', label: 'Forze elettrica e magnetica', short: 'Forze', icon: 'lorentzForce', value: true, live: true },
@@ -181,13 +184,27 @@ export function particleOf(p) {
   };
 }
 
+// Cambio dei campi in corsa: BASE è lo stato da cui riparte l'orbita prevista, con l'unità di tempo congelata
+// (l'orologio non cambia scala a metà moto). Sta anche nello stato (s.base), così la moviola lo ritrova.
+let BASE = null;
+export function setBase(b) { BASE = b ?? null; }
+export const baseKey = () => (BASE ? BASE.t : 0);
+export function retune(s, p, old) {
+  const unit = timeUnitEntry(old);
+  s.base = { t: s.t, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, unit };
+  BASE = s.base;
+  s.tEnd = Math.min(295, s.t + (p.cycles ?? 3) * charTimeSec(p) / unit[1]);
+}
+
 function startPosCm(p) {
+  if (BASE) return [BASE.x, BASE.y, BASE.z];
   if (p.region === 'spectrometer') return [-SEL_L, 0, 0];
   if (p.region === 'half') return [HALF_START_X_CM, 0, 0];
   return [0, 0, 0];
 }
 
 function launchVelSI(p) {
+  if (BASE) return [BASE.vx, BASE.vy, BASE.vz];
   const vPlane = (p.v0 ?? 2) * 1e6;
   const thDeg = p.theta ?? 0;
   const th = thDeg * deg;
@@ -243,6 +260,7 @@ function expectedSpanSec(p) {
 }
 
 function timeUnitEntry(p) {
+  if (BASE) return BASE.unit;
   // Il loop principale arresta qualsiasi esperimento oltre MAX_T = 300 unità di tempo:
   // scegliamo il prefisso SI più piccolo tale che la durata attesa resti sotto 280.
   const span = expectedSpanSec(p);
@@ -403,6 +421,7 @@ export function init(p) {
     hitPos: null,
     enteredChamber: p.region === 'all' || (p.region === 'half' && x >= 0),
     tEnd: (p.cycles ?? 3) * charUnits,
+    base: null,
   };
 }
 
@@ -650,6 +669,7 @@ export function snapshot(s) {
     hitPos: s.hitPos ? s.hitPos.slice() : null,
     enteredChamber: s.enteredChamber,
     tEnd: s.tEnd,
+    base: s.base,
   };
 }
 
@@ -668,6 +688,7 @@ export function stateAt(sim, snap) {
     hitPos: snap.hitPos ? snap.hitPos.slice() : null,
     enteredChamber: snap.enteredChamber,
     tEnd: snap.tEnd,
+    base: snap.base,
   };
 }
 
@@ -685,6 +706,7 @@ export function resumeFrom(sim, snap) {
   sim.hitPos = snap.hitPos ? snap.hitPos.slice() : null;
   sim.enteredChamber = snap.enteredChamber;
   sim.tEnd = snap.tEnd;
+  sim.base = snap.base; BASE = snap.base ?? null;
 }
 
 export function sample(s, p) {

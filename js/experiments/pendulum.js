@@ -12,6 +12,13 @@ const w0 = p => Math.sqrt(p.g / p.L);
 const ampX = p => p.L * Math.sin(Math.min(Math.abs(p.th0), 90) * deg);   // ampiezza orizzontale massima
 const bobR = p => Math.max(0.08, 0.07 * p.L);
 
+// Pendolo armonico di confronto: θ₀ cos ωt, oppure (dopo un cambio in corsa) raccordato allo stato di quell'istante.
+function harm(p, s) {
+  const w = w0(p), h = s.hb;
+  if (!h) return p.th0 * deg * Math.cos(w * s.t);
+  return h.th * Math.cos(w * (s.t - h.t)) + h.w / w * Math.sin(w * (s.t - h.t));
+}
+
 export default {
   id: 'pendulum',
   title: 'Pendolo semplice',
@@ -19,11 +26,11 @@ export default {
   axes: true,   // niente numeri sulla griglia: sotto il pendolo scorre la traccia
 
   params: [
-    { key: 'L', label: 'Lunghezza del filo L', unit: 'm', min: 0.1, max: 50, step: 0.05, value: 1.5 },
+    { key: 'L', label: 'Lunghezza del filo L', unit: 'm', min: 0.1, max: 50, step: 0.05, value: 1.5, tune: true },
     { key: 'th0', label: 'Angolo iniziale θ₀', unit: '°', min: -170, max: 170, step: 1, value: 20 },
-    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
-    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81 },
-    { key: 'gam', label: 'Smorzamento γ', unit: '1/s', min: 0, max: 5, step: 0.01, value: 0 },
+    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: true },
+    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
+    { key: 'gam', label: 'Smorzamento γ', unit: '1/s', min: 0, max: 5, step: 0.01, value: 0, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'showPhasor', type: 'toggle', label: 'Fasore (moto circolare)', value: false, live: true, refit: true },
     { key: 'showTrace', type: 'toggle', label: 'Traccia x(t)', value: true, live: true, refit: true },
@@ -49,7 +56,15 @@ export default {
 
   init(p) {
     const th = p.th0 * deg, x = p.L * Math.sin(th);
-    return { t: 0, th, w: 0, trace: [[0, x]], tExt: 0, Tm: null, tEnd: p.tMax };
+    return { t: 0, th, w: 0, trace: [[0, x]], tExt: 0, Tm: null, hb: null, tEnd: p.tMax };
+  },
+
+  // In corsa θ e ω non saltano; il periodo si rimisura da capo, dal prossimo estremo.
+  retune(s, p, old) {
+    if (p.L === old.L && p.g === old.g) return;
+    const d = 1e-5, th = harm(old, s);
+    s.hb = { t: s.t, th, w: (harm(old, { ...s, t: s.t + d }) - harm(old, { ...s, t: s.t - d })) / (2 * d) };
+    s.tExt = null; s.Tm = null;
   },
 
   step(s, dt, p) {
@@ -58,7 +73,8 @@ export default {
     // Periodo misurato: due volte l'intervallo tra due estremi consecutivi (dove ω cambia segno).
     if (s.w !== 0 && Math.sign(w) !== Math.sign(s.w) && w !== 0) {
       const tc = s.t + dt * Math.abs(s.w) / (Math.abs(s.w) + Math.abs(w));
-      s.Tm = 2 * (tc - s.tExt); s.tExt = tc;
+      if (s.tExt != null) s.Tm = 2 * (tc - s.tExt);
+      s.tExt = tc;
     }
     Object.assign(s, { th, w, t: s.t + dt });
     if (s.t - s.trace[s.trace.length - 1][0] >= TRACE_DT - 1e-9) s.trace.push([s.t, p.L * Math.sin(th)]);
@@ -69,7 +85,7 @@ export default {
   sample(s, p) {
     const h = p.L * (1 - Math.cos(s.th)), v = s.w * p.L;
     const K = 0.5 * p.m * v * v, U = p.m * p.g * h;
-    return { t: s.t, th: s.th / deg, thH: p.th0 * Math.cos(w0(p) * s.t), x: p.L * Math.sin(s.th), K, U, E: K + U };
+    return { t: s.t, th: s.th / deg, thH: harm(p, s) / deg, x: p.L * Math.sin(s.th), K, U, E: K + U };
   },
 
   graphs: [
@@ -115,7 +131,7 @@ export default {
 
     // Confronto con il moto armonico: un secondo pendolo, tenue, con θ(t) = θ₀ cos(ωt).
     if (p.showHarm) {
-      const thH = p.th0 * deg * Math.cos(w * (fresh ? 0 : s.t)), hx = p.L * Math.sin(thH), hy = -p.L * Math.cos(thH);
+      const thH = fresh ? p.th0 * deg : harm(p, s), hx = p.L * Math.sin(thH), hy = -p.L * Math.cos(thH);
       const a = S.grow('harm', 0.6) * 0.45;
       P.line([[0, 0], [hx, hy]], { color: 'muted', width: 1.2, alpha: a });
       P.circle(hx, hy, r * sc, { stroke: M.muted, width: 1.6, alpha: a * 1.6 });
@@ -173,8 +189,8 @@ export default {
       { tex: `\\omega=\\sqrt{\\dfrac{g}{L}}=${uq('rad/s', w)}\\qquad f=${uq('Hz', 1 / T0)}` },
       { tex: `\\theta(t)\\approx\\theta_0\\cos(\\omega t)` },
       { h: 'Periodo misurato' },
-      { key: true, tex: s.Tm ? `${C('acc', 'T')}=${uq('s', s.Tm)}\\quad(${tn(100 * (s.Tm / T0 - 1), 1)}\\%\\ \\text{rispetto a } T_0)` : `${C('acc', 'T')}=\\ ?\\quad\\text{(avvia la simulazione)}` },
-      big && { tex: `T\\approx T_0\\left(1+\\dfrac{\\theta_0^2}{16}\\right)=${uq('s', Tapprox)}` },
+      { key: true, tex: s.Tm ? `${C('acc', 'T')}=${uq('s', s.Tm)}\\quad(${tn(100 * (s.Tm / T0 - 1), 1)}\\%\\ \\text{rispetto a } T_0)` : `${C('acc', 'T')}=\\ ?\\quad\\text{(${s.t > 0 ? 'si misura tra due estremi' : 'avvia la simulazione'})}` },
+      big && !s.hb && { tex: `T\\approx T_0\\left(1+\\dfrac{\\theta_0^2}{16}\\right)=${uq('s', Tapprox)}` },
       { h: 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad \\theta=${tn(s.th / deg, 1)}°` },
       { tex: `${C('weight', 'P_t')}=-m g\\sin\\theta=${uq('N', -p.m * p.g * Math.sin(s.th))}` },

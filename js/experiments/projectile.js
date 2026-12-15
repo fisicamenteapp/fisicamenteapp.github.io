@@ -48,7 +48,12 @@ function flat(P, M, pts, edge) {
   P.line(edge, { color: M.text, width: 2 });
 }
 
-function ideal(p) {
+// b (facoltativo): stato da cui riparte la parabola dopo un cambio di parametri in volo.
+function ideal(p, b = null) {
+  if (b) {
+    const tv = (b.vy + Math.sqrt(b.vy * b.vy + 2 * p.g * b.y)) / p.g, up = Math.max(0, b.vy);
+    return { vx: b.vx, vy: b.vy, tv: b.t + tv, R: b.x + b.vx * tv, hmax: b.y + up * up / (2 * p.g), tApex: up / p.g };
+  }
   const th = p.theta * deg, vx = p.v0 * Math.cos(th), vy = p.v0 * Math.sin(th);
   const tv = (vy + Math.sqrt(vy * vy + 2 * p.g * p.h0)) / p.g;
   return { vx, vy, tv, R: vx * tv, hmax: p.h0 + vy * vy / (2 * p.g), tApex: vy / p.g };
@@ -67,9 +72,9 @@ export default {
     { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: 1, max: 100, step: 0.5, value: 18, quick: true },
     { key: 'theta', label: 'Angolo di lancio θ', unit: '°', min: 0, max: 90, step: 1, value: 50, quick: true },
     { key: 'h0', label: 'Altezza iniziale h₀', unit: 'm', min: 0, max: 200, step: 0.5, value: 0, quick: true },
-    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81 },
-    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
-    { key: 'k', label: 'Resistenza dell\'aria k', unit: '1/m', min: 0, max: 0.5, step: 0.001, value: 0 },
+    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
+    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: true },
+    { key: 'k', label: 'Resistenza dell\'aria k', unit: '1/m', min: 0, max: 0.5, step: 0.001, value: 0, tune: true },
     { key: 'showComp', type: 'toggle', label: 'Componenti di v', value: true, live: true },
     { key: 'showAcc', type: 'toggle', label: 'Vettore accelerazione', value: false, live: true },
     { key: 'showIdeal', type: 'toggle', label: 'Parabola ideale', value: true, live: true },
@@ -107,7 +112,7 @@ export default {
 
   init(p) {
     const th = p.theta * deg;
-    return { t: 0, x: 0, y: p.h0, vx: p.v0 * Math.cos(th), vy: p.v0 * Math.sin(th), trail: [[0, p.h0]], strobe: [[0, p.h0]], landed: false,
+    return { t: 0, x: 0, y: p.h0, vx: p.v0 * Math.cos(th), vy: p.v0 * Math.sin(th), trail: [[0, p.h0]], strobe: [[0, p.h0]], landed: false, b: null,
       tx: [[0, 0]], ty: [[0, p.h0]] };
   },
 
@@ -130,6 +135,7 @@ export default {
     s.tx.push([s.t, s.x]); s.ty.push([s.t, s.y]);   // campioni dei grafici x(t) e y(t) sulla scena
   },
 
+  retune(s, p, old) { if (p.g !== old.g || p.k !== old.k) s.b = { t: s.t, x: s.x, y: s.y, vx: s.vx, vy: s.vy }; },
   done: s => s.landed,
 
   // Rallentamento dolce automatico per lanci brevi: punta a ~6,5 s di visione reale.
@@ -190,7 +196,7 @@ export default {
     const [v0, theta, h0, g] = S.smooth('p', [p.v0, p.theta, p.h0, p.g], 0.11, !!ui.active);
     const q = { ...p, v0, theta, h0, g };
     const th = theta * deg;
-    const id = ideal(q);
+    const b = s.t > 0 ? s.b : null, id = ideal(q, b);
     P.ground(0);
 
     // Piattaforma di lancio (solo se h₀ > 0): un rettangolo piatto e tenue, con il bordo superiore netto.
@@ -203,14 +209,14 @@ export default {
     if (p.showIdeal) {
       const f = S.grow('ideal', 1.1), pts = [];
       for (let i = 0; i <= 120; i++) {
-        const t = id.tv * i / 120;
-        pts.push([id.vx * t, h0 + id.vy * t - 0.5 * g * t * t]);
+        const t = (id.tv - (b?.t ?? 0)) * i / 120;
+        pts.push([(b?.x ?? 0) + id.vx * t, (b?.y ?? h0) + id.vy * t - 0.5 * g * t * t]);
       }
       P.line(createPts(pts, f), { color: 'ideal', width: 1.4, dash: [6, 6], alpha: 0.75 });
       // Le graffe arrivano alla fine del tracciato; durante il volo si attenuano per lasciare spazio al corpo.
       const gb = Math.min(1, Math.max(0, (f - 0.55) / 0.45)), dim = S.smooth('dim', [s.t > 0 && !s.landed ? 0.65 : 0.9], 0.25)[0];
       if (id.vy > 0 && id.hmax > 0.05) {
-        const ax = id.vx * id.tApex;
+        const ax = (b?.x ?? 0) + id.vx * id.tApex;
         P.line([[ax, 0], [ax, id.hmax]], { color: 'ideal', width: 1, dash: [2, 4], alpha: 0.7 * gb * dim });
         P.circle(ax, id.hmax, 3, { fill: 'muted', alpha: gb });
         if ((id.hmax) * P.cam.scale > 34) brace(P, [ax, 0], [ax, id.hmax], symVal(P, 'h_{\\mathrm{max}}', uq('m', id.hmax)), { side: 1, grow: gb, alpha: dim, color: M.text });
@@ -279,21 +285,25 @@ export default {
   },
 
   formulas(s, p) {
-    const id = ideal(p), v = Math.hypot(s.vx, s.vy);
+    const b = s.t > 0 ? s.b : null, id = ideal(p, b), id0 = b ? ideal(p) : id, v = Math.hypot(s.vx, s.vy);
     const u = x => `\\ \\mathrm{${x}}`;
     // Stessi colori della scena: velocità (e componenti) come le frecce v, gravità come la freccia g.
     const V = x => C('vel', x), G = C('acc', 'g');
     return [
       { h: 'Condizioni iniziali' },
-      { tex: `${V('v_{0x}')}=${V('v_0')}\\cos\\theta=${uq('m/s', id.vx)}` },
-      { tex: `${V('v_{0y}')}=${V('v_0')}\\sin\\theta=${uq('m/s', id.vy)}` },
-      { h: 'Leggi orarie' },
-      { key: true, tex: `${V('x(t)')}=${un('m/s', id.vx)}\\,t` },
-      { key: true, tex: `${V('y(t)')}=${un('m', p.h0, 1)}+${un('m/s', id.vy)}\\,t-${C('acc', un('m/s²', p.g / 2, 3))}\\,t^2` },
+      { tex: `${V('v_{0x}')}=${V('v_0')}\\cos\\theta=${uq('m/s', id0.vx)}` },
+      { tex: `${V('v_{0y}')}=${V('v_0')}\\sin\\theta=${uq('m/s', id0.vy)}` },
+      { h: b ? 'Leggi orarie dopo il cambio' : 'Leggi orarie' },
+      b && { tex: `\\tau=t-${uq('s', b.t)}\\quad\\text{(tempo dal cambio)}` },
+      b && { key: true, tex: `${V('x')}=${un('m', b.x)}+${un('m/s', id.vx)}\\,\\tau` },
+      b && { key: true, tex: `${V('y')}=${un('m', b.y)}${id.vy < 0 ? '-' : '+'}${un('m/s', Math.abs(id.vy))}\\,\\tau-${C('acc', un('m/s²', p.g / 2, 3))}\\,\\tau^2` },
+      !b && { key: true, tex: `${V('x(t)')}=${un('m/s', id.vx)}\\,t` },
+      !b && { key: true, tex: `${V('y(t)')}=${un('m', p.h0, 1)}+${un('m/s', id.vy)}\\,t-${C('acc', un('m/s²', p.g / 2, 3))}\\,t^2` },
       { h: p.k > 0 ? 'Previsioni ideali (senza aria)' : 'Previsioni' },
-      { tex: `t_{\\text{volo}}=\\dfrac{${V('v_{0y}')}+\\sqrt{${V('v_{0y}^2')}+2${G}h_0}}{${G}}=${uq('s', id.tv)}` },
-      { tex: `h_{\\max}=h_0+\\dfrac{${V('v_{0y}^2')}}{2${G}}=${uq('m', id.hmax)}` },
-      { key: true, tex: `R=${V('v_{0x}')}\\,t_{\\text{volo}}=${uq('m', id.R)}` },
+      b && { tex: `t_{\\text{volo}}=${uq('s', id.tv)}\\qquad h_{\\max}=${uq('m', id.hmax)}` },
+      !b && { tex: `t_{\\text{volo}}=\\dfrac{${V('v_{0y}')}+\\sqrt{${V('v_{0y}^2')}+2${G}h_0}}{${G}}=${uq('s', id.tv)}` },
+      !b && { tex: `h_{\\max}=h_0+\\dfrac{${V('v_{0y}^2')}}{2${G}}=${uq('m', id.hmax)}` },
+      { key: true, tex: `R=${b ? '' : `${V('v_{0x}')}\\,t_{\\text{volo}}=`}${uq('m', id.R)}` },
       { h: s.landed ? 'All\'atterraggio' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad x=${uq('m', s.x)}\\qquad y=${uq('m', s.y)}` },
       { tex: `${V('v_x')}=${un('m/s', s.vx)}\\quad ${V('v_y')}=${un('m/s', s.vy)}\\quad |${V('\\vec v')}|=${uq('m/s', v)}` },

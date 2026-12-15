@@ -367,10 +367,33 @@ function applyPreset(pr) {
 function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [p.key, p.value])); }
 function syncParams() { app.syncs.forEach(s => s()); }
 
+// Parametri «in corsa» (tune nel parametro): a moto avviato il nuovo valore agisce da quell'istante, senza azzerare.
+// Le condizioni iniziali (v₀, θ₀…) non ce l'hanno e fanno ripartire; tune può essere una funzione (sim, nuovi, vecchi).
+function canTune(def, next, old) {
+  if (app.swept || app.sweep || !(app.sim?.t > 0)) return false;
+  if (def.key === 'tMax') return 'tEnd' in app.sim || !!app.exp.retune;   // la durata si può allungare anche a moto finito
+  if (!def.tune || isDone()) return false;
+  return typeof def.tune === 'function' ? !!def.tune(app.sim, next, old) : true;
+}
+// Da chiamare con i parametri già aggiornati: exp.retune adatta lo stato (velocità, previsioni) ai nuovi valori.
+function tuneSim(old) {
+  const p = app.params, s = app.sim;
+  if (p.tMax !== old.tMax && 'tEnd' in s) s.tEnd = p.tMax;
+  app.exp.retune?.(s, p, old);
+  if (s.t > app.lastSampleT) recordSample();
+  else { app.samples[app.samples.length - 1] = app.exp.sample(s, p); app.history[app.history.length - 1] = snapshot(s); }
+  if (isDone()) app.running = false;
+  app.formulasDirty = true;
+  store.set('params.' + app.exp.id, p);
+  updatePlayBtn();
+}
+
 function setParam(def, value) {
+  const old = { ...app.params };
+  if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
   const refit = def.refit || def.type === 'select';
-  if (!def.live) resetSim({ autoFit: !refit });
+  if (!def.live) { if (canTune(def, app.params, old)) tuneSim(old); else resetSim({ autoFit: !refit }); }
   // Le scelte (select) e i parametri marcati "refit" cambiano la scena: va reinquadrata.
   if (refit) fitView();
   syncParams();
@@ -643,7 +666,7 @@ function resetSim({ fit = false, autoFit = true } = {}) {
   const prevT = app.sim?.t ?? 0, wasCamUser = app.camUser;
   app.sim = app.exp.init(app.params);
   app.running = !!(app.exp.autoPlay && !app.sweep); app.acc = 0;
-  app.samples = []; app.history = []; app.lastSampleT = -Infinity;
+  app.samples = []; app.history = []; app.lastSampleT = -Infinity; app.swept = false;
   app.view = null; app.viewCache = null; app.trails = {};
   app._followSettle = false; app._followRefit = false;
   // Durante il trascinamento di una maniglia a t = 0 non spostare la camera né cambiare app.camUser.
@@ -807,7 +830,7 @@ function stepSweep(dt) {
       if (app.sim.t - app.lastSampleT >= SAMPLE_DT - 1e-9) recordSample();
     }
     if (app.sim.t > app.lastSampleT) recordSample();
-    app.running = false;
+    app.running = false; app.swept = true;   // moto calcolato in anticipo: il prossimo cambio riparte da capo
     syncParams();
   }
 }
@@ -1392,10 +1415,15 @@ canvas.addEventListener('pointermove', e => {
     gesture.moved = true;
     tour.notify('param');
     // Un esperimento può dichiarare "live" un trascinamento che non cambia il moto (per esempio una sonda).
-    const live = app.exp.drag(gesture.handle, wx, wy, app.params) === 'live';
+    if (app.exp.dragTune) commitView();
+    const old = { ...app.params }, live = app.exp.drag(gesture.handle, wx, wy, app.params) === 'live';
     keyFormulas.indicate(gesture.handle);
     syncParams();
-    if (live) app.formulasDirty = true; else resetSim();
+    // Con exp.dragTune anche le maniglie agiscono in corsa, se muovono solo parametri che lo permettono.
+    const moved = app.exp.dragTune ? app.exp.params.filter(d => app.params[d.key] !== old[d.key]) : [];
+    if (live) app.formulasDirty = true;
+    else if (app.exp.dragTune && app.sim.t > 0 && moved.every(d => d.live || canTune(d, app.params, old))) { if (moved.length) tuneSim(old); }
+    else resetSim();
   } else if (gesture.type === 'pan') {
     // In vista 3D (exp.orbit) il trascinamento sullo spazio vuoto fa girare la camera; altrimenti sposta la scena.
     if (app.exp.orbit?.(x - gesture.lx, y - gesture.ly, app.params)) tour.notify('scene');

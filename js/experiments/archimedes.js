@@ -101,12 +101,12 @@ const ARCHIMEDES = {
   subtitle: 'Galleggiamento, equilibrio e affondamento',
 
   params: [
-    { key: 'rhoc', label: 'Densità del corpo ρc', short: 'ρc', unit: 'kg/m³', min: 100, max: 15000, step: 25, value: 600, quick: true },
-    { key: 'rhof', label: 'Densità del fluido ρf', short: 'ρf', unit: 'kg/m³', min: 500, max: 13600, step: 25, value: 1000, quick: true },
-    { key: 'L', label: 'Lato del cubo L', short: 'L', unit: 'm', min: 0.15, max: 0.70, step: 0.05, value: 0.40, quick: true },
-    { key: 'H0', label: 'Livello iniziale fluido H₀', unit: 'm', min: 0.50, max: 1.80, step: 0.05, value: 1.00 },
+    { key: 'rhoc', label: 'Densità del corpo ρc', short: 'ρc', unit: 'kg/m³', min: 100, max: 15000, step: 25, value: 600, quick: true, tune: true },
+    { key: 'rhof', label: 'Densità del fluido ρf', short: 'ρf', unit: 'kg/m³', min: 500, max: 13600, step: 25, value: 1000, quick: true, tune: true },
+    { key: 'L', label: 'Lato del cubo L', short: 'L', unit: 'm', min: 0.15, max: 0.70, step: 0.05, value: 0.40, quick: true, tune: true },
+    { key: 'H0', label: 'Livello iniziale fluido H₀', unit: 'm', min: 0.50, max: 1.80, step: 0.05, value: 1.00, tune: true },
     { key: 'y0', label: 'Quota iniziale base y₀', unit: 'm', min: 0.00, max: 2.00, step: 0.02, value: 0.85 },
-    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81 },
+    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 60, step: 5, value: 15 },
     { key: 'showForces', type: 'toggle', label: 'Forze sul corpo', short: 'Forze', icon: 'buoyancy', value: true, live: true },
     { key: 'showDisplaced', type: 'toggle', label: 'Livello a riposo H₀ e volume immerso', value: true, live: true },

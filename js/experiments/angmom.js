@@ -48,11 +48,11 @@ export default {
     { key: 'scene', type: 'select', label: 'Situazione', value: 'arms',
       options: [{ value: 'arms', label: 'Masse sulle guide' }, { value: 'torque', label: 'Stessa coppia, masse a distanze diverse' },
         { value: 'ballet', label: 'Ballerina in piroetta' }, { value: 'groove', label: 'Corpo libero in una scanalatura' }] },
-    { key: 'Mp', label: 'Massa della piattaforma (o della ballerina)', unit: 'kg', min: 1, max: 500, step: 1, value: 20 },
-    { key: 'm', label: 'Masse sulle guide (ognuna)', unit: 'kg', min: 0.1, max: 100, step: 0.5, value: 6 },
+    { key: 'Mp', label: 'Massa della piattaforma (o della ballerina)', unit: 'kg', min: 1, max: 500, step: 1, value: 20, tune: true },
+    { key: 'm', label: 'Masse sulle guide (ognuna)', unit: 'kg', min: 0.1, max: 100, step: 0.5, value: 6, tune: true },
     { key: 'r', label: 'Distanza delle masse dall\'asse r', unit: 'm', min: RMIN, max: RMAX, step: 0.01, value: 1.3, live: true },
-    { key: 'r2', showIf: isTq, label: 'Distanza delle masse sulla piattaforma B  r₂', unit: 'm', min: RMIN, max: RMAX, step: 0.01, value: 0.4 },
-    { key: 'tau', showIf: isTq, label: 'Coppia del motore τ (uguale per A e B)', unit: 'N·m', min: 1, max: 200, step: 1, value: 20 },
+    { key: 'r2', showIf: isTq, label: 'Distanza delle masse sulla piattaforma B  r₂', unit: 'm', min: RMIN, max: RMAX, step: 0.01, value: 0.4, tune: true },
+    { key: 'tau', showIf: isTq, label: 'Coppia del motore τ (uguale per A e B)', unit: 'N·m', min: 1, max: 200, step: 1, value: 20, tune: true },
     { key: 'w0', showIf: p => !isTq(p), label: 'Velocità angolare iniziale ω₀', unit: 'rad/s', min: 0.1, max: 30, step: 0.1, value: 1.5 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
     { key: 'auto', type: 'toggle', showIf: p => sc_(p) === 'arms', label: 'Avvicina e allontana da sole', value: false, live: true },
@@ -109,6 +109,10 @@ export default {
     s.th += s.w * dt;
   },
 
+  // In corsa: cambiare le masse o le distanze non dà momento, quindi L resta e ω = L/I.
+  retune(s, p) {
+    if (isTq(p)) { s.w = s.L / Iof(p, p.r); s.w2 = s.L2 / Iof(p, p.r2); } else s.w = s.L / Iof(p, s.r);
+  },
   done: s => s.t >= s.tEnd,
   // La scanalatura va al rallentatore: senza, il corpo arriva al fermo in poco più di un secondo.
   timeScale: (s, p) => sc_(p) === 'groove' ? 0.5 : 1,
@@ -291,7 +295,7 @@ export default {
         { key: true, tex: `\\alpha_A=${uq('rad/s²', p.tau / IA, 3)}\\qquad \\alpha_B=${uq('rad/s²', p.tau / IB, 3)}` },
         { tex: `\\dfrac{${C('weight', '\\omega_B')}}{${C('vel', '\\omega_A')}}=\\dfrac{I_A}{I_B}=${tn(IA / IB, 2)}\\qquad \\text{in ogni istante}` },
         { h: 'Momento angolare' },
-        { key: true, tex: `${C('friction', 'L_A')}=${C('friction', 'L_B')}=${C('tension', '\\tau')}\\,t=${uq('kg·m²/s', p.tau * s.t, 1)}` },
+        { key: true, tex: `${C('friction', 'L_A')}=${C('friction', 'L_B')}=${C('tension', '\\tau')}\\,t=${uq('kg·m²/s', s.L, 1)}` },
         { tex: `\\text{stessa coppia, stesso } L\\text{: la piattaforma con } I \\text{ minore gira più veloce}` },
         { h: 'Istante attuale' },
         { tex: `t=${uq('s', s.t)}\\qquad ${C('vel', '\\omega_A')}=${uq('rad/s', s.w, 2)}\\qquad ${C('weight', '\\omega_B')}=${uq('rad/s', s.w2, 2)}` },

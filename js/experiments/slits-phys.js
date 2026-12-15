@@ -95,10 +95,10 @@ export function makeSlits(n) {
   const probeH = p => huygens(p, n);
 
   const params = [
-    { key: 'lam', label: 'Lunghezza d\'onda  λ', unit: 'm', min: 0.3, max: 2.5, step: 0.05, value: 0.8 },
-    { key: 'a', label: two ? 'Larghezza di ogni fenditura  a' : 'Larghezza della fenditura  a', unit: 'm', min: 0.1, max: 6, step: 0.05, value: two ? 0.4 : 2 },
-    two && { key: 'd', label: 'Distanza tra le fenditure  d', unit: 'm', min: 0.6, max: 8, step: 0.05, value: 2.4 },
-    { key: 'L', label: 'Distanza dello schermo  L', unit: 'm', min: 5, max: 17, step: 0.1, value: 12 },
+    { key: 'lam', label: 'Lunghezza d\'onda  λ', unit: 'm', min: 0.3, max: 2.5, step: 0.05, value: 0.8, tune: true },
+    { key: 'a', label: two ? 'Larghezza di ogni fenditura  a' : 'Larghezza della fenditura  a', unit: 'm', min: 0.1, max: 6, step: 0.05, value: two ? 0.4 : 2, tune: true },
+    two && { key: 'd', label: 'Distanza tra le fenditure  d', unit: 'm', min: 0.6, max: 8, step: 0.05, value: 2.4, tune: true },
+    { key: 'L', label: 'Distanza dello schermo  L', unit: 'm', min: 5, max: 17, step: 0.1, value: 12, tune: true },
     { key: 'showScreen', type: 'toggle', label: 'Schermo e intensità', short: 'Schermo', icon: 'envelope', value: true, live: true },
     { key: 'showRays', type: 'toggle', label: two ? 'Direzioni dei massimi' : 'Direzioni dei minimi', short: two ? 'Massimi' : 'Minimi', icon: 'nodal', value: true, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Segnale nella sonda', short: 'Segnale sonda', icon: 'probe', value: false, live: true },

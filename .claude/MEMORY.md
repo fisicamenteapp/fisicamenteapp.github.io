@@ -28,6 +28,10 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Regia**: `Stage` / `Regia` (`annot.js`, `manim.js`) contano le assenze in **fotogrammi**, non in secondi.
 - **Interfaccia**: parametri `toggle` → barra in basso (`quickbar.js`, icona in `BY_KEY`); situazioni tipiche → cassetto ☰
   (`exp.presets`); corpo libero e ΣF = m·a → `exp.bodies` (`fbd.js`); unità → `units.js`; slider → `touchSlider` (`ui.js`).
+- **Parametri in corsa** (2026-12-15, chiesto da un insegnante): `tune: true` (o funzione `(s, nuovi, vecchi)`) nel parametro = a
+  moto avviato agisce senza azzerare; `exp.retune(s, p, old)` adatta lo stato (posizioni e velocità non saltano, le previsioni
+  ripartono da `s.b`); `exp.dragTune` lo estende alle maniglie. Le condizioni iniziali non hanno `tune` e ripartono. `live` resta
+  per ciò che non tocca il moto. Lo stato va integrato in `step`, non ricalcolato da `t`, e gli array crescono solo in coda.
 - **Flusso lungo le linee**: `drawFieldLinesM(..., { flow: { t, k } })` in 2D e `m3.fieldLines(..., { flow })` in 3D (impulsi a
   cometa, fase = tempo di volo ∫ds/v, interi sulle linee chiuse); interruttore `show.flow` (assente = acceso), `flowArg()` lo
   spegne durante il trascinamento. In 2D ogni segmento si spezza sulle soglie di fase, altrimenti le linee lontane scattano.

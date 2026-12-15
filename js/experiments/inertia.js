@@ -31,12 +31,20 @@ function kinYo(p, t) {
   return { y: YC0 - d, v, th: -sPath / RH, w: -Math.abs(v) / RH, side: down ? -1 : 1, taut: true, down };
 }
 
-// Stato analitico: finché il peso scende la ruota accelera; quando tocca terra la fune si allenta e la ruota gira a ω costante.
-function kin(p, t) {
-  const a = accOf(p), al = a / RH, tl = tLand(p);
-  if (t <= tl) return { y: Y0 - 0.5 * a * t * t, th: -0.5 * al * t * t, w: -al * t, taut: true };
-  return { y: 0.02, th: -0.5 * al * tl * tl - al * tl * (t - tl), w: -al * tl, taut: false };
+// Ruota con il peso: lo stato tiene y, th, w e taut. Finché il peso scende la ruota accelera; quando tocca terra
+// la fune si allenta e la ruota gira a ω costante. Ad accelerazione costante il passo è esatto.
+const Y1 = 0.02;
+const tLeft = (s, p) => { const a = accOf(p), v = -s.w * RH; return (Math.sqrt(v * v + 2 * a * Math.max(0, s.y - Y1)) - v) / a; };
+function stepWheel(s, dt, p) {
+  let left = dt;
+  if (s.taut) {
+    const a = accOf(p), tl = tLeft(s, p), u = Math.min(left, tl), d = -s.w * RH * u + 0.5 * a * u * u;
+    s.y -= d; s.th -= d / RH; s.w -= a / RH * u; left -= u;
+    if (tl <= dt) { s.y = Y1; s.taut = false; }
+  }
+  if (!s.taut) s.th += s.w * left;
 }
+const notYo = (s, p) => !isYo(p);   // lo yo-yo a metà corsa riparte: la sua fune è già in parte srotolata
 
 // Forze, verso di rotazione e vettori dello yo-yo: peso al centro, tensione sul lato della fune.
 function drawYoForces(P, W, S, s, p, ui, k, sc, tilt) {
@@ -71,9 +79,9 @@ export default {
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'wheel', refit: true,
       options: [{ value: 'wheel', label: 'Ruota con un peso appeso' }, { value: 'yoyo', label: 'Yo-yo (ruota di Maxwell)' }] },
-    { key: 'mh', showIf: p => !isYo(p), label: 'Massa appesa m', unit: 'kg', min: 0.01, max: 20, step: 0.05, value: 0.3 },
-    { key: 'mm', label: 'Masse sui raggi (ognuna)', unit: 'kg', min: 0, max: 10, step: 0.05, value: 0.5 },
-    { key: 'r', label: 'Distanza delle masse dall\'asse r', unit: 'm', min: 0.1, max: 0.55, step: 0.01, value: 0.45 },
+    { key: 'mh', showIf: p => !isYo(p), label: 'Massa appesa m', unit: 'kg', min: 0.01, max: 20, step: 0.05, value: 0.3, tune: notYo },
+    { key: 'mm', label: 'Masse sui raggi (ognuna)', unit: 'kg', min: 0, max: 10, step: 0.05, value: 0.5, tune: notYo },
+    { key: 'r', label: 'Distanza delle masse dall\'asse r', unit: 'm', min: 0.1, max: 0.55, step: 0.01, value: 0.45, tune: notYo },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D: ω e τ come vettori', value: false, live: true },
     { key: 'showForce', type: 'toggle', label: 'Forze e momento', value: true, live: true },
   ],
@@ -90,8 +98,16 @@ export default {
 
   view() { return { xmin: -2.4, xmax: 2.4, ymin: -0.4, ymax: 3.5 }; },
 
-  init(p) { return { t: 0, tEnd: isYo(p) ? 6 * tDown(p) : tLand(p) + 3 }; },
-  step(s, dt) { s.t += dt; },
+  dragTune: true,   // le masse si trascinano lungo i raggi anche mentre la ruota gira
+  init(p) { return { t: 0, y: Y0, th: 0, w: 0, taut: true, tEnd: isYo(p) ? 6 * tDown(p) : tLand(p) + 3 }; },
+  step(s, dt, p) { if (!isYo(p)) stepWheel(s, dt, p); s.t += dt; },
+  // In corsa, spostando o cambiando le masse sui raggi si conserva il momento angolare (con il peso, se la fune è tesa).
+  retune(s, p, old) {
+    if (isYo(p)) return;
+    const J = q => Iof(q) + (s.taut ? p.mh * RH * RH : 0);
+    s.w *= J(old) / J(p);
+    s.tEnd = s.taut ? s.t + tLeft(s, p) + 3 : Math.max(s.tEnd, s.t + 3);
+  },
   done: s => s.t >= s.tEnd,
   // Rallentamento dolce automatico quando la caduta del peso è rapida (~7 s reali).
   timeScale: s => clamp((s?.tEnd ?? 7) / 7, 0.35, 1),
@@ -101,7 +117,7 @@ export default {
       const k = kinYo(p, s.t);
       return { t: s.t, w: -k.w, th: -k.th / (2 * Math.PI), y: k.y, T: Myo(p) * (G - accYo(p)) };
     }
-    const k = kin(p, s.t), a = k.taut ? accOf(p) : 0;
+    const k = s, a = k.taut ? accOf(p) : 0;
     return { t: s.t, w: -k.w, th: -k.th / (2 * Math.PI), y: k.y, T: k.taut ? p.mh * (G - a) : 0 };
   },
 
@@ -115,7 +131,7 @@ export default {
   // Le masse sui raggi si trascinano lungo il raggio (cambia r).
   handles(s, p) {
     if (!V || p.mm <= 0) return [];
-    const k = isYo(p) ? kinYo(p, s.t) : kin(p, s.t), th = k.th + Math.PI / 4, yc = isYo(p) ? k.y : H;
+    const k = isYo(p) ? kinYo(p, s.t) : s, th = k.th + Math.PI / 4, yc = isYo(p) ? k.y : H;
     const [x, y] = V.p(p.r * Math.cos(th), yc + p.r * Math.sin(th), 0.06);
     return [{ id: 'r', x, y }];
   },
@@ -135,8 +151,8 @@ export default {
         forces: [{ name: 'P', fx: 0, fy: -M * G, color: 'weight' }, { name: 'T', fx: 0, fy: T, color: 'tension' }],
         note: '\\text{l\'accelerazione è sempre verso il basso, anche mentre risale}' }];
     }
-    const k = kin(p, s.t), a = k.taut ? accOf(p) : 0, T = k.taut ? p.mh * (G - a) : 0, hs = sizeH(p), cy = k.y + hs / 2;
-    const [X, Y] = V.p(RH, cy, 0.04), v = k.taut ? -a * s.t : 0;
+    const k = s, a = k.taut ? accOf(p) : 0, T = k.taut ? p.mh * (G - a) : 0, hs = sizeH(p), cy = k.y + hs / 2;
+    const [X, Y] = V.p(RH, cy, 0.04), v = k.taut ? s.w * RH : 0;
     const forces = [{ name: 'P', fx: 0, fy: -p.mh * G, color: 'weight' }];
     if (T > 0) forces.push({ name: 'T', fx: 0, fy: T, color: 'tension' });
     else forces.push({ name: 'N', fx: 0, fy: p.mh * G, color: 'normal' });
@@ -154,7 +170,7 @@ export default {
     const W = camera3d(S, 'inertia', p.show3d, 18 * deg, -38 * deg, { up: 'y' }), tilt = W.tilt();
     space3d(P, W, { origin: [-2, 0, 0], up: 'y', step: 1 });   // griglia a perdita d'occhio, fissa nel mondo
     if (!ui.snapshot) V = W;
-    const yo = isYo(p), k = yo ? kinYo(p, s.t) : kin(p, s.t), th = k.th, H = yo ? k.y : H0;
+    const yo = isYo(p), k = yo ? kinYo(p, s.t) : s, th = k.th, H = yo ? k.y : H0;
 
     if (W.tilt() < 0.05) P.ground(0);   // in 3D il suolo è un piano perpendicolare: la linea piatta taglierebbe la scena
     if (yo) {
@@ -209,7 +225,7 @@ export default {
 
     // Vista 3D: velocità angolare e momento come vettori lungo l'asse (regola della mano destra: orario = verso −z).
     if (tilt > 0.02) {
-      const wmax = Math.max(accOf(p) / RH * tLand(p), 1e-6), Lw = arrowPx(k.w, wmax, { min: 24, max: 110 }) / sc * tilt;
+      const wmax = Math.max(accOf(p) / RH * tLand(p), Math.abs(k.w), 1e-6), Lw = arrowPx(k.w, wmax, { min: 24, max: 110 }) / sc * tilt;
       if (Math.abs(k.w) > 1e-6) {
         const z0 = k.w < 0 ? -0.26 : 0.14, z1 = z0 + Math.sign(k.w) * Lw;
         W.arrow(P, [0, H, z0], [0, H, z1], { color: 'vel', key: 'wz', width: 3.2 });
@@ -245,7 +261,7 @@ export default {
         !k.down && { tex: `\\text{la fune è passata dall'altra parte: } ${C('tension', '\\tau')} \\text{ ora frena la rotazione}`, cls: 'warn' },
       ].filter(Boolean);
     }
-    const I = Iof(p), a = accOf(p), al = a / RH, k = kin(p, s.t), T = p.mh * (G - a);
+    const I = Iof(p), a = accOf(p), al = a / RH, k = s, T = p.mh * (G - a);
     const Iw = 0.5 * MW * RW * RW;
     return [
       { h: 'Momento d\'inerzia' },

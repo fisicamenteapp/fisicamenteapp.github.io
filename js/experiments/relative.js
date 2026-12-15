@@ -41,6 +41,30 @@ function stateAt(p, m, t) {
   return { X, VX, xp, yp, vpx: vpxt, vpy: vpyt, x: xp + X, y: yp, vx: vpxt + VX, vy: vpyt };
 }
 
+// Nel fiume v′, φ e L sono la rotta e la larghezza: si cambiano in corsa. Sul treno v′ e φ sono il lancio.
+const river = (s, p) => p.scene === 'river';
+
+// Istante d'arrivo a partire dallo stato corrente.
+function endFrom(s, p) {
+  if (p.scene !== 'river') return s.t + (s.vy + Math.sqrt(Math.max(0, s.vy * s.vy + 2 * p.g * (s.y - Y_DECK)))) / p.g;
+  const { vpy } = model(p);
+  return vpy > 1e-9 ? s.t + Math.max(0, p.L - s.yp) / vpy : Math.max(s.t, p.tMax ?? 30);
+}
+
+// Avanza lo stato: in S′ la barca va a v′ costante, in S la pallina sente solo la gravità.
+function advance(s, dt, p) {
+  s.X += s.VX * dt + 0.5 * p.A * dt * dt; s.VX += p.A * dt;
+  if (p.scene === 'river') { s.xp += s.vpx * dt; s.yp += s.vpy * dt; }
+  else {
+    s.x += s.vx * dt; s.yp += s.vy * dt - 0.5 * p.g * dt * dt; s.vy -= p.g * dt; s.xp = s.x - s.X;
+  }
+  link(s, p);
+}
+function link(s, p) {
+  if (p.scene === 'river') { s.x = s.xp + s.X; s.vx = s.vpx + s.VX; s.vy = s.vpy; } else { s.vpx = s.vx - s.VX; s.vpy = s.vy; }
+  s.y = s.yp;
+}
+
 // Intervalli di x (in S), x′ (in S′) e y lungo tutta la corsa, origine compresa: le scale dei grafici sulla scena.
 function ranges(p) {
   const m = model(p), r = { x0: 0, x1: 0, xp0: 0, xp1: 0, y0: 0, y1: 0 };
@@ -201,13 +225,13 @@ export default {
       options: [{ label: 'Barca sul fiume', value: 'river' }, { label: 'Pallina dal treno', value: 'train' }] },
     { key: 'view', type: 'select', label: 'Punto di vista', value: 'both', live: true,
       options: [{ label: 'Da S', value: 'S' }, { label: 'Da S′', value: 'Sp' }, { label: 'Entrambi', value: 'both' }] },
-    { key: 'V', label: 'Velocità di S′ rispetto a S, V', unit: 'm/s', min: -50, max: 50, step: 0.5, value: 2 },
-    { key: 'A', label: 'Accelerazione di S′, A', unit: 'm/s²', min: -10, max: 10, step: 0.1, value: 0 },
-    { key: 'vp', label: 'Velocità del corpo in S′, v′', unit: 'm/s', min: 0, max: 50, step: 0.5, value: 3 },
-    { key: 'phi', label: 'Direzione di v′ (da +x)', unit: '°', min: -180, max: 180, step: 1, value: 90 },
-    { key: 'L', label: 'Larghezza del fiume L', unit: 'm', min: 5, max: 500, step: 1, value: 20 },
+    { key: 'V', label: 'Velocità di S′ rispetto a S, V', unit: 'm/s', min: -50, max: 50, step: 0.5, value: 2, tune: true },
+    { key: 'A', label: 'Accelerazione di S′, A', unit: 'm/s²', min: -10, max: 10, step: 0.1, value: 0, tune: true },
+    { key: 'vp', label: 'Velocità del corpo in S′, v′', unit: 'm/s', min: 0, max: 50, step: 0.5, value: 3, tune: river },
+    { key: 'phi', label: 'Direzione di v′ (da +x)', unit: '°', min: -180, max: 180, step: 1, value: 90, tune: river },
+    { key: 'L', label: 'Larghezza del fiume L', unit: 'm', min: 5, max: 500, step: 1, value: 20, tune: river },
     { key: 'tMax', label: 'Durata se non attraversa', unit: 's', min: 5, max: 300, step: 5, value: 30 },
-    { key: 'g', label: 'Gravità g (treno)', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81 },
+    { key: 'g', label: 'Gravità g (treno)', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'showTri', type: 'toggle', label: 'Triangolo delle velocità', value: true, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Grafici x(t) e y(t) sulla scena', value: false, live: true, refit: true },
   ],
@@ -242,20 +266,27 @@ export default {
 
   init(p) {
     const m = model(p), c = stateAt(p, m, 0);
-    return { t: 0, tEnd: m.tEnd, ...c, trailS: [[c.x, c.y]], trailP: [[c.xp, c.yp]], trX: [[0, c.x]], trXp: [[0, c.xp]], trY: [[0, c.y]] };
+    return { t: 0, tEnd: m.tEnd, tuned: false, ...c, trailS: [[c.x, c.y]], trailP: [[c.xp, c.yp]], trX: [[0, c.x]], trXp: [[0, c.xp]], trY: [[0, c.y]] };
   },
 
   step(s, dt, p) {
-    const m = model(p);
-    s.t = Math.min(s.t + dt, m.tEnd);
-    Object.assign(s, stateAt(p, m, s.t));
+    const t1 = Math.min(s.t + dt, s.tEnd);
+    advance(s, t1 - s.t, p); s.t = t1;
     const last = s.trailP[s.trailP.length - 1], lastS = s.trailS[s.trailS.length - 1];
     const tol = p.scene === 'river' ? p.L / 400 : 0.03;
-    if (s.t >= m.tEnd || Math.hypot(s.xp - last[0], s.yp - last[1]) > tol || Math.hypot(s.x - lastS[0], s.y - lastS[1]) > tol) {
+    if (s.t >= s.tEnd || Math.hypot(s.xp - last[0], s.yp - last[1]) > tol || Math.hypot(s.x - lastS[0], s.y - lastS[1]) > tol) {
       s.trailS.push([s.x, s.y]);
       s.trailP.push([s.xp, s.yp]);
     }
     s.trX.push([s.t, s.x]); s.trXp.push([s.t, s.xp]); s.trY.push([s.t, s.y]);   // campioni dei grafici sulla scena
+  },
+
+  // In corsa le posizioni non saltano: cambiano le velocità (V si somma a quella già presa con A) e l'istante d'arrivo.
+  retune(s, p, old) {
+    s.VX += p.V - old.V;
+    if (p.scene === 'river') { const m = model(p); s.vpx = m.vpx; s.vpy = m.vpy; }
+    link(s, p);
+    s.tuned = true; s.tEnd = endFrom(s, p);
   },
 
   done: s => s.t >= s.tEnd,
@@ -369,6 +400,7 @@ export default {
     // A destra y(t), alla quota del corpo (y = y′: è uguale nei due sistemi).
     if (p.showTrace) {
       const inSp = p.view === 'Sp', [, gy] = P.S(0, river ? 0 : -0.6), r = ranges(p);
+      if (s.tuned) for (const [a, b, tr] of [['x0', 'x1', s.trX], ['xp0', 'xp1', s.trXp], ['y0', 'y1', s.trY]]) for (const [, v] of tr) { r[a] = Math.min(r[a], v); r[b] = Math.max(r[b], v); }
       const g = S.grow('trace:' + (inSp ? 'Sp' : 'S'), 0.9), tSpan = Math.max(s.tEnd, 0.2);
       // Stesse scale nei due grafici: i metri della scena e gli stessi px al secondo.
       const [left] = P.S(sceneBox(p).xmax, 0), [bxS, byS] = P.S(s.x - off, s.y), pxs = chartPxs(P, tSpan, left, gy + (river ? 44 : 34));
@@ -457,9 +489,11 @@ export default {
     ];
     if (river) {
       out.push({ h: 'Traversata' });
+      if (s.tuned) out.push(m.vpy > 1e-9 ? { tex: `\\text{arrivo all'altra riva a } t=${uq('s', s.tEnd)}` } : null);
       if (m.vpy > 1e-9) {
-        out.push({ tex: `t=\\dfrac{L}{v'_y}=\\dfrac{${un('m', p.L, 0)}}{${un('m/s', m.vpy)}}=${uq('s', m.tEnd)}` });
-        if (p.A === 0) out.push({ tex: `d=(v'_x+V)\\,t=${un('m/s', m.vpx + p.V)}\\cdot${tn(m.tEnd)}=${uq('m', (m.vpx + p.V) * m.tEnd)}` });
+        if (!s.tuned) out.push({ tex: `t=\\dfrac{L}{v'_y}=\\dfrac{${un('m', p.L, 0)}}{${un('m/s', m.vpy)}}=${uq('s', m.tEnd)}` });
+        if (s.tuned) void 0;
+        else if (p.A === 0) out.push({ tex: `d=(v'_x+V)\\,t=${un('m/s', m.vpx + p.V)}\\cdot${tn(m.tEnd)}=${uq('m', (m.vpx + p.V) * m.tEnd)}` });
         else out.push({ tex: `d=v'_x t+V t+\\tfrac12At^2=${uq('m', m.vpx * m.tEnd + p.V * m.tEnd + 0.5 * p.A * m.tEnd ** 2)}` });
       } else out.push({ tex: `v'_y\\le 0:\\ \\text{la barca non raggiunge l'altra riva}`, cls: 'warn' });
       if (p.A === 0 && p.V !== 0) out.push(p.vp > abs(p.V)
@@ -467,7 +501,8 @@ export default {
         : { tex: `v'\\le|V|:\\ \\text{impossibile arrivare dritti}`, cls: 'warn' });
     } else {
       const ex = m.vpx * m.tEnd - 0.5 * p.A * m.tEnd ** 2;
-      out.push(
+      if (s.tuned) out.push({ h: 'Atterraggio sul pianale' }, { tex: `t_{\\text{volo}}=${uq('s', s.tEnd)}` });
+      else out.push(
         { h: 'Leggi orarie' },
         { tex: `\\text{in S: }x=${un('m/s', p.V + m.vpx)}\\,t\\qquad y=${un('m', Y_HAND, 0)}${sgn(m.vpy)}${un('m/s', abs(m.vpy))}\\,t-${un('m/s²', p.g / 2, 3)}\\,t^2` },
         { tex: `\\text{in S}':\\ x'=x-X=${un('m/s', m.vpx)}\\,t${p.A ? `${sgn(-p.A)}${un('m/s²', abs(p.A) / 2, 2)}\\,t^2` : ''}\\qquad y'=y` },

@@ -65,14 +65,14 @@ export default {
   subtitle: 'Pressione idrostatica ed efflusso',
 
   params: [
-    { key: 'rho', label: 'Densità del fluido ρ', unit: 'kg/m³', min: 500, max: 13600, step: 50, value: 1000, quick: true, short: 'ρ' },
-    { key: 'H', label: 'Altezza iniziale H', unit: 'm', min: 0.5, max: 5.0, step: 0.05, value: 2.0, quick: true, short: 'H', refit: true },
+    { key: 'rho', label: 'Densità del fluido ρ', unit: 'kg/m³', min: 500, max: 13600, step: 50, value: 1000, quick: true, short: 'ρ', tune: true },
+    { key: 'H', label: 'Altezza iniziale H', unit: 'm', min: 0.5, max: 5.0, step: 0.05, value: 2.0, quick: true, short: 'H', refit: true, tune: true },
     { key: 'h', label: 'Profondità foro / sonda h', unit: 'm', min: 0.1, max: 4.9, step: 0.05, value: 1.0, quick: true, short: 'h', live: true },
-    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81 },
+    { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'p0', label: 'Pressione atmosferica p₀', unit: 'kPa', min: 0, max: 300, step: 0.1, value: 101.3, live: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
     { key: 'openHole', type: 'toggle', label: 'Foro di efflusso (Torricelli)', value: true, live: true, refit: true },
-    { key: 'drain', type: 'toggle', label: 'Svuotamento del serbatoio', value: false },
+    { key: 'drain', type: 'toggle', label: 'Svuotamento del serbatoio', value: false, tune: true },
     { key: 'showSym', type: 'toggle', label: 'Foro simmetrico H − h', value: false, live: true },
     { key: 'showProfile', type: 'toggle', label: 'Profilo di pressione (Stevino)', value: true, live: true, refit: true },
   ],
@@ -182,6 +182,13 @@ export default {
     if (st.t >= p.tMax || (p.drain && p.openHole && st.drained && st.drops.length === 0)) {
       st.done = true;
     }
+  },
+
+  // In corsa: H riporta il livello al valore scelto; la durata può riaprire una simulazione finita.
+  retune(st, p, old) {
+    if (p.H !== old.H) { st.curH = p.H; st.drained = false; }
+    if (p.drain !== old.drain && p.drain) st.drained = false;
+    st.done = st.t >= p.tMax || (p.drain && p.openHole && st.drained && st.drops.length === 0);
   },
 
   done: s => s.done,

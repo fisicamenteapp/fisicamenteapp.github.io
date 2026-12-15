@@ -56,9 +56,9 @@ export default {
 
   params: [
     scaleParam('simple'),
-    { key: 'm1', label: 'Massa 1', unit: '', min: 0, max: 1000, step: 0.001, value: 1 },
-    { key: 'm2', label: 'Massa 2', unit: '', min: 0, max: 1000, step: 0.001, value: 1 },
-    { key: 'm3', label: 'Massa 3', unit: '', min: 0, max: 1000, step: 0.001, value: 1 },
+    { key: 'm1', label: 'Massa 1', unit: '', min: 0, max: 1000, step: 0.001, value: 1, tune: true },
+    { key: 'm2', label: 'Massa 2', unit: '', min: 0, max: 1000, step: 0.001, value: 1, tune: true },
+    { key: 'm3', label: 'Massa 3', unit: '', min: 0, max: 1000, step: 0.001, value: 1, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: '', min: 5, max: 2000, step: 5, value: 60 },
     ...[1, 2, 3].flatMap(i => ['x', 'y', 'vx', 'vy'].map(k => ({ key: k + i, label: k + i, unit: '', min: -50, max: 50, step: 0.0001, value: EIGHT.values[k + i], hidden: true }))),
     { key: 'showTrails', type: 'toggle', label: 'Scie', value: true, live: true },
@@ -106,7 +106,7 @@ export default {
 
   init(p) {
     const bs = bodiesOf(p);
-    return { t: 0, st: bs.flatMap(b => [b.x, b.y, b.vx, b.vy]), trails: bs.map(b => [[b.x, b.y]]), tEnd: p.tMax };
+    return { t: 0, tuned: false, st: bs.flatMap(b => [b.x, b.y, b.vx, b.vy]), trails: bs.map(b => [[b.x, b.y]]), tEnd: p.tMax };
   },
 
   snapshot(s) { return { t: s.t, st: s.st.slice(), n: s.trails.map(t => t.length), tEnd: s.tEnd }; },
@@ -144,6 +144,7 @@ export default {
     }
   },
 
+  retune(s, p, old) { if (['m1', 'm2', 'm3'].some(k => p[k] !== old[k])) s.tuned = true; },
   done: s => s.t >= s.tEnd,
 
   sample(s, p) {
@@ -242,11 +243,11 @@ export default {
       { key: true, tex: `${C('weight', 'F_{ij}')}=\\dfrac{G\\,m_i\\,m_j}{r_{ij}^2}\\qquad G=${p.scale === 'solar' ? '4\\pi^2' : '1'}` },
       { h: 'Cosa si conserva' },
       { key: true, tex: `${C('acc', 'E')}=K+U=${tn(sm.E, 4)}\\qquad ${C('friction', 'L')}=${tn(sm.L, 4)}` },
-      { tex: `\\text{scarto numerico dell'energia: } ${tn(100 * dE, 4)}\\%` },
+      !s.tuned && { tex: `\\text{scarto numerico dell'energia: } ${tn(100 * dE, 4)}\\%` },
       { tex: `\\text{il centro di massa si muove di moto rettilineo uniforme}` },
       { h: 'Istante attuale' },
       { tex: `t=${uq(sc.T, s.t)}` },
-    ];
+    ].filter(Boolean);
   },
 
   theory: `

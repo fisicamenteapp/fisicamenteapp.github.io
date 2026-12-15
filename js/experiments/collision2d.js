@@ -30,6 +30,9 @@ function force(s, p) {
   return k * d + c * ((s.vx1 - s.vx2) * nx + (s.vy1 - s.vy2) * ny);
 }
 
+// Masse ed e si cambiano in corsa solo prima dell'urto: dopo, i bilanci prima/dopo non avrebbero più senso.
+const beforeHit = (s, p) => s.tc0 == null && overlapOf(s, p).d <= 0;
+
 export default {
   id: 'collision2d',
   title: 'Urti nel piano',
@@ -37,8 +40,8 @@ export default {
   dt: 1 / 2000,
 
   params: [
-    { key: 'm1', label: 'Massa del disco 1  m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
-    { key: 'm2', label: 'Massa del disco 2  m₂', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
+    { key: 'm1', label: 'Massa del disco 1  m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
+    { key: 'm2', label: 'Massa del disco 2  m₂', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
     { key: 'v1', label: 'Velocità del disco 1  v₁', unit: 'm/s', min: 0, max: 20, step: 0.1, value: 2.5 },
     { key: 'a1', label: 'Direzione di v₁', unit: '°', min: -180, max: 180, step: 1, value: 0 },
     { key: 'v2', label: 'Velocità del disco 2  v₂', unit: 'm/s', min: 0, max: 20, step: 0.1, value: 0 },
@@ -47,7 +50,7 @@ export default {
     { key: 'y1', label: 'Disco 1 y', unit: 'm', min: -3, max: 3, step: 0.05, value: 0, hidden: true },
     { key: 'x2', label: 'Disco 2 x', unit: 'm', min: -5, max: 5, step: 0.05, value: 0, hidden: true },
     { key: 'y2', label: 'Disco 2 y', unit: 'm', min: -3, max: 3, step: 0.05, value: 0.3, hidden: true },
-    { key: 'e', label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1 },
+    { key: 'e', label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1, tune: beforeHit },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 5 },
     { key: 'slowmo', type: 'toggle', label: 'Rallentatore all\'urto', value: true, live: true },
     { key: 'showBal', type: 'toggle', label: 'Bilancio di p e K', value: true, live: true },

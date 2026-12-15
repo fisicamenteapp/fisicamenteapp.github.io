@@ -28,6 +28,9 @@ function force(s, p) {
   return k * d + c * (s.v1 - s.v2);   // positiva: spinge il 2 in avanti e l'1 indietro
 }
 
+// Masse ed e si cambiano in corsa solo prima dell'urto: dopo, i bilanci prima/dopo non avrebbero più senso.
+const beforeHit = (s, p) => s.tc0 == null && overlap(s, p) <= 0;
+
 export default {
   id: 'collision1d',
   title: 'Urti in una dimensione',
@@ -35,13 +38,13 @@ export default {
   dt: 1 / 2000,
 
   params: [
-    { key: 'm1', label: 'Massa del carrello 1  m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
-    { key: 'm2', label: 'Massa del carrello 2  m₂', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1 },
+    { key: 'm1', label: 'Massa del carrello 1  m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
+    { key: 'm2', label: 'Massa del carrello 2  m₂', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
     { key: 'v1', label: 'Velocità iniziale v₁', unit: 'm/s', min: -20, max: 20, step: 0.1, value: 2 },
     { key: 'v2', label: 'Velocità iniziale v₂', unit: 'm/s', min: -20, max: 20, step: 0.1, value: 0 },
     { key: 'x1', label: 'Posizione del carrello 1', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: -3, hidden: true },
     { key: 'x2', label: 'Posizione del carrello 2', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: 1, hidden: true },
-    { key: 'e', label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1 },
+    { key: 'e', label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1, tune: beforeHit },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 4 },
     { key: 'slowmo', type: 'toggle', label: 'Rallentatore all\'urto', value: true, live: true },
     { key: 'showBal', type: 'toggle', label: 'Bilancio di p e K', value: true, live: true },

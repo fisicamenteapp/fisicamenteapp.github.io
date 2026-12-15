@@ -21,8 +21,11 @@ const BODIES = [
 const on = (p, b) => !!p['b_' + b.id];
 const M_COL = { blue: 'vel', green: 'normal', red: 'weight', yellow: 'acc' };   // colore della scia di ogni corpo
 const acc = (p, b) => G * Math.sin(p.alpha * deg) / (1 + b.k);
-const tFinish = (p, b) => Math.sqrt(2 * p.L / acc(p, b));
-const sAt = (p, b, t) => Math.min(p.L, 0.5 * acc(p, b) * t * t);
+// Strada, velocità e istante d'arrivo di ogni corpo stanno nello stato (s_…, v_…, f_…): così α e L si cambiano in corsa.
+const sOf = (s, b) => s['s_' + b.id], vOf = (s, b) => s['v_' + b.id];
+const uLeft = (s, p, b) => { const a = acc(p, b), v = vOf(s, b); return (Math.sqrt(v * v + 2 * a * Math.max(0, p.L - sOf(s, b))) - v) / a; };
+const tFinish = (s, p, b) => s['f_' + b.id] ?? s.t + uLeft(s, p, b);
+const endOf = (s, p) => Math.max(...BODIES.map(b => tFinish(s, p, b))) + 0.6;
 function zBounds(p) {
   const zLanes = BODIES.filter(b => on(p, b)).map(b => b.lane);
   return [Math.min(-0.5, ...zLanes) - 0.4, Math.max(0.5, ...zLanes) + 0.4];
@@ -35,8 +38,8 @@ export default {
   sweepHorizon: 10,
 
   params: [
-    { key: 'alpha', label: 'Inclinazione α', unit: '°', min: 1, max: 80, step: 1, value: 20, refit: true, quick: true },
-    { key: 'L', label: 'Lunghezza del piano L', unit: 'm', min: 1, max: 100, step: 0.5, value: 5, refit: true, quick: true },
+    { key: 'alpha', label: 'Inclinazione α', unit: '°', min: 1, max: 80, step: 1, value: 20, refit: true, quick: true, tune: true },
+    { key: 'L', label: 'Lunghezza del piano L', unit: 'm', min: 1, max: 100, step: 0.5, value: 5, refit: true, quick: true, tune: true },
     { key: 'b_sphere', type: 'toggle', label: 'Sfera piena', value: true, live: true },
     { key: 'b_cyl', type: 'toggle', label: 'Cilindro pieno', value: true, live: true },
     { key: 'b_ring', type: 'toggle', label: 'Anello', value: true, live: true },
@@ -61,22 +64,44 @@ export default {
   follow(s, p) {
     const a = p.alpha * deg, h = p.L * Math.sin(a), active = BODIES.filter(b => on(p, b));
     if (!active.length) return null;
-    const lead = active.reduce((best, b) => (sAt(p, b, s.t) > sAt(p, best, s.t) ? b : best), active[0]);
-    const sl = sAt(p, lead, s.t);
+    const lead = active.reduce((best, b) => (sOf(s, b) > sOf(s, best) ? b : best), active[0]);
+    const sl = sOf(s, lead);
     const lx = sl * Math.cos(a) + Math.sin(a) * R, ly = h - sl * Math.sin(a) + Math.cos(a) * R;
     if (p.show3d) {
       if (!CAM) return null;
       return { mode: 'pan3d', point: [lx, ly, lead.lane * CAM.tilt()], V: CAM, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
     }
     const pts = active.map(b => {
-      const ss = sAt(p, b, s.t);
+      const ss = sOf(s, b);
       return [ss * Math.cos(a) + Math.sin(a) * R, h - ss * Math.sin(a) + Math.cos(a) * R];
     });
     return { mode: 'pan', pts, focus: [[lx, ly]], panOnMaxOut: true, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
   },
 
-  init(p) { return { t: 0, tEnd: Math.max(...BODIES.map(b => tFinish(p, b))) + 0.6 }; },
-  step(s, dt) { s.t += dt; },
+  init(p) {
+    const s = { t: 0, tEnd: 0 };
+    for (const b of BODIES) { s['s_' + b.id] = 0; s['v_' + b.id] = 0; s['f_' + b.id] = null; }
+    s.tEnd = endOf(s, p);
+    return s;
+  },
+  step(s, dt, p) {
+    for (const b of BODIES) {
+      if (s['f_' + b.id] != null) continue;
+      const a = acc(p, b), left = uLeft(s, p, b), u = Math.min(dt, left);
+      s['s_' + b.id] += vOf(s, b) * u + 0.5 * a * u * u;
+      s['v_' + b.id] += a * u;
+      if (left <= dt) { s['s_' + b.id] = p.L; s['f_' + b.id] = s.t + left; }
+    }
+    s.t += dt;
+  },
+  // In corsa ogni corpo resta dov'è, con la sua velocità; se il piano si allunga chi era arrivato riparte.
+  retune(s, p) {
+    for (const b of BODIES) {
+      if (sOf(s, b) < p.L) s['f_' + b.id] = null;
+      else { s['s_' + b.id] = p.L; s['f_' + b.id] ??= s.t; }
+    }
+    s.tEnd = endOf(s, p);
+  },
   done: s => s.t >= s.tEnd,
   // Rallentamento dolce automatico così la gara tra sfera, cilindro e anello dura ~7 s reali.
   timeScale: s => clamp((s?.tEnd ?? 7) / 7, 0.28, 1),
@@ -84,9 +109,8 @@ export default {
   sample(s, p) {
     const o = { t: s.t };
     for (const b of BODIES) {
-      const a = acc(p, b), tt = Math.min(s.t, tFinish(p, b));
-      o['s_' + b.id] = on(p, b) ? sAt(p, b, s.t) : null;
-      o['v_' + b.id] = on(p, b) ? a * tt : null;
+      o['s_' + b.id] = on(p, b) ? sOf(s, b) : null;
+      o['v_' + b.id] = on(p, b) ? vOf(s, b) : null;
     }
     return o;
   },
@@ -101,12 +125,12 @@ export default {
     if (!CAM) return [];
     const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a), tilt = CAM.tilt(), m = 1;
     return BODIES.filter(b => on(p, b)).map(b => {
-      const ss = sAt(p, b, s.t), cx = ss * Math.cos(a) + Math.sin(a) * R, cy = h - ss * Math.sin(a) + Math.cos(a) * R, z = b.lane * tilt;
+      const ss = sOf(s, b), cx = ss * Math.cos(a) + Math.sin(a) * R, cy = h - ss * Math.sin(a) + Math.cos(a) * R, z = b.lane * tilt;
       const [X, Y] = CAM.p(cx, cy, z), N = m * G * Math.cos(a), f = m * G * Math.sin(a) * b.k / (1 + b.k), ac = ss < p.L ? acc(p, b) : 0;
       const forces = [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'N', fx: N * Math.sin(a), fy: N * Math.cos(a), color: 'normal' }];
       if (b.k > 0) forces.push({ name: 'f_s', fx: -f * Math.cos(a), fy: f * Math.sin(a), color: 'friction' });
       return { key: b.id, title: `\\text{${b.name.toLowerCase()}}`, x: X, y: Y, wx: cx, wy: cy, z, proj: (x, y, zz) => CAM.p(x, y, zz),
-        rPx: R * scale, m, forces, a: [ac * Math.cos(a), -ac * Math.sin(a)], v: [acc(p, b) * Math.min(s.t, tFinish(p, b)) * Math.cos(a), -acc(p, b) * Math.min(s.t, tFinish(p, b)) * Math.sin(a)],
+        rPx: R * scale, m, forces, a: [ac * Math.cos(a), -ac * Math.sin(a)], v: [vOf(s, b) * Math.cos(a), -vOf(s, b) * Math.sin(a)],
         color: M_COL[b.color], noResize: true, note: b.k > 0 ? '\\text{massa di riferimento 1 kg: le accelerazioni non dipendono dalla massa}' : '\\text{il blocco scivola senza attrito}' };
     });
   },
@@ -160,7 +184,7 @@ export default {
     // girando la camera ognuno scivola sulla sua corsia.
     const nrm = [Math.sin(a), Math.cos(a)];
     const list = BODIES.filter(b => on(p, b)).map(b => {
-      const ss = sAt({ ...p, alpha, L }, b, s.t), cx = ss * Math.cos(a) + nrm[0] * R, cy = h - ss * Math.sin(a) + nrm[1] * R;
+      const ss = Math.min(sOf(s, b), L), cx = ss * Math.cos(a) + nrm[0] * R, cy = h - ss * Math.sin(a) + nrm[1] * R;
       return { b, ss, c: [cx, cy, b.lane * tilt], g: S.grow('body:' + b.id, 0.6) };
     });
     list.sort((u, v) => V.depth(...u.c) - V.depth(...v.c));
@@ -183,7 +207,7 @@ export default {
     let row = 0;
     for (const b of BODIES) {
       if (!on(p, b)) continue;
-      const col = M.body[b.color], y = y0 + row * 30, tf = tFinish({ ...p }, b), done = s.t >= tf;
+      const col = M.body[b.color], y = y0 + row * 30, tf = tFinish(s, p, b), done = s.t >= tf;
       // Lampo dorato Indicate alla Manim quando il corpo taglia il traguardo
       const finU = done && !ui.snapshot ? Math.min(1, Math.max(0, (s.t - tf) / 0.55)) : 1;
       const indW = finU < 1 ? rate.thereAndBack(finU) : 0;
@@ -193,8 +217,8 @@ export default {
       tex(P, x0 + 128, y, done ? `t=${uq('s', tf)}` : `t=${uq('s', s.t)}`, { size: 15 + 2.2 * indW, color: tCol, halo: M.bg, align: 'left', alpha: gT });
       if (p.showEnergy) {
         // Barra orizzontale: parte di traslazione (piena) e di rotazione (velata), sul totale m g h già convertito.
-        const E = G * Math.min(sAt(p, b, s.t), p.L) * Math.sin(p.alpha * deg), Et = E / (1 + b.k), Er = E - Et;
-        const Emax = G * p.L * Math.sin(p.alpha * deg), bw = 80, bx = x0 + 212;
+        const Et = 0.5 * vOf(s, b) ** 2, E = Et * (1 + b.k), Er = E - Et;
+        const Emax = Math.max(G * p.L * Math.sin(p.alpha * deg), E), bw = 80, bx = x0 + 212;
         ctx.save(); ctx.globalAlpha = 0.3 * gT; ctx.strokeStyle = M.muted; ctx.strokeRect(bx, y - 6, bw, 12);
         ctx.globalAlpha = 0.9 * gT; ctx.fillStyle = col; ctx.fillRect(bx, y - 6, bw * Et / Emax, 12);
         ctx.globalAlpha = 0.4 * gT; ctx.fillRect(bx + bw * Et / Emax, y - 6, bw * Er / Emax, 12);
@@ -215,7 +239,7 @@ export default {
 
   formulas(s, p) {
     const a = p.alpha * deg, h = p.L * Math.sin(a);
-    const rows = BODIES.filter(b => on(p, b)).map(b => ({ tex: `${b.name === 'Blocco che scivola' ? '\\text{blocco}' : `\\text{${b.name.split(' ')[0].toLowerCase()}}`}:\\ a=\\dfrac{g\\sin\\alpha}{1+${b.kTeX}}=${uq('m/s²', acc(p, b))}\\quad t=${uq('s', tFinish(p, b))}` }));
+    const rows = BODIES.filter(b => on(p, b)).map(b => ({ tex: `${b.name === 'Blocco che scivola' ? '\\text{blocco}' : `\\text{${b.name.split(' ')[0].toLowerCase()}}`}:\\ a=\\dfrac{g\\sin\\alpha}{1+${b.kTeX}}=${uq('m/s²', acc(p, b))}\\quad t=${uq('s', tFinish(s, p, b))}` }));
     return [
       { h: 'Rotolamento senza strisciare' },
       { key: true, tex: `${C('vel', 'v')}=${C('vel', '\\omega')}R\\qquad I=${C('friction', 'k')}\\,mR^2` },
