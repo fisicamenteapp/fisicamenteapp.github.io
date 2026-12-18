@@ -1,6 +1,6 @@
 import { rk4, tn, clamp, deg } from '../core/math.js';
-import { ballM } from '../core/manim.js';
-import { uq, un } from '../core/units.js';
+import { ballM, tex } from '../core/manim.js';
+import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, symVal, degTeX, angleMark, brace, CT } from '../core/annot.js';
 import { chartBelow, phasor, wallM } from '../core/osc.js';
 
@@ -8,26 +8,59 @@ const stage = new Stage();
 const TWO_PI = 2 * Math.PI;
 const TRACE_DT = 1 / 60;
 
+const isPeg = p => p.scene === 'peg';
+const pegD = p => (isPeg(p) ? p.L * p.pegPct / 100 : 0);
+const pegL = p => p.L - pegD(p);
 const w0 = p => Math.sqrt(p.g / p.L);
-const ampX = p => p.L * Math.sin(Math.min(Math.abs(p.th0), 90) * deg);   // ampiezza orizzontale massima
 const bobR = p => Math.max(0.08, 0.07 * p.L);
 
-// Pendolo armonico di confronto: θ₀ cos ωt, oppure (dopo un cambio in corsa) raccordato allo stato di quell'istante.
+// Lunghezza effettiva e posizione della pallina: sul lato sinistro (θ < 0) con piolo il filo si piega su (0, -d).
+const wrapped = (p, th) => isPeg(p) && th < 0;
+const effL = (p, th) => (wrapped(p, th) ? pegL(p) : p.L);
+function bobPos(p, th) {
+  if (wrapped(p, th)) {
+    const d = pegD(p), Lp = pegL(p);
+    return [Lp * Math.sin(th), -d - Lp * Math.cos(th)];
+  }
+  return [p.L * Math.sin(th), -p.L * Math.cos(th)];
+}
+const heightOf = (p, th) => effL(p, th) * (1 - Math.cos(th));   // altezza dal punto più basso (y = -L)
+
+// Angolo massimo teorico senza smorzamento (tiene conto anche di v₀ ≠ 0).
+function maxReach(p) {
+  const th0 = p.th0 * deg, L0 = effL(p, th0);
+  const h0 = L0 * (1 - Math.cos(th0)) + (p.v0 * p.v0) / (2 * p.g);
+  const loop = h0 >= 2 * p.L - 1e-9;
+  const thMax = loop ? Math.PI : Math.acos(clamp(1 - h0 / p.L, -1, 1));
+  return { h0, loop, thMax };
+}
+const ampX = p => {
+  const { thMax } = maxReach(p);
+  return p.L * Math.sin(Math.min(thMax, Math.PI / 2));
+};
+
+// Pendolo armonico di confronto: θ₀ cos ωt + (v₀ / Lω) sin ωt, oppure raccordato dopo un cambio in corsa.
 function harm(p, s) {
   const w = w0(p), h = s.hb;
-  if (!h) return p.th0 * deg * Math.cos(w * s.t);
+  if (!h) return p.th0 * deg * Math.cos(w * s.t) + (p.v0 / (p.L * w)) * Math.sin(w * s.t);
   return h.th * Math.cos(w * (s.t - h.t)) + h.w / w * Math.sin(w * (s.t - h.t));
 }
 
 export default {
   id: 'pendulum',
   title: 'Pendolo semplice',
-  subtitle: 'Piccole e grandi oscillazioni',
+  subtitle: 'Piccole e grandi oscillazioni, lancio dal basso e piolo di Galileo',
   axes: true,   // niente numeri sulla griglia: sotto il pendolo scorre la traccia
 
   params: [
+    { key: 'scene', type: 'select', label: 'Situazione', value: 'free', refit: true, options: [
+      { value: 'free', label: 'Pendolo libero' },
+      { value: 'peg', label: 'Con piolo (Galileo)' },
+    ] },
     { key: 'L', label: 'Lunghezza del filo L', unit: 'm', min: 0.1, max: 50, step: 0.05, value: 1.5, tune: true },
+    { key: 'pegPct', showIf: isPeg, label: 'Posizione del piolo d', unit: '%', min: 20, max: 80, step: 5, value: 55 },
     { key: 'th0', label: 'Angolo iniziale θ₀', unit: '°', min: -170, max: 170, step: 1, value: 20 },
+    { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -15, max: 15, step: 0.1, value: 0 },
     { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: true },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'gam', label: 'Smorzamento γ', unit: '1/s', min: 0, max: 5, step: 0.01, value: 0, tune: true },
@@ -39,24 +72,27 @@ export default {
   ],
 
   presets: [
-    { label: 'Piccole oscillazioni', values: { L: 1.5, th0: 10, g: 9.81, gam: 0, showHarm: true } },
-    { label: 'Grandi oscillazioni', values: { L: 1.5, th0: 120, g: 9.81, gam: 0, showHarm: true } },
-    { label: 'Pendolo che batte il secondo', values: { L: 0.99, th0: 8, g: 9.81, gam: 0 } },
-    { label: 'Sulla Luna', values: { L: 1.5, th0: 20, g: 1.62, gam: 0 } },
-    { label: 'Smorzato', values: { L: 1.5, th0: 40, g: 9.81, gam: 0.15 } },
+    { label: 'Piccole oscillazioni', values: { scene: 'free', L: 1.5, th0: 10, v0: 0, g: 9.81, gam: 0, showHarm: true, showTrace: true } },
+    { label: 'Grandi oscillazioni', values: { scene: 'free', L: 1.5, th0: 120, v0: 0, g: 9.81, gam: 0, showHarm: true, showTrace: true } },
+    { label: 'Pendolo con piolo (Galileo)', values: { scene: 'peg', L: 1.5, pegPct: 55, th0: 45, v0: 0, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
+    { label: 'Lancio dal punto più basso', values: { scene: 'free', L: 1.5, th0: 0, v0: 3.8, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
+    { label: 'Giro completo (v₀ ≥ √5gL)', values: { scene: 'free', L: 1.2, th0: 0, v0: 7.8, g: 9.81, gam: 0, showHarm: false, showTrace: false } },
+    { label: 'Pendolo che batte il secondo', values: { scene: 'free', L: 0.99, th0: 8, v0: 0, g: 9.81, gam: 0, showTrace: true } },
+    { label: 'Sulla Luna', values: { scene: 'free', L: 1.5, th0: 20, v0: 0, g: 1.62, gam: 0, showTrace: true } },
+    { label: 'Smorzato', values: { scene: 'free', L: 1.5, th0: 40, v0: 0, g: 9.81, gam: 0.15, showTrace: true } },
   ],
 
   view(p) {
-    // Lo spazio del fasore (sopra) e della traccia (sotto) si riserva solo quando sono accesi.
-    const A = Math.max(ampX(p), 0.35 * p.L), above = Math.max(0, -Math.cos(p.th0 * deg)) * p.L;
-    const top = Math.max(0.15 * p.L + above, p.showPhasor ? 0.2 * p.L + 2 * A + 0.1 * p.L : 0);
+    const A = Math.max(ampX(p), 0.35 * p.L), { thMax } = maxReach(p);
+    const above = Math.max(0, -Math.cos(thMax)) * p.L;
+    const top = Math.max(0.18 * p.L + above + bobR(p), p.showPhasor ? 0.2 * p.L + 2 * A + 0.1 * p.L : 0);
     const low = p.L + bobR(p), span = Math.max(p.L, ampX(p)) * 1.15;
-    return { xmin: -span, xmax: span, ymin: -low - (p.showTrace ? 0.7 * (low + top) : 0.1 * p.L), ymax: top };
+    return { xmin: -span, xmax: span, ymin: -low - (p.showTrace ? 0.7 * (low + top) : 0.15 * p.L), ymax: top };
   },
 
   init(p) {
-    const th = p.th0 * deg, x = p.L * Math.sin(th);
-    return { t: 0, th, w: 0, trace: [[0, x]], tExt: 0, Tm: null, hb: null, tEnd: p.tMax };
+    const th = p.th0 * deg, L0 = effL(p, th), [x] = bobPos(p, th);
+    return { t: 0, th, w: p.v0 / L0, trace: [[0, x]], tExt: Math.abs(p.v0) < 1e-6 ? 0 : null, Tm: null, hb: null, tEnd: p.tMax };
   },
 
   // In corsa θ e ω non saltano; il periodo si rimisura da capo, dal prossimo estremo.
@@ -68,8 +104,19 @@ export default {
   },
 
   step(s, dt, p) {
-    const f = ([th, w]) => [w, -(p.g / p.L) * Math.sin(th) - p.gam * w];
-    const [th, w] = rk4([s.th, s.w], dt, f);
+    const integ = (th0, w0, h, Lcur) => rk4([th0, w0], h, ([th, w]) => [w, -(p.g / Lcur) * Math.sin(th) - p.gam * w]);
+    const L1 = effL(p, s.th);
+    let [th, w] = integ(s.th, s.w, dt, L1);
+
+    // Con il piolo, al passaggio per la verticale (θ = 0) il filo cambia lunghezza conservando la velocità v = L·ω.
+    if (isPeg(p) && ((s.th >= 0 && th < 0) || (s.th < 0 && th >= 0)) && Math.abs(s.th) < Math.PI / 2) {
+      const u = clamp(Math.abs(s.th) / (Math.abs(s.th) + Math.abs(th) + 1e-12), 0, 1);
+      const [, wm] = integ(s.th, s.w, dt * u, L1);
+      const L2 = th < 0 ? pegL(p) : p.L;
+      const w2 = wm * (L1 / L2);   // v = L1·wm = L2·w2 → energia esattamente conservata
+      [th, w] = integ(th < 0 ? -1e-9 : 1e-9, w2, dt * (1 - u), L2);
+    }
+
     // Periodo misurato: due volte l'intervallo tra due estremi consecutivi (dove ω cambia segno).
     if (s.w !== 0 && Math.sign(w) !== Math.sign(s.w) && w !== 0) {
       const tc = s.t + dt * Math.abs(s.w) / (Math.abs(s.w) + Math.abs(w));
@@ -77,15 +124,15 @@ export default {
       s.tExt = tc;
     }
     Object.assign(s, { th, w, t: s.t + dt });
-    if (s.t - s.trace[s.trace.length - 1][0] >= TRACE_DT - 1e-9) s.trace.push([s.t, p.L * Math.sin(th)]);
+    if (s.t - s.trace[s.trace.length - 1][0] >= TRACE_DT - 1e-9) s.trace.push([s.t, bobPos(p, th)[0]]);
   },
 
   done: s => s.t >= s.tEnd,
 
   sample(s, p) {
-    const h = p.L * (1 - Math.cos(s.th)), v = s.w * p.L;
+    const Lc = effL(p, s.th), h = heightOf(p, s.th), v = s.w * Lc;
     const K = 0.5 * p.m * v * v, U = p.m * p.g * h;
-    return { t: s.t, th: s.th / deg, thH: harm(p, s) / deg, x: p.L * Math.sin(s.th), K, U, E: K + U };
+    return { t: s.t, th: s.th / deg, thH: harm(p, s) / deg, x: bobPos(p, s.th)[0], K, U, E: K + U };
   },
 
   graphs: [
@@ -94,25 +141,31 @@ export default {
     { title: 'Energia', series: [{ key: 'K', label: 'K cinetica (J)', color: 'vel' }, { key: 'U', label: 'U potenziale (J)', color: 'normal' }, { key: 'E', label: 'E meccanica (J)', color: 'friction' }] },
   ],
 
-  // La pallina per il diagramma di corpo libero: peso, tensione del filo (e attrito, se c'è smorzamento).
+  // La pallina per il diagramma di corpo libero: peso, tensione lungo il tratto attivo del filo, attrito.
   bodies(s, p, { scale, size }) {
-    const fresh = s.t === 0, th = fresh ? p.th0 * deg : s.th, w = fresh ? 0 : s.w, m = p.m, g = p.g;
-    const bx = p.L * Math.sin(th), by = -p.L * Math.cos(th);
-    const T = m * (g * Math.cos(th) + p.L * w * w), ux = -Math.sin(th), uy = Math.cos(th);   // verso il punto di sospensione
+    const fresh = s.t === 0, th = fresh ? p.th0 * deg : s.th, Lc = effL(p, th);
+    const w = fresh ? p.v0 / Lc : s.w, m = p.m, g = p.g;
+    const [bx, by] = bobPos(p, th);
+    const T = m * (g * Math.cos(th) + Lc * w * w), ux = -Math.sin(th), uy = Math.cos(th);
     const forces = [{ name: 'P', fx: 0, fy: -m * g, color: 'weight' }, { name: 'T', fx: T * ux, fy: T * uy, color: 'tension' }];
-    if (p.gam > 0) { const f = -m * p.gam * p.L * w; forces.push({ name: 'F_a', fx: f * Math.cos(th), fy: f * Math.sin(th), color: 'friction' }); }
+    if (p.gam > 0) { const f = -m * p.gam * Lc * w; forces.push({ name: 'F_a', fx: f * Math.cos(th), fy: f * Math.sin(th), color: 'friction' }); }
     const sx = forces.reduce((a, f) => a + f.fx, 0), sy = forces.reduce((a, f) => a + f.fy, 0);
     return [{ key: 'bob', title: '\\text{la pallina}', x: bx, y: by, rPx: Math.max(bobR(p) * size('bob') * scale, 10), m,
-      forces, a: [sx / m, sy / m], v: [p.L * w * Math.cos(th), p.L * w * Math.sin(th)], color: 'weight' }];
+      forces, a: [sx / m, sy / m], v: [Lc * w * Math.cos(th), Lc * w * Math.sin(th)], color: 'weight' }];
   },
 
   handles(s, p) {
-    const th = p.th0 * deg;
-    return [{ id: 'bob', x: p.L * Math.sin(th), y: -p.L * Math.cos(th) }];
+    const [bx, by] = bobPos(p, p.th0 * deg);
+    return [{ id: 'bob', x: bx, y: by }];
   },
 
   drag(id, wx, wy, p) {
     if (id !== 'bob') return;
+    if (isPeg(p) && wx < 0) {
+      const d = pegD(p);
+      p.th0 = clamp(Math.round(Math.atan2(wx, -(wy + d)) / deg), -170, 170);
+      return;
+    }
     p.L = clamp(Math.round(Math.hypot(wx, wy) * 20) / 20, 0.1, 50);
     p.th0 = clamp(Math.round(Math.atan2(wx, -wy) / deg), -170, 170);
   },
@@ -121,40 +174,76 @@ export default {
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, w = w0(p), sc = P.cam.scale;
-    const fresh = s.t === 0, th = fresh ? p.th0 * deg : s.th, om = fresh ? 0 : s.w;
-    const bx = p.L * Math.sin(th), by = -p.L * Math.cos(th), r = bobR(p) * (ui.size?.('bob') ?? 1);
+    const fresh = s.t === 0, th = fresh ? p.th0 * deg : s.th, Lc = effL(p, th);
+    const om = fresh ? p.v0 / Lc : s.w;
+    const [bx, by] = bobPos(p, th), r = bobR(p) * (ui.size?.('bob') ?? 1);
+    const peg = isPeg(p), d = pegD(p), Lp = pegL(p), wrap = wrapped(p, th);
 
     // Soffitto e verticale per il punto di sospensione.
     const cw = Math.max(0.25 * p.L, 40 / sc);
     wallM(P, [-cw, 0], [cw, 0], { nx: 0, ny: -1 });
     P.line([[0, 0], [0, -p.L - r * 1.5]], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.55 });
 
-    // Confronto con il moto armonico: un secondo pendolo, tenue, con θ(t) = θ₀ cos(ωt).
-    if (p.showHarm) {
+    // Con il piolo: linea orizzontale della quota iniziale h₀ (dimostra la conservazione dell'energia!) e il piolo.
+    if (peg) {
+      const { h0 } = maxReach(p), yh = -p.L + h0;
+      if (h0 > 0.01 * p.L && h0 < 2 * p.L) {
+        const xr = Math.max(p.L * 0.9, ampX(p) + 0.15 * p.L);
+        P.line([[-xr, yh], [xr, yh]], { color: 'normal', width: 1.1, dash: [5, 5], alpha: 0.55 });
+        const [hx, hy] = P.S(xr, yh);
+        tex(P, hx - 4, hy - 10, 'h_0', { size: 14, color: M.vec.normal, halo: M.bg, align: 'right', alpha: 0.85 });
+      }
+      if (fresh && d * sc > 34) {
+        brace(P, [0, 0], [0, -d], symVal(P, 'd', uq('m', d)),
+          { side: -1, gap: 10, grow: S.grow('braceD', 0.75), color: M.muted, alpha: 0.85 });
+      }
+    }
+
+    // Confronto con il moto armonico (solo pendolo libero).
+    if (p.showHarm && !peg) {
       const thH = fresh ? p.th0 * deg : harm(p, s), hx = p.L * Math.sin(thH), hy = -p.L * Math.cos(thH);
       const a = S.grow('harm', 0.6) * 0.45;
       P.line([[0, 0], [hx, hy]], { color: 'muted', width: 1.2, alpha: a });
       P.circle(hx, hy, r * sc, { stroke: M.muted, width: 1.6, alpha: a * 1.6 });
     }
 
-    // Filo e angolo θ dalla verticale.
-    P.line([[0, 0], [bx, by]], { color: 'text', width: 1.6 });
-    const thm = Math.abs(th) > Math.PI ? th - Math.sign(th) * TWO_PI : th;
-    if (Math.abs(thm) > 0.03) angleMark(P, 0, 0, Math.min(46, 0.4 * p.L * sc), -Math.PI / 2, -Math.PI / 2 + thm, symVal(P, '\\theta', degTeX(Math.abs(thm))), { color: M.text, alpha: 0.9 });
-    // Lunghezza del filo, a simulazione ferma.
-    if (fresh && p.L * sc > 60) {
+    // Filo (spezzato sul piolo quando θ < 0) e angolo θ dalla verticale.
+    const pivY = wrap ? -d : 0;
+    if (wrap) {
+      P.line([[0, 0], [0, -d]], { color: 'text', width: 1.6 });
+      P.line([[0, -d], [bx, by]], { color: 'text', width: 1.6 });
+    } else {
+      P.line([[0, 0], [bx, by]], { color: 'text', width: 1.6 });
+    }
+    const thm = ((th + Math.PI) % TWO_PI + TWO_PI) % TWO_PI - Math.PI;
+    if (Math.abs(thm) > 0.03) {
+      angleMark(P, 0, pivY, Math.min(46, 0.4 * Lc * sc), -Math.PI / 2, -Math.PI / 2 + thm,
+        symVal(P, wrap ? '\\theta\'' : '\\theta', degTeX(Math.abs(thm))), { color: M.text, alpha: 0.9 });
+    }
+    // Lunghezza del filo a simulazione ferma.
+    if (fresh && !wrap && p.L * sc > 60) {
       const sd = th >= 0 ? -1 : 1;
       brace(P, [0, 0], [bx, by], symVal(P, 'L', uq('m', p.L)), { side: sd, gap: 8, grow: S.grow('braceL', 0.8), color: M.text, alpha: 0.75 });
     }
     P.circle(0, 0, 3, { fill: 'text' });
+    if (peg) {
+      P.circle(0, -d, 5.5, { fill: M.vec.acc, stroke: M.bg, width: 1.5 });
+    }
 
     ballM(P, M, bx, by, { r, color: 'red', grow: S.born('bob'), spin: th - Math.PI / 2 });
 
+    // Velocità iniziale v₀ a simulazione ferma (tangente all'arco).
+    if (fresh && Math.abs(p.v0) > 1e-3) {
+      const Lv = arrowPx(p.v0, Math.max(Math.abs(p.v0), 4), { min: 34, max: 95 }) / sc * Math.sign(p.v0);
+      const tx = Math.cos(th), ty = Math.sin(th);
+      P.arrow(bx, by, bx + tx * Lv, by + ty * Lv, { color: 'vel', key: 'v0', width: 3.2, label: 'v_0' });
+    }
+
     // Peso e componenti: quella tangente al filo, m g sin θ, è la forza di richiamo.
-    if (p.showForce && ui.sel !== 'bob') {   // con la pallina selezionata parla il diagramma di corpo libero
-      const W = p.m * p.g, ref = p.m * p.g, L1 = arrowPx(W, ref, { min: 40, max: 90 }) / sc;
+    if (p.showForce && ui.sel !== 'bob') {
+      const W = p.m * p.g, L1 = arrowPx(W, W, { min: 40, max: 90 }) / sc;
       P.arrow(bx, by, bx, by - L1, { color: 'weight', key: 'P', width: 3.5, label: 'P' });
-      const tx = Math.cos(th), ty = Math.sin(th), Ft = -Math.sin(th);   // versore tangente (verso θ crescente) e componente
+      const tx = Math.cos(th), ty = Math.sin(th), Ft = -Math.sin(th);
       const Lt = L1 * Ft, nx = -Math.sin(th), ny = Math.cos(th), Ln = L1 * Math.cos(th);
       if (Math.abs(Lt) * sc > 6) P.arrow(bx, by, bx + tx * Lt, by + ty * Lt, { color: 'weight', key: 'Pt', width: 2.5, dash: [5, 4], alpha: 0.85, label: 'P_t' });
       if (Math.abs(Ln) * sc > 6) P.arrow(bx, by, bx - nx * Ln, by - ny * Ln, { color: 'weight', key: 'Pn', width: 2, dash: [5, 4], alpha: 0.5 });
@@ -163,40 +252,53 @@ export default {
     // Fasore: centrato sopra il punto di sospensione, la sua ombra orizzontale segue la pallina.
     if (p.showPhasor) {
       const A = Math.max(ampX(p), 0.35 * p.L), cy = 0.2 * p.L + A;
-      const vx = p.L * Math.cos(th) * om, R = Math.hypot(bx, vx / w);
+      const vx = Lc * Math.cos(th) * om, R = Math.hypot(bx, vx / w);
       phasor(P, 0, cy, R, bx, cy - vx / w, by, { grow: S.grow('phasor', 1.1), color: M.vec.vel });
     }
 
-    // Grafico x(t) classico sotto la pallina (t verso destra, x verso l'alto): circa tre periodi, poi la carta scorre.
+    // Grafico x(t) sotto la pallina: circa tre periodi, poi la carta scorre.
     if (p.showTrace) {
       const [, gy] = P.S(0, -p.L - r), A = Math.max(ampX(p), Math.abs(bx), 0.05 * p.L);
       chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, { top: gy + 24, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
-        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: bx, link: P.S(0, by)[1] + 12 });   // sotto la pallina
+        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: bx, link: P.S(0, by)[1] + 12 });
     }
 
     if (fresh) P.handle(bx, by, ui.active === 'bob');
   },
 
   formulas(s, p) {
-    const w = w0(p), T0 = TWO_PI / w, th0 = Math.abs(p.th0) * deg;
-    const Tapprox = T0 * (1 + th0 * th0 / 16);
-    const h = p.L * (1 - Math.cos(s.th)), v = s.w * p.L;
+    const w = w0(p), T0 = TWO_PI / w, th0 = Math.abs(p.th0) * deg, peg = isPeg(p);
+    const d = pegD(p), Lp = pegL(p), Tpeg = Math.PI * (Math.sqrt(p.L / p.g) + Math.sqrt(Lp / p.g));
+    const Lc = effL(p, s.th), h = heightOf(p, s.th), v = s.w * Lc;
     const K = 0.5 * p.m * v * v, U = p.m * p.g * h;
-    const big = Math.abs(p.th0) > 15;
+    const Ttens = p.m * (p.g * Math.cos(s.th) + Lc * s.w * s.w);
+    const { h0, loop, thMax } = maxReach(p), hasV0 = Math.abs(p.v0) > 1e-6;
+    const Tapprox = T0 * (1 + th0 * th0 / 16);
+    const big = !peg && (thMax > 15 * deg);
+    const vRod = 2 * Math.sqrt(p.g * p.L), vRope = Math.sqrt(5 * p.g * p.L);
+    const pegCos = 1 - h0 / Lp, pegLoop = peg && pegCos <= -1;
+    const pegMaxDeg = peg && !pegLoop ? Math.acos(clamp(pegCos, -1, 1)) / deg : null;
+
     return [
-      { h: 'Piccole oscillazioni' },
-      { key: true, tex: `${C('vel', 'T_0')}=2\\pi\\sqrt{\\dfrac{L}{${C('weight', 'g')}}}=${uq('s', T0)}` },
-      { tex: `\\omega=\\sqrt{\\dfrac{g}{L}}=${uq('rad/s', w)}\\qquad f=${uq('Hz', 1 / T0)}` },
-      { tex: `\\theta(t)\\approx\\theta_0\\cos(\\omega t)` },
+      peg && { h: 'Pendolo con piolo' },
+      peg && { key: true, tex: `L'=L-d=${uq('m', Lp)}\\qquad ${C('vel', 'T_0')}=\\pi\\sqrt{\\dfrac{L}{g}}+\\pi\\sqrt{\\dfrac{L'}{g}}=${uq('s', Tpeg)}` },
+      peg && !pegLoop && { tex: `h_0=${uq('m', h0)}\\qquad \\theta'_{\\max}=${tn(pegMaxDeg, 1)}°` },
+      peg && pegLoop && { tex: `h_0 > 2L':\\ \\text{la pallina gira attorno al piolo}`, cls: 'warn' },
+      !peg && { h: 'Piccole oscillazioni' },
+      !peg && { key: true, tex: `${C('vel', 'T_0')}=2\\pi\\sqrt{\\dfrac{L}{${C('weight', 'g')}}}=${uq('s', T0)}` },
+      !peg && { tex: `\\omega=\\sqrt{\\dfrac{g}{L}}=${uq('rad/s', w)}\\qquad f=${uq('Hz', 1 / T0)}` },
+      hasV0 && !peg && { h: 'Lancio con velocità iniziale' },
+      hasV0 && !peg && !loop && { key: true, tex: `h_{\\max}=${uq('m', h0)}\\qquad \\theta_{\\max}=${tn(thMax / deg, 1)}°` },
+      hasV0 && !peg && loop && { key: true, tex: `v_{\\text{asta}}=2\\sqrt{gL}=${uq('m/s', vRod)}\\qquad v_{\\text{filo}}=\\sqrt{5gL}=${uq('m/s', vRope)}` },
       { h: 'Periodo misurato' },
-      { key: true, tex: s.Tm ? `${C('acc', 'T')}=${uq('s', s.Tm)}\\quad(${tn(100 * (s.Tm / T0 - 1), 1)}\\%\\ \\text{rispetto a } T_0)` : `${C('acc', 'T')}=\\ ?\\quad\\text{(${s.t > 0 ? 'si misura tra due estremi' : 'avvia la simulazione'})}` },
-      big && !s.hb && { tex: `T\\approx T_0\\left(1+\\dfrac{\\theta_0^2}{16}\\right)=${uq('s', Tapprox)}` },
+      { key: !peg && !hasV0, tex: s.Tm ? `${C('acc', 'T')}=${uq('s', s.Tm)}\\quad(${tn(100 * (s.Tm / (peg ? Tpeg : T0) - 1), 1)}\\%\\ \\text{rispetto a } T_0)` : `${C('acc', 'T')}=\\ ?\\quad\\text{(${loop ? 'rotazione continua' : s.t > 0 ? 'si misura tra due estremi' : 'avvia la simulazione'})}` },
+      big && !hasV0 && !s.hb && { tex: `T\\approx T_0\\left(1+\\dfrac{\\theta_0^2}{16}\\right)=${uq('s', Tapprox)}` },
       { h: 'Istante attuale' },
-      { tex: `t=${uq('s', s.t)}\\qquad \\theta=${tn(s.th / deg, 1)}°` },
-      { tex: `${C('weight', 'P_t')}=-m g\\sin\\theta=${uq('N', -p.m * p.g * Math.sin(s.th))}` },
-      { tex: `K=${uq('J', K)}` },
-      { tex: `U=m g L(1-\\cos\\theta)=${uq('J', U)}` },
-      big && { tex: `\\theta_0=${Math.abs(p.th0)}°:\\ \\sin\\theta\\not\\approx\\theta,\\ \\text{il moto non è armonico}`, cls: 'warn' },
+      { tex: `t=${uq('s', s.t)}\\qquad \\theta=${tn(s.th / deg, 1)}°\\qquad v=${uq('m/s', v)}` },
+      { tex: `${C('tension', 'T_{\\text{filo}}')}=m\\left(g\\cos\\theta+\\dfrac{v^2}{L}\\right)=${uq('N', Ttens)}` },
+      { tex: `K=${uq('J', K)}\\qquad U=${uq('J', U)}` },
+      Ttens < -1e-4 && { tex: `T_{\\text{filo}}<0:\\ \\text{un filo si affloscerebbe (serve un'asta o }v_0\\ge\\sqrt{5gL}\\text{)}`, cls: 'warn' },
+      big && !loop && { tex: `\\theta_{\\max}=${tn(thMax / deg, 0)}°:\\ \\sin\\theta\\not\\approx\\theta,\\ \\text{il moto non è armonico}`, cls: 'warn' },
     ].filter(Boolean);
   },
 
@@ -205,7 +307,6 @@ export default {
     const xClear = Math.max(0.45 * p.L, p.L * Math.sin(Math.abs(p.th0) * Math.PI / 180) + 0.15);
     return {
       title: 'Periodo delle piccole oscillazioni',
-      // Dal lato opposto alla pallina, oltre l'estremo dell'asse x, all'altezza di metà filo.
       anchor: [-sg * xClear, -0.45 * p.L], side: sg > 0 ? 'left' : 'right',
       steps: [
         { tex: 'm L ' + CT('acc', '\\alpha') + ' = - m ' + CT('weight', 'g') + ' \\sin\\theta', note: 'Equazione del moto lungo l’arco' },
@@ -221,44 +322,46 @@ export default {
 
   theory: `
 <h2>Pendolo semplice</h2>
-<p>Una pallina di massa $m$ appesa a un filo inestensibile di lunghezza $L$, spostata dalla verticale di un angolo $\\theta_0$ e lasciata andare, oscilla avanti e indietro. Le forze sono il peso $\\vec P$ e la tensione del filo. Scomponiamo il peso lungo il filo e lungo la tangente alla traiettoria: la componente lungo il filo è bilanciata (insieme alla tensione fornisce la forza centripeta); quella tangente</p>
+<p>Una pallina di massa $m$ appesa a un filo inestensibile di lunghezza $L$, spostata dalla verticale di un angolo $\\theta_0$ e lasciata andare, oscilla avanti e indietro. Le forze sono il peso $\\vec P$ e la tensione del filo. La componente tangente del peso</p>
 $$P_t = -m g \\sin\\theta$$
 <p>riporta la pallina verso il basso: è la <b>forza di richiamo</b>.</p>
 
 <h3>Piccole oscillazioni</h3>
-<p>Per angoli piccoli (in radianti) $\\sin\\theta \\approx \\theta$, e lo spostamento lungo l'arco è $s = L\\theta$. Allora</p>
-$$a = -\\frac{g}{L}\\,s$$
-<p>che è la stessa equazione della massa e molla, con $\\omega^2 = g/L$. Il moto è <b>armonico</b>:</p>
+<p>Per angoli piccoli (in radianti) $\\sin\\theta \\approx \\theta$, e lo spostamento lungo l'arco è $s = L\\theta$. Allora $a = -\\frac{g}{L}\\,s$, che è un moto <b>armonico</b>:</p>
 $$\\theta(t) = \\theta_0\\cos(\\omega t) \\qquad T_0 = 2\\pi\\sqrt{\\frac{L}{g}}$$
 <div class="box">Il periodo <b>non dipende dalla massa</b> e, per piccole oscillazioni, nemmeno dall'ampiezza (Galileo, il lampadario del Duomo di Pisa).</div>
 
 <h3>Grandi oscillazioni</h3>
-<p>Quando $\\theta_0$ supera una quindicina di gradi, $\\sin\\theta$ è sensibilmente più piccolo di $\\theta$: la forza di richiamo è più debole di quella armonica e il pendolo impiega <b>più tempo</b>. Una buona approssimazione è</p>
+<p>Quando $\\theta_0$ supera una quindicina di gradi, $\\sin\\theta$ è sensibilmente più piccolo di $\\theta$: la forza di richiamo è più debole di quella armonica e il pendolo impiega <b>più tempo</b>:</p>
 $$T \\approx T_0\\left(1 + \\frac{\\theta_0^2}{16}\\right)$$
-<p>Accendi «Confronto con il moto armonico»: il pendolo tenue segue $\\theta_0\\cos(\\omega t)$; con grandi ampiezze quello vero resta indietro.</p>
 
-<h3>Energia</h3>
-<p>Prendendo come riferimento il punto più basso, l'altezza della pallina è $h = L(1 - \\cos\\theta)$. Senza attriti</p>
-$$E = \\tfrac12 m v^2 + m g L(1 - \\cos\\theta) = m g L(1 - \\cos\\theta_0)$$
-<p>da cui la velocità nel punto più basso: $v_{\\max} = \\sqrt{2 g L (1 - \\cos\\theta_0)}$.</p>
+<h3>Lancio dal punto più basso e giro della morte</h3>
+<p>Per conservazione dell'energia, una pallina lanciata dal punto più basso ($\\theta_0 = 0$) con velocità $v_0$ sale fino all'altezza $h_{\\max} = v_0^2 / (2g)$, cioè fino all'angolo $\\cos\\theta_{\\max} = 1 - \\frac{v_0^2}{2gL}$.</p>
+<ul>
+  <li>Con un'<b>asta rigida</b>, per arrivare in cima ($h = 2L$) e fare il giro completo basta $v_0 &gt; 2\\sqrt{gL}$.</li>
+  <li>Con un <b>filo flessibile</b>, la tensione in cima deve restare non negativa ($T = m v_{\\text{cima}}^2/L - mg \\ge 0$), il che richiede $v_{\\text{cima}} \\ge \\sqrt{gL}$ e quindi alla base $v_0 \\ge \\sqrt{5gL}$.</li>
+</ul>
+
+<h3>Pendolo con piolo (esperimento di Galileo)</h3>
+<p>Se un piolo fermo sulla verticale a distanza $d$ dal perno intercetta il filo, il tratto libero si accorcia a $L' = L - d$. Il piolo non compie lavoro, quindi l'energia meccanica si conserva e la pallina risale <b>esattamente alla stessa quota</b> $h_0$ da cui è partita, con un angolo maggiore $\\theta'_{\\max}$ dato da $L'(1 - \\cos\\theta'_{\\max}) = L(1 - \\cos\\theta_0)$. Per piccole oscillazioni il periodo è la media dei due:</p>
+$$T_0 = \\pi\\sqrt{\\frac{L}{g}} + \\pi\\sqrt{\\frac{L - d}{g}}$$
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Cambia la massa: il periodo misurato cambia?</li>
-  <li>Quadruplica la lunghezza: di quanto cresce il periodo?</li>
-  <li>Con «Grandi oscillazioni» confronta $T$ misurato con $T_0$. E con la formula approssimata?</li>
-  <li>Che lunghezza serve per un pendolo che batte il secondo (mezzo periodo = 1 s)?</li>
-  <li>Sulla Luna il periodo è più lungo o più corto? Di quanto?</li>
+  <li>Scegli «Pendolo con piolo (Galileo)»: osserva che sul lato sinistro la pallina risale esattamente fino alla linea verde $h_0$.</li>
+  <li>Prova «Lancio dal punto più basso» e confronta $\\theta_{\\max}$ con $\\arccos(1 - v_0^2/2gL)$.</li>
+  <li>In «Giro completo» abbassa $v_0$ tra $2\\sqrt{gL}$ e $\\sqrt{5gL}$: la tensione del filo diventa negativa in cima (un filo si affloscerebbe).</li>
+  <li>Con «Grandi oscillazioni» confronta $T$ misurato con $T_0$.</li>
 </ol>
 
 <h3>Esercizi</h3>
 <details><summary>1. Calcola il periodo di un pendolo lungo 2 m.</summary>
 <p>$T_0 = 2\\pi\\sqrt{2/9{,}81} \\approx 2{,}84$ s.</p></details>
-<details><summary>2. Un pendolo ha periodo 1,5 s. Quanto è lungo?</summary>
-<p>$L = g\\,T^2 / (4\\pi^2) = 9{,}81 \\cdot 2{,}25 / 39{,}48 \\approx 0{,}56$ m.</p></details>
-<details><summary>3. Un pendolo lungo 1 m parte da 30°. Con che velocità passa per il punto più basso?</summary>
+<details><summary>2. Un pendolo lungo 1,5 m incontra un piolo a $d = 0{,}75$ m sotto il perno. Qual è il periodo delle piccole oscillazioni?</summary>
+<p>$L' = 0{,}75$ m; $T_0 = \\pi\\sqrt{1{,}5/9{,}81} + \\pi\\sqrt{0{,}75/9{,}81} \\approx 1{,}23 + 0{,}87 = 2{,}10$ s.</p></details>
+<details><summary>3. Che velocità minima $v_0$ serve alla base di un pendolo a filo lungo 1,2 m per fare un giro completo mantenendo il filo teso?</summary>
+<p>$v_0 = \\sqrt{5 g L} = \\sqrt{5 \\cdot 9{,}81 \\cdot 1{,}2} \\approx 7{,}67$ m/s.</p></details>
+<details><summary>4. Un pendolo lungo 1 m parte da 30°. Con che velocità passa per il punto più basso?</summary>
 <p>$v = \\sqrt{2 \\cdot 9{,}81 \\cdot 1 \\cdot (1 - \\cos 30^\\circ)} \\approx 1{,}62$ m/s.</p></details>
-<details><summary>4. Su un pianeta un pendolo di 1 m ha periodo 3 s. Quanto vale $g$ lassù?</summary>
-<p>$g = 4\\pi^2 L / T^2 \\approx 4{,}39$ m/s².</p></details>
 `,
 };
