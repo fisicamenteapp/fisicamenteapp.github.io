@@ -1,131 +1,316 @@
 import { rk4, tn, clamp } from '../core/math.js';
-import { blockM } from '../core/manim.js';
+import { blockM, tex } from '../core/manim.js';
 import { uq, un } from '../core/units.js';
 import { Stage, brace, C, arrowPx, symVal, degTeX, angleMark } from '../core/annot.js';
-import { chartBelow, phasor, coilSpring, wallM, energyBars } from '../core/osc.js';
+import { chartBelow, chartRight, phasor, coilSpring, wallM, energyBars } from '../core/osc.js';
 
 const stage = new Stage();
 const TWO_PI = 2 * Math.PI;
-const LS = 1.0, BW = 0.4, BH = 0.4;     // lunghezza a riposo della molla, larghezza e altezza del blocco (m)
-const XW = -(LS + BW / 2);              // posizione della parete
+const LS = 1.0, LS_SER = 1.4, BW = 0.4, BH = 0.4;     // lunghezza a riposo della molla, larghezza e altezza del blocco (m)
 const TRACE_DT = 1 / 60;
 
-const w0 = p => Math.sqrt(p.k / p.m);
-const ampView = p => Math.max(Math.abs(p.x0), 0.25);
+const isVert = p => p.scene === 'vert';
+const isSer = p => p.scene === 'series';
+const isPar = p => p.scene === 'parallel';
+const isPair = p => isSer(p) || isPar(p);
+
+// Costante elastica equivalente: in serie 1/k_eq = 1/k1 + 1/k2, in parallelo k_eq = k1 + k2.
+const kEq = p => (isSer(p) ? (p.k * p.k2) / (p.k + p.k2) : isPar(p) ? p.k + p.k2 : p.k);
+const w0 = p => Math.sqrt(kEq(p) / p.m);
+const restLen = p => (isSer(p) ? LS_SER : LS);
+const wallX = p => -(restLen(p) + BW / 2);
+
+// Molla verticale: allungamento statico Δy_eq = m g / k; la quota di equilibrio O è a y = 0, quella a riposo sopra di Δy_eq.
+const dEq = p => (isVert(p) ? p.m * p.g / p.k : 0);
+const dDraw = p => Math.min(dEq(p), 0.9);
+const yCeil = p => dDraw(p) + LS + BH / 2;
+
+// Ampiezza attesa dell'oscillazione libera (tiene conto anche di v₀ ≠ 0).
+const ampFree = p => Math.hypot(p.x0, p.v0 / w0(p));
+const ampView = p => Math.max(ampFree(p), 0.25);
 
 function accel(p, x, v, t) {
-  return (-p.k * x - p.b * v + p.F0 * Math.cos(TWO_PI * p.ff * t)) / p.m;
+  return (-kEq(p) * x - p.b * v + p.F0 * Math.cos(TWO_PI * p.ff * t)) / p.m;
+}
+
+// Verifica se le spire vanno a contatto o la molla si allunga oltre il limite fisico del disegno.
+function hitLimit(p, x) {
+  if (isVert(p)) return (LS + dDraw(p) - x) < 0.12 * LS || x < -1.15 * LS;
+  if (isSer(p)) {
+    const fMax = Math.max(p.k, p.k2) / (p.k + p.k2);
+    return Math.abs(x) > 0.9 * LS_SER || (-x * fMax) > 0.45 * LS_SER;
+  }
+  return Math.abs(x) > 0.9 * LS;
 }
 
 export default {
   id: 'spring',
   title: 'Massa e molla',
-  subtitle: 'Oscillatore armonico, smorzato e forzato',
-  axes: true,   // niente numeri sulla griglia: sotto il suolo scorre la traccia, dove l'asse verticale è il tempo
+  subtitle: 'Oscillatore armonico, verticale, serie/parallelo, smorzato e forzato',
+  axes: true,   // niente numeri sulla griglia: la traccia scorre a fianco/sotto la scena
 
   params: [
+    { key: 'scene', type: 'select', label: 'Situazione', value: 'horiz', refit: true, options: [
+      { value: 'horiz', label: 'Orizzontale' },
+      { value: 'vert', label: 'Verticale' },
+      { value: 'series', label: 'In serie' },
+      { value: 'parallel', label: 'In parallelo' },
+    ] },
     { key: 'm', label: 'Massa m', unit: 'kg', min: 0.05, max: 50, step: 0.05, value: 1, tune: true },
-    { key: 'k', label: 'Costante elastica k', unit: 'N/m', min: 1, max: 2000, step: 1, value: 40, tune: true },
-    { key: 'x0', label: 'Spostamento iniziale x₀', unit: 'm', min: -0.8, max: 0.8, step: 0.01, value: 0.3 },
+    { key: 'k', label: 'Costante elastica k (o k₁)', unit: 'N/m', min: 1, max: 2000, step: 1, value: 40, tune: true },
+    { key: 'k2', showIf: isPair, label: 'Seconda molla k₂', unit: 'N/m', min: 1, max: 2000, step: 1, value: 60, tune: true },
+    { key: 'g', showIf: isVert, label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
+    { key: 'x0', label: 'Spostamento iniziale x₀ (o y₀)', unit: 'm', min: -0.8, max: 0.8, step: 0.01, value: 0.3 },
+    { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -5, max: 5, step: 0.05, value: 0 },
     { key: 'b', label: 'Smorzamento b', unit: 'kg/s', min: 0, max: 50, step: 0.05, value: 0, tune: true },
     { key: 'F0', label: 'Forzante F₀', unit: 'N', min: 0, max: 100, step: 0.1, value: 0, tune: true },
     { key: 'ff', label: 'Frequenza della forzante f_F', unit: 'Hz', min: 0.05, max: 10, step: 0.01, value: 0.5, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'showPhasor', type: 'toggle', label: 'Fasore (moto circolare)', value: false, live: true, refit: true },
-    { key: 'showTrace', type: 'toggle', label: 'Traccia x(t)', value: true, live: true, refit: true },
-    { key: 'showForce', type: 'toggle', label: 'Forza elastica', value: true, live: true },
+    { key: 'showTrace', type: 'toggle', label: 'Traccia nel tempo', value: true, live: true, refit: true },
+    { key: 'showForce', type: 'toggle', label: 'Forze sul blocco', value: true, live: true },
     { key: 'showEnergy', type: 'toggle', label: 'Barre delle energie', value: false, live: true },
   ],
 
   presets: [
-    { label: 'Oscillazione libera', values: { m: 1, k: 40, x0: 0.3, b: 0, F0: 0 } },
-    { label: 'Smorzata', values: { m: 1, k: 40, x0: 0.4, b: 1.2, F0: 0 } },
-    { label: 'Risonanza', values: { m: 1, k: 40, x0: 0, b: 0.8, F0: 2, ff: 1.01 } },
-    { label: 'Fuori risonanza', values: { m: 1, k: 40, x0: 0, b: 0.8, F0: 2, ff: 2.2 } },
+    { label: 'Oscillazione libera', values: { scene: 'horiz', m: 1, k: 40, x0: 0.3, v0: 0, b: 0, F0: 0 } },
+    { label: 'Impulso dall\'equilibrio (v₀ ≠ 0)', values: { scene: 'horiz', m: 1, k: 40, x0: 0, v0: 2.2, b: 0, F0: 0 } },
+    { label: 'Molla verticale', values: { scene: 'vert', m: 1, k: 40, g: 9.81, x0: -0.25, v0: 0, b: 0, F0: 0 } },
+    { label: 'Due molle in serie', values: { scene: 'series', m: 1, k: 40, k2: 120, x0: 0.4, v0: 0, b: 0, F0: 0 } },
+    { label: 'Due molle in parallelo', values: { scene: 'parallel', m: 1, k: 40, k2: 60, x0: 0.3, v0: 0, b: 0, F0: 0 } },
+    { label: 'Smorzata', values: { scene: 'horiz', m: 1, k: 40, x0: 0.4, v0: 0, b: 1.2, F0: 0 } },
+    { label: 'Risonanza', values: { scene: 'horiz', m: 1, k: 40, x0: 0, v0: 0, b: 0.8, F0: 2, ff: 1.01 } },
+    { label: 'Fuori risonanza', values: { scene: 'horiz', m: 1, k: 40, x0: 0, v0: 0, b: 0.8, F0: 2, ff: 2.2 } },
   ],
 
   view(p) {
-    const A = ampView(p), top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
-    return { xmin: XW - 0.6, xmax: 0.75, ymin: p.showTrace ? -1.25 * top : -0.3, ymax: top };
+    const A = ampView(p);
+    if (isVert(p)) {
+      const xmin = p.showPhasor ? -(BW / 2 + 0.55 + 2 * A) : -1.05;
+      const xmax = p.showTrace ? 2.45 : 1.0;
+      const ymin = -Math.max(A + BH / 2 + 0.35, 0.85);
+      return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25 };
+    }
+    const top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
+    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2), ymin: p.showTrace ? -1.25 * top : -0.3, ymax: top };
   },
 
-  init(p) { return { t: 0, x: p.x0, v: 0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
-  retune(s, p, old) { if (['m', 'k', 'b', 'F0', 'ff'].some(k => p[k] !== old[k])) s.tuned = true; },
+  init(p) { return { t: 0, x: p.x0, v: p.v0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
+
+  retune(s, p, old) {
+    // In verticale un cambio di m, k o g sposta la posizione di equilibrio: il blocco resta alla stessa quota fisica.
+    if (isVert(p) && isVert(old)) {
+      const shift = dEq(p) - dEq(old);
+      if (Math.abs(shift) > 1e-9) s.x += shift;
+    }
+    if (['m', 'k', 'k2', 'g', 'b', 'F0', 'ff'].some(k => p[k] !== old[k])) s.tuned = true;
+  },
 
   step(s, dt, p) {
     const [x, v, t] = rk4([s.x, s.v, s.t], dt, ([x, v, t]) => [v, accel(p, x, v, t), 1]);
     Object.assign(s, { x, v, t });
     if (t - s.trace[s.trace.length - 1][0] >= TRACE_DT - 1e-9) s.trace.push([t, x]);
-    s.amax = Math.max(s.amax ?? 0, Math.abs(x));   // ampiezza raggiunta: la scala del grafico x(t) (cresce con la risonanza)
-    // Oltre questo limite le spire si toccherebbero (o la molla si strapperebbe): la simulazione si ferma.
-    if (Math.abs(x) > 0.9 * LS) s.hit = true;
+    s.amax = Math.max(s.amax ?? 0, Math.abs(x));
+    if (hitLimit(p, x)) s.hit = true;
   },
 
   done: s => s.hit || s.t >= s.tEnd,
 
   sample(s, p) {
-    const K = 0.5 * p.m * s.v * s.v, U = 0.5 * p.k * s.x * s.x;
+    const K = 0.5 * p.m * s.v * s.v, U = 0.5 * kEq(p) * s.x * s.x;
     return { t: s.t, x: s.x, v: s.v, a: accel(p, s.x, s.v, s.t), K, U, E: K + U };
   },
 
   graphs: [
-    { title: 'Posizione', series: [{ key: 'x', label: 'x (m)', color: 'vel' }] },
+    { title: 'Posizione dall\'equilibrio', series: [{ key: 'x', label: 'x / y (m)', color: 'vel' }] },
     { title: 'Velocità e accelerazione', series: [{ key: 'v', label: 'v (m/s)', color: 'vel' }, { key: 'a', label: 'a (m/s²)', color: 'acc' }] },
-    { title: 'Energia', series: [{ key: 'K', label: 'K cinetica (J)', color: 'vel' }, { key: 'U', label: 'U elastica (J)', color: 'spring' }, { key: 'E', label: 'E meccanica (J)', color: 'friction' }] },
+    { title: 'Energia', series: [{ key: 'K', label: 'K cinetica (J)', color: 'vel' }, { key: 'U', label: 'U potenziale (J)', color: 'spring' }, { key: 'E', label: 'E meccanica (J)', color: 'friction' }] },
   ],
 
-  handles(s, p) { return [{ id: 'x0', x: p.x0, y: BH / 2 }]; },
+  handles(s, p) {
+    return [isVert(p) ? { id: 'x0', x: 0, y: p.x0 } : { id: 'x0', x: p.x0, y: BH / 2 }];
+  },
 
-  // Il blocco per il diagramma di corpo libero: peso, reazione del piano, forza elastica, smorzamento, forzante.
+  // Diagramma di corpo libero: in verticale peso e forza elastica reale k(Δy_eq - y); in orizzontale P, N e F_el.
   bodies(s, p, { scale, size }) {
-    const kz = size('block'), x = s.t === 0 ? p.x0 : s.x, v = s.t === 0 ? 0 : s.v, t = s.t;
+    const kz = size('block'), fresh = s.t === 0, x = fresh ? p.x0 : s.x, v = fresh ? p.v0 : s.v, t = s.t;
+    const keq = kEq(p), a = accel(p, x, v, t);
+    if (isVert(p)) {
+      const P0 = p.m * p.g, Fel = p.k * (dEq(p) - x);
+      const forces = [
+        { name: 'P', fx: 0, fy: -P0, color: 'weight' },
+        { name: 'F_{el}', fx: 0, fy: Fel, color: 'spring' },
+      ];
+      if (p.b > 0) forces.push({ name: 'F_v', fx: 0, fy: -p.b * v, color: 'friction' });
+      if (p.F0 > 0) forces.push({ name: 'F', fx: 0, fy: p.F0 * Math.cos(TWO_PI * p.ff * t), color: 'applied' });
+      return [{ key: 'block', title: '\\text{il blocco}', x: 0, y: x, rPx: Math.max(BW, BH) * kz * scale / 2, m: p.m,
+        forces, a: [0, a], v: [0, v], color: 'vel' }];
+    }
     const forces = [
       { name: 'P', fx: 0, fy: -p.m * 9.81, color: 'weight' },
       { name: 'N', fx: 0, fy: p.m * 9.81, color: 'normal' },
-      { name: 'F_{el}', fx: -p.k * x, fy: 0, color: 'spring' },
     ];
+    if (isPar(p)) {
+      forces.push({ name: 'F_1', fx: -p.k * x, fy: 0, color: 'spring' });
+      forces.push({ name: 'F_2', fx: -p.k2 * x, fy: 0, color: 'tension' });
+    } else {
+      forces.push({ name: 'F_{el}', fx: -keq * x, fy: 0, color: 'spring' });
+    }
     if (p.b > 0) forces.push({ name: 'F_v', fx: -p.b * v, fy: 0, color: 'friction' });
     if (p.F0 > 0) forces.push({ name: 'F', fx: p.F0 * Math.cos(TWO_PI * p.ff * t), fy: 0, color: 'applied' });
     return [{ key: 'block', title: '\\text{il blocco}', x, y: BH * kz / 2, rPx: Math.max(BW, BH) * kz * scale / 2, m: p.m,
-      forces, a: [accel(p, x, v, t), 0], v: [v, 0], color: 'vel' }];
+      forces, a: [a, 0], v: [v, 0], color: 'vel' }];
   },
 
   drag(id, wx, wy, p) {
-    if (id === 'x0') p.x0 = clamp(Math.round(wx * 100) / 100, -0.8, 0.8);
+    if (id !== 'x0') return;
+    p.x0 = clamp(Math.round((isVert(p) ? wy : wx) * 100) / 100, -0.8, 0.8);
   },
 
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, w = w0(p);
-    // Il tempo della simulazione ha senso solo se lo stato è stato calcolato con questi parametri:
-    // a simulazione ferma all'inizio il blocco segue x₀.
-    const fresh = s.t === 0, x = fresh ? p.x0 : s.x, v = fresh ? 0 : s.v;
+    const S = stage.begin(P, ui), M = S.M, w = w0(p), sc = P.cam.scale, keq = kEq(p);
+    const fresh = s.t === 0, x = fresh ? p.x0 : s.x, v = fresh ? p.v0 : s.v;
+    const kz = ui.size?.('block') ?? 1;
+    const E0 = 0.5 * p.m * p.v0 * p.v0 + 0.5 * keq * p.x0 * p.x0;
 
+    if (isVert(p)) {
+      const yc = yCeil(p), yd = dDraw(p), deq = dEq(p);
+      wallM(P, [-0.45, yc], [0.45, yc], { nx: 0, ny: -1 });
+
+      // Quota a riposo (molla scarica) e quota di equilibrio O (y = 0).
+      P.line([[-0.42, yd], [0.42, yd]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.45 });
+      const [rx, ry] = P.S(-0.42, yd);
+      tex(P, rx, ry - 10, 'L_0', { size: 14, color: M.muted, halo: M.bg, align: 'left', alpha: 0.75 });
+      P.line([[-0.42, 0], [0.42, 0]], { color: 'muted', width: 1.1, dash: [4, 4], alpha: 0.65 });
+      P.text(-0.42, 0, 'O', { color: 'muted', dx: 0, dy: -7, align: 'left', size: 12 });
+
+      // Graffa dell'allungamento statico Δy_eq = mg/k tra riposo ed equilibrio (a sinistra, mai sopra la molla).
+      if (yd * sc > 20 && x <= 0.02) {
+        brace(P, [-0.44, 0], [-0.44, yd], symVal(P, '\\Delta y_{\\mathrm{eq}}', uq('m', deq)),
+          { side: 1, gap: 6, grow: S.grow('braceEq', 0.75), color: M.muted, alpha: p.showPhasor ? 0.35 : 0.85 });
+      }
+
+      coilSpring(P, [0, yc], [0, x + BH * kz / 2], { coils: 11, amp: Math.max(6, 0.09 * sc * BH) });
+      blockM(P, M, 0, x, { w: BW * kz, h: BH * kz, color: 'blue', grow: S.born('block') });
+
+      // Spostamento dall'equilibrio: graffa a sinistra del blocco (fuori dal corpo).
+      if (Math.abs(x) * sc > 16) {
+        const bxL = -BW * kz / 2 - 0.04;
+        brace(P, [bxL, 0], [bxL, x], symVal(P, fresh ? 'y_0' : 'y', uq('m', x)),
+          { side: x > 0 ? 1 : -1, gap: 6, grow: S.grow('braceX', 0.7), color: M.text, alpha: p.showPhasor ? 0.35 : 0.9 });
+      }
+
+      // Velocità iniziale v₀ a simulazione ferma.
+      if (fresh && Math.abs(p.v0) > 1e-3) {
+        const Lv = arrowPx(p.v0, Math.max(Math.abs(p.v0), 1.5), { min: 30, max: 85 }) / sc * Math.sign(p.v0);
+        const sy = x + Math.sign(p.v0) * BH * kz / 2;
+        P.arrow(BW * kz * 0.25, sy, BW * kz * 0.25, sy + Lv, { color: 'vel', key: 'v0', width: 3.2, label: 'v_0' });
+      }
+
+      // Forze reali: peso P verso il basso e forza elastica F_el = mg - ky verso l'alto (o basso se compressa).
+      if (p.showForce && ui.sel !== 'block') {
+        const P0 = p.m * p.g, Fel = p.k * (deq - x), ref = Math.max(P0, p.k * 0.4);
+        const Lp = arrowPx(P0, ref, { min: 28, max: 95 }) / sc;
+        const Lf = arrowPx(Fel, ref, { min: 24, max: 110 }) / sc * Math.sign(Fel);
+        P.arrow(-BW * kz * 0.16, x - BH * kz / 2, -BW * kz * 0.16, x - BH * kz / 2 - Lp, { color: 'weight', key: 'Pv', width: 3.2, label: 'P' });
+        if (Math.abs(Lf) > 1e-6) {
+          const fy0 = x + Math.sign(Fel) * BH * kz / 2;
+          P.arrow(BW * kz * 0.16, fy0, BW * kz * 0.16, fy0 + Lf, { color: 'spring', key: 'Felv', width: 3.5, label: 'F_{el}' });
+        }
+        if (p.F0 > 0) {
+          const Ff = p.F0 * Math.cos(TWO_PI * p.ff * (fresh ? 0 : s.t));
+          const Lff = arrowPx(Ff, ref, { min: 24, max: 95 }) / sc * Math.sign(Ff);
+          if (Math.abs(Lff) > 1e-6) {
+            const ef = x + Math.sign(Ff) * BH * kz / 2;
+            P.arrow(0, ef, 0, ef + Lff, { color: 'applied', key: 'Ffv', width: 3, label: 'F' });
+          }
+        }
+      }
+
+      // Fasore a sinistra del blocco, con proiezione orizzontale su y(t).
+      if (p.showPhasor) {
+        const A0 = ampView(p), cx = -(BW / 2 + 0.45 + A0), R = Math.hypot(x, v / w);
+        const tipX = cx + v / w, tipY = x;
+        phasor(P, cx, 0, R, tipX, tipY, -BW * kz / 2, { grow: S.grow('phasor', 1.1), color: M.vec.vel, axis: 'y' });
+      }
+
+      // Grafico y(t) classico a destra della molla, allineato in altezza con il blocco.
+      if (p.showTrace) {
+        const [bxR] = P.S(BW * kz / 2, 0), A = Math.max(ampView(p), fresh ? 0 : s.amax ?? 0, Math.abs(x));
+        chartRight(P, fresh ? [] : s.trace, fresh ? 0 : s.t, {
+          left: bxR + 26, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
+          color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: x, link: [bxR + 4, P.S(0, x)[1]],
+        });
+      }
+
+      if (p.showEnergy) {
+        const K = 0.5 * p.m * v * v, U = 0.5 * keq * x * x;
+        const Emax = Math.max(E0, 0.5 * keq * 0.0625, s.tuned ? K + U : 0);
+        const pad = P.cam.padFn?.() ?? { left: 20, bottom: 20 };
+        energyBars(P, pad.left + 22, P.cam.h - pad.bottom - 26, [
+          { v: K, color: M.vec.vel, name: 'K' }, { v: U, color: M.vec.spring, name: 'U' }, { v: K + U, color: M.vec.friction, name: 'E' },
+        ], Emax, { h: 110 });
+      }
+
+      if (fresh) P.handle(0, p.x0, ui.active === 'x0');
+      return;
+    }
+
+    // ---- Situazioni orizzontali: molla singola, serie, parallelo ----
+    const xw = wallX(p);
     P.ground(0);
-    wallM(P, [XW, 0], [XW, BH + 0.45], { nx: -1, ny: 0 });
-    // Posizione di equilibrio: linea tenue con la O.
+    wallM(P, [xw, 0], [xw, BH + 0.45], { nx: -1, ny: 0 });
     P.line([[0, 0], [0, BH + 0.05]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.6 });
     P.text(0, 0, 'O', { color: 'muted', dy: 13, dx: -12, align: 'center', size: 12 });
 
-    const kz = ui.size?.('block') ?? 1;   // ingrandimento solo estetico del blocco (maniglia quadrata)
-    coilSpring(P, [XW, BH / 2], [x - BW * kz / 2, BH / 2], { coils: 11, amp: Math.max(6, 0.09 * P.cam.scale * BH) });
+    const bxL = x - BW * kz / 2;
+    if (isSer(p)) {
+      // Giunzione tra le due molle in serie: la molla più morbida si allunga di più (Δx₁/Δx₂ = k₂/k₁).
+      const xj = xw + LS_SER / 2 + (p.k2 / (p.k + p.k2)) * x;
+      const amp = Math.max(6, 0.085 * sc * BH);
+      coilSpring(P, [xw, BH / 2], [xj, BH / 2], { coils: 7, amp, color: M.springC });
+      coilSpring(P, [xj, BH / 2], [bxL, BH / 2], { coils: 7, amp, color: M.vec.tension });
+      P.circle(xj, BH / 2, 4, { fill: M.text });
+      const [m1x, m1y] = P.S((xw + xj) / 2, BH / 2), [m2x, m2y] = P.S((xj + bxL) / 2, BH / 2);
+      tex(P, m1x, m1y - amp - 12, 'k_1', { size: 14, color: M.springC, halo: M.bg });
+      tex(P, m2x, m2y - amp - 12, 'k_2', { size: 14, color: M.vec.tension, halo: M.bg });
+    } else if (isPar(p)) {
+      const amp = Math.max(5, 0.06 * sc * BH), y1 = BH * 0.74, y2 = BH * 0.26;
+      coilSpring(P, [xw, y1], [bxL, y1], { coils: 10, amp, color: M.springC });
+      coilSpring(P, [xw, y2], [bxL, y2], { coils: 10, amp, color: M.vec.tension });
+      const xm = (xw + bxL) / 2, [m1x, m1y] = P.S(xm, y1), [m2x, m2y] = P.S(xm, y2);
+      tex(P, m1x, m1y - amp - 11, 'k_1', { size: 14, color: M.springC, halo: M.bg });
+      tex(P, m2x, m2y + amp + 14, 'k_2', { size: 14, color: M.vec.tension, halo: M.bg });
+    } else {
+      coilSpring(P, [xw, BH / 2], [bxL, BH / 2], { coils: 11, amp: Math.max(6, 0.09 * sc * BH) });
+    }
+
     blockM(P, M, x, BH * kz / 2, { w: BW * kz, h: BH * kz, color: 'blue', grow: S.born('block') });
 
     // Spostamento: graffa da O al blocco, con il valore (a simulazione ferma è x₀, poi x(t)).
-    if (Math.abs(x) * P.cam.scale > 14) {
-      brace(P, [0, BH], [x, BH], symVal(P, fresh ? 'x_0' : 'x', uq('m', x)), { side: x > 0 ? 1 : -1, gap: 6, grow: S.grow('braceX', 0.7), color: M.text, alpha: p.showPhasor ? 0.35 : 0.9 });
+    if (Math.abs(x) * sc > 14) {
+      brace(P, [0, BH], [x, BH], symVal(P, fresh ? 'x_0' : 'x', uq('m', x)),
+        { side: x > 0 ? 1 : -1, gap: 6, grow: S.grow('braceX', 0.7), color: M.text, alpha: p.showPhasor ? 0.35 : 0.9 });
+    }
+
+    // Velocità iniziale v₀ a simulazione ferma.
+    if (fresh && Math.abs(p.v0) > 1e-3) {
+      const Lv = arrowPx(p.v0, Math.max(Math.abs(p.v0), 1.5), { min: 30, max: 95 }) / sc * Math.sign(p.v0);
+      const ex = x + Math.sign(p.v0) * BW * kz / 2;
+      P.arrow(ex, BH * 0.68, ex + Lv, BH * 0.68, { color: 'vel', key: 'v0', width: 3.2, label: 'v_0' });
     }
 
     // Forza elastica e forzante, in scala compressa (px) per restare leggibili.
-    if (p.showForce && ui.sel !== 'block') {   // con il blocco selezionato parla il diagramma di corpo libero
-      const F = -p.k * x, ref = p.k * 0.5;
-      const L = arrowPx(F, ref, { min: 30, max: 110 }) / P.cam.scale * Math.sign(F);
-      const e = x + Math.sign(F) * BW / 2;   // la freccia parte dal lato del blocco verso cui tira
+    if (p.showForce && ui.sel !== 'block') {
+      const F = -keq * x, ref = keq * 0.5;
+      const L = arrowPx(F, ref, { min: 30, max: 110 }) / sc * Math.sign(F);
+      const e = x + Math.sign(F) * BW / 2;
       if (Math.abs(L) > 1e-6) P.arrow(e, BH * 0.32, e + L, BH * 0.32, { color: 'spring', key: 'Fel', width: 3.5, label: 'F_{el}' });
       if (p.F0 > 0) {
         const Ff = p.F0 * Math.cos(TWO_PI * p.ff * (fresh ? 0 : s.t));
-        const Lf = arrowPx(Ff, ref, { min: 24, max: 110 }) / P.cam.scale * Math.sign(Ff);
+        const Lf = arrowPx(Ff, ref, { min: 24, max: 110 }) / sc * Math.sign(Ff);
         const ef = x + Math.sign(Ff) * BW / 2;
         if (Math.abs(Lf) > 1e-6) P.arrow(ef, BH * 0.72, ef + Lf, BH * 0.72, { color: 'applied', key: 'Ff', width: 3, label: 'F' });
       }
@@ -137,23 +322,22 @@ export default {
       const tipX = x, tipY = cy - v / w;
       phasor(P, 0, cy, R, tipX, tipY, BH, { grow: S.grow('phasor', 1.1), color: M.vec.vel });
       const ph = Math.atan2(tipY - cy, tipX), phm = ((ph % TWO_PI) + TWO_PI) % TWO_PI;
-      if (R * P.cam.scale > 30 && S.grow('phasor', 1.1) > 0.98 && phm > 0.05)
+      if (R * sc > 30 && S.grow('phasor', 1.1) > 0.98 && phm > 0.05)
         angleMark(P, 0, cy, 22, 0, phm, symVal(P, '\\varphi', degTeX(phm)), { color: M.text, alpha: 0.8 });
     }
 
-    // Grafico x(t) classico sotto il suolo (t verso destra, x verso l'alto): circa tre periodi, poi la carta scorre.
+    // Grafico x(t) sotto il suolo: circa tre periodi, poi la carta scorre.
     const [, gy] = P.S(0, 0);
     if (p.showTrace) {
       const A = Math.max(ampView(p), fresh ? 0 : s.amax ?? 0, Math.abs(x));
       chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, { top: gy + 44, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
-        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: x, link: gy + 3 });   // dal piede del blocco
+        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: x, link: gy + 3 });
     }
 
     if (p.showEnergy) {
-      const K = 0.5 * p.m * v * v, U = 0.5 * p.k * x * x;
-      const Emax = Math.max(0.5 * p.k * p.x0 * p.x0, 0.5 * p.k * 0.0625, s.tuned ? K + U : 0);
-      // A sinistra della parete, dove la scena è libera.
-      const [wx] = P.S(XW, 0), padT = P.cam.padFn?.().top ?? 70, h = Math.min(140, gy - 14 - padT - 30);
+      const K = 0.5 * p.m * v * v, U = 0.5 * keq * x * x;
+      const Emax = Math.max(E0, 0.5 * keq * 0.0625, s.tuned ? K + U : 0);
+      const [wx] = P.S(xw, 0), padT = P.cam.padFn?.().top ?? 70, h = Math.min(140, gy - 14 - padT - 30);
       if (h > 40) energyBars(P, wx - 3 * 26 - 18, gy - 14, [
         { v: K, color: M.vec.vel, name: 'K' }, { v: U, color: M.vec.spring, name: 'U' }, { v: K + U, color: M.vec.friction, name: 'E' },
       ], Emax, { h });
@@ -163,53 +347,80 @@ export default {
   },
 
   formulas(s, p) {
-    const w = w0(p), T = TWO_PI / w, f = 1 / T;
-    const K = 0.5 * p.m * s.v * s.v, U = 0.5 * p.k * s.x * s.x;
-    const X = t => C('vel', t), Fe = C('spring', 'F_{el}');
-    const forced = p.F0 > 0, damped = p.b > 0;
+    const keq = kEq(p), w = w0(p), T = TWO_PI / w, f = 1 / T;
+    const K = 0.5 * p.m * s.v * s.v, U = 0.5 * keq * s.x * s.x;
+    const sym = isVert(p) ? 'y' : 'x', sym0 = `${sym}_0`, X = t => C('vel', t), Fe = C('spring', 'F_{el}');
+    const forced = p.F0 > 0, damped = p.b > 0, hasV0 = Math.abs(p.v0) > 1e-6;
     const near = forced && Math.abs(p.ff - f) / f < 0.08;
-    // Legge oraria esatta per il corpo che parte fermo da x₀ (v₀ = 0). γ = b/2m è il tasso di smorzamento.
-    const x0 = un('m', p.x0), g = p.b / (2 * p.m), sg = v => (v < 0 ? '-' : '+');
+    const x0 = un('m', p.x0), g = p.b / (2 * p.m), A0 = ampFree(p);
+    const phi = Math.atan2(-p.v0 / w, p.x0), sg = v => (v < 0 ? '-' : '+');
+
     let law;
-    if (!forced && !damped) law = `${X('x(t)')}=x_0\\cos(\\omega t)=${x0}\\cos(${tn(w, 2)}\\,t)`;
-    else if (!forced && g < w * (1 - 1e-6)) {
-      const wd = Math.sqrt(w * w - g * g), r = g / wd;
-      law = [`${X('x(t)')}=x_0\\,e^{-\\gamma t}\\Big(\\cos\\omega_d t+\\dfrac{\\gamma}{\\omega_d}\\sin\\omega_d t\\Big)`,
-        `\\gamma=\\dfrac{b}{2m}=${uq('1/s', g, 3)}\\qquad \\omega_d=\\sqrt{\\omega^2-\\gamma^2}=${uq('rad/s', wd)}`,
-        `${X('x(t)')}=${x0}\\,e^{-${tn(g, 3)}\\,t}\\big(\\cos(${tn(wd, 2)}\\,t)+${tn(r, 3)}\\sin(${tn(wd, 2)}\\,t)\\big)`];
+    if (!forced && !damped) {
+      if (!hasV0) {
+        law = `${X(`${sym}(t)`)}=${sym0}\\cos(\\omega t)=${x0}\\cos(${tn(w, 2)}\\,t)`;
+      } else {
+        const A = un('m', A0), phiS = Math.abs(phi) < 1e-3 ? '' : `${sg(phi)}${tn(Math.abs(phi), 2)}`;
+        law = [
+          `${X(`${sym}(t)`)}=A\\cos(\\omega t+\\varphi)=${A}\\cos(${tn(w, 2)}\\,t${phiS})`,
+          `A=\\sqrt{${sym0}^2+(v_0/\\omega)^2}=${uq('m', A0)}\\qquad \\varphi=${uq('rad', phi, 2)}`,
+        ];
+      }
+    } else if (!forced && g < w * (1 - 1e-6)) {
+      const wd = Math.sqrt(w * w - g * g), B = (p.v0 + g * p.x0) / wd;
+      law = hasV0
+        ? [`${X(`${sym}(t)`)}=e^{-\\gamma t}\\Big(${sym0}\\cos\\omega_d t+\\dfrac{v_0+\\gamma ${sym0}}{\\omega_d}\\sin\\omega_d t\\Big)`,
+          `\\gamma=\\dfrac{b}{2m}=${uq('1/s', g, 3)}\\qquad \\omega_d=\\sqrt{\\omega^2-\\gamma^2}=${uq('rad/s', wd)}`,
+          `${X(`${sym}(t)`)}=e^{-${tn(g, 3)}\\,t}\\big(${x0}\\cos(${tn(wd, 2)}\\,t)${sg(B)}${un('m', Math.abs(B))}\\sin(${tn(wd, 2)}\\,t)\\big)`]
+        : [`${X(`${sym}(t)`)}=${sym0}\\,e^{-\\gamma t}\\Big(\\cos\\omega_d t+\\dfrac{\\gamma}{\\omega_d}\\sin\\omega_d t\\Big)`,
+          `\\gamma=\\dfrac{b}{2m}=${uq('1/s', g, 3)}\\qquad \\omega_d=\\sqrt{\\omega^2-\\gamma^2}=${uq('rad/s', wd)}`,
+          `${X(`${sym}(t)`)}=${x0}\\,e^{-${tn(g, 3)}\\,t}\\big(\\cos(${tn(wd, 2)}\\,t)+${tn(g / wd, 3)}\\sin(${tn(wd, 2)}\\,t)\\big)`];
     } else if (!forced && g <= w * (1 + 1e-6)) {
-      law = [`${X('x(t)')}=x_0\\,(1+\\gamma t)\\,e^{-\\gamma t}\\qquad\\text{(smorzamento critico)}`,
-        `${X('x(t)')}=${x0}\\,(1+${tn(g, 3)}\\,t)\\,e^{-${tn(g, 3)}\\,t}`];
+      const c2 = p.v0 + g * p.x0;
+      law = hasV0
+        ? [`${X(`${sym}(t)`)}=\\big(${sym0}+(v_0+\\gamma ${sym0})t\\big)\\,e^{-\\gamma t}\\qquad\\text{(smorzamento critico)}`,
+          `${X(`${sym}(t)`)}=(${x0}${sg(c2)}${tn(Math.abs(c2), 3)}\\,t)\\,e^{-${tn(g, 3)}\\,t}`]
+        : [`${X(`${sym}(t)`)}=${sym0}\\,(1+\\gamma t)\\,e^{-\\gamma t}\\qquad\\text{(smorzamento critico)}`,
+          `${X(`${sym}(t)`)}=${x0}\\,(1+${tn(g, 3)}\\,t)\\,e^{-${tn(g, 3)}\\,t}`];
     } else if (!forced) {
       const q = Math.sqrt(g * g - w * w), s1 = -g + q, s2 = -g - q;
-      law = [`${X('x(t)')}=x_0\\,\\dfrac{\\lambda_1 e^{\\lambda_2 t}-\\lambda_2 e^{\\lambda_1 t}}{\\lambda_1-\\lambda_2}\\qquad \\lambda_{1,2}=-\\gamma\\pm\\sqrt{\\gamma^2-\\omega^2}`,
-        `\\lambda_1=${uq('1/s', s1, 3)}\\qquad \\lambda_2=${uq('1/s', s2, 3)}\\qquad\\text{(sovrasmorzato: non oscilla)}`];
+      const c1 = (p.v0 - s2 * p.x0) / (s1 - s2), c2 = (s1 * p.x0 - p.v0) / (s1 - s2);
+      law = [`${X(`${sym}(t)`)}=c_1 e^{\\lambda_1 t}+c_2 e^{\\lambda_2 t}\\qquad \\lambda_{1,2}=-\\gamma\\pm\\sqrt{\\gamma^2-\\omega^2}`,
+        `\\lambda_1=${uq('1/s', s1, 3)}\\qquad \\lambda_2=${uq('1/s', s2, 3)}\\qquad\\text{(sovrasmorzato)}`,
+        `c_1=${uq('m', c1, 3)}\\qquad c_2=${uq('m', c2, 3)}`];
     } else {
-      // Oscillazione forzata: dopo il transitorio resta la sola risposta alla frequenza della forzante.
       const W = TWO_PI * p.ff, AF = (p.F0 / p.m) / Math.hypot(w * w - W * W, 2 * g * W);
       const d = Math.atan2(2 * g * W, w * w - W * W);
-      law = [`${X('x(t)')}\\to A_F\\cos(\\Omega t-\\delta)\\quad\\text{(a regime)}\\qquad \\Omega=2\\pi f_F`,
+      law = [`${X(`${sym}(t)`)}\\to A_F\\cos(\\Omega t-\\delta)\\quad\\text{(a regime)}\\qquad \\Omega=2\\pi f_F`,
         `A_F=\\dfrac{F_0/m}{\\sqrt{(\\omega^2-\\Omega^2)^2+(2\\gamma\\Omega)^2}}=${isFinite(AF) ? uq('m', AF, 3) : '\\infty'}\\qquad \\delta=${uq('rad', d, 2)}`,
         `f_F=${uq('Hz', p.ff)}\\qquad f_0=${uq('Hz', f)}`];
     }
     law = [law].flat().map((tex, i) => ({ key: i === 0, tex }));
+    const kSym = isPair(p) ? 'k_{\\mathrm{eq}}' : 'k';
     return [
-      { h: 'Legge di Hooke' },
-      { tex: `${Fe}=-k\\,x\\qquad a=-\\dfrac{k}{m}\\,x` },
+      isVert(p) && { h: 'Equilibrio verticale' },
+      isVert(p) && { key: true, tex: `\\Delta y_{\\mathrm{eq}}=\\dfrac{m\\,g}{${C('spring', 'k')}}=${uq('m', dEq(p))}` },
+      isVert(p) && { tex: `${Fe}+${C('weight', 'P')}=k(\\Delta y_{\\mathrm{eq}}-y)-mg=-k\\,y` },
+      isSer(p) && { h: 'Molle in serie' },
+      isSer(p) && { tex: `\\dfrac{1}{k_{\\mathrm{eq}}}=\\dfrac{1}{k_1}+\\dfrac{1}{k_2}` },
+      isSer(p) && { key: true, tex: `${C('spring', 'k_{\\mathrm{eq}}')}=\\dfrac{k_1 k_2}{k_1+k_2}=${uq('N/m', keq)}` },
+      isPar(p) && { h: 'Molle in parallelo' },
+      isPar(p) && { key: true, tex: `${C('spring', 'k_{\\mathrm{eq}}')}=k_1+k_2=${uq('N/m', keq)}` },
+      !isVert(p) && { h: 'Legge di Hooke' },
+      !isVert(p) && { tex: `${Fe}=-${kSym}\\,x\\qquad a=-\\dfrac{${kSym}}{m}\\,x` },
       { h: 'Periodo e frequenza' },
-      { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{m}{${C('spring', 'k')}}}=${uq('s', T)}\\qquad ${C('vel', 'f')}=\\dfrac1T=${uq('Hz', f)}` },
-      { tex: `\\omega=\\sqrt{\\dfrac{k}{m}}=${uq('rad/s', w)}` },
+      { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{m}{${C('spring', kSym)}}}=${uq('s', T)}\\qquad ${C('vel', 'f')}=\\dfrac1T=${uq('Hz', f)}` },
+      { tex: `\\omega=\\sqrt{\\dfrac{${kSym}}{m}}=${uq('rad/s', w)}${isVert(p) ? '\\quad\\text{(indipendente da }g\\text{)}' : ''}` },
       { h: 'Legge oraria' },
-      // Dopo un cambio in corsa il corpo non è più «partito fermo da x₀»: vale l'ampiezza ricavata dallo stato.
-      ...(s.tuned && !forced ? [{ key: true, tex: `${X('x(t)')}=A\\,${damped ? 'e^{-\\gamma t}\\cos(\\omega_d t+\\varphi)' : '\\cos(\\omega t+\\varphi)'}` }] : law),
-      s.tuned && !forced && !damped && { tex: `A=\\sqrt{x^2+v^2/\\omega^2}=${uq('m', Math.hypot(s.x, s.v / w))}\\qquad v_{\\max}=\\omega A` },
-      !s.tuned && !forced && !damped && { tex: `A=|x_0|=${uq('m', Math.abs(p.x0))}\\qquad v_{\\max}=\\omega A\\qquad a_{\\max}=\\omega^2 A` },
+      ...(s.tuned && !forced ? [{ key: true, tex: `${X(`${sym}(t)`)}=A\\,${damped ? 'e^{-\\gamma t}\\cos(\\omega_d t+\\varphi)' : '\\cos(\\omega t+\\varphi)'}` }] : law),
+      s.tuned && !forced && !damped && { tex: `A=\\sqrt{${sym}^2+v^2/\\omega^2}=${uq('m', Math.hypot(s.x, s.v / w))}\\qquad v_{\\max}=\\omega A` },
+      !s.tuned && !forced && !damped && { tex: `A=${uq('m', A0)}\\qquad v_{\\max}=\\omega A=${uq('m/s', w * A0)}\\qquad a_{\\max}=\\omega^2 A` },
       { h: s.hit ? 'Spire a contatto' : 'Istante attuale' },
-      { tex: `t=${uq('s', s.t)}\\qquad ${X('x')}=${uq('m', s.x)}\\qquad v=${uq('m/s', s.v)}` },
-      { tex: `K=\\tfrac12 m v^2=${uq('J', K)}\\qquad U=\\tfrac12 k x^2=${uq('J', U)}` },
+      { tex: `t=${uq('s', s.t)}\\qquad ${X(sym)}=${uq('m', s.x)}\\qquad v=${uq('m/s', s.v)}` },
+      { tex: `K=\\tfrac12 m v^2=${uq('J', K)}\\qquad U=\\tfrac12 ${kSym} ${sym}^2=${uq('J', U)}` },
       { tex: `E=K+U=${uq('J', K + U)}` },
       near && { tex: `f_F\\approx f_0:\\ \\text{risonanza!}`, cls: 'warn' },
-      s.hit && { tex: `|x|>${uq('m', 0.9 * LS)}:\\ \\text{la molla non regge}`, cls: 'warn' },
+      s.hit && { tex: `\\text{Limite della molla superato: spire a contatto o allungamento eccessivo}`, cls: 'warn' },
     ].filter(Boolean);
   },
 
@@ -221,42 +432,55 @@ $$F_{el} = -k\\,x$$
 $$a = -\\frac{k}{m}\\,x = -\\omega^2 x \\qquad \\omega = \\sqrt{\\frac{k}{m}}$$
 <p>Un moto in cui l'accelerazione è proporzionale allo spostamento e di verso opposto si chiama <b>moto armonico</b>.</p>
 
-<h3>Legge oraria</h3>
+<h3>Legge oraria e velocità iniziale</h3>
 $$x(t) = A\\cos(\\omega t + \\varphi) \\qquad v(t) = -\\omega A\\sin(\\omega t + \\varphi) \\qquad a(t) = -\\omega^2 A\\cos(\\omega t + \\varphi)$$
-<p>$A$ è l'<b>ampiezza</b> (lo spostamento massimo) e $\\varphi$ la fase iniziale. Se il corpo parte fermo da $x_0$, allora $A = |x_0|$ e $\\varphi = 0$ (oppure $\\varphi = \\pi$ se $x_0 &lt; 0$): in ogni caso $x(t) = x_0\\cos(\\omega t)$.</p>
+<p>$A$ è l'<b>ampiezza</b> (lo spostamento massimo) e $\\varphi$ la fase iniziale. Con condizioni iniziali generiche $x_0$ e $v_0$:</p>
+$$A = \\sqrt{x_0^2 + \\left(\\frac{v_0}{\\omega}\\right)^2} \\qquad \\tan\\varphi = -\\frac{v_0}{\\omega x_0}$$
+<p>In particolare, se il corpo parte fermo da $x_0$ ($v_0 = 0$) si ha $A = |x_0|$; se parte dall'equilibrio ($x_0 = 0$) con un impulso $v_0$, raggiunge ampiezza $A = |v_0|/\\omega$.</p>
 $$T = 2\\pi\\sqrt{\\frac{m}{k}} \\qquad f = \\frac1T$$
-<div class="box">Il periodo <b>non dipende dall'ampiezza</b>: piccole o grandi, le oscillazioni durano lo stesso tempo (isocronismo).</div>
+<div class="box">Il periodo <b>non dipende dall'ampiezza</b> né dalla velocità iniziale: piccole o grandi, le oscillazioni durano lo stesso tempo (isocronismo).</div>
+
+<h3>Molla verticale</h3>
+<p>Se appendiamo la massa in verticale, il peso $mg$ allunga la molla fino a una nuova posizione di equilibrio O, più in basso di</p>
+$$\\Delta y_{\\mathrm{eq}} = \\frac{m g}{k}$$
+<p>Misurando lo spostamento $y$ a partire da O, il peso e la trazione statica si cancellano: $F_{\\mathrm{el}} + P = k(\\Delta y_{\\mathrm{eq}} - y) - mg = -k\\,y$. Il moto attorno a O è quindi identico a quello orizzontale, con lo <b>stesso periodo</b> $T = 2\\pi\\sqrt{m/k}$, indipendente da $g$. Anche l'energia potenziale totale (elastica + gravitazionale), misurata da O, vale semplicemente $U = \\tfrac12 k y^2$.</p>
+
+<h3>Molle in serie e in parallelo</h3>
+<ul>
+  <li><b>In parallelo</b> (fianco a fianco sullo stesso blocco): subiscono lo stesso allungamento $x$ e le loro forze si sommano, quindi $k_{\\mathrm{eq}} = k_1 + k_2$ (sistema più rigido, periodo più corto).</li>
+  <li><b>In serie</b> (una di seguito all'altra): sopportano la stessa forza $F$ e i loro allungamenti si sommano ($x = x_1 + x_2 = F/k_1 + F/k_2$), quindi $\\frac{1}{k_{\\mathrm{eq}}} = \\frac{1}{k_1} + \\frac{1}{k_2}$, cioè $k_{\\mathrm{eq}} = \\frac{k_1 k_2}{k_1 + k_2}$ (sistema più morbido di ciascuna molla; la molla più morbida si allunga di più).</li>
+</ul>
 
 <h3>Il legame con il moto circolare</h3>
-<p>Accendi «Fasore»: un punto che gira di moto circolare uniforme con velocità angolare $\\omega$ su una circonferenza di raggio $A$ ha come <b>ombra</b> sul diametro orizzontale proprio $x(t) = A\\cos(\\omega t)$. Il moto armonico è la proiezione di un moto circolare uniforme: per questo compaiono $\\omega$, il coseno e un periodo $2\\pi/\\omega$.</p>
+<p>Accendi «Fasore»: un punto che gira di moto circolare uniforme con velocità angolare $\\omega$ su una circonferenza di raggio $A$ ha come <b>ombra</b> sul diametro proprio la posizione dell'oscillatore. Il moto armonico è la proiezione di un moto circolare uniforme: per questo compaiono $\\omega$, il coseno e un periodo $2\\pi/\\omega$.</p>
 
 <h3>Energia</h3>
-$$E = \\tfrac12 m v^2 + \\tfrac12 k x^2 = \\tfrac12 k A^2 = \\text{costante}$$
-<p>L'energia passa di continuo dalla forma elastica (massima agli estremi, dove $v = 0$) a quella cinetica (massima in O, dove $x = 0$).</p>
+$$E = \\tfrac12 m v^2 + \\tfrac12 k_{\\mathrm{eq}} x^2 = \\tfrac12 k_{\\mathrm{eq}} A^2 = \\text{costante}$$
+<p>L'energia passa di continuo dalla forma potenziale (massima agli estremi, dove $v = 0$) a quella cinetica (massima in O, dove $x = 0$).</p>
 
 <h3>Smorzamento</h3>
-<p>Con un attrito proporzionale alla velocità, $F = -b\\,v$, l'ampiezza diminuisce nel tempo e l'energia si dissipa. Con $\\gamma = b/2m &lt; \\omega$ e partenza da ferma in $x_0$: $x(t) = x_0\\,e^{-\\gamma t}\\big(\\cos\\omega_d t + \\tfrac{\\gamma}{\\omega_d}\\sin\\omega_d t\\big)$, con $\\omega_d = \\sqrt{\\omega^2 - \\gamma^2}$, un po' minore di $\\omega$. Se lo smorzamento è piccolo il corpo continua a oscillare con quasi lo stesso periodo, dentro un <b>inviluppo</b> che si restringe; se è grande torna in O senza oscillare.</p>
+<p>Con un attrito proporzionale alla velocità, $F = -b\\,v$, l'ampiezza diminuisce nel tempo e l'energia si dissipa. Con $\\gamma = b/2m &lt; \\omega$ il corpo oscilla con pulsazione ridotta $\\omega_d = \\sqrt{\\omega^2 - \\gamma^2}$ dentro un <b>inviluppo</b> esponenziale $e^{-\\gamma t}$; per $\\gamma \\ge \\omega$ torna in O senza oscillare.</p>
 
 <h3>Oscillazioni forzate e risonanza</h3>
-<p>Se una forza esterna periodica di frequenza $f_F$ spinge il corpo, dopo un transitorio il corpo oscilla alla frequenza $f_F$ della forzante, non alla propria. L'ampiezza è tanto più grande quanto più $f_F$ è vicina alla frequenza propria $f_0$: è la <b>risonanza</b>. Con poco smorzamento l'ampiezza a risonanza può diventare enorme (ponti, bicchieri, altalene spinte al momento giusto).</p>
+<p>Se una forza esterna periodica di frequenza $f_F$ spinge il corpo, dopo un transitorio il corpo oscilla alla frequenza $f_F$ della forzante, non alla propria. L'ampiezza è tanto più grande quanto più $f_F$ è vicina alla frequenza propria $f_0$: è la <b>risonanza</b>.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Raddoppia l'ampiezza: il periodo cambia? Guarda la traccia.</li>
-  <li>Quadruplica la massa: di quanto cresce il periodo?</li>
-  <li>Accendi le barre delle energie: dove è massima $K$? Dove è massima $U$?</li>
+  <li>Passa da «Molla orizzontale» a «Molla verticale» con gli stessi $m$ e $k$: cambia $g$ sulla Luna ($1{,}62$ m/s²). Cosa succede a $\\Delta y_{\\mathrm{eq}}$ e cosa al periodo $T$?</li>
+  <li>Scegli «Due molle in serie» con $k_1 = 40$ N/m e $k_2 = 120$ N/m: quale delle due molle si allunga di più?</li>
+  <li>Confronta il periodo di $k_1 = 40$ e $k_2 = 60$ N/m in serie e in parallelo.</li>
+  <li>Prova «Impulso dall'equilibrio»: parti da $x_0 = 0$ con $v_0 = 2{,}2$ m/s e controlla l'ampiezza $A = v_0/\\omega$.</li>
   <li>Con «Risonanza» confronta l'ampiezza raggiunta con quella di «Fuori risonanza».</li>
-  <li>Accendi il fasore con «Smorzata»: che figura descrive la punta del vettore?</li>
 </ol>
 
 <h3>Esercizi</h3>
 <details><summary>1. Una massa di 0,5 kg è attaccata a una molla con $k = 50$ N/m. Calcola periodo e frequenza.</summary>
 <p>$T = 2\\pi\\sqrt{0{,}5/50} \\approx 0{,}628$ s; $f \\approx 1{,}59$ Hz.</p></details>
-<details><summary>2. La stessa massa parte ferma da 10 cm. Qual è la velocità massima?</summary>
-<p>$\\omega = \\sqrt{50/0{,}5} = 10$ rad/s; $v_{\\max} = \\omega A = 1$ m/s.</p></details>
-<details><summary>3. Quanta energia è immagazzinata nella molla dell'esercizio 2?</summary>
-<p>$E = \\tfrac12 k A^2 = \\tfrac12 \\cdot 50 \\cdot 0{,}1^2 = 0{,}25$ J.</p></details>
-<details><summary>4. Per raddoppiare la frequenza, di quanto bisogna cambiare la costante elastica?</summary>
-<p>$f \\propto \\sqrt{k}$: bisogna quadruplicarla.</p></details>
+<details><summary>2. Una massa di 1 kg passa per l'equilibrio ($x_0 = 0$) con $v_0 = 2$ m/s su una molla con $k = 40$ N/m. Che ampiezza raggiunge?</summary>
+<p>$\\omega = \\sqrt{40/1} \\approx 6{,}32$ rad/s; $A = v_0/\\omega \\approx 0{,}316$ m.</p></details>
+<details><summary>3. Una massa di 1 kg viene appesa a una molla verticale con $k = 40$ N/m. Di quanto si allunga all'equilibrio? E quanto vale il periodo?</summary>
+<p>$\\Delta y_{\\mathrm{eq}} = mg/k = 9{,}81/40 \\approx 0{,}245$ m; il periodo è $T = 2\\pi\\sqrt{1/40} \\approx 0{,}993$ s, uguale al caso orizzontale.</p></details>
+<details><summary>4. Due molle con $k_1 = 40$ N/m e $k_2 = 120$ N/m sono collegate in serie e poi in parallelo. Calcola $k_{\\mathrm{eq}}$ nei due casi.</summary>
+<p>In serie: $k_{\\mathrm{eq}} = \\frac{40\\cdot 120}{40+120} = 30$ N/m. In parallelo: $k_{\\mathrm{eq}} = 40 + 120 = 160$ N/m.</p></details>
 `,
 };

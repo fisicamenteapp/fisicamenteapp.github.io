@@ -254,18 +254,21 @@ export function chartPxs(P, tSpan, leftY, topX) {
 }
 
 // Fasore: circonferenza di centro (cx, cy) e raggio R (mondo), vettore fino alla punta (tx, ty), proiezione
-// tratteggiata dalla punta fino a dropY. grow ∈ [0, 1]: la circonferenza si disegna (Create), poi cresce il vettore.
-export function phasor(P, cx, cy, R, tx, ty, dropY, { grow = 1, color, label = null, alpha = 1 } = {}) {
-  const M = P.M ?? palette(P.c), ctx = P.ctx, col = color ?? M.vec.vel;
+// tratteggiata dalla punta fino a drop (dropY per axis 'x', dropX per axis 'y').
+// grow ∈ [0, 1]: la circonferenza si disegna (Create), poi cresce il vettore.
+export function phasor(P, cx, cy, R, tx, ty, drop, { grow = 1, color, label = null, alpha = 1, axis = 'x' } = {}) {
+  const M = P.M ?? palette(P.c), ctx = P.ctx, col = color ?? M.vec.vel, vert = axis === 'y';
   if (grow <= 0.01 || R * P.cam.scale < 2) return;
   const [a, b] = P.S(cx, cy), r = R * P.cam.scale;
   const gc = Math.min(1, grow / 0.6), gv = Math.max(0, (grow - 0.45) / 0.55);
   ctx.save();
   ctx.globalAlpha = 0.75 * alpha; ctx.strokeStyle = M.text; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(a, b, r, 0, -2 * Math.PI * rate.smooth(gc), true); ctx.stroke();
-  // Diametro orizzontale: il segmento su cui si muove la proiezione.
+  // Diametro di proiezione: orizzontale per x(t), verticale per y(t).
   ctx.globalAlpha = 0.35 * alpha * gc; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(a - r, b); ctx.lineTo(a + r, b); ctx.stroke();
+  ctx.beginPath();
+  if (vert) { ctx.moveTo(a, b - r); ctx.lineTo(a, b + r); } else { ctx.moveTo(a - r, b); ctx.lineTo(a + r, b); }
+  ctx.stroke();
   ctx.restore();
   if (gv <= 0) return;
   const g = rate.smooth(gv), ex = cx + (tx - cx) * g, ey = cy + (ty - cy) * g;
@@ -273,9 +276,11 @@ export function phasor(P, cx, cy, R, tx, ty, dropY, { grow = 1, color, label = n
   P.circle(cx, cy, 2.5, { fill: M.text, alpha });
   if (g < 0.98) return;
   P.circle(tx, ty, 4.5, { fill: col, alpha });
-  P.line([[tx, ty], [tx, dropY]], { color: col, width: 1, dash: [3, 5], alpha: 0.7 * alpha });
-  P.line([[tx, ty], [tx, cy]], { color: col, width: 1.6, alpha: 0.5 * alpha });
-  P.circle(tx, cy, 3.5, { fill: col, alpha: 0.9 * alpha });
+  const [px, py] = vert ? [cx, ty] : [tx, cy];
+  const [dx, dy] = vert ? [drop, ty] : [tx, drop];
+  P.line([[tx, ty], [dx, dy]], { color: col, width: 1, dash: [3, 5], alpha: 0.7 * alpha });
+  P.line([[tx, ty], [px, py]], { color: col, width: 1.6, alpha: 0.5 * alpha });
+  P.circle(px, py, 3.5, { fill: col, alpha: 0.9 * alpha });
   if (label) {
     const [c, d] = P.S(tx, ty), L = Math.hypot(c - a, d - b) || 1;
     tex(P, c + (c - a) / L * 20, d + (d - b) / L * 20, label, { size: 17, color: col, halo: M.bg, alpha });
