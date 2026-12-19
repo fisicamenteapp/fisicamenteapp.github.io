@@ -369,7 +369,8 @@ export default {
 
     return [
       { h: 'Condizioni iniziali' },
-      { tex: `${V('v_{0x}')}=${V('v_0')}\\cos\\theta=${uq('m/s', id0.vx)}\\qquad ${V('v_{0y}')}=${V('v_0')}\\sin\\theta=${uq('m/s', id0.vy)}` },
+      { tex: `${V('v_{0x}')}=${V('v_0')}\\cos\\theta=${uq('m/s', id0.vx)}` },
+      { tex: `${V('v_{0y}')}=${V('v_0')}\\sin\\theta=${uq('m/s', id0.vy)}` },
       isComp(p) && { h: 'Confronto angoli complementari' },
       isComp(p) && { key: true, tex: `\\theta=${p.theta}°:\\ t_{\\text{volo}}=${uq('s', id0.tv)}\\quad h_{\\max}=${uq('m', id0.hmax)}\\quad R=${uq('m', id0.R)}` },
       isComp(p) && { key: true, tex: `\\theta'=${compAngle(p)}°:\\ t_{\\text{volo}}=${uq('s', id2.tv)}\\quad h_{\\max}=${uq('m', id2.hmax)}\\quad R=${uq('m', id2.R)}` },
@@ -385,7 +386,10 @@ export default {
       !b && !isComp(p) && { key: !isWall(p), tex: `${V('x(t)')}=${un('m/s', id.vx)}\\,t` },
       !b && !isComp(p) && { key: !isWall(p), tex: `${V('y(t)')}=${un('m', p.h0, 1)}${sg(id.vy)}${un('m/s', Math.abs(id.vy))}\\,t-${C('acc', un('m/s²', p.g / 2, 3))}\\,t^2` },
       !isComp(p) && { h: p.k > 0 ? 'Previsioni ideali (senza aria)' : 'Previsioni' },
-      !isComp(p) && !b && { tex: `t_{\\text{volo}}=${uq('s', id.tv)}\\qquad h_{\\max}=${uq('m', id.hmax)}` },
+      !isComp(p) && !b && { tex: `t_{\\text{volo}}=\\dfrac{${V('v_{0y}')}+\\sqrt{${V('v_{0y}^2')}+2${G}h_0}}{${G}}=${uq('s', id.tv)}` },
+      !isComp(p) && !b && { tex: id.vy > 0 ? `h_{\\max}=h_0+\\dfrac{${V('v_{0y}^2')}}{2${G}}=${uq('m', id.hmax)}` : `h_{\\max}=h_0=${uq('m', id.hmax)}` },
+      p.scene === 'free' && !b && { tex: `${V('v_f')}=\\sqrt{${V('v_0^2')}+2${G}h_0}=${uq('m/s', Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0))}` },
+      !isComp(p) && !b && p.theta < 90 && { tex: `y=h_0+x\\tan\\theta-\\dfrac{${G}\\,x^2}{2${V('v_0^2')}\\cos^2\\theta}` },
       !isComp(p) && { key: !isWall(p), tex: `R=${b ? '' : `${V('v_{0x}')}\\,t_{\\text{volo}}=`}${uq('m', id.R)}` },
       { h: s.hitWall ? 'Urto contro il muro' : s.landed ? 'All\'atterraggio' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad x=${uq('m', s.x)}\\qquad y=${uq('m', s.y)}` },
@@ -394,21 +398,83 @@ export default {
     ].filter(Boolean);
   },
 
+  // Le formule che si possono dimostrare: «Deriva» le elenca, la lezione ne richiama alcune con l'id.
   derivation(p) {
-    const { hmax, R } = ideal(p);
-    return {
-      title: 'Gittata del moto parabolico',
-      anchor: [R / 2, hmax], side: 'above', rows: 3,
-      steps: [
-        { tex: 'y(t) = ' + CT('vel', 'v_0') + ' \\sin\\theta \\ t - \\frac{1}{2} ' + CT('acc', 'g') + ' t^2 = 0', note: 'All’atterraggio la quota torna a zero (h₀ = 0)' },
-        { tex: 't_{\\mathrm{volo}} = \\frac{2 ' + CT('vel', 'v_0') + ' \\sin\\theta}{' + CT('acc', 'g') + '}', note: 'Ricaviamo il tempo di volo' },
-        { tex: 'R = ' + CT('vel', 'v_0') + ' \\cos\\theta \\cdot t_{\\mathrm{volo}}', note: 'La gittata è lo spostamento orizzontale' },
-        { tex: 'R = ' + CT('vel', 'v_0') + ' \\cos\\theta \\cdot \\frac{2 ' + CT('vel', 'v_0') + ' \\sin\\theta}{' + CT('acc', 'g') + '}', note: 'Sostituiamo il tempo di volo' },
+    const { hmax: h1, R } = ideal(p), v0 = CT('vel', 'v_0'), v0y = CT('vel', 'v_{0y}'), g = CT('acc', 'g');
+    // Sopra il vertice della traiettoria (la camera abbassa la scena se serve spazio).
+    const hmax = Math.max(h1, isComp(p) ? ideal(p, null, compAngle(p)).hmax : 0, isWall(p) ? p.hw : 0);
+    const at = { anchor: [R / 2, hmax], side: 'above', rows: 3 };
+    const gitt = `R = \\frac{${v0}^2 \\sin(2\\theta)}{${g}}`;
+    const alt = `h_{\\mathrm{max}} = h_0 + \\frac{${v0}^2 \\sin^2\\theta}{2 ${g}}`;
+    const volo = `t_{\\mathrm{volo}} = \\frac{${v0y} + \\sqrt{${v0y}^2 + 2 ${g} h_0}}{${g}}`;
+    const traj = `y = h_0 + x \\tan\\theta - \\frac{${g} x^2}{2 ${v0}^2 \\cos^2\\theta}`;
+    const vf = `v_f = \\sqrt{${v0}^2 + 2 ${g} h_0}`;
+    return [
+      { id: 'R', title: 'Gittata (arrivo alla quota di partenza)', result: gitt, ...at, steps: [
+        { tex: `y(t) = ${v0} \\sin\\theta \\ t - \\frac{1}{2} ${g} t^2 = 0`, note: 'All’atterraggio la quota torna a zero (h₀ = 0)' },
+        { tex: `t_{\\mathrm{volo}} = \\frac{2 ${v0} \\sin\\theta}{${g}}`, note: 'Ricaviamo il tempo di volo' },
+        { tex: `R = ${v0} \\cos\\theta \\cdot t_{\\mathrm{volo}}`, note: 'La gittata è lo spostamento orizzontale' },
+        { tex: `R = ${v0} \\cos\\theta \\cdot \\frac{2 ${v0} \\sin\\theta}{${g}}`, note: 'Sostituiamo il tempo di volo' },
         { indicate: '2', note: 'Applichiamo l’identità 2 sin θ cos θ = sin(2θ)' },
-        { tex: 'R = \\frac{' + CT('vel', 'v_0') + '^2 \\sin(2\\theta)}{' + CT('acc', 'g') + '}', note: 'Massima per 2θ = 90°, cioè θ = 45°' },
-        { box: 'R = \\frac{' + CT('vel', 'v_0') + '^2 \\sin(2\\theta)}{' + CT('acc', 'g') + '}', note: 'Formula della gittata' },
-      ],
-    };
+        { tex: gitt, note: 'Massima per 2θ = 90°, cioè θ = 45°' },
+        { box: gitt, note: 'Formula della gittata' },
+      ] },
+      { id: 'hmax', title: 'Altezza massima', result: alt, ...at, steps: [
+        { tex: `v_y(t) = ${v0} \\sin\\theta - ${g} t = 0`, note: 'Nel punto più alto la velocità verticale si annulla' },
+        { tex: `t_s = \\frac{${v0} \\sin\\theta}{${g}}`, note: 'Ricaviamo il tempo di salita' },
+        { tex: `h_{\\mathrm{max}} = h_0 + ${v0} \\sin\\theta \\ t_s - \\frac{1}{2} ${g} t_s^2`, note: 'La quota in quell’istante' },
+        { tex: `h_{\\mathrm{max}} = h_0 + \\frac{${v0}^2 \\sin^2\\theta}{${g}} - \\frac{${v0}^2 \\sin^2\\theta}{2 ${g}}`, note: 'Sostituiamo il tempo di salita' },
+        { tex: alt, note: 'Uno meno un mezzo fa un mezzo' },
+        { box: alt, note: 'Conta solo la componente verticale della velocità' },
+      ] },
+      { id: 'tvolo', title: 'Tempo di volo', result: volo, ...at, steps: [
+        { tex: `y(t) = h_0 + ${v0y} t - \\frac{1}{2} ${g} t^2 = 0`, note: 'Il corpo tocca terra quando la quota è zero' },
+        { tex: `${g} t^2 - 2 ${v0y} t - 2 h_0 = 0`, note: 'Moltiplichiamo per −2: è un’equazione di secondo grado in t' },
+        { tex: `t = \\frac{${v0y} \\pm \\sqrt{${v0y}^2 + 2 ${g} h_0}}{${g}}`, note: 'Formula risolutiva' },
+        { tex: volo, note: 'Il segno meno darebbe un tempo negativo: si tiene il più' },
+        { box: volo, note: 'Con h₀ = 0 resta il doppio del tempo di salita' },
+      ] },
+      { id: 'traj', title: 'Equazione della traiettoria', result: traj, ...at, steps: [
+        { tex: `x = ${v0} \\cos\\theta \\ t`, note: 'Moto orizzontale: uniforme' },
+        { tex: `t = \\frac{x}{${v0} \\cos\\theta}`, note: 'Ricaviamo il tempo' },
+        { tex: `y = h_0 + ${v0} \\sin\\theta \\ t - \\frac{1}{2} ${g} t^2`, note: 'Moto verticale: uniformemente accelerato' },
+        { tex: traj, note: 'Sostituiamo il tempo: seno diviso coseno è la tangente' },
+        { box: traj, note: 'y dipende da x al quadrato: è una parabola' },
+      ] },
+      { id: 'vf', title: 'Velocità d’impatto', result: vf, ...at, steps: [
+        { tex: `\\frac{1}{2} m v_f^2 = \\frac{1}{2} m ${v0}^2 + m ${g} h_0`, note: 'Senza aria l’energia meccanica si conserva' },
+        { tex: `v_f^2 = ${v0}^2 + 2 ${g} h_0`, note: 'La massa si semplifica' },
+        { tex: vf, note: 'L’angolo di lancio non compare' },
+        { box: vf, note: 'Stessa velocità d’impatto, comunque si lanci' },
+      ] },
+    ];
+  },
+
+  // Lezione guidata (core/guide.js): ogni passo prepara la scena e dice che cosa guardare.
+  lesson: {
+    base: { v0: 18, theta: 50, h0: 0, g: 9.81, k: 0, showComp: true, showAcc: false, showIdeal: true, strobe: false, showTrace: false },
+    steps: [
+      { title: 'Due moti in uno', play: true, sym: 'v0',
+        say: 'Un lancio sembra un moto solo, ma sono due. Le frecce tratteggiate li separano: $[vel v_x]$ in orizzontale, $[vel v_y]$ in verticale.' },
+      { title: 'In orizzontale: velocità costante', play: true, set: { strobe: true },
+        say: 'Un puntino ogni 0,25 s. In orizzontale la distanza fra uno e l’altro è sempre la stessa: nessuna forza spinge di lato, quindi $[vel v_x]$ non cambia.' },
+      { title: 'In verticale: comanda la gravità', play: true, set: { showAcc: true }, sym: 'g',
+        say: 'Ogni secondo $[vel v_y]$ perde 9,81 m/s. Salendo si accorcia, scendendo si allunga verso il basso; $[acc \\vec g]$ resta sempre uguale.' },
+      { title: 'Il punto più alto', play: true, stop: s => s.vy <= 0, derive: 'hmax',
+        say: 'In cima $[vel v_y]=0$, ma il corpo non è fermo: $[vel v_x]$ c’è ancora. Da qui si ricava l’altezza massima.' },
+      { title: 'La gittata massima', sym: 'theta', derive: 'R',
+        say: 'La gittata $R$ dipende dall’angolo: troppo basso cade subito, troppo alto torna quasi dov’era.',
+        goal: { ask: 'Prova tu: cambia $\\theta$ finché $R$ è la più grande possibile.', only: ['theta'], test: p => Math.abs(p.theta - 45) <= 1,
+          ok: 'Ci sei: il massimo è a 45°, dove $\\sin 2\\theta = 1$, il valore più grande che può avere.' } },
+      { title: 'Due angoli, stessa gittata', set: { theta: 30 }, sym: 'theta', derive: 'R',
+        say: 'Con $\\theta = 30^\\circ$ il corpo arriva a 28,6 m.',
+        goal: { ask: 'Prova tu: trova un altro angolo che arriva nello stesso punto.', only: ['theta'], test: p => Math.abs(p.theta - 60) <= 1,
+          ok: 'Ci sei, 60°: due angoli che sommati fanno 90° hanno la stessa gittata.' } },
+      { title: 'Lancio orizzontale', play: true, set: { v0: 10, theta: 0, h0: 20 }, derive: 'tvolo',
+        say: 'Lanciato in orizzontale da 20 m, il corpo cade in 2,02 s: lo stesso tempo che impiegherebbe lasciato cadere da fermo.' },
+      { title: 'E con l’aria?', play: true, set: { v0: 25, theta: 45, k: 0.02 }, sym: 'k',
+        say: 'La linea tratteggiata è il volo ideale. L’aria frena il corpo: arriva più vicino e scende più ripido di come è salito.' },
+    ],
   },
 
   theory: `

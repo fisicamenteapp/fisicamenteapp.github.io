@@ -1043,3 +1043,70 @@ body.chrome-idle.playing .kp-pill { opacity: .45; }
   font-size: 12.8px; line-height: 1.4; color: var(--c-muted);
 }
 .tour-guide-list strong { color: var(--c-text); font-weight: 600; }
+
+/* ---------- Menu «Deriva»: più formule da dimostrare nello stesso esperimento ---------- */
+.derive-pop { min-width: 250px; max-width: 330px; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.derive-pop button {
+  flex: none; display: flex; flex-direction: column; gap: 5px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--c-text); text-align: left; cursor: pointer;
+}
+.derive-pop button:hover { background: var(--ui-hover); }
+.derive-pop small { font: 400 13px var(--ui-font); color: var(--c-muted); }
+.derive-pop .katex { font-size: 1.02em; }
+
+/* ---------- Lezione guidata: didascalia in basso, come i sottotitoli di un video ---------- */
+body.guided .quickbar, body.guided #timeline, body.guided .kp-preset-wrap, body.guided .tour-nudge,
+body.guided:not(.deriving) #deriveBtn { opacity: 0 !important; visibility: hidden; pointer-events: none !important; }
+body.guided:not(.deriving) .kp-pill { opacity: 1 !important; }
+#guide {
+  position: fixed; z-index: 17; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: translateX(-50%);
+  width: min(760px, calc(100vw - 28px)); padding: 10px 18px 6px; border-radius: 18px; text-align: center;
+  background: color-mix(in srgb, var(--c-bg) 86%, transparent);
+  font-family: KaTeX_Main, "Latin Modern Roman", "Times New Roman", serif; color: var(--c-text);
+  transition: opacity .3s var(--ease);
+}
+#guide.hidden, #guide .hidden { display: none; }
+body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
+.gd-text.in { animation: gd-in .5s cubic-bezier(.6, 0, .4, 1); }
+@keyframes gd-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .gd-text.in { animation: none; } }
+.gd-title { font-size: 15px; font-style: italic; color: var(--c-muted); }
+#guide p { margin: 4px auto 0; font-size: 20px; line-height: 1.36; text-wrap: balance; }
+#guide p .katex { font-size: 1.02em; }
+#guide .gd-ask { color: var(--accent); }
+#guide .gd-ask.ok { color: var(--tour-ok); }
+.gd-bar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.gd-btn {
+  flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; background: transparent;
+  color: var(--c-muted); font: 400 15px var(--ui-font); cursor: pointer; display: inline-grid; place-items: center;
+}
+.gd-btn:hover { background: var(--ui-hover); color: var(--c-text); }
+.gd-btn:disabled { opacity: .25; pointer-events: none; }
+.gd-btn svg { width: 18px; height: 18px; }
+.gd-prev, .gd-close { padding: 0; }
+.gd-prev svg { transform: rotate(90deg); }
+.gd-btn.main, .gd-why { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+.gd-dots { display: flex; min-width: 0; }
+.gd-dots button { width: 44px; height: 44px; flex: 0 1 44px; min-width: 0; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.gd-dots button::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--c-text); opacity: .25; transition: transform .3s var(--ease), opacity .3s; }
+.gd-dots button.past::before { opacity: .55; }
+.gd-dots button.on::before { opacity: 1; transform: scale(1.8); }
+
+/* Scheda Teoria: lezione in cima, indice dei passi, teoria completa richiusa */
+.lesson-go {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 12px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent); font: 400 16px var(--ui-font);
+}
+.lesson-go:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.lesson-go svg { width: 16px; height: 16px; }
+.lesson-index ol { margin: 8px 0 12px; padding: 0; list-style: none; counter-reset: st; }
+.theory .lesson-index li { margin: 0; counter-increment: st; }
+.lesson-index li button {
+  width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--c-text); font: 400 14.5px var(--ui-font); text-align: left; cursor: pointer;
+}
+.lesson-index li button::before { content: counter(st); width: 16px; color: var(--c-muted); flex: none; }
+.lesson-index li button.past::before { color: var(--accent); }
+.lesson-index li button:hover { background: var(--ui-hover); }
+.lesson-index li em { margin-left: auto; font-size: 12.5px; color: var(--accent); }

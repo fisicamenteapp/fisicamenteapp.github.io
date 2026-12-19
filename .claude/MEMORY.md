@@ -21,6 +21,11 @@ Ultimo consolidamento: 2026-12-04 (fino a f7bce36 su `main`).
 dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli` ancora sotto il tubo (`side: 'below'`).
 
 ## Pattern condivisi
+- **Più derivazioni** (2026-12-19): `exp.derivation(p, s)` può restituire un elenco; ogni voce ha anche `id`, `title` e `result`
+  (TeX del menu). Con più voci «Deriva» apre il menu (`derivemenu.js`). Modello: `projectile` (5 formule). Da estendere agli altri.
+- **Lezione guidata** (2026-12-19, `guide.js`): `exp.lesson = { base, steps }`, si apre dalla scheda Teoria; didascalia in basso, passi
+  con `set`, `play`, `stop`, `sym`, `derive`, `goal` (`only` blocca gli altri parametri). I parametri dell'utente non si salvano né si
+  perdono (`saveParams` tace durante la lezione). Colori nelle formule: `$[vel v_x]$`. Modello: `projectile`.
 - **Ciclo**: un solo `requestAnimationFrame` in `main.js`, `dt` limitato a 0,05 s; `exp.timeScale` ed `exp.dt` per i tempi.
 - **Camera 2D**: `Camera.toScreen/toWorld/fit`, margini da `cam.padFn()`; la Deriva e l'ispettore riservano spazio lì.
 - **3D**: `view3d.js` (camera ortografica/giradischi, `exp.orbit`), `space3d.js` (piani coordinati sfumati), `manim3d.js`

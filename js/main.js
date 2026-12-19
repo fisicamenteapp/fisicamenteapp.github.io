@@ -2,7 +2,7 @@ import { Camera } from './core/camera.js';
 import { Painter, readColors, drawGrid } from './core/render.js';
 import { Ink } from './core/ink.js';
 import { Panel } from './core/panels.js';
-import { Inspector } from './core/inspector.js';
+import { Inspector, INSPECTOR_W } from './core/inspector.js';
 import { drawPlot, seriesColor } from './core/plot.js';
 import { palette as manimPalette } from './core/manim.js';
 import { UNITS, unit, setUnit, onUnitsChange, ut, unitLabel } from './core/units.js';
@@ -17,6 +17,8 @@ import { drawFBD, drawVel, drawTrail, fbdFormulas } from './core/fbd.js';
 import { buildQuickbar } from './core/quickbar.js';
 import { KeyFormulas, extractKeyLines } from './core/keyformulas.js';
 import { DerivationOverlay } from './core/derive.js';
+import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
+import { Guide, lessonIndex } from './core/guide.js';
 import { pickKeyParams, buildKeyParams, openParamPopover, closeParamPopover, shortParamName } from './core/keyparams.js';
 import { QuickNav, appendPresetPill } from './core/navpop.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
@@ -39,9 +41,10 @@ const cam = new Camera();
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
 const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
 cam.padFn = () => {
-  const b = document.body.classList, right = 24 + (insp?.reserved ?? 0);
+  const b = document.body.classList, right = 24 + (insp?.reserved || deriveKeyRes());
   const left = 24 + (b.contains('has-rail') && !b.contains('lesson') ? 76 : 0);
-  const bottom = (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72);
+  // Lezione guidata: in basso c'è la didascalia al posto di moviola e interruttori.
+  const bottom = guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72);
   // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
   const rv = deriveRes(cam.w - left - right);
   return { top: 76 + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
@@ -85,6 +88,9 @@ const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
 // Spazio riservato dalla derivazione ai lati della scena (zero se chiusa); protetta perché padFn può servire prima che derive esista.
 function deriveRes(freeW) { try { return derive.reserve(freeW); } catch { return { left: 0, right: 0, top: 0, bottom: 0 }; } }
+// In Spiega e nelle lezioni l'ispettore non riserva spazio, ma una dimostrazione non deve coprire le formule chiave.
+function deriveKeyRes() { try { return derive.active && insp.lesson && !insp.narrow ? INSPECTOR_W + 12 : 0; } catch { return 0; } }
+function guideRes() { try { return guide.reserved; } catch { return 0; } }
 const quickNav = new QuickNav({ areas: AREAS, onPickExp: id => loadExperiment(id), onPickPreset: pr => applyPreset(pr) });
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
@@ -384,7 +390,7 @@ function tuneSim(old) {
   else { app.samples[app.samples.length - 1] = app.exp.sample(s, p); app.history[app.history.length - 1] = snapshot(s); }
   if (isDone()) app.running = false;
   app.formulasDirty = true;
-  store.set('params.' + app.exp.id, p);
+  saveParams();
   updatePlayBtn();
 }
 
@@ -392,6 +398,7 @@ function setParam(def, value) {
   const old = { ...app.params };
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
+  guide.hold(app.params);
   const refit = def.refit || def.type === 'select';
   if (!def.live) { if (canTune(def, app.params, old)) tuneSim(old); else resetSim({ autoFit: !refit }); }
   // Le scelte (select) e i parametri marcati "refit" cambiano la scena: va reinquadrata.
@@ -458,11 +465,60 @@ function renderFormulas() {
 function renderTheory() {
   const el = theoryBody.firstChild;
   el.innerHTML = app.exp.theory;
+  // Con una lezione guidata la scheda si apre su quella; la teoria completa resta sotto, come approfondimento.
+  if (app.exp.lesson) {
+    const full = document.createElement('details');
+    full.innerHTML = '<summary>Tutta la teoria</summary>';
+    full.append(...el.childNodes);
+    el.append(lessonIndex(app.exp.id, app.exp.lesson, i => guide.open(app.exp.id, app.exp.lesson, i)), full);
+  }
   window.renderMathInElement?.(el, {
     delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }],
     throwOnError: false,
   });
 }
+
+/* ---------------- Lezione guidata (core/guide.js) ---------------- */
+
+let beforeGuide = null;   // ciò che la lezione cambia e che alla fine torna com'era
+const guide = new Guide({
+  tex: el => window.renderMathInElement?.(el, { delimiters: [{ left: '$', right: '$', display: false }], throwOnError: false }),
+  begin() {
+    beforeGuide = { params: { ...app.params }, open: insp.open };
+    stopSweep(); closeParamPopover(); tour.close();
+    if (app.tool !== 'hand') setTool('hand');
+    app.sizeSel = null;
+    if (!insp.open) insp.setOpen(true);
+    insp.setLesson(true);
+  },
+  end(instant) {
+    derive.close(true);
+    insp.setLesson(app.mode === 'lesson');
+    if (!beforeGuide.open) insp.setOpen(false);
+    if (!instant) {
+      app.params = beforeGuide.params;
+      app.running = false;
+      syncParams(); resetSim({ autoFit: false }); fitView();
+      if (typeof app.exp.graphs === 'function') buildGraphTabs();
+      renderTheory();
+    }
+    beforeGuide = null;
+  },
+  enter(set, step) {
+    derive.close(true);
+    app.params = { ...defaults(app.exp), ...set };
+    resetSim({ autoFit: false });
+    app.running = false; updatePlayBtn();
+    syncParams(); app.formulasDirty = true;
+    fitView();
+    if (step.sym) setTimeout(() => keyFormulas.indicate(step.sym), 500);
+  },
+  play() { if (!derive.active && !app.running && !isDone()) togglePlay(); },
+  pause() { app.running = false; updatePlayBtn(); },
+  params: () => ({ ...app.params }),
+  resized: () => fitView(),
+  derive: id => openDerivation(derivations(app.exp, app.params, viewSim()).find(d => d.id === id)),
+});
 
 /* ---------------- Cassetto esperimenti ---------------- */
 
@@ -623,6 +679,8 @@ function inspectorSwap() {
 }
 
 function loadExperiment(id) {
+  guide.close(true);
+  closeDeriveMenu();
   if (app.exp) { sceneFade(); inspectorSwap(); }
   hide3d();
   ink.end();
@@ -662,6 +720,9 @@ function loadExperiment(id) {
   fitView();
 }
 
+// Durante una lezione i parametri sono quelli del passo: i valori salvati dell'utente non si toccano.
+function saveParams() { if (!guide.active) store.set('params.' + app.exp.id, app.params); }
+
 function resetSim({ fit = false, autoFit = true } = {}) {
   const prevT = app.sim?.t ?? 0, wasCamUser = app.camUser;
   app.sim = app.exp.init(app.params);
@@ -678,7 +739,7 @@ function resetSim({ fit = false, autoFit = true } = {}) {
   }
   recordSample();
   app.formulasDirty = true;
-  store.set('params.' + app.exp.id, app.params);
+  saveParams();
   updatePlayBtn();
 }
 
@@ -1038,6 +1099,7 @@ function drawFrame(ts) {
   }
   cam.tick();
   derive.update(dt);
+  if (guide.active && !derive.active) guide.update(dt, app.sim, app.params, app.running, !!gesture || !!document.querySelector('.kp-pill.scrubbing, .dragging'));
   // Le animazioni decorative (polvere) nascono solo mentre la simulazione scorre dal vivo.
   look.live = app.running && app.view == null;
   updateLook(dt * (app.running ? app.speed : 1));
@@ -1417,6 +1479,7 @@ canvas.addEventListener('pointermove', e => {
     // Un esperimento può dichiarare "live" un trascinamento che non cambia il moto (per esempio una sonda).
     if (app.exp.dragTune) commitView();
     const old = { ...app.params }, live = app.exp.drag(gesture.handle, wx, wy, app.params) === 'live';
+    guide.hold(app.params);
     keyFormulas.indicate(gesture.handle);
     syncParams();
     // Con exp.dragTune anche le maniglie agiscono in corsa, se muovono solo parametri che lo permettono.
@@ -1456,6 +1519,8 @@ function endPointer(e) {
   // Deriva: tocco sulla scena vuota (senza trascinare e non troppo lungo) = passo successivo.
   if (derive.active && gesture.tap0 && e.type === 'pointerup' && performance.now() - gesture.tap0.t < 600
       && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) derive.next();
+  else if (guide.active && !derive.active && gesture.tap0 && e.type === 'pointerup' && performance.now() - gesture.tap0.t < 600
+      && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) guide.tap();
   app.activeHandle = null;
   gesture = null;
 }
@@ -1629,7 +1694,7 @@ function setMode(m) {
   store.set('mode', m);
   document.body.classList.toggle('lesson', m === 'lesson');
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-  insp.setLesson(m === 'lesson');
+  insp.setLesson(m === 'lesson' || guide.active);
 }
 function toggleTheme() {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -1645,6 +1710,7 @@ function toggleTheme() {
   colors = readColors();
   document.querySelector('meta[name=theme-color]').content = colors.bg;
   app.formulasDirty = true;   // le formule sono colorate con la palette del tema
+  if (guide.active) guide.sync();
   buildGraphTabs();
 }
 
@@ -1697,10 +1763,16 @@ $('inspBtn').onclick = () => { insp.toggle(); app.formulasDirty = true; };
 $('deriveBtn').onclick = () => {
   $('deriveBtn').blur();   // lo Spazio deve far avanzare la derivazione, non ripremere il pulsante
   if (derive.active) { derive.close(); return; }
-  if (!app.exp?.derivation) return;
-  if (app.running) { app.running = false; updatePlayBtn(); }
-  derive.open(app.exp.derivation(app.params, viewSim()));
+  // Una sola formula da dimostrare: parte subito. Più d'una: si sceglie quale.
+  const list = derivations(app.exp, app.params, viewSim());
+  if (list.length > 1) toggleDeriveMenu($('deriveBtn'), list, openDerivation);
+  else openDerivation(list[0]);
 };
+function openDerivation(d) {
+  if (!d) return;
+  if (app.running) { app.running = false; updatePlayBtn(); }
+  derive.open(d);
+}
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('speedBtn').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(app.speed) + 1) % SPEEDS.length]);
 $('undoBtn').onclick = undo;
@@ -1724,7 +1796,7 @@ document.querySelectorAll('#swatches button').forEach(b => b.onclick = () => set
 addEventListener('keydown', e => {
   // Dopo aver usato la moviola il fuoco resta sul cursore: lo spazio deve comunque avviare e fermare.
   if (e.target.closest?.('input')) { if (e.key === ' ' && e.target.type === 'range') e.target.blur(); else return; }
-  if (derive.onKey(e)) return;
+  if (derive.onKey(e) || guide.onKey(e)) return;
   const mod = e.metaKey || e.ctrlKey || e.altKey;
   const k = e.key.toLowerCase();
   if (e.key === 'Escape') { toggleDrawer(false); togglePenPop(false); tour.close(); if (lasso.active) lasso.clear(); app.sizeSel = null; }
@@ -1772,7 +1844,7 @@ addEventListener('orientationchange', () => setTimeout(resize, 300));
 if (new URLSearchParams(location.search).has('debug')) {
   // Accesso allo stato dalla console del browser, per le prove.
   // frame(ts): un fotogramma completo a mano (quando il pannello è nascosto il browser non ne chiede).
-  window.fisica = { app, cam, api, ink, derive, frame: ts => drawFrame(ts) };
+  window.fisica = { app, cam, api, ink, derive, guide, frame: ts => drawFrame(ts) };
   const box = document.createElement('div');
   box.id = 'debug';
   document.body.appendChild(box);
