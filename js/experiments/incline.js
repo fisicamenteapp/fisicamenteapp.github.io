@@ -1,21 +1,24 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { crate } from '../core/shapes.js';
-import { tex, texBox } from '../core/manim.js';
-import { uq, un, ut, uf, utn } from '../core/units.js';
+import { tex, texBox, pulleyM, ropeM } from '../core/manim.js';
+import { uq } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si trasforma, cassa che nasce
-const num = (v, d = 1) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ',');
 
-const BW = 1.0, BH = 0.6; // dimensioni del blocco (m)
-const KF = 0.08;         // frecce delle forze: metri per newton
-const KV = 0.35;         // frecce di velocità: metri per (m/s)
-const KA = 0.35;         // frecce di accelerazione: metri per (m/s²)
+const BW = 1.0, BH = 0.6;    // dimensioni del blocco sul piano (m)
+const BW2 = 0.64, BH2 = 0.58; // dimensioni della massa appesa m₂ (m)
+const RP = 0.34;             // raggio della carrucola in cima al piano (m)
+const KF = 0.08;             // frecce delle forze: metri per newton
+const KV = 0.35;             // frecce di velocità: metri per (m/s)
+const KA = 0.35;             // frecce di accelerazione: metri per (m/s²)
 
-// Etichetta TeX di una freccia (estremi a, b in metri), sempre alla stessa distanza GAP px dal riquadro della scritta:
-// oltre la punta oppure, con side = [dx, dy] (verso preferito sullo schermo), di lato al fusto a una frazione at.
-// Compare sfumando alla fine della crescita della freccia con la stessa chiave.
+const isForce = p => p.scene === 'force';
+const isPulley = p => p.scene === 'pulley';
+const isHorizF = p => isForce(p) && p.fDir === 'horiz';
+
+// Etichetta TeX di una freccia (estremi a, b in metri), sempre alla stessa distanza GAP px dal riquadro della scritta.
 const GAP = 8;
 function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, size = 17 } = {}) {
   if (S.snap) return;
@@ -27,7 +30,6 @@ function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, si
   let cx, cy;
   if (!side) { const k = reach(ux, uy); cx = x1 + ux * k; cy = y1 + uy * k; }
   else {
-    // Frecce corte: accanto alla punta, così l'etichetta non finisce sul corpo.
     if (len < 44) at = 1;
     let nx = -uy, ny = ux;
     if (nx * side[0] + ny * side[1] < 0) { nx = -nx; ny = -ny; }
@@ -40,14 +42,23 @@ function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, si
 // Geometria: vertice in alto T = (0, L sinα); s misura la distanza lungo il piano da T, positiva verso il basso.
 function geom(p) {
   const a = p.alpha * deg, c = Math.cos(a), sn = Math.sin(a);
-  return { a, c, sn, T: [0, p.L * sn], B: [p.L * c, 0], d: [c, -sn], n: [sn, c] };
+  const T = [0, p.L * sn], B = [p.L * c, 0], d = [c, -sn], n = [sn, c];
+  // Carrucola in cima al piano, tangente alla retta del centro del blocco e verticale sul lato sinistro.
+  const PC = [T[0] + n[0] * (BH / 2 - RP) - d[0] * 0.25, T[1] + n[1] * (BH / 2 - RP) - d[1] * 0.25];
+  const pPlane = [PC[0] + n[0] * RP, PC[1] + n[1] * RP];
+  const pHang = [PC[0] - RP, PC[1]];
+  const y2Min = BH2 / 2, y2Max = Math.max(y2Min + 0.2, PC[1] - RP - BH2 / 2 - 0.12);
+  const y20 = clamp(T[1] * 0.52, y2Min + 0.35, y2Max - 0.25);
+  return { a, c, sn, T, B, d, n, PC, pPlane, pHang, y2Min, y2Max, y20 };
 }
 
-// Durata prevista della corsa (s), per la scala dei tempi del grafico x(t): una simulazione veloce, rifatta solo
-// quando cambiano i parametri. Se il blocco resta fermo (o non arriva in fondo) bastano pochi secondi.
+// Quota attuale della massa appesa m₂ in funzione dello spostamento del blocco m₁.
+const y2Of = (st, g) => clamp(g.y20 + (st.s - st.s0), g.y2Min, g.y2Max);
+
+// Durata prevista della corsa (s), per la scala dei tempi dei grafici sulla scena.
 let runCache = { key: '', T: 3 };
 function runTime(p) {
-  const key = [p.alpha, p.L, p.mus, p.muk, p.v0, p.s0, p.g].join('|');
+  const key = [p.scene, p.alpha, p.L, p.m, p.m2, p.F, p.fDir, p.mus, p.muk, p.v0, p.s0, p.g].join('|');
   if (runCache.key === key) return runCache.T;
   const exp = INCLINE, st = exp.init(p), dt = 0.01;
   let n = 0;
@@ -56,29 +67,62 @@ function runTime(p) {
   return runCache.T;
 }
 
-// Forze lungo il piano per una data velocità: restituisce accelerazione, attrito e regime.
+// Dinamica lungo il piano (asse s positivo verso il basso) per tutte e tre le situazioni: libero, forza F, carrucola m₂.
 function dynamics(v, p, g) {
-  const N = p.m * p.g * g.c, Fpar = p.m * p.g * g.sn;
-  if (Math.abs(v) < 1e-9) {
-    // Se anche l'attrito dinamico basta a trattenerlo (μd ≥ μs, caso limite), il blocco resta fermo.
-    if (Fpar <= p.mus * N || Fpar <= p.muk * N) return { a: 0, f: -Fpar, N, regime: 'statico' };
-    const f = -p.muk * N;
-    return { a: (Fpar + f) / p.m, f, N, regime: 'dinamico' };
+  const W = p.m * p.g, Fpar = W * g.sn;
+  let Nraw = W * g.c, Fext = 0, Mtot = p.m;
+  if (isForce(p)) {
+    if (isHorizF(p)) {
+      // Forza orizzontale verso sinistra (-x): spinge su lungo il piano (-F cosα lungo +s) e preme contro il piano (+F sinα su N).
+      Fext = -p.F * g.c;
+      Nraw = W * g.c + p.F * g.sn;
+    } else {
+      Fext = -p.F;   // forza parallela al piano, positiva verso l'alto (-s)
+    }
+  } else if (isPulley(p)) {
+    Fext = -p.m2 * p.g;
+    Mtot = p.m + p.m2;
   }
-  const f = -Math.sign(v) * p.muk * N;
-  return { a: (Fpar + f) / p.m, f, N, regime: 'dinamico' };
+  const lift = Nraw < 0, N = Math.max(0, Nraw), Fdrive = Fpar + Fext;
+  let a, f, regime;
+  if (Math.abs(v) < 1e-9) {
+    if (Math.abs(Fdrive) <= p.mus * N || Math.abs(Fdrive) <= p.muk * N) {
+      a = 0; f = -Fdrive; regime = 'statico';
+    } else {
+      f = -Math.sign(Fdrive) * p.muk * N;
+      a = (Fdrive + f) / Mtot;
+      regime = 'dinamico';
+    }
+  } else {
+    f = -Math.sign(v) * p.muk * N;
+    a = (Fdrive + f) / Mtot;
+    regime = 'dinamico';
+  }
+  const T = isPulley(p) ? Math.max(0, p.m2 * (p.g + a)) : 0;
+  return { a, f, N, T, lift, Fdrive, regime };
 }
 
 const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
-  subtitle: 'Forze, attrito statico e dinamico, energia',
-  gridLabels: p => !p.showTrace,   // con il grafico x(t) acceso i numeri li porta il suo asse x, allineato alla scena
+  subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
+  gridLabels: p => !p.showTrace,
 
   params: [
+    { key: 'scene', type: 'select', label: 'Situazione', value: 'free', refit: true, options: [
+      { value: 'free', label: 'Blocco libero' },
+      { value: 'force', label: 'Con forza F' },
+      { value: 'pulley', label: 'Con carrucola m₂' },
+    ] },
     { key: 'alpha', label: 'Inclinazione α', unit: '°', min: 0, max: 85, step: 1, value: 30, quick: true, tune: true },
     { key: 'L', label: 'Lunghezza del piano L', unit: 'm', min: 2, max: 50, step: 0.5, value: 10, refit: true, quick: true, tune: true },
-    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 2, tune: true },
+    { key: 'm', label: 'Massa sul piano m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 2, tune: true },
+    { key: 'm2', showIf: isPulley, label: 'Massa appesa m₂', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 2.2, tune: true },
+    { key: 'F', showIf: isForce, label: 'Forza applicata F (+ su)', unit: 'N', min: -200, max: 200, step: 0.5, value: 20, tune: true },
+    { key: 'fDir', showIf: isForce, type: 'select', label: 'Direzione di F', value: 'par', tune: true, options: [
+      { value: 'par', label: 'Parallela al piano' },
+      { value: 'horiz', label: 'Orizzontale' },
+    ] },
     { key: 'mus', label: 'Attrito statico μs', unit: '', min: 0, max: 1.2, step: 0.01, value: 0.5, quick: true, tune: true },
     { key: 'muk', label: 'Attrito dinamico μd', unit: '', min: 0, max: 1.2, step: 0.01, value: 0.3, tune: true },
     { key: 'v0', label: 'Velocità iniziale v₀ (+ giù)', unit: 'm/s', min: -30, max: 30, step: 0.1, value: 0 },
@@ -91,22 +135,25 @@ const INCLINE = {
   ],
 
   presets: [
-    { label: 'Fermo per attrito', values: { alpha: 25, mus: 0.6, muk: 0.4, v0: 0, s0: 2 } },
-    { label: 'Scivola', values: { alpha: 35, mus: 0.5, muk: 0.3, v0: 0, s0: 1.5 } },
-    { label: 'Spinto verso l\'alto', values: { alpha: 30, mus: 0.4, muk: 0.25, v0: -6, s0: 8.5 } },
-    { label: 'Senza attrito', values: { alpha: 30, mus: 0, muk: 0, v0: 0, s0: 1 } },
+    { label: 'Fermo per attrito', values: { scene: 'free', alpha: 25, m: 2, mus: 0.6, muk: 0.4, v0: 0, s0: 2 } },
+    { label: 'Scivola', values: { scene: 'free', alpha: 35, m: 2, mus: 0.5, muk: 0.3, v0: 0, s0: 1.5 } },
+    { label: 'Spinto verso l\'alto', values: { scene: 'free', alpha: 30, m: 2, mus: 0.4, muk: 0.25, v0: -6, s0: 8.5 } },
+    { label: 'Senza attrito', values: { scene: 'free', alpha: 30, m: 2, mus: 0, muk: 0, v0: 0, s0: 1 } },
+    { label: 'Trainato su da forza parallela', values: { scene: 'force', alpha: 30, m: 2, mus: 0.4, muk: 0.25, F: 20, fDir: 'par', v0: 0, s0: 8.5 } },
+    { label: 'Forza orizzontale (aumenta N)', values: { scene: 'force', alpha: 35, m: 2, mus: 0.4, muk: 0.25, F: 24, fDir: 'horiz', v0: 0, s0: 6 } },
+    { label: 'Carrucola: m₂ trascina su m₁', values: { scene: 'pulley', alpha: 30, L: 10, m: 2, m2: 2.2, mus: 0.35, muk: 0.2, v0: 0, s0: 7 } },
+    { label: 'Carrucola: m₁ scende e alza m₂', values: { scene: 'pulley', alpha: 35, L: 10, m: 3, m2: 1.0, mus: 0.25, muk: 0.15, v0: 0, s0: 2.5 } },
   ],
 
   view(p) {
     const g = geom(p);
-    const ymax = Math.max(g.T[1], 3) + 1.8;
-    // Con i grafici accesi: sotto il suolo x(t) (il tempo scende), a destra y(t) (il tempo va a destra).
-    const w = g.B[0] + 1.6;
-    if (p.showTrace) return { xmin: -0.8, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
-    return { xmin: -0.8, xmax: g.B[0] + 0.8, ymin: -0.6, ymax };
+    const xmin = isPulley(p) ? -2.0 : -0.8;
+    const ymax = Math.max(g.T[1], 3) + (isPulley(p) ? 2.2 : 1.8);
+    const w = g.B[0] - xmin + 0.8;
+    if (p.showTrace) return { xmin, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
+    return { xmin, xmax: g.B[0] + 0.8, ymin: -0.6, ymax };
   },
 
-  // Resta fermo nelle viste normali (mantenendo i grafici al loro posto); allarga dolcemente se α cresce oltre la vista.
   follow(st, p) {
     const g = geom(p);
     const cx = g.T[0] + g.d[0] * st.s + g.n[0] * BH / 2;
@@ -115,9 +162,12 @@ const INCLINE = {
   },
 
   init(p) {
-    // s₀ resta sul piano anche se il piano si accorcia.
-    const g = geom(p), s0 = clamp(p.s0, BW / 2, p.L - BW / 2);
-    return { t: 0, s: s0, v: p.v0, Q: 0, done: false, ...dynamics(p.v0, p, g), tr: [[0, g.d[0] * s0]], trY: [[0, g.T[1] + g.d[1] * s0]] };
+    const g = geom(p), sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
+    const s0 = clamp(p.s0, sMin, p.L - BW / 2);
+    return {
+      t: 0, s: s0, s0, v: p.v0, Q: 0, done: false, ...dynamics(p.v0, p, g),
+      tr: [[0, g.d[0] * s0]], trY: [[0, g.T[1] + g.d[1] * s0]],
+    };
   },
 
   step(st, dt, p) {
@@ -126,7 +176,6 @@ const INCLINE = {
     const vNew = st.v + dyn.a * dt;
     let ds;
     if (st.v !== 0 && Math.sign(vNew) !== Math.sign(st.v)) {
-      // Il blocco si ferma durante il passo: arrestalo esattamente.
       const tStop = -st.v / dyn.a;
       ds = st.v * tStop + 0.5 * dyn.a * tStop * tStop;
       st.v = 0;
@@ -138,33 +187,37 @@ const INCLINE = {
     st.Q += Math.abs(dyn.f * ds) * (dyn.regime === 'dinamico' ? 1 : 0);
     st.t += dt;
     Object.assign(st, dyn);
+    const sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
     if (st.s >= p.L - BW / 2) { st.s = p.L - BW / 2; st.done = true; }
-    if (st.s <= BW / 2 && st.v < 0) { st.s = BW / 2; st.done = true; }
-    // Campioni dei grafici sulla scena: il punto di contatto del blocco con il piano.
+    if (st.s <= sMin && st.v < 0) { st.s = sMin; st.done = true; }
+    if (isPulley(p)) {
+      const y2 = g.y20 + (st.s - st.s0);
+      if (y2 <= g.y2Min && st.v < 0) { st.s = st.s0 + (g.y2Min - g.y20); st.done = true; }
+      if (y2 >= g.y2Max && st.v > 0) { st.s = st.s0 + (g.y2Max - g.y20); st.done = true; }
+    }
     st.tr?.push([st.t, g.T[0] + g.d[0] * st.s]); st.trY?.push([st.t, g.T[1] + g.d[1] * st.s]);
   },
 
-  // In corsa: il blocco resta dov'è (sul piano, anche se si accorcia) e le forze si aggiornano subito.
   retune(st, p) {
-    st.s = clamp(st.s, BW / 2, p.L - BW / 2);
+    const sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
+    st.s = clamp(st.s, sMin, p.L - BW / 2);
     Object.assign(st, dynamics(st.v, p, geom(p)));
   },
 
   done: s => s.done,
 
-  // Rallentamento dolce automatico quando la discesa dura pochi secondi, così il moto resta ben leggibile (~6,5 s reali).
   timeScale(s, p) {
-    const g = geom(p), a = dynamics(s.v || 1e-6, p, g).a;
+    const g = geom(p), a = Math.abs(dynamics(s.v || 1e-6, p, g).a);
     if (a <= 1e-4) return 1;
-    const dist = Math.max(0.5, p.L - BW / 2 - clamp(p.s0, BW / 2, p.L - BW / 2));
-    const v0 = Math.max(0, p.v0);
-    const tEst = (-v0 + Math.sqrt(v0 * v0 + 2 * a * dist)) / a;
+    const dist = Math.max(0.5, p.L * 0.5);
+    const tEst = Math.sqrt(2 * dist / a);
     return clamp(tEst / 6.5, 0.3, 1);
   },
 
   sample(s, p) {
-    const g = geom(p);
-    const K = 0.5 * p.m * s.v * s.v, U = p.m * p.g * (p.L - s.s) * g.sn;
+    const g = geom(p), Mtot = isPulley(p) ? p.m + p.m2 : p.m;
+    const K = 0.5 * Mtot * s.v * s.v;
+    const U = p.m * p.g * (p.L - s.s) * g.sn + (isPulley(p) ? p.m2 * p.g * y2Of(s, g) : 0);
     return { t: s.t, s: s.s, v: s.v, a: s.a, K, U, Q: s.Q, Em: K + U, E: K + U + s.Q };
   },
 
@@ -179,15 +232,22 @@ const INCLINE = {
   bodies(st, p, { scale, size }) {
     const g = geom(p), k = size('block'), h = BH * k / 2;
     const forces = [
-      { name: 'P', fx: 0, fy: -p.m * p.g, color: 'weight' },
+      { name: isPulley(p) ? 'P_1' : 'P', fx: 0, fy: -p.m * p.g, color: 'weight' },
       { name: 'N', fx: st.N * g.n[0], fy: st.N * g.n[1], color: 'normal' },
     ];
     if (Math.abs(st.f) > 1e-9) {
       forces.push({ name: st.regime === 'statico' ? 'f_s' : 'f_d', fx: st.f * g.d[0], fy: st.f * g.d[1], color: 'friction' });
     }
-    return [
+    if (isForce(p) && Math.abs(p.F) > 1e-6) {
+      const [fx, fy] = isHorizF(p) ? [-p.F, 0] : [-p.F * g.d[0], -p.F * g.d[1]];
+      forces.push({ name: 'F', fx, fy, color: 'applied' });
+    }
+    if (isPulley(p) && st.T > 1e-6) {
+      forces.push({ name: 'T', fx: -st.T * g.d[0], fy: -st.T * g.d[1], color: 'tension' });
+    }
+    const list = [
       {
-        key: 'block', title: 'il blocco',
+        key: 'block', title: isPulley(p) ? '\\text{blocco } m_1' : 'il blocco',
         x: g.T[0] + g.d[0] * st.s + g.n[0] * h,
         y: g.T[1] + g.d[1] * st.s + g.n[1] * h,
         rPx: Math.hypot(BW, BH) * k * scale / 2,
@@ -209,6 +269,22 @@ const INCLINE = {
         },
       },
     ];
+    if (isPulley(p)) {
+      const y2 = y2Of(st, g);
+      list.push({
+        key: 'hang', title: '\\text{massa } m_2',
+        x: g.pHang[0], y: y2,
+        rPx: Math.hypot(BW2, BH2) * scale / 2,
+        m: p.m2, color: 'tension',
+        v: [0, st.v], a: [0, st.a],
+        forces: [
+          { name: 'P_2', fx: 0, fy: -p.m2 * p.g, color: 'weight' },
+          { name: 'T', fx: 0, fy: st.T, color: 'tension' },
+        ],
+        params: ['m2'],
+      });
+    }
+    return list;
   },
 
   handles(s, p) {
@@ -228,9 +304,9 @@ const INCLINE = {
       p.L = clamp(Math.round((wx / c) * 2) / 2, 2, 50);
     }
     if (id === 'block') {
-      const g = geom(p);
+      const g = geom(p), sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
       const s = (wx - g.T[0]) * g.d[0] + (wy - g.T[1]) * g.d[1];
-      p.s0 = clamp(Math.round(s * 10) / 10, BW / 2, p.L - BW / 2);
+      p.s0 = clamp(Math.round(s * 10) / 10, sMin, p.L - BW / 2);
     }
   },
 
@@ -238,25 +314,20 @@ const INCLINE = {
 
   draw(P, st, p, ui) {
     const S = stage.begin(P, ui), M = S.M;
-    // Inclinazione e posizione mostrate inseguono quelle vere quando cambiano da ferme (il piano si trasforma);
-    // durante la corsa o mentre si trascina seguono subito.
     const live = !!ui.active || !!ui.api?.running;
     const [alpha, Lv] = S.smooth('alpha', [p.alpha, p.L], 0.12, live), [sPos] = S.smooth('s', [st.s], 0.12, live);
-    const g = geom({ ...p, alpha, L: Lv }), { T, B, d, n } = g;
+    const g = geom({ ...p, alpha, L: Lv }), { T, B, d, n, PC, pPlane, pHang } = g;
     const at = (s, h = 0) => [T[0] + d[0] * s + n[0] * h, T[1] + d[1] * s + n[1] * h];
     const add = (A, v, k) => [A[0] + v[0] * k, A[1] + v[1] * k];
-    // Versi sullo schermo (y verso il basso) lungo il piano e verso l'interno del piano.
     const dS = [d[0], -d[1]], inS = [-n[0], n[1]];
 
     P.ground(0);
-    // Piano: triangolo appena velato, cateti tenui e il piano d'appoggio netto.
-    const tri = [[0, 0], B, T];
-    P.poly(tri, { fill: M.text, alpha: M.dark ? 0.05 : 0.06 });
+    // Piano inclinato.
+    P.poly([[0, 0], B, T], { fill: M.text, alpha: M.dark ? 0.05 : 0.06 });
     P.line([[0, 0], T], { color: 'muted', width: 1.2, alpha: 0.55 });
     P.line([T, B], { color: M.text, width: 2 });
 
-    // Quote: l'angolo α alla base e la lunghezza L lungo il piano (dentro il triangolo). La graffa di L si attenua
-    // quando il blocco e le sue frecce le passano sopra.
+    // Quote: α alla base e L lungo il piano.
     if (alpha > 0.5) {
       const gb = S.grow('braces', 0.8), near = Math.abs(sPos - Lv / 2) < 2.6;
       const dimL = S.smooth('dimL', [near && p.showComp ? 0.2 : 0.55], 0.25)[0];
@@ -264,39 +335,81 @@ const INCLINE = {
       angleMark(P, B[0], 0, 46, Math.PI - g.a, Math.PI, symVal(P, '\\alpha', degTeX(g.a)), { color: M.text, grow: S.grow('alpha', 0.7) });
     }
 
-    // Blocco: rettangolo piatto appoggiato al piano (ingrandibile solo nel disegno), con il punto d'applicazione.
+    // Blocco m₁ sul piano.
     const C = at(sPos, BH / 2);
     const kb = ui.size('block') * S.born('block'), Cd = at(sPos, BH * kb / 2);
-    if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
-    P.circle(C[0], C[1], 2.5, { fill: M.text });
 
-    // Forze, ciascuna con il solo nome. Componenti del peso tratteggiate e più tenui.
+    // Carrucola, fune e massa appesa m₂ (disegnati prima delle frecce per pulizia).
+    if (isPulley(p)) {
+      const y2 = clamp(g.y20 + (sPos - st.s0), g.y2Min, g.y2Max);
+      // Staffa di sostegno tra vertice T e perno della carrucola.
+      P.line([T, PC], { color: M.solidEdge, width: 3 });
+      // Fune lungo il piano e verticale verso m₂.
+      const attach1 = at(sPos - BW * kb / 2, BH * kb / 2);
+      ropeM(P, M, [attach1, pPlane]);
+      ropeM(P, M, [pHang, [pHang[0], y2 + BH2 / 2]]);
+      pulleyM(P, M, PC[0], PC[1], RP, -(sPos - st.s0) / RP);
+      crate(P, pHang[0], y2, { w: BW2, h: BH2, angle: 0, minPx: 0, color: 'red' });
+      const [m2x, m2y] = P.S(pHang[0], y2);
+      tex(P, m2x, m2y + 5, 'm_2', { size: 13, color: '#ffffff' });
+      // Frecce P₂ e T sulla massa appesa.
+      const W2 = p.m2 * p.g, eP2 = [pHang[0], y2 - BH2 / 2 - KF * W2], eT2 = [pHang[0], y2 + BH2 / 2 + KF * st.T];
+      P.arrow(pHang[0], y2 - BH2 / 2, ...eP2, { color: 'weight', key: 'P2' });
+      tag(P, S, 'P2', [pHang[0], y2 - BH2 / 2], eP2, '\\vec P_2', M.vec.weight, { side: [-1, 0], at: 0.7 });
+      if (st.T > 1e-6) {
+        P.arrow(pHang[0], y2 + BH2 / 2, ...eT2, { color: 'tension', key: 'T2' });
+        tag(P, S, 'T2', [pHang[0], y2 + BH2 / 2], eT2, '\\vec T', M.vec.tension, { side: [-1, 0], at: 0.65 });
+      }
+    }
+
+    if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
+    if (isPulley(p)) {
+      const [m1x, m1y] = P.S(Cd[0] - d[0] * BW * 0.24 * kb, Cd[1] - d[1] * BW * 0.24 * kb);
+      tex(P, m1x, m1y + 5, 'm_1', { size: 13, color: '#ffffff' });
+    } else {
+      P.circle(C[0], C[1], 2.5, { fill: M.text });
+    }
+
+    // Forze sul blocco m₁.
     const W = p.m * p.g;
     if (p.showComp && alpha > 0.5) {
       const ePar = add(C, d, KF * W * g.sn), ePerp = add(C, n, -KF * W * g.c);
       P.arrow(C[0], C[1], ...ePar, { color: 'weight', width: 2, dash: [5, 4], key: 'Ppar', alpha: 0.7 });
       P.arrow(C[0], C[1], ...ePerp, { color: 'weight', width: 2, dash: [5, 4], key: 'Pperp', alpha: 0.7 });
       tag(P, S, 'Ppar', C, ePar, '\\vec P_{\\parallel}', M.vec.weight, { alpha: 0.9 });
-      // P⊥ ha l'etichetta di lato, verso la cima del piano: lontana da P, che punta in basso.
       tag(P, S, 'Pperp', C, ePerp, '\\vec P_{\\perp}', M.vec.weight, { side: [-dS[0], -dS[1]], at: 1, alpha: 0.9 });
     }
     const eP = [C[0], C[1] - KF * W], eN = add(C, n, KF * st.N);
     P.arrow(C[0], C[1], ...eP, { color: 'weight', key: 'P' });
-    tag(P, S, 'P', C, eP, '\\vec P', M.vec.weight);
-    P.arrow(C[0], C[1], ...eN, { color: 'normal', key: 'N' });
-    // Se la punta di N cade all'altezza delle frecce v e a (sopra il blocco), l'etichetta va di lato, dal lato libero.
-    const hN = BH / 2 + KF * st.N, busy = (p.showVel && Math.abs(st.v) > 1e-3) || (p.showAcc && Math.abs(st.a) > 1e-3);
-    const sv = Math.sign(st.v || st.a || 1);
-    tag(P, S, 'N', C, eN, '\\vec N', M.vec.normal, busy && hN > BH && hN < BH + 1.1 ? { side: [-dS[0] * sv, -dS[1] * sv], at: 1 } : {});
-    // Attrito lungo la superficie di contatto: parte dallo spigolo del blocco verso cui punta, così resta fuori dalla
-    // sagoma; l'etichetta sta sotto la superficie, a metà freccia.
+    tag(P, S, 'P', C, eP, isPulley(p) ? '\\vec P_1' : '\\vec P', M.vec.weight);
+    if (st.N > 1e-6) {
+      P.arrow(C[0], C[1], ...eN, { color: 'normal', key: 'N' });
+      const hN = BH / 2 + KF * st.N, busy = (p.showVel && Math.abs(st.v) > 1e-3) || (p.showAcc && Math.abs(st.a) > 1e-3);
+      const sv = Math.sign(st.v || st.a || 1);
+      tag(P, S, 'N', C, eN, '\\vec N', M.vec.normal, busy && hN > BH && hN < BH + 1.1 ? { side: [-dS[0] * sv, -dS[1] * sv], at: 1 } : {});
+    }
     if (Math.abs(st.f) > 1e-6) {
       const contact = at(sPos + Math.sign(st.f) * BW * kb / 2, 0), eF = add(contact, d, KF * st.f);
       P.arrow(contact[0], contact[1], ...eF, { color: 'friction', key: 'f' });
       tag(P, S, 'f', contact, eF, st.regime === 'statico' ? '\\vec f_s' : '\\vec f_d', M.vec.friction, { side: inS, at: 0.5 });
     }
 
-    // Velocità e accelerazione, parallele al piano, sopra il blocco: partono poco oltre la retta di N, così non la incrociano.
+    // Forza esterna F (parallela o orizzontale) sul blocco.
+    if (isForce(p) && Math.abs(p.F) > 1e-6) {
+      const [fx, fy] = isHorizF(p) ? [-p.F, 0] : [-p.F * d[0], -p.F * d[1]];
+      const eExt = [C[0] + KF * fx, C[1] + KF * fy];
+      P.arrow(C[0], C[1], ...eExt, { color: 'applied', key: 'Fext', width: 3.5 });
+      tag(P, S, 'Fext', C, eExt, '\\vec F', M.vec.applied);
+    }
+
+    // Tensione T sul blocco m₁ (modalità carrucola).
+    if (isPulley(p) && st.T > 1e-6) {
+      const startT = at(sPos - BW * kb / 2, BH * kb / 2), eT = add(startT, d, -KF * st.T);
+      P.arrow(startT[0], startT[1], ...eT, { color: 'tension', key: 'T1', width: 3.2 });
+      tag(P, S, 'T1', startT, eT, '\\vec T', M.vec.tension, { side: [n[0], -n[1]], at: 0.6 });
+    }
+
+    // Velocità e accelerazione parallele al piano.
     const off = 14 / P.cam.scale;
     if (p.showVel && Math.abs(st.v) > 1e-3) {
       const top = at(sPos + Math.sign(st.v) * off, BH + 0.3), eV = add(top, d, KV * st.v);
@@ -309,18 +422,12 @@ const INCLINE = {
       tag(P, S, 'a', ta, eA, '\\vec a', M.vec.acc);
     }
 
-    // Grafici sulla scena, classici (t verso destra): sotto il suolo x(t), la posizione orizzontale del blocco (x = 0
-    // in cima al piano); a destra y(t), la sua quota, alla stessa scala verticale della scena. Tutta la corsa prevista
-    // sta nella carta.
     if (p.showTrace) {
       const [, gy] = P.S(0, 0), xNow = T[0] + d[0] * sPos, yNow = T[1] + d[1] * sPos, fresh = st.t === 0;
       const tR = runTime(p), gr = S.grow('trace', 0.9), tNow = fresh ? 0 : st.t;
-      // Stesse scale nei due grafici: i metri della scena e gli stessi px al secondo.
       const [left] = P.S(B[0] + 0.8, 0), [bxS, byS] = P.S(xNow, yNow), pxs = chartPxs(P, tR, left, gy + 30);
-      chartBelow(P, fresh || !st.tr ? [] : st.tr, tNow, { top: gy + 30, vmin: 0, vmax: B[0], tSpan: tR, color: M.vec.vel, grow: gr, nowV: xNow,
-        pxs, link: gy + 3 });   // dal piede del blocco sul suolo
-      chartRight(P, fresh || !st.trY ? [] : st.trY, tNow, { left, vmin: 0, vmax: Math.max(T[1], 0.5), tSpan: tR, color: M.vec.weight, grow: gr,
-        nowV: yNow, link: [bxS + 14, byS], pxs });
+      chartBelow(P, fresh || !st.tr ? [] : st.tr, tNow, { top: gy + 30, vmin: 0, vmax: B[0], tSpan: tR, color: M.vec.vel, grow: gr, nowV: xNow, pxs, link: gy + 3 });
+      chartRight(P, fresh || !st.trY ? [] : st.trY, tNow, { left, vmin: 0, vmax: Math.max(T[1], 0.5), tSpan: tR, color: M.vec.weight, grow: gr, nowV: yNow, link: [bxS + 14, byS], pxs });
     }
 
     P.handle(T[0], T[1], ui.active === 'alpha');
@@ -329,13 +436,53 @@ const INCLINE = {
   },
 
   formulas(st, p) {
-    const g = geom(p), W = p.m * p.g, N = W * g.c, tan = Math.tan(g.a);
-    const u = x => `\\ \\mathrm{${x}}`;
-    // Stessi colori delle frecce sulla scena: peso, normale, attrito, accelerazione.
+    const g = geom(p), W = p.m * p.g, N = st.N, tan = Math.tan(g.a);
     const Pc = x => Ccol('weight', x), Fc = x => Ccol('friction', x), Nc = Ccol('normal', 'N'), Ac = Ccol('acc', 'a');
+    const Mtot = isPulley(p) ? p.m + p.m2 : p.m;
+    const K = 0.5 * Mtot * st.v * st.v;
+    const U = W * (p.L - st.s) * g.sn + (isPulley(p) ? p.m2 * p.g * y2Of(st, g) : 0);
+
+    if (isPulley(p)) {
+      const W2 = p.m2 * p.g, fsMax = p.mus * N, moves = Math.abs(st.Fdrive) > fsMax;
+      const dirTxt = st.Fdrive < 0 ? 'm_2\\text{ trascina su }m_1' : 'm_1\\text{ scende e alza }m_2';
+      return [
+        { h: 'Sistema blocco + carrucola' },
+        { key: true, tex: `${Pc('P_{1\\parallel}')}=m_1 g\\sin\\alpha=${uq('N', W * g.sn)}\\qquad ${Pc('P_2')}=m_2 g=${uq('N', W2)}` },
+        { tex: `${Nc}=m_1 g\\cos\\alpha=${uq('N', N)}\\qquad ${Fc('f_{s,\\max}')}=\\mu_s ${Nc}=${uq('N', fsMax)}` },
+        { h: 'Equilibrio e dinamica' },
+        { key: true, tex: `|P_{1\\parallel}-P_2|=${uq('N', Math.abs(st.Fdrive))}\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}`, cls: moves ? 'warn' : 'ok' },
+        { tex: moves ? `\\Rightarrow\\ ${dirTxt}` : `\\Rightarrow\\ \\text{sistema fermo}`, cls: moves ? 'warn' : 'ok' },
+        { key: true, tex: `${Ac}=\\dfrac{m_1 g\\sin\\alpha - m_2 g + f}{m_1+m_2}=${uq('m/s²', st.a)}` },
+        { key: true, tex: `${Ccol('tension', 'T')}=m_2(g+a)=${uq('N', st.T)}` },
+        { h: 'Istante attuale' },
+        { tex: `t=${uq('s', st.t)}\\quad s=${uq('m', st.s)}\\quad ${Ccol('vel', 'v')}=${uq('m/s', st.v)}` },
+        { tex: `K=${uq('J', K)}\\quad U=${uq('J', U)}\\quad Q=${uq('J', st.Q)}` },
+      ];
+    }
+
+    if (isForce(p)) {
+      const fsMax = p.mus * N, moves = Math.abs(st.Fdrive) > fsMax;
+      const horiz = isHorizF(p);
+      return [
+        { h: horiz ? 'Forza orizzontale sul blocco' : 'Forza parallela al piano' },
+        { key: true, tex: horiz
+          ? `${Nc}=mg\\cos\\alpha+${Ccol('applied', 'F')}\\sin\\alpha=${uq('N', N)}`
+          : `${Nc}=mg\\cos\\alpha=${uq('N', N)}` },
+        { tex: horiz
+          ? `${Ccol('applied', 'F_{\\parallel}')}=${Ccol('applied', 'F')}\\cos\\alpha=${uq('N', p.F * g.c)}\\qquad ${Pc('P_{\\parallel}')}=${uq('N', W * g.sn)}`
+          : `${Ccol('applied', 'F')}=${uq('N', p.F)}\\qquad ${Pc('P_{\\parallel}')}=mg\\sin\\alpha=${uq('N', W * g.sn)}` },
+        { h: 'Equilibrio e moto' },
+        { key: true, tex: `|P_{\\parallel}-F_{\\parallel}|=${uq('N', Math.abs(st.Fdrive))}\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}=${uq('N', fsMax)}`, cls: moves ? 'warn' : 'ok' },
+        { key: true, tex: `${Ac}=${uq('m/s²', st.a)}\\qquad ${Fc(`f_{${st.regime === 'statico' ? 's' : 'd'}}`)}=${uq('N', st.f)}` },
+        st.lift && { tex: `mg\\cos\\alpha + F\\sin\\alpha < 0:\\ \\text{il blocco si staccherebbe dal piano}`, cls: 'warn' },
+        { h: 'Istante attuale' },
+        { tex: `t=${uq('s', st.t)}\\quad s=${uq('m', st.s)}\\quad ${Ccol('vel', 'v')}=${uq('m/s', st.v)}` },
+        { tex: `K=${uq('J', K)}\\quad U=${uq('J', U)}\\quad Q=${uq('J', st.Q)}` },
+      ].filter(Boolean);
+    }
+
     const slides = tan > p.mus;
     const aDown = p.g * (g.sn - p.muk * g.c), aUp = -p.g * (g.sn + p.muk * g.c);
-    const K = 0.5 * p.m * st.v * st.v, U = W * (p.L - st.s) * g.sn;
     return [
       { h: 'Scomposizione del peso' },
       { tex: `${Pc('P')}=mg=${uq('N', W)}` },
@@ -356,14 +503,13 @@ const INCLINE = {
       { h: 'Energia' },
       { tex: `K=${uq('J', K)}\\quad U=${uq('J', U)}\\quad Q=${uq('J', st.Q)}` },
       { tex: `K+U+Q=${uq('J', K + U + st.Q)}` },
-    ];
+    ].filter(Boolean);
   },
 
   derivation(p) {
     const g = geom(p);
     return {
       title: 'Accelerazione lungo il piano inclinato',
-      // Nello spazio vuoto sopra la discesa, a destra della metà del piano: il blocco e le forze restano scoperti.
       anchor: [g.B[0] * 0.5, g.T[1] * 0.85], side: 'right',
       steps: [
         { tex: CT('weight', 'P_\\parallel') + ' - ' + CT('friction', 'f_d') + ' = m ' + CT('acc', 'a'), note: 'Seconda legge di Newton lungo il piano' },
@@ -378,47 +524,41 @@ const INCLINE = {
 
   theory: `
 <h2>Piano inclinato</h2>
-<p>Un blocco di massa $m$ è appoggiato su un piano inclinato di un angolo $\\alpha$. Sul blocco agiscono tre forze: il <b>peso</b> $\\vec P$, la <b>reazione normale</b> $\\vec N$ e la <b>forza di attrito</b> $\\vec f$.</p>
+<p>Un blocco di massa $m$ è appoggiato su un piano inclinato di un angolo $\\alpha$. Sul blocco agiscono il <b>peso</b> $\\vec P$, la <b>reazione normale</b> $\\vec N$ e la <b>forza di attrito</b> $\\vec f$, oltre a eventuali forze esterne o funi.</p>
 
 <h3>Scomposizione del peso</h3>
-<p>Conviene usare un sistema di assi orientato lungo il piano e perpendicolare a esso:</p>
 $$P_{\\parallel} = mg\\sin\\alpha \\qquad P_{\\perp} = mg\\cos\\alpha$$
-<p>Perpendicolarmente al piano il blocco non si muove, quindi le forze si bilanciano: $N = mg\\cos\\alpha$.</p>
-<div class="box">Attenzione: in generale $N \\ne mg$! La normale coincide con il peso solo se il piano è orizzontale.</div>
+<p>Senza forze esterne perpendicolari al piano si ha $N = mg\\cos\\alpha$.</p>
 
-<h3>Attrito statico</h3>
-<p>Finché il blocco è fermo, l'attrito statico si adatta per bilanciare $P_{\\parallel}$, ma non può superare un valore massimo:</p>
-$$f_s \\le \\mu_s N$$
-<p>Il blocco rimane fermo se $mg\\sin\\alpha \\le \\mu_s\\, mg\\cos\\alpha$, cioè se</p>
-$$\\tan\\alpha \\le \\mu_s$$
-<p>Massa e gravità si semplificano. L'<b>angolo limite</b> $\\alpha_{\\lim} = \\arctan\\mu_s$ dipende solo dalle superfici a contatto.</p>
+<h3>Attrito statico e dinamico</h3>
+<p>Da fermo il blocco resta in equilibrio finché $|F_{\\text{netta}}| \\le \\mu_s N$. Per un blocco libero ciò equivale a $\\tan\\alpha \\le \\mu_s$. In moto l'attrito dinamico vale $f_d = \\mu_d N$ ed è sempre opposto alla velocità:</p>
+$$\\text{discesa: } a = g(\\sin\\alpha - \\mu_d\\cos\\alpha) \\qquad \\text{salita: } a = -g(\\sin\\alpha + \\mu_d\\cos\\alpha)$$
 
-<h3>Attrito dinamico</h3>
-<p>Quando il blocco scivola, l'attrito ha modulo costante $f_d = \\mu_d N$ ed è sempre <b>opposto alla velocità</b>. Di solito $\\mu_d &lt; \\mu_s$. Prendendo positivo il verso <b>verso il basso</b> lungo il piano:</p>
-$$\\text{in discesa: } a = g(\\sin\\alpha - \\mu_d\\cos\\alpha)$$
-$$\\text{in salita: } a = -g(\\sin\\alpha + \\mu_d\\cos\\alpha)$$
-<p>In salita peso e attrito agiscono nello stesso verso, quindi la decelerazione è maggiore. Arrivato in cima alla salita, il blocco si ferma e da lì vale di nuovo la condizione di attrito statico.</p>
+<h3>Forza applicata (parallela o orizzontale)</h3>
+<ul>
+  <li><b>Parallela al piano</b>: non cambia $N = mg\\cos\\alpha$; per tirare su il blocco a velocità costante serve $F = mg(\\sin\\alpha + \\mu_d\\cos\\alpha)$.</li>
+  <li><b>Orizzontale</b> (verso il piano): si scompone in $F_{\\parallel} = F\\cos\\alpha$ lungo il piano e $F_{\\perp} = F\\sin\\alpha$ contro il piano, quindi la normale <b>aumenta</b>: $N = mg\\cos\\alpha + F\\sin\\alpha$, e con essa cresce anche l'attrito $\\mu N$!</li>
+</ul>
 
-<h3>Bilancio energetico</h3>
-<p>L'attrito dinamico <b>dissipa</b> energia meccanica, trasformandola in calore $Q$:</p>
-$$\\Delta K + \\Delta U = -Q \\qquad Q = \\mu_d\\, m g \\cos\\alpha \\cdot d$$
-<p>dove $d$ è la distanza percorsa strisciando. La somma $K + U + Q$ resta costante: nel grafico <i>Energia</i> la linea tratteggiata è orizzontale.</p>
+<h3>Carrucola e massa appesa $m_2$</h3>
+<p>Collegando $m_1$ sul piano a una massa sospesa $m_2$ tramite una fune ideale su una carrucola in cima, i due corpi condividono la stessa accelerazione $a$ e la stessa tensione $T$:</p>
+$$a = \\frac{m_1 g\\sin\\alpha - m_2 g + f}{m_1 + m_2} \\qquad T = m_2(g + a)$$
+<p>Se $m_2 g &gt; m_1 g\\sin\\alpha + \\mu_s m_1 g\\cos\\alpha$ il contrappeso scende e trascina $m_1$ verso l'alto ($a &lt; 0$, con $T &lt; m_2 g$).</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Con $\\mu_s = 0{,}5$, aumenta lentamente $\\alpha$ partendo da 0: a che angolo il blocco inizia a scivolare? Confrontalo con $\\arctan 0{,}5$.</li>
-  <li>Cambia la massa: l'accelerazione cambia? Perché?</li>
-  <li>Imposta $v_0 = -6$ m/s (spinta verso l'alto): confronta la pendenza di $v(t)$ in salita e in discesa.</li>
-  <li>Senza attrito, verifica che $K + U$ rimane costante.</li>
+  <li>Con «Forza orizzontale (aumenta N)» osserva come la freccia verde $\\vec N$ diventa più lunga di $P_\\perp$ quando aumenti $F$.</li>
+  <li>Con «Carrucola: $m_2$ trascina su $m_1$» cambia $m_2$ fino a trovare l'intervallo di masse in cui il sistema resta fermo per attrito.</li>
+  <li>Nel grafico <i>Energia</i> verifica che con la carrucola $K + U + Q$ resta costante.</li>
 </ol>
 
 <h3>Esercizi</h3>
-<details><summary>1. Un blocco di 3 kg è su un piano inclinato di 20° con $\\mu_s = 0{,}4$. Resta fermo? Quanto vale l'attrito statico?</summary>
-<p>$\\tan 20^\\circ \\approx 0{,}364 \\le 0{,}4$: resta fermo. $f_s = mg\\sin 20^\\circ \\approx 3 \\cdot 9{,}81 \\cdot 0{,}342 \\approx 10{,}1$ N, minore di $\\mu_s N \\approx 11{,}1$ N.</p></details>
-<details><summary>2. Stesso piano inclinato di 35° con $\\mu_d = 0{,}3$: il blocco parte da fermo e percorre 5 m. Quanto vale la velocità finale?</summary>
-<p>$a = 9{,}81(\\sin 35^\\circ - 0{,}3\\cos 35^\\circ) \\approx 3{,}22$ m/s²; $\\quad v = \\sqrt{2ad} \\approx 5{,}67$ m/s.</p></details>
-<details><summary>3. Un blocco viene lanciato verso l'alto a 6 m/s su un piano di 30° con $\\mu_d = 0{,}25$. Quanta strada percorre prima di fermarsi?</summary>
-<p>$|a| = 9{,}81(\\sin 30^\\circ + 0{,}25\\cos 30^\\circ) \\approx 7{,}03$ m/s²; $\\quad d = v_0^2/(2|a|) \\approx 2{,}56$ m.</p></details>
+<details><summary>1. Un blocco di 2 kg su un piano di 30° ($\\mu_d = 0{,}25$) è trainato verso l'alto da una forza parallela $F = 20$ N. Calcola l'accelerazione.</summary>
+<p>$P_\\parallel = 9{,}81$ N, $f_d = 0{,}25 \\cdot 2 \\cdot 9{,}81 \\cos 30^\\circ \\approx 4{,}25$ N; $a = (20 - 9{,}81 - 4{,}25)/2 \\approx 2{,}97$ m/s² verso l'alto.</p></details>
+<details><summary>2. Un blocco $m_1 = 2$ kg su un piano liscio di 30° è collegato tramite carrucola a $m_2 = 2$ kg sospesa. Calcola $a$ e $T$.</summary>
+<p>$a = (m_2 - m_1\\sin 30^\\circ)g/(m_1 + m_2) = (2 - 1) \\cdot 9{,}81 / 4 \\approx 2{,}45$ m/s² (salita di $m_1$); $T = m_2(g - 2{,}45) \\approx 14{,}7$ N.</p></details>
+<details><summary>3. Un blocco di 3 kg è su un piano di 20° con $\\mu_s = 0{,}4$. Resta fermo?</summary>
+<p>$\\tan 20^\\circ \\approx 0{,}364 \\le 0{,}4$: resta fermo, con $f_s = mg\\sin 20^\\circ \\approx 10{,}1$ N.</p></details>
 `,
 };
 
