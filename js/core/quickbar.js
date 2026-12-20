@@ -73,6 +73,7 @@ const ICONS = {
   pv: SVG('<path d="M3 17h14M3 17V3"/><path d="M5 5q2 9 12 10"/><path d="M5 5v12h12v-2" fill="currentColor" fill-opacity=".22" stroke="none"/>'),
   isotherms: SVG('<path d="M3 17h14M3 17V3" stroke-opacity=".5"/><path d="M4.5 5q2 7 12 9"/><path d="M6.5 4q3 6 10 6.5" stroke-dasharray="2 2"/>'),
   thermo: SVG('<path d="M10 3a2 2 0 0 1 2 2v6.6a3.5 3.5 0 1 1-4 0V5a2 2 0 0 1 2-2z"/><path d="M10 10v4.5"/><circle cx="10" cy="14.5" r="1.4" fill="currentColor" stroke="none"/>'),
+  flows: SVG('<rect x="5" y="2.5" width="10" height="3.2" rx="1"/><rect x="5" y="14.3" width="10" height="3.2" rx="1"/><circle cx="10" cy="10" r="2.8"/><path d="M10 5.7v1.5M10 12.8v1.5M12.8 10H17M15.2 8.2L17 10l-1.8 1.8"/>'),
   toggle: SVG('<rect x="2" y="6" width="16" height="8" rx="4"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/>'),
 };
 
@@ -96,6 +97,7 @@ const BY_KEY = {
   showPiezo: ['Piezometri', 'piezo'], showStream: ['Linee di corrente', 'streamlines'], showBars: ['Trinomio', 'trinomial'],
   showProbes: ['Sonde', 'probes'], showKirchhoff: ['Kirchhoff', 'kirchhoff'], showPot: ['Potenziale', 'potential'],
   showPV: ['Piano p-V', 'pv'], showIsotherms: ['Isoterme', 'isotherms'], showSpeed: ['Colore termico', 'thermo'],
+  showFlows: ['Flussi Q / W', 'flows'], showCarnot: ['Isoterme', 'isotherms'],
 };
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }

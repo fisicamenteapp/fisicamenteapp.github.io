@@ -30,6 +30,7 @@ import stevin from './stevin.js';
 import archimedes from './archimedes.js';
 import bernoulli from './bernoulli.js';
 import gas from './gas.js';
+import cycles from './cycles.js';
 
 // Mappa dei moduli. Le voci senza esperimenti compaiono come "in arrivo".
 export const AREAS = [
@@ -40,7 +41,7 @@ export const AREAS = [
   { id: 'oscillazioni', title: 'Oscillazioni e onde', experiments: [spring, pendulum, string, sources, slit1, slit2], soon: [] },
   { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
-  { id: 'termo', title: 'Termodinamica', experiments: [gas], soon: ['Cicli termici'] },
+  { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave, circuits], soon: ['Potenziale ed equipotenziali'] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [], soon: ['Riflessione e rifrazione', 'Lenti'] },
 ];
