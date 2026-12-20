@@ -2,7 +2,7 @@
 // Tutte le grandezze interne sono in unità SI (V, Ω, F, A, C, J, W, s), tranne i parametri
 // dell'interfaccia per C (espresso in µF per comodità didattica: C_F = p.C * 1e-6).
 
-export const SCENES = ['series', 'parallel', 'mixed', 'rc'];
+export const SCENES = ['series', 'parallel', 'mixed', 'rc', 'rc_ac'];
 
 // Stato elettrico e geometria completa di fili, componenti, nodi e interruttori.
 export function solveCircuit(p, st) {
@@ -12,6 +12,7 @@ export function solveCircuit(p, st) {
   const R2 = Math.max(1, p.R2);
   const R3 = Math.max(1, p.R3);
   const C_F = Math.max(1e-9, p.C * 1e-6);
+  const freq = Math.max(0.01, p.freq ?? 0.5);
 
   const swMain = st?.swMain ?? true;
   const sw1 = st?.sw1 ?? true;
@@ -19,10 +20,12 @@ export function solveCircuit(p, st) {
   const sw3 = st?.sw3 ?? true;
   const rcMode = st?.rcMode ?? p.rcMode ?? 'charge';
   const q = st?.q ?? 0;
+  const t = st?.t ?? 0;
 
   if (p.scene === 'series') return solveSeries({ emf, ri, R1, R2, swMain });
   if (p.scene === 'parallel') return solveParallel({ emf, ri, R1, R2, swMain, sw1, sw2 });
   if (p.scene === 'mixed') return solveMixed({ emf, ri, R1, R2, R3, swMain, sw3 });
+  if (p.scene === 'rc_ac') return solveRCAC({ emf, ri, R1, C_F, freq, swMain, q, t });
   return solveRC({ emf, ri, R1, C_F, rcMode, q });
 }
 
@@ -376,6 +379,101 @@ function solveRC({ emf, ri, R1, C_F, rcMode, q }) {
   };
 }
 
+/* ---------------- 5. Circuito RC in corrente alternata (AC) ---------------- */
+
+// Carica di regime istantanea q(t) su C per ε(t) = ε0 sin(ωt).
+export function rcAcSteadyQ(emf, Rtot, C_F, freq, t) {
+  const omega = 2 * Math.PI * Math.max(0.01, freq);
+  const tau = Rtot * C_F;
+  const wt = omega * t;
+  const k = (C_F * emf) / (1 + (omega * tau) * (omega * tau));
+  return k * (Math.sin(wt) - omega * tau * Math.cos(wt));
+}
+
+function solveRCAC({ emf, ri, R1, C_F, freq, swMain, q, t }) {
+  const omega = 2 * Math.PI * freq;
+  const Rtot = R1 + ri;
+  const XC = 1 / (omega * C_F);
+  const Z = Math.hypot(Rtot, XC);
+  const phiI = Math.atan2(XC, Rtot);         // la corrente anticipa ε(t)
+  const phiC = -Math.atan(omega * Rtot * C_F); // V_C ritarda rispetto a ε(t)
+  const fc = 1 / (2 * Math.PI * Rtot * C_F);
+  const I0 = emf / Z;
+  const VC0 = I0 * XC;
+  const VR0 = I0 * R1;
+  const VRtot0 = I0 * Rtot;
+  const Pmed = 0.5 * emf * I0 * Math.cos(phiI);
+
+  const vin = emf * Math.sin(omega * t);
+  const VC = q / C_F;
+  const I = swMain ? (vin - VC) / Rtot : 0;
+  const Vterm = vin - I * ri;
+  const VR = I * R1;
+  const V0 = 0;
+  const Qinf = C_F * emf;
+  const tau = Rtot * C_F;
+  const UC = 0.5 * q * q / C_F;
+  const Pgen = vin * I;
+  const Pri = I * I * ri;
+  const PR1 = I * I * R1;
+
+  const wires = [
+    // Generatore AC + → interruttore S
+    { id: 'w_gen_sw', pts: [[-3.2, 0.55], [-3.2, 1.7], [-2.15, 1.7]], V: Vterm, I, label: 'I' },
+    // Interruttore S → R
+    { id: 'w_sw_r1', pts: [[-1.15, 1.7], [-0.07, 1.7]], V: swMain ? Vterm : VC, I, label: 'I' },
+    // R → armatura superiore di C
+    { id: 'w_r1_c', pts: [[1.37, 1.7], [3.2, 1.7], [3.2, 0.28]], V: VC, I, label: 'I' },
+    // Armatura inferiore di C → ritorno a massa → Generatore AC
+    { id: 'w_c_gen', pts: [[3.2, -0.28], [3.2, -1.7], [-3.2, -1.7], [-3.2, -0.55]], V: V0, I, label: 'I' },
+  ];
+
+  const components = [
+    { type: 'gen', id: 'gen', ac: true, x: -3.2, y: 0, emf, freq, vin, ri, I, Vterm },
+    { type: 'switch', id: 'swMain', x: -1.65, y: 1.7, x0: -2.15, x1: -1.15, closed: swMain, label: 'S' },
+    { type: 'resistor', id: 'R1', x: 0.65, y: 1.7, orient: 'h', R: R1, I, dV: VR, P: PR1, label: 'R' },
+    { type: 'capacitor', id: 'C', x: 3.2, y: 0, orient: 'v', C_F, q, Qinf, VC, I, label: 'C' },
+  ];
+
+  const nodes = [
+    { id: 'n_pos', x: -3.2, y: 1.7, V: Vterm, label: '+' },
+    { id: 'n_a', x: -0.62, y: 1.7, V: swMain ? Vterm : VC, label: 'A' },
+    { id: 'n_c', x: 3.2, y: 1.7, V: VC, label: 'B' },
+    { id: 'n_gnd', x: 3.2, y: -1.7, V: V0, label: '0' },
+  ];
+
+  const branches = [
+    { id: 'b_rc', x: 2.35, y: 1.7, I, label: 'I', orient: 'h' },
+    { id: 'b_bot', x: 0.0, y: -1.7, I: -I, label: 'I', orient: 'h', absI: I },
+    { id: 'b_gen', x: -3.2, y: 1.15, I, label: 'I', orient: 'v' },
+  ];
+
+  const kirchhoff = {
+    nodes: [],
+    loops: [
+      {
+        cx: 0.0, cy: 0.0, rx: 2.25, ry: 1.05,
+        eq: ri > 1e-6 ? '\\varepsilon(t) - I(R+r_i) - V_C = 0' : '\\varepsilon(t) - R\\,I - V_C = 0',
+        active: swMain,
+      },
+    ],
+  };
+
+  return {
+    scene: 'rc_ac', ac: true, emf, ri, Req: R1, Rtot,
+    freq, omega, XC, Z, phiI, phiC, fc,
+    I0, VC0, VR0, VRtot0, Pmed, vin,
+    I, Igen: I, I1: I, I2: 0, I3: 0,
+    Vterm, V1: VR, V2: 0, V3: 0, VC, q, Qinf, tau, UC,
+    Pgen, Pri, Pext: PR1, powers: [
+      { label: 'R', P: PR1, color: 'vel' },
+      ...(ri > 1e-6 ? [{ label: 'r_i', P: Pri, color: 'friction' }] : []),
+    ],
+    wires, components, nodes, branches, kirchhoff,
+    swMain,
+  };
+}
+
 // Avanzamento esatto dello stato nel passo dt (nessuna instabilità anche con τ piccolo).
 export function stepCircuit(st, dt, p) {
   if (dt <= 0) return;
@@ -383,6 +481,63 @@ export function stepCircuit(st, dt, p) {
   const ri = Math.max(0, p.ri);
   const R1 = Math.max(1, p.R1);
   const C_F = Math.max(1e-9, p.C * 1e-6);
+
+  if (p.scene === 'rc_ac') {
+    const freq = Math.max(0.01, p.freq ?? 0.5);
+    const omega = 2 * Math.PI * freq;
+    const Rtot = R1 + ri;
+    const tau = Rtot * C_F;
+    const swMain = st.swMain ?? true;
+    // Sotto-passi per tracce e bilanci energetici lisci anche a frequenze elevate.
+    const nSub = Math.min(16, Math.max(1, Math.ceil(dt * freq * 48)));
+    const h = dt / nSub;
+    const wtScale = 1 / (1 + (omega * tau) * (omega * tau));
+
+    for (let k = 0; k < nSub; k++) {
+      const t0 = st.t;
+      const t1 = t0 + h;
+      const q0 = st.q;
+      const vin0 = emf * Math.sin(omega * t0);
+      const vin1 = emf * Math.sin(omega * t1);
+
+      if (swMain) {
+        let q1;
+        if (h / tau < 0.35) {
+          // RK4 ad alta precisione per dt piccolo rispetto a τ
+          const f = (tt, qq) => (emf * Math.sin(omega * tt) - qq / C_F) / Rtot;
+          const k1 = f(t0, q0);
+          const k2 = f(t0 + 0.5 * h, q0 + 0.5 * h * k1);
+          const k3 = f(t0 + 0.5 * h, q0 + 0.5 * h * k2);
+          const k4 = f(t1, q0 + h * k3);
+          q1 = q0 + (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+        } else {
+          // Soluzione analitica esatta sul passo [t0, t1] (stabile per qualsiasi τ)
+          const e1 = Math.exp(-h / tau);
+          const s0 = Math.sin(omega * t0) - omega * tau * Math.cos(omega * t0);
+          const s1 = Math.sin(omega * t1) - omega * tau * Math.cos(omega * t1);
+          q1 = q0 * e1 + C_F * emf * wtScale * (s1 - e1 * s0);
+        }
+        const i0 = (vin0 - q0 / C_F) / Rtot;
+        const i1 = (vin1 - q1 / C_F) / Rtot;
+        st.q = q1;
+        st.Wgen += 0.5 * (vin0 * i0 + vin1 * i1) * h;
+        st.EJ += 0.5 * (i0 * i0 + i1 * i1) * Rtot * h;
+      }
+      st.t = t1;
+      st.flowPhase += h;
+    }
+
+    const sol = solveCircuit(p, st);
+    st.trVin?.push([st.t, sol.vin]);
+    st.trVC?.push([st.t, sol.VC]);
+    st.trI?.push([st.t, sol.I * 1000]);
+    if (st.trVC && st.trVC.length > 2400) {
+      st.trVin?.shift();
+      st.trVC.shift();
+      st.trI.shift();
+    }
+    return;
+  }
 
   if (p.scene === 'rc') {
     const mode = st.rcMode ?? p.rcMode ?? 'charge';
