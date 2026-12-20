@@ -1,12 +1,12 @@
-// Parametri principali subito accessibili sulla scena (in alto a sinistra) + popover slider al volo
-// riutilizzabile anche quando si tocca direttamente un oggetto sulla scena (piano, blocco, proiettile, pendolo...).
-// Ogni pastiglia supporta:
-//   - trascinamento orizzontale diretto (scrub) per variare il valore al volo;
-//   - tocco / clic per aprire lo slider Manim con valore digitabile.
+// Dock flottante traslucido di mini-slider chiave (in alto a sinistra) + popover slider al volo
+// riutilizzabile quando si tocca direttamente un oggetto sulla scena (piano, blocco, proiettile, pendolo...).
+// Ogni mini-slider mostra l'etichetta in LaTeX Computer Modern, il valore live cliccabile (per digitare
+// un numero esatto) e una traccia ultrasottile Manim con area di tocco verticale ≥ 44 px.
 import { fmt, decimalsOf } from './math.js';
 import { unitView, unitDec } from './units.js';
 import { touchSlider, parseNum } from './ui.js';
-import { mathHTML } from './mathlabel.js';
+import { mathHTML, setMathText } from './mathlabel.js';
+import { store } from './store.js';
 
 // Etichetta breve per una pastiglia (es. "Inclinazione α" → "α", "Lunghezza del piano L" → "L", "Attrito statico μs" → "μs").
 export function shortParamName(def) {
@@ -120,64 +120,203 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
   activePop = { el: pop, anchor, key: def.key, sync };
 }
 
-// Costruisce la fila dei parametri chiave in alto a sinistra sulla scena.
+// Sincronizza l'altezza effettiva del dock in --kp-h così #pins si posiziona sempre subito sotto senza sovrapposizioni.
+let kpObserver = null;
+function syncKpHeight(el) {
+  if (typeof document === 'undefined') return;
+  const h = !el || el.classList.contains('hidden') ? 0 : Math.ceil(el.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--kp-h', h + 'px');
+}
+
+function watchKpHeight(el) {
+  if (kpObserver) { kpObserver.disconnect(); kpObserver = null; }
+  if (!el || typeof ResizeObserver === 'undefined') { syncKpHeight(el); return; }
+  kpObserver = new ResizeObserver(() => syncKpHeight(el));
+  kpObserver.observe(el);
+  syncKpHeight(el);
+}
+
+// Costruisce il dock flottante verticale/compatto di mini-slider traslucidi in alto a sinistra.
 export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
   el.innerHTML = '';
   closeParamPopover();
   const syncs = [];
 
+  if (!defs.length) {
+    el.classList.add('hidden');
+    el.classList.remove('collapsed');
+    syncKpHeight(el);
+    return syncs;
+  }
+
+  let collapsed = !!store.get('kp.collapsed', false);
+
+  const dock = document.createElement('div');
+  dock.className = 'kp-dock';
+  dock.setAttribute('role', 'region');
+  dock.setAttribute('aria-label', 'Parametri rapidi');
+
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'kp-head';
+  head.innerHTML = `<span class="kp-head-lbl"></span><span class="kp-head-chev" aria-hidden="true"></span>`;
+  const headLbl = head.querySelector('.kp-head-lbl');
+  const headChev = head.querySelector('.kp-head-chev');
+
+  const list = document.createElement('div');
+  list.className = 'kp-list';
+
+  const applyCollapsed = () => {
+    el.classList.toggle('collapsed', collapsed);
+    head.setAttribute('aria-expanded', String(!collapsed));
+    head.title = collapsed ? 'Mostra gli slider dei parametri chiave' : 'Riduci gli slider per liberare lo schermo';
+    headLbl.textContent = collapsed ? 'Sliders' : 'Parametri';
+    headChev.textContent = collapsed ? '▾' : '▴';
+    syncKpHeight(el);
+  };
+
+  head.onclick = () => {
+    collapsed = !collapsed;
+    store.set('kp.collapsed', collapsed);
+    applyCollapsed();
+  };
+
   for (const def of defs) {
-    const U = unitView(def.unit), d = unitDec(decimalsOf(def.step), U.f);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'kp-pill';
-    btn.title = `${def.label} — tocca per lo slider o trascina orizzontalmente`;
-    btn.innerHTML = `<span class="kp-name">${mathHTML(shortParamName(def))}</span><strong class="kp-val"></strong>`;
-    const valEl = btn.querySelector('.kp-val');
+    const row = document.createElement('div');
+    row.className = 'kp-row';
+    row.dataset.key = def.key;
+    row.innerHTML = `
+      <div class="kp-row-head">
+        <span class="kp-name"></span>
+        <button type="button" class="kp-val" title="Tocca per scrivere il valore esatto"></button>
+      </div>
+      <div class="kp-slider">
+        <div class="kp-track" aria-hidden="true">
+          <div class="kp-fill"></div>
+          <div class="kp-thumb"></div>
+        </div>
+        <input type="range" class="kp-range" min="${def.min}" max="${def.max}" step="${def.step}" aria-label="${def.label.replace(/"/g, '&quot;')}">
+      </div>`;
+
+    const nameEl = row.querySelector('.kp-name');
+    setMathText(nameEl, shortParamName(def));
+    nameEl.title = def.label;
+
+    const valBtn = row.querySelector('.kp-val');
+    const zone = row.querySelector('.kp-slider');
+    const track = row.querySelector('.kp-track');
+    const range = row.querySelector('.kp-range');
+
+    const formatVal = v => {
+      const U = unitView(def.unit), d = unitDec(decimalsOf(def.step), U.f);
+      return `${fmt(v * U.f, d)}${U.name ? ' ' + U.name : ''}`;
+    };
 
     const sync = () => {
       const v = get(def);
-      valEl.textContent = `${fmt(v * U.f, d)}${U.name ? ' ' + U.name : ''}`;
+      const span = (def.max - def.min) || 1;
+      const f = Math.min(1, Math.max(0, (v - def.min) / span));
+      range.value = v;
+      track.style.setProperty('--f', f.toFixed(4));
+      if (!valBtn.querySelector('input')) valBtn.textContent = formatVal(v);
       if (activePop?.key === def.key) activePop.sync();
     };
 
-    // Gesto combinato: trascinamento orizzontale = varia il valore al volo; tocco fermo = apre lo slider popover.
-    let drag = null;
-    btn.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      drag = { id: e.pointerId, x0: e.clientX, v0: get(def), moved: false };
-      try { btn.setPointerCapture(e.pointerId); } catch {}
-    });
-    btn.addEventListener('pointermove', e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.x0;
-      if (!drag.moved && Math.abs(dx) < 7) return;
-      drag.moved = true;
-      btn.classList.add('scrubbing');
-      const span = def.max - def.min;
-      const raw = drag.v0 + (dx / 180) * span;
+    // Aggiornamento continuo a 60 fps (Pointer Events con setPointerCapture protetto per Safari/iPad).
+    const setFromClientX = clientX => {
+      const r = track.getBoundingClientRect();
+      const f = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
+      const raw = def.min + f * (def.max - def.min);
       const st = def.step || 0;
       let v = st > 0 ? def.min + Math.round((raw - def.min) / st) * st : raw;
-      v = Math.min(def.max, Math.max(def.min, +v.toFixed(6)));
-      if (v !== get(def)) { set(def, v); sync(); onAfter?.(); }
-    });
-    const endDrag = e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const wasMoved = drag.moved;
-      drag = null;
-      btn.classList.remove('scrubbing');
-      if (!wasMoved && e.type === 'pointerup') {
-        openParamPopover(btn, def, () => get(def), v => { set(def, v); sync(); }, { onAfter });
+      if (st > 0) {
+        const dec = (String(st).split('.')[1] || '').length;
+        v = +v.toFixed(Math.min(10, dec + 1));
+      }
+      v = Math.min(def.max, Math.max(def.min, v));
+      if (v !== get(def)) {
+        set(def, v);
+        sync();
+        onAfter?.();
       }
     };
-    btn.addEventListener('pointerup', endDrag);
-    btn.addEventListener('pointercancel', endDrag);
+
+    range.addEventListener('input', () => {
+      const v = parseFloat(range.value);
+      if (Number.isFinite(v)) { set(def, v); sync(); onAfter?.(); }
+    });
+
+    let activeId = null;
+    zone.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activeId = e.pointerId;
+      zone.classList.add('dragging');
+      range.classList.add('dragging');
+      try { zone.setPointerCapture(activeId); } catch {}
+      setFromClientX(e.clientX);
+      e.preventDefault();
+    });
+    zone.addEventListener('pointermove', e => {
+      if (e.pointerId !== activeId) return;
+      setFromClientX(e.clientX);
+      e.preventDefault();
+    });
+    const endDrag = e => {
+      if (e.pointerId !== activeId) return;
+      activeId = null;
+      zone.classList.remove('dragging');
+      range.classList.remove('dragging');
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    zone.addEventListener('pointerup', endDrag);
+    zone.addEventListener('pointercancel', endDrag);
+
+    // Tocco sul valore numerico per digitare un numero esatto (virgola o punto).
+    valBtn.addEventListener('pointerdown', e => e.stopPropagation());
+    valBtn.onclick = e => {
+      e.stopPropagation();
+      if (valBtn.querySelector('input')) return;
+      const U = unitView(def.unit), d = unitDec(decimalsOf(def.step), U.f);
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.inputMode = 'decimal';
+      inp.className = 'num-edit';
+      inp.value = fmt(get(def) * U.f, d);
+      valBtn.textContent = '';
+      valBtn.appendChild(inp);
+      inp.focus();
+      inp.select();
+      let done = false;
+      const commit = ok => {
+        if (done) return;
+        done = true;
+        const typed = parseNum(inp.value), v = typed == null ? null : typed / U.f;
+        inp.remove();
+        if (ok && v != null) {
+          const lo = def.hardMin ?? (def.min > 0 ? def.min * 1e-3 : def.min < 0 ? -Infinity : 0);
+          const hi = def.hardMax ?? Infinity;
+          set(def, Math.min(hi, Math.max(lo, v)));
+          onAfter?.();
+        }
+        sync();
+      };
+      inp.onkeydown = ev => {
+        if (ev.key === 'Enter') commit(true);
+        if (ev.key === 'Escape') commit(false);
+        ev.stopPropagation();
+      };
+      inp.onblur = () => commit(true);
+    };
 
     sync();
     syncs.push(sync);
-    el.appendChild(btn);
+    list.appendChild(row);
   }
 
-  el.classList.toggle('hidden', !defs.length);
+  dock.append(head, list);
+  el.appendChild(dock);
+  el.classList.remove('hidden');
+  applyCollapsed();
+  watchKpHeight(el);
   return syncs;
 }

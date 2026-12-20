@@ -115,9 +115,17 @@ export function drawPlaneAxes(P, M, { unit = 'm', k = 1, xLabel = 'x', yLabel = 
   const L = pad.left + 8, R = cam.w - pad.right - 8, T = pad.top - 6, Bm = cam.h - pad.bottom + 6;
   let [ox, oy] = cam.toScreen(0, 0);
   ox = Math.min(Math.max(ox, L + 30), R - 30);
-  // Se in alto a sinistra ci sono le pillole dei parametri chiave (#keyParams), la punta dell'asse y si ferma subito sotto.
-  const hasKp = typeof document !== 'undefined' && document.body.classList.contains('has-kp');
-  const Ttop = hasKp && ox < 510 ? pad.top + 48 : T;
+  // Se in alto a sinistra è visibile il dock dei parametri chiave (#keyParams) e l'asse y vi passerebbe sotto, la punta si ferma subito sotto.
+  let Ttop = T;
+  if (typeof document !== 'undefined' && document.body.classList.contains('has-kp') && !document.body.classList.contains('insp-params-open') && !document.body.classList.contains('deriving')) {
+    const kp = document.getElementById('keyParams');
+    if (kp && !kp.classList.contains('hidden')) {
+      const kr = kp.getBoundingClientRect();
+      if (kr.width > 0 && ox > kr.left - 18 && ox < kr.right + 18 && T < kr.bottom + 12) {
+        Ttop = Math.min(Bm - 60, kr.bottom + 12);
+      }
+    }
+  }
   oy = Math.min(Math.max(oy, Ttop + 30), Bm - 20);
   const step = niceStep(80 / cam.scale);
   const dec = Math.max(0, -Math.floor(Math.log10(step * k) + 1e-9));

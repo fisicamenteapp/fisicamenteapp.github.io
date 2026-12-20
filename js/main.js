@@ -395,10 +395,8 @@ function buildParams() {
   app._syncQuick = () => quickSyncs.forEach(f => f());
   app.syncs.push(...quickSyncs);
   document.body.classList.toggle('has-quick', toggles.length > 0 || !!fbdExtra);
-  // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider).
-  const kps = exp.buildPanel ? [] : pickKeyParams(exp, app.params);
-  app.syncs.push(...buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); }));
-  document.body.classList.toggle('has-kp', kps.length > 0);
+  // Parametri più importanti subito a prima vista in alto a sinistra (anche per esperimenti con buildPanel se hanno parametri numerici).
+  refreshKeyParams(true);
   if (exp.buildPanel) {
     rail.dataset.used = '';
     exp.buildPanel(body, api);
@@ -446,7 +444,22 @@ function applyPreset(pr) {
 }
 
 function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [p.key, p.value])); }
-function syncParams() { app.syncs.forEach(s => s()); }
+let kpSig = '';
+let kpSyncs = [];
+function refreshKeyParams(force = false) {
+  const kps = pickKeyParams(app.exp, app.params);
+  const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',');
+  if (force || sig !== kpSig) {
+    kpSig = sig;
+    kpSyncs = buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); });
+    document.body.classList.toggle('has-kp', kps.length > 0);
+  }
+}
+function syncParams() {
+  refreshKeyParams();
+  kpSyncs.forEach(s => s());
+  app.syncs.forEach(s => s());
+}
 
 // Parametri «in corsa» (tune nel parametro): a moto avviato il nuovo valore agisce da quell'istante, senza azzerare.
 // Le condizioni iniziali (v₀, θ₀…) non ce l'hanno e fanno ripartire; tune può essere una funzione (sim, nuovi, vecchi).
@@ -1047,8 +1060,8 @@ function render() {
     if (fb?.forces) drawFBD(P, fb);
   }
   drawParticles(P);
-  // Formule chiave su canvas (in alto a destra dentro l'area dell'ispettore, con Write / TransformMatchingTex / Indicate).
-  if ((insp.open || app.mode === 'lesson') && keyFormulas.lines.length) {
+  // Formule chiave su canvas (in alto a destra anche con pannello destro chiuso, con Write / TransformMatchingTex / Indicate).
+  if (keyFormulas.lines.length) {
     const r = insp.keyBody.getBoundingClientRect();
     const box = r.width > 40 ? { left: r.left, top: r.top, width: r.width } : { left: cam.w - 316, top: 72, width: 288 };
     const h = keyFormulas.draw(P, box, P.M);
@@ -1186,7 +1199,7 @@ function drawFrame(ts) {
   }
   cam.tick();
   derive.update(dt);
-  if (guide.active && !derive.active) guide.update(dt, app.sim, app.params, app.running, !!gesture || !!document.querySelector('.kp-pill.scrubbing, .dragging'));
+  if (guide.active && !derive.active) guide.update(dt, app.sim, app.params, app.running, !!gesture || !!document.querySelector('.kp-pill.scrubbing, .kp-slider.dragging, .dragging'));
   // Le animazioni decorative (polvere) nascono solo mentre la simulazione scorre dal vivo.
   look.live = app.running && app.view == null;
   updateLook(dt * (app.running ? app.speed : 1));
@@ -1196,7 +1209,7 @@ function drawFrame(ts) {
   updateTimeline();
   const g = graphs()[app.graphIdx];
   if (insp.showing('graphs') && g) drawPlot(plotCanvas, app.samples, g, colors, app.view, timeUnit());
-  if (app.formulasDirty && ts - lastFormulaTs > 120 && insp.shown) {
+  if (app.formulasDirty && ts - lastFormulaTs > 120 && (insp.shown || !insp.el.classList.contains('no-key') || keyFormulas.lines.length)) {
     renderFormulas(); lastFormulaTs = ts; app.formulasDirty = false;
   }
   if (ts - lastPinTs > 150 && (pinsBox.children.length || pinList().length)) { updatePins(); lastPinTs = ts; }

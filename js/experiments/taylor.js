@@ -7,6 +7,7 @@
 
 import { clamp, niceStep, tn } from '../core/math.js';
 import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, reducedMotion } from '../core/manim.js';
+import { rate } from '../core/anim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { compileExpr, exprToTex, sampleCurve } from './functions-math.js';
 
@@ -302,12 +303,91 @@ function formatTaylorTex(coeffs, deg, x0, maxTerms = 5) {
   return parts.length ? parts.join('') : '0';
 }
 
+/* ================= Regia termine-per-termine (stile 3Blue1Brown) ================= */
+
+const MORPH_DUR = 0.75;   // durata transizione fluida T_{prev}(x) → T_{next}(x) in secondi
+const AUTO_STEP = 1.8;    // cadenza calma in modalità «Anima termini»
+
+function nonZeroTerms(td) {
+  if (!td || td.err) return [0];
+  const list = [];
+  for (let k = 0; k <= td.maxOrder; k++) {
+    const c = td.coeffs[k];
+    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) list.push(k);
+  }
+  return list.length ? list : [0];
+}
+
+function nextNonZeroDeg(td, curDeg) {
+  if (!td || td.err) return null;
+  for (let k = Math.max(0, curDeg + 1); k <= td.maxOrder; k++) {
+    const c = td.coeffs[k];
+    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) return k;
+  }
+  return null;
+}
+
+function prevNonZeroDeg(td, curDeg) {
+  if (!td || td.err) return null;
+  for (let k = Math.min(td.maxOrder, curDeg - 1); k >= 0; k--) {
+    const c = td.coeffs[k];
+    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) return k;
+  }
+  return null;
+}
+
+function formatTermTex(key, coeffs, k, x0, withSign = true) {
+  if (k < 0 || k >= coeffs.length) return '';
+  const c = coeffs[k];
+  if (!Number.isFinite(c) || Math.abs(c) < 1e-6) return '';
+  const sgn = c < 0 ? '-' : '+';
+  const prefix = withSign ? `${sgn} ` : (c < 0 ? '-' : '');
+  const xZero = Math.abs(x0) < 1e-3;
+  const uTex = xZero ? 'x' : `(x ${x0 > 0 ? '-' : '+'} ${tn(Math.abs(x0), 2)})`;
+  if (k === 0) {
+    if (xZero && (key === 'cos(x)' || key === 'e^x' || key === 'exp(x)' || key === '1/(1-x)' || key === '1/(1+x^2)' || key === 'sqrt(1+x)')) {
+      return withSign ? '+ 1' : '1';
+    }
+    return `${prefix}${tn(Math.abs(c), 2)}`;
+  }
+  if (xZero) {
+    const pow = k === 1 ? 'x' : `x^{${k}}`;
+    if (key === 'sin(x)' || key === 'sen(x)' || key === 'cos(x)' || key === 'e^x' || key === 'exp(x)') {
+      return k === 1 ? `${prefix}x` : `${prefix}\\frac{${pow}}{${k}!}`;
+    }
+    if (key === 'ln(1+x)') {
+      return k === 1 ? `${prefix}x` : `${prefix}\\frac{${pow}}{${k}}`;
+    }
+    if (key === '1/(1-x)' || key === '1/(1+x^2)') {
+      return `${prefix}${pow}`;
+    }
+  }
+  const absC = Math.abs(c);
+  const coeffStr = Math.abs(absC - 1) < 1e-3 ? '' : `${tn(absC, absC < 0.05 ? 3 : 2)}`;
+  const powStr = k === 1 ? uTex : `${uTex}^{${k}}`;
+  return `${prefix}${coeffStr}${powStr}`;
+}
+
+function startTermMorph(st, fromDeg, toDeg, dir = toDeg >= fromDeg ? 1 : -1) {
+  if (!st || fromDeg === toDeg) return;
+  const instant = reducedMotion();
+  st.morph = instant ? null : { fromDeg, toDeg, t: 0, dir };
+  st.lastTermDeg = dir > 0 ? toDeg : fromDeg;
+  st.lastTermDir = dir;
+  st.lastTermAge = 0;
+}
+
 /* ================= Valori animati da ▶ Play ================= */
 
 function activeDeg(st, p) {
   const base = clamp(Math.round(p.n ?? 3), 0, MAX_DEG);
   if (p.scene !== 'taylor' || !st || st.t <= 1e-4 || st.degAnimActive === false) return base;
-  return clamp(Math.floor(st.t / 0.55), 0, MAX_DEG);
+  const cf = getCompiledF(p.exprF);
+  const td = cf.ok ? getTaylorData(p.exprF, cf.fn, clamp(p.x0 ?? 0, -4.5, 4.5), MAX_DEG) : null;
+  if (!td || td.err) return base;
+  const nz = nonZeroTerms(td);
+  const idx = clamp(Math.floor(st.t / AUTO_STEP), 0, nz.length - 1);
+  return nz[idx];
 }
 
 function activeTermsN(st, p) {
@@ -572,14 +652,23 @@ function computeDualLayout(cam, topFrac = 0.46) {
   return { x, w, topY: y0, topH, botY: y0 + topH + gap, botH };
 }
 
-/* ================= Hit testing per x0 e x1 (solo scenario taylor) ================= */
+/* ================= Hit testing per x0, x1 e pillola regia Taylor ================= */
 
 const HIT = { x0: null, x1: null };
+const CTRL = { prev: null, play: null, next: null, meta: null };
 let hoverKind = null;
 let dragKind = null;
 
+function inRect(sx, sy, r) {
+  return r && sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h;
+}
+
 function hitTest(sx, sy, p) {
   if (!p || p.scene !== 'taylor') return null;
+  // Priorità ai pulsanti della pillola di regia (bersagli ≥ 44×44 px)
+  if (inRect(sx, sy, CTRL.prev)) return 'btnPrev';
+  if (inRect(sx, sy, CTRL.play)) return 'btnPlay';
+  if (inRect(sx, sy, CTRL.next)) return 'btnNext';
   let best = null;
   let bestD = 28; // diametro 56 px ≥ 44 px
   for (const [k, pt] of [['x0', HIT.x0], ['x1', HIT.x1]]) {
@@ -590,6 +679,130 @@ function hitTest(sx, sy, p) {
     if (d <= bestD) { bestD = d; best = k; }
   }
   return best;
+}
+
+function drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui) {
+  const { ctx, cam } = P;
+  const pad = cam.padFn?.() ?? { top: 76, left: 20, right: 20, bottom: 124 };
+  const freeW = Math.max(260, cam.w - pad.left - pad.right);
+  const cx = pad.left + freeW * 0.5;
+  const pillH = 52;
+  const btnH = 44;
+  const cy = Math.min(cam.h - pad.bottom - pillH * 0.5 - 6, cam.h - 32);
+
+  const valid = !!td && !td.err;
+  const nz = valid ? nonZeroTerms(td) : [0];
+  const prevDeg = valid ? prevNonZeroDeg(td, effDeg) : null;
+  const nextDeg = valid ? nextNonZeroDeg(td, effDeg) : null;
+  const canPrev = prevDeg != null;
+  const canNext = nextDeg != null;
+  const isPlaying = !!(st?.autoPlay);
+  const compact = freeW < 450;
+
+  const wPrev = 46;
+  const wPlay = compact ? 116 : 154;
+  const wNext = compact ? 52 : 108;
+  const gap = 6;
+  const innerW = wPrev + gap + wPlay + gap + wNext;
+  const pillW = innerW + 10;
+  const pillX = cx - pillW * 0.5;
+  const pillY = cy - pillH * 0.5;
+
+  CTRL.prev = { x: pillX + 5, y: cy - btnH * 0.5, w: wPrev, h: btnH, disabled: !canPrev };
+  CTRL.play = { x: pillX + 5 + wPrev + gap, y: cy - btnH * 0.5, w: wPlay, h: btnH, disabled: !valid || nz.length <= 1 };
+  CTRL.next = { x: pillX + 5 + wPrev + gap + wPlay + gap, y: cy - btnH * 0.5, w: wNext, h: btnH, disabled: !canNext };
+  CTRL.meta = { td, effDeg, prevDeg, nextDeg, firstDeg: nz[0], valid };
+
+  // Contenitore pillola regia traslucida stile Manim
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(pillX, pillY, pillW, pillH, 999);
+  else ctx.rect(pillX, pillY, pillW, pillH);
+  ctx.fillStyle = M.dark ? 'rgba(18, 19, 24, 0.88)' : 'rgba(252, 249, 242, 0.92)';
+  ctx.fill();
+  ctx.strokeStyle = M.dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(35, 33, 28, 0.16)';
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+  ctx.restore();
+
+  const drawBtn = (rect, label, { active = false, disabled = false, primary = false, isHover = false } = {}) => {
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 999);
+    else ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    if (primary) {
+      ctx.fillStyle = disabled
+        ? (M.dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)')
+        : active
+          ? (M.dark ? 'rgba(240, 172, 95, 0.28)' : 'rgba(196, 118, 22, 0.20)')
+          : isHover
+            ? (M.dark ? 'rgba(240, 172, 95, 0.26)' : 'rgba(196, 118, 22, 0.18)')
+            : (M.dark ? 'rgba(240, 172, 95, 0.18)' : 'rgba(196, 118, 22, 0.12)');
+      ctx.fill();
+      ctx.strokeStyle = disabled ? (M.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)') : M.vec.acc;
+      ctx.lineWidth = active || isHover ? 1.6 : 1.25;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = isHover && !disabled
+        ? (M.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)')
+        : (M.dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)');
+      ctx.fill();
+      if (isHover && !disabled) {
+        ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.24)' : 'rgba(35,33,28,0.22)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = disabled ? 0.36 : 1;
+    ctx.font = primary ? '600 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' : '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = primary && !disabled ? M.vec.acc : M.text;
+    ctx.fillText(label, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 + 0.5);
+    ctx.restore();
+  };
+
+  drawBtn(CTRL.prev, '−', { disabled: !canPrev, isHover: hoverKind === 'btnPrev' });
+  const playLabel = isPlaying
+    ? (compact ? '⏸ Pausa' : '⏸ Pausa')
+    : (compact ? '▶ Anima' : '▶ Anima termini');
+  drawBtn(CTRL.play, playLabel, { active: isPlaying, disabled: !valid || nz.length <= 1, primary: true, isHover: hoverKind === 'btnPlay' });
+  drawBtn(CTRL.next, compact ? '+' : '+ Termine', { disabled: !canNext, isHover: hoverKind === 'btnNext' });
+
+  // Riga compatta del polinomio T_n(x) centrata subito sopra la pillola
+  if (valid) {
+    const polyStr = formatTaylorTex(td.coeffs, effDeg, x0, freeW < 640 ? 4 : 5);
+    const pTex = `T_{${effDeg}}(x) = ${polyStr}`;
+    const pSize = freeW < 640 ? 10.6 : 11.8;
+    tex(P, cx, pillY - 18, pTex, { size: pSize, color: M.vec.acc, align: 'center', halo: M.bg });
+
+    // Badge dorato del termine appena aggiunto (compare dolcemente mentre la curva si adatta)
+    const termDeg = st?.lastTermDeg;
+    const termAge = st?.lastTermAge ?? 99;
+    const showAge = ui?.snapshot ? 0 : (isPlaying || st?.morph ? 0 : 1);
+    if (termDeg != null && termDeg >= 0 && (showAge === 0 || termAge < 4.5)) {
+      const fadeIn = ui?.snapshot || reducedMotion() ? 1 : rate.smooth(clamp(termAge / 0.35, 0, 1));
+      const fadeOut = isPlaying || st?.morph || ui?.snapshot || termAge < 3.4 ? 1 : clamp(1 - (termAge - 3.4) / 1.1, 0, 1);
+      const alpha = fadeIn * fadeOut;
+      const isAdded = (st?.lastTermDir ?? 1) >= 0;
+      const tStr = formatTermTex(key, td.coeffs, termDeg, x0, termDeg > nz[0] || !isAdded);
+      if (tStr && alpha > 0.02) {
+        const prefix = isAdded ? '\\text{aggiunto } ' : '\\text{rimosso } ';
+        const badgeTex = `${prefix}${tStr}`;
+        const bw = clamp(texWidth(P, badgeTex, 11.8) + 26, 120, Math.max(140, freeW - 24));
+        const lift = ui?.snapshot || reducedMotion() ? 0 : (1 - fadeIn) * 6;
+        const bcy = pillY - 48 + lift;
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.96;
+        drawBadge(ctx, M, cx, bcy, bw, 28, isAdded ? M.vec.acc : M.muted, alpha * 0.95);
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        tex(P, cx, bcy + 0.5, badgeTex, { size: 11.8, color: isAdded ? M.vec.acc : M.muted, halo: null });
+        ctx.restore();
+      }
+    }
+  }
 }
 
 /* ================= Scenario 1: Polinomi di Taylor T_n(x) e resto R_n(x) ================= */
@@ -639,7 +852,7 @@ function fillRemainderBand(P, M, fn, polyFn, x0, x1, y0, y1, { alpha = 0.22, ste
   paintChunk(ptsF, ptsT);
 }
 
-function drawTaylor(P, M, st, p) {
+function drawTaylor(P, M, st, p, ui = {}) {
   const { ctx, cam } = P;
   const bnd = cam.bounds();
   const cf = getCompiledF(p.exprF);
@@ -652,12 +865,77 @@ function drawTaylor(P, M, st, p) {
   if (showGrid) drawPlaneGrid(ctx, cam, M);
   drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
 
+  const key = exprKey(p.exprF);
   const x0 = clamp(p.x0 ?? 0, -4.5, 4.5);
   const x1 = clamp(p.x1 ?? 1.5, -6.2, 6.2);
   const reqDeg = activeDeg(st, p);
   const td = cf.ok ? getTaylorData(p.exprF, fn, x0, MAX_DEG) : null;
   const effDeg = td ? Math.min(reqDeg, td.maxOrder) : 0;
-  const polyFn = td && !td.err ? (x => evalTaylor(td.coeffs, effDeg, x0, x)) : (() => NaN);
+
+  // Avanzamento indipendente del clock per morph fluido e modalità «Anima termini» anche a simulazione ferma
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (st) {
+    const dtW = ui.snapshot || st.lastClock == null ? 0 : clamp((nowMs - st.lastClock) / 1000, 0, 0.05);
+    st.lastClock = nowMs;
+
+    // Cambio di funzione o centro x0: annulla morph in corso
+    if (st.lastExprKey !== key || (st.lastX0 != null && Math.abs(st.lastX0 - x0) > 1e-3)) {
+      st.lastExprKey = key;
+      st.lastX0 = x0;
+      st.morph = null;
+      st.autoPlay = false;
+      st.autoTimer = 0;
+      st.lastTermDeg = null;
+      st.lastTermAge = 99;
+      st.lastKnownDeg = effDeg;
+    } else if (st.lastKnownDeg != null && st.lastKnownDeg !== effDeg && !ui.snapshot) {
+      // Cambio esterno a n (slider, preset, lezione o Play della topbar)
+      startTermMorph(st, st.lastKnownDeg, effDeg, effDeg >= st.lastKnownDeg ? 1 : -1);
+      st.lastKnownDeg = effDeg;
+    } else if (st.lastKnownDeg == null) {
+      st.lastKnownDeg = effDeg;
+    }
+
+    if (ui.snapshot || reducedMotion()) {
+      st.morph = null;
+    } else {
+      if (st.morph) {
+        st.morph.t += dtW;
+        if (st.morph.t >= MORPH_DUR) st.morph = null;
+      }
+      if (st.lastTermDeg != null && st.lastTermAge < 10) {
+        st.lastTermAge += dtW;
+      }
+      if (st.autoPlay && td && !td.err) {
+        st.autoTimer += dtW;
+        if (st.autoTimer >= AUTO_STEP) {
+          st.autoTimer = 0;
+          const next = nextNonZeroDeg(td, effDeg);
+          if (next != null) {
+            startTermMorph(st, effDeg, next, +1);
+            p.n = next;
+            st.lastKnownDeg = next;
+            st.degAnimActive = false;
+            ui.api?.refresh?.();
+          } else {
+            st.autoPlay = false;
+          }
+        }
+      }
+    }
+  }
+
+  const morph = st?.morph && td && !td.err ? st.morph : null;
+  const morphAlpha = morph ? rate.smooth(clamp(morph.t / MORPH_DUR, 0, 1)) : 1;
+  const polyTarget = td && !td.err ? (x => evalTaylor(td.coeffs, effDeg, x0, x)) : (() => NaN);
+  const polyFrom = morph ? (x => evalTaylor(td.coeffs, Math.min(morph.fromDeg, td.maxOrder), x0, x)) : null;
+  const polyFn = morph
+    ? (x => {
+      const a = polyFrom(x);
+      const b = evalTaylor(td.coeffs, Math.min(morph.toDeg, td.maxOrder), x0, x);
+      return a + (b - a) * morphAlpha;
+    })
+    : polyTarget;
 
   // Raggio di convergenza finito: ombra fuori dall'intervallo (x0 − R, x0 + R) e linee verticali tratteggiate
   if (showRadius && td && Number.isFinite(td.radius) && td.radius > 0) {
@@ -713,7 +991,13 @@ function drawTaylor(P, M, st, p) {
     drawWorldSegs(P, segF, M.neg, { width: 3.1, alpha: 0.96, glow: true, dark: M.dark });
   }
 
-  // Polinomio di Taylor T_n(x) in oro luminoso Manim
+  // Curva fantasma di T_{prev}(x) in dissolvenza durante il morphing per evidenziare il contributo del nuovo termine
+  if (morph && polyFrom && morphAlpha < 0.995) {
+    const segPrev = sampleCurve(polyFrom, bnd.x0, bnd.x1, bnd.y0, bnd.y1, { samples: 220 });
+    drawWorldSegs(P, segPrev, M.vec.acc, { width: 1.8, alpha: 0.34 * (1 - morphAlpha), dash: [6, 5], dark: M.dark });
+  }
+
+  // Polinomio di Taylor T_n(x) in oro luminoso Manim (con interpolazione fluida T_{prev} → T_n)
   if (cf.ok && td && !td.err) {
     const segT = sampleCurve(polyFn, bnd.x0, bnd.x1, bnd.y0, bnd.y1, { samples: 280 });
     drawWorldSegs(P, segT, M.vec.acc, { width: 3.0, alpha: 0.98, glow: true, dark: M.dark });
@@ -805,15 +1089,8 @@ function drawTaylor(P, M, st, p) {
   }
   drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 
-  // Formula compatta del polinomio in basso a destra (sopra la moviola)
-  if (cf.ok && td && !td.err) {
-    const pad = cam.padFn?.() ?? { left: 20, right: 20, bottom: 72 };
-    const freeW = cam.w - pad.left - pad.right;
-    const polyStr = formatTaylorTex(td.coeffs, effDeg, x0, freeW < 640 ? 4 : 5);
-    tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20,
-      `T_{${effDeg}}(x) = ${polyStr}`,
-      { size: freeW < 640 ? 10.6 : 11.8, color: M.vec.acc, align: 'right', halo: M.bg });
-  }
+  // Pillola di regia termine-per-termine + formula compatta T_n(x) + badge del termine appena aggiunto
+  drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui);
 }
 
 /* ================= Scenario 2: Serie geometrica Σ q^k ================= */
@@ -1345,7 +1622,7 @@ export default {
       { value: 'leibniz', label: 'Serie a segni alterni (Leibniz)' },
     ] },
     { key: 'exprF', type: 'text', label: 'f(x)', value: 'sin(x)', hidden: true, tune: true },
-    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 12, step: 1, value: 3, quick: true, tune: true },
+    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 12, step: 1, value: 3, tune: true },
     { key: 'x0', showIf: p => p.scene === 'taylor', label: 'Centro di sviluppo x₀', short: 'x₀', unit: '', min: -3.0, max: 3.0, step: 0.05, value: 0.0, quick: true, tune: true },
     { key: 'x1', showIf: p => p.scene === 'taylor', label: 'Punto di verifica x₁', short: 'x₁', unit: '', min: -4.5, max: 4.5, step: 0.05, value: 1.8, tune: true },
     { key: 'q', showIf: p => p.scene === 'geom', label: 'Ragione q', short: 'q', unit: '', min: -1.2, max: 1.2, step: 0.05, value: 0.6, quick: true, tune: true },
@@ -1401,7 +1678,10 @@ export default {
     const setField = (k, v, refit = false) => {
       const p = getP();
       p[k] = v;
-      if (k === 'n' && curState) curState.degAnimActive = false;
+      if (k === 'n' && curState) {
+        curState.degAnimActive = false;
+        curState.autoPlay = false;
+      }
       if (k === 'N' && curState) curState.nAnimActive = false;
       if (refit) api.fit();
       api.refresh();
@@ -1422,6 +1702,12 @@ export default {
         curState.t = 0;
         curState.degAnimActive = true;
         curState.nAnimActive = true;
+        curState.morph = null;
+        curState.autoPlay = false;
+        curState.autoTimer = 0;
+        curState.lastTermDeg = null;
+        curState.lastTermAge = 99;
+        curState.lastKnownDeg = null;
       }
       api.fit();
       api.refresh();
@@ -1539,6 +1825,16 @@ export default {
       t: 0,
       degAnimActive: true,
       nAnimActive: true,
+      morph: null,
+      autoPlay: false,
+      autoTimer: 0,
+      lastTermDeg: null,
+      lastTermDir: 1,
+      lastTermAge: 99,
+      lastClock: null,
+      lastExprKey: null,
+      lastX0: null,
+      lastKnownDeg: null,
     };
     curState = st;
     if (panelSync) panelSync();
@@ -1552,13 +1848,21 @@ export default {
 
   retune(st, p, old) {
     curParams = p;
-    if (old && old.n !== p.n) st.degAnimActive = false;
+    if (old && old.n !== p.n) {
+      st.degAnimActive = false;
+      st.autoPlay = false;
+    }
     if (old && old.N !== p.N) st.nAnimActive = false;
     if (panelSync) panelSync();
   },
 
   done(st, p) {
-    if (p.scene === 'taylor') return st.t >= (MAX_DEG + 1) * 0.55;
+    if (p.scene === 'taylor') {
+      const cf = getCompiledF(p.exprF);
+      const td = cf.ok ? getTaylorData(p.exprF, cf.fn, clamp(p.x0 ?? 0, -4.5, 4.5), MAX_DEG) : null;
+      const count = td && !td.err ? nonZeroTerms(td).length : MAX_DEG + 1;
+      return st.t >= count * AUTO_STEP + 0.5;
+    }
     const targetN = clamp(Math.round(p.N ?? 12), 1, 30);
     const speed = p.scene === 'leibniz' ? 0.42 : 0.28;
     return st.t >= targetN * speed + 0.5;
@@ -1637,13 +1941,67 @@ export default {
   },
 
   cursorAt({ sx, sy }) {
-    return hitTest(sx, sy, curParams) ? 'ew-resize' : null;
+    const h = hitTest(sx, sy, curParams);
+    if (h === 'btnPrev' || h === 'btnPlay' || h === 'btnNext') {
+      const r = h === 'btnPrev' ? CTRL.prev : h === 'btnPlay' ? CTRL.play : CTRL.next;
+      return r?.disabled ? 'default' : 'pointer';
+    }
+    return h ? 'ew-resize' : null;
   },
 
   pointerDown({ sx, sy, api }) {
     const p = curParams;
     const h = hitTest(sx, sy, p);
     if (!h || !p || p.scene !== 'taylor') return null;
+    if (h === 'btnPrev' || h === 'btnPlay' || h === 'btnNext') {
+      const st = curState;
+      const meta = CTRL.meta;
+      if (st && meta?.valid && meta.td) {
+        const td = meta.td;
+        const curDeg = clamp(Math.round(p.n ?? meta.effDeg), 0, td.maxOrder);
+        const prevDeg = prevNonZeroDeg(td, curDeg);
+        const nextDeg = nextNonZeroDeg(td, curDeg);
+        if (h === 'btnPrev' && prevDeg != null) {
+          st.autoPlay = false;
+          st.degAnimActive = false;
+          startTermMorph(st, curDeg, prevDeg, -1);
+          p.n = prevDeg;
+          st.lastKnownDeg = prevDeg;
+          api.refresh();
+        } else if (h === 'btnNext' && nextDeg != null) {
+          st.autoPlay = false;
+          st.degAnimActive = false;
+          st.autoTimer = 0;
+          startTermMorph(st, curDeg, nextDeg, +1);
+          p.n = nextDeg;
+          st.lastKnownDeg = nextDeg;
+          api.refresh();
+        } else if (h === 'btnPlay' && !CTRL.play?.disabled) {
+          st.degAnimActive = false;
+          if (st.autoPlay) {
+            st.autoPlay = false;
+          } else {
+            st.autoPlay = true;
+            st.autoTimer = 0;
+            if (nextDeg != null) {
+              startTermMorph(st, curDeg, nextDeg, +1);
+              p.n = nextDeg;
+              st.lastKnownDeg = nextDeg;
+            } else {
+              // Riparti dal primo termine non nullo con calma
+              p.n = meta.firstDeg;
+              st.lastKnownDeg = meta.firstDeg;
+              st.morph = null;
+              st.lastTermDeg = meta.firstDeg;
+              st.lastTermDir = 1;
+              st.lastTermAge = 0;
+            }
+            api.refresh();
+          }
+        }
+      }
+      return { move() {}, up() {} };
+    }
     dragKind = h;
     return {
       move({ wx }) {
@@ -1662,6 +2020,7 @@ export default {
     stage.reset();
     hoverKind = null;
     dragKind = null;
+    CTRL.prev = CTRL.play = CTRL.next = CTRL.meta = null;
   },
 
   draw(P, st, p, ui = {}) {
@@ -1676,10 +2035,10 @@ export default {
     const M = P.M ?? palette(P.c);
     void reducedMotion;
 
-    if (p.scene === 'geom') drawGeom(P, M, st, p);
-    else if (p.scene === 'pseries') drawPSeries(P, M, st, p);
-    else if (p.scene === 'leibniz') drawLeibniz(P, M, st, p);
-    else drawTaylor(P, M, st, p);
+    if (p.scene === 'geom') { CTRL.prev = CTRL.play = CTRL.next = CTRL.meta = null; drawGeom(P, M, st, p); }
+    else if (p.scene === 'pseries') { CTRL.prev = CTRL.play = CTRL.next = CTRL.meta = null; drawPSeries(P, M, st, p); }
+    else if (p.scene === 'leibniz') { CTRL.prev = CTRL.play = CTRL.next = CTRL.meta = null; drawLeibniz(P, M, st, p); }
+    else drawTaylor(P, M, st, p, ui);
   },
 
   formulas(st, p) {

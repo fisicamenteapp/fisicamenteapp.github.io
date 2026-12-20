@@ -246,10 +246,11 @@ function findInflections(fn, xmin, xmax, { samples = 220, max = 8 } = {}) {
     const clean = Math.abs(x) < 1e-5 ? 0 : x;
     const info = analyzeDeriv(fn, clean);
     if (!info.ok) return;
-    // Verifica reale cambio di segno di f'' attorno a clean
+    // Verifica reale cambio di segno di f'' con magnitudine non banale su entrambi i lati
+    // (evita falsi flessi da rumore floating-point su rette o parabole, es. f(x) = 3x o x^2).
     const h = 0.04;
     const l2 = numDeriv2(fn, clean - h), r2 = numDeriv2(fn, clean + h);
-    if (!Number.isFinite(l2) || !Number.isFinite(r2) || l2 * r2 >= 0) return;
+    if (!Number.isFinite(l2) || !Number.isFinite(r2) || l2 * r2 >= 0 || Math.abs(l2) <= 5e-3 || Math.abs(r2) <= 5e-3) return;
     if (pts.some(p => Math.abs(p - clean) < minSep)) return;
     pts.push(clean);
   };
@@ -667,14 +668,15 @@ function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
 
 function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
   const { ctx, cam } = P;
-  const pad = cam.padFn?.() ?? { top: 70, left: 20, right: 20 };
+  const pad = cam.padFn?.() ?? { top: 76, left: 20, right: 20 };
   const freeW = cam.w - pad.left - pad.right;
   const cx = pad.left + freeW * 0.5;
-  const cy = pad.top + 18;
+  // Abbassato di 14 px per evitare che il badge venga tagliato sotto la topbar / safe-area
+  const cy = pad.top + 32;
   const size = freeW < 560 ? 11.0 : 12.0;
   const w = clamp(texWidth(P, textTex, size) + 28, 170, Math.max(180, freeW - 18));
-  drawBadge(ctx, M, cx, cy, w, 30, borderCol, 0.94);
-  tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
+  drawBadge(ctx, M, cx, cy, w, 32, borderCol, 0.94);
+  tex(P, cx, cy + 1, textTex, { size, color, halo: null });
 }
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
@@ -724,11 +726,11 @@ let hoverKind = null;
 let dragKind = null;
 
 function computeDualLayout(cam) {
-  const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
+  const pad = cam.padFn?.() ?? { top: 76, right: 20, bottom: 72, left: 20 };
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);
-  const badgeH = 42;
+  const badgeH = 56;
   const y0 = pad.top + badgeH;
   const availH = Math.max(260, cam.h - y0 - pad.bottom - 8);
   const topH = Math.round(availH * 0.62);
@@ -1093,9 +1095,9 @@ function drawMicroscope(P, M, st, p) {
   const halfBaseX = 1.85;
   const halfX = halfBaseX / zoom;
   const mainX = pad.left + 14;
-  const mainY = pad.top + 42;
+  const mainY = pad.top + 56;
   const mainW = Math.max(240, freeW - 28);
-  const mainH = Math.max(240, freeH - 50);
+  const mainH = Math.max(240, freeH - 64);
   // Mantiene proporzione 1:1 tra x e y nel microscopio per percepire la vera pendenza!
   const halfY = halfX * (mainH / mainW);
 
@@ -1614,8 +1616,8 @@ function drawConcavity(P, M, st, p) {
   }
   drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 
-  // Legenda convessa/concava in alto a destra nel piano superiore
-  tex(P, topPane.x + topPane.w - 14, topPane.y + 16, '\\text{verde } f\'\'>0\\quad \\text{rosso } f\'\'<0', { size: 10.4, color: M.muted, align: 'right', halo: M.bg });
+  // Legenda convessa/concava in basso a sinistra nel piano superiore (libera da formule chiave e dock)
+  tex(P, topPane.x + 14, topPane.y + topPane.h - 14, '\\text{verde } f\'\'>0\\quad \\text{rosso } f\'\'<0', { size: 10.4, color: M.muted, align: 'left', halo: M.bg });
 }
 
 /* ================= Hit testing ================= */

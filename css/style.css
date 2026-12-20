@@ -527,13 +527,27 @@ body.no-sim .topbar .group.tools { margin-left: auto; }
   max-height: calc(100dvh - var(--bar-h) - 24px - env(safe-area-inset-bottom));
   display: flex; flex-direction: column; border-radius: 16px;
   background: var(--glass); border: 1px solid transparent;
-  opacity: 0; transform: translateX(12px); visibility: hidden;
-  transition: opacity .26s var(--ease), transform .26s var(--ease), visibility 0s .26s,
-    background-color .26s var(--ease), border-color .26s var(--ease);
+  pointer-events: none;
+  opacity: 1; transform: none; visibility: visible;
+  transition: opacity .24s var(--ease), visibility 0s;
 }
-body.insp-open #inspector,
-body.lesson #inspector:not(.no-key) { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+body:not(.insp-open) #inspector.no-key:not(.has-teach) { opacity: 0; visibility: hidden; }
+body.insp-open #inspector { opacity: 1; visibility: visible; }
 body.insp-overlay #inspector { width: min(320px, calc(100vw - 24px)); }
+
+/* Pannello a schede: nascosto quando chiuso di default (lascia pulite formule chiave e #teachRow). */
+#inspector .insp-panel { display: none; pointer-events: auto; }
+body.insp-open #inspector:not(.lesson) .insp-panel {
+  display: flex;
+  animation: inspPanelIn .24s var(--ease);
+}
+@keyframes inspPanelIn {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.insp-open #inspector:not(.lesson) .insp-panel { animation: none; }
+}
 
 /* Con una scheda/tendina aperta, il pannello prende uno sfondo nitido ma leggero (niente scatola pesante). */
 #inspector.sec-open .insp-acc,
@@ -554,8 +568,10 @@ body.insp-overlay #inspector { width: min(320px, calc(100vw - 24px)); }
 
 /* Barra didattica (#teachRow): due pillole sottili, leggere ed eleganti (38 px visivi, hit area 46 px) */
 #teachRow, .teach-row {
-  display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; pointer-events: auto;
+  display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; pointer-events: none;
 }
+body:not(.insp-open) #teachRow.single { justify-content: flex-start; padding-left: 12px; }
+body:not(.insp-open) #teachRow.single > button { flex: 0 0 auto; min-width: 128px; }
 #teachRow > button, .teach-row > button,
 #deriveBtn, #lessonBtn {
   position: relative; pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -899,6 +915,7 @@ body.chrome-idle.playing:not(.lesson):not(.present) #rail,
 body.chrome-idle.playing:not(.lesson):not(.present) #inkDock,
 body.chrome-idle.playing:not(.lesson):not(.present) .quickbar,
 body.chrome-idle.playing:not(.lesson):not(.present) .kp-pill,
+body.chrome-idle.playing:not(.lesson):not(.present) .kp-dock,
 body.chrome-idle.playing:not(.lesson):not(.present) .timeline {
   opacity: .78; transition: opacity .9s var(--ease);
 }
@@ -913,7 +930,9 @@ body.chrome-idle.present .timeline > :not(input):not(.tl-zone) {
 body.chrome-idle.lesson .timeline input,
 body.chrome-idle.present .timeline input { opacity: .38; }
 body.chrome-idle.lesson .kp-pill,
-body.chrome-idle.present .kp-pill { opacity: .35; }
+body.chrome-idle.present .kp-pill,
+body.chrome-idle.lesson .kp-dock,
+body.chrome-idle.present .kp-dock { opacity: .32; }
 body.chrome-idle.lesson.playing .topbar .group,
 body.chrome-idle.present.playing .topbar .group,
 body.chrome-idle.lesson.playing #inkDock,
@@ -928,7 +947,7 @@ body.chrome-idle.present .pin-x { opacity: 0; }
 /* Colori scuri Studio Manim (bordo e fondo coerenti con lo stile leggero) */
 :root[data-theme="dark"] { --panel-bg: rgba(16, 16, 20, .92); --panel-solid: #101014; --panel-border: rgba(255, 255, 255, .10); }
 @media (prefers-reduced-motion: reduce) {
-  .topbar, .topbar .group, #rail, #inkDock, .ink-dock, .ink-tray, .quickbar, .kp-pill, .timeline, .timeline > * { transition: none !important; }
+  .topbar, .topbar .group, #rail, #inkDock, .ink-dock, .ink-tray, .quickbar, .kp-pill, .kp-dock, .kp-thumb, .timeline, .timeline > * { transition: none !important; }
 }
 .param-head { font-size: 13.5px; gap: 6px; }
 .param-value { white-space: nowrap; }
@@ -1138,46 +1157,144 @@ body.no-sim .quickbar { bottom: calc(env(safe-area-inset-bottom) + 14px); }
 .derive-btn:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 46%, transparent); }
 .derive-btn.hidden { display: none; }
 .derive-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-body.deriving .quickbar, body.deriving #timeline, body.deriving #keyParams { opacity: 0 !important; pointer-events: none !important; }
+body.deriving .quickbar, body.deriving #timeline, body.deriving #keyParams { opacity: 0 !important; visibility: hidden; pointer-events: none !important; }
 
-/* ---------- Parametri principali subito sulla scena (solo quando Parametri destro è chiuso o in Spiega) ---------- */
+/* ---------- Dock flottante di mini-slider traslucidi (in alto a sinistra, Apple × 3Blue1Brown) ---------- */
 .key-params {
   position: fixed; z-index: 16; left: calc(env(safe-area-inset-left) + 14px); top: calc(var(--bar-h) + 10px);
-  display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - var(--insp-w) - 36px); pointer-events: none;
-  transition: opacity .25s var(--ease), visibility 0s;
+  width: 224px; pointer-events: none;
+  transition: opacity .22s var(--ease), visibility 0s;
 }
+.key-params.collapsed { width: auto; }
 body.has-rail:not(.lesson) .key-params { left: calc(env(safe-area-inset-left) + 88px); }
 .key-params.hidden { display: none; }
-/* Elimina la duplicazione: se il pannello destro mostra già Parametri, l'angolo in alto a sinistra resta pulito. */
+/* Zero duplicazione: quando la scheda Parametri destra è aperta, il dock flottante si nasconde. */
 body.insp-params-open:not(.lesson) #keyParams {
   opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity .2s var(--ease), visibility 0s .2s;
+  transition: opacity .18s var(--ease), visibility 0s .18s;
 }
-body.has-kp #pins { top: calc(var(--bar-h) + 62px); }
-body.insp-params-open:not(.lesson) #pins { top: calc(var(--bar-h) + 10px); }
+body.has-kp:not(.insp-params-open):not(.deriving) #pins,
+body.has-kp.lesson:not(.deriving) #pins { top: calc(var(--bar-h) + 18px + var(--kp-h, 0px)); }
+body.insp-params-open:not(.lesson) #pins,
+body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 
-.kp-pill {
-  pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
-  min-height: 44px; padding: 0 12px; border-radius: 999px;
+.kp-dock {
+  pointer-events: auto;
+  display: flex; flex-direction: column;
+  border-radius: 14px;
   border: 1px solid var(--pill-border);
-  background: color-mix(in srgb, var(--c-bg) 52%, var(--pill-bg));
-  color: var(--c-text); font: 500 13px var(--ui-font); cursor: ew-resize;
+  background: rgba(250, 248, 242, .72);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  box-shadow: none;
-  transition: border-color .18s var(--ease), background .18s var(--ease), opacity .35s var(--ease);
+  box-shadow: 0 6px 20px rgba(40, 30, 10, .08);
+  overflow: visible;
+  transition: opacity .3s var(--ease), background .2s var(--ease), border-color .2s var(--ease), border-radius .2s var(--ease);
 }
-/* Micro-indizio discreto di trascinamento orizzontale sui chip numerici */
-.kp-pill:not(.kp-preset-btn)::after {
-  content: "◂▸"; font-size: 10px; letter-spacing: -.08em; color: var(--c-muted); opacity: .55;
-  margin-left: 1px; transition: opacity .18s var(--ease), color .18s var(--ease);
+:root[data-theme="dark"] .kp-dock {
+  background: rgba(14, 14, 18, .68);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .38);
 }
-.kp-pill:hover::after, .kp-pill.open::after, .kp-pill.scrubbing::after { opacity: 1; color: var(--accent); }
-.kp-pill:hover, .kp-pill.open, .kp-pill.scrubbing {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-solid));
+.key-params.collapsed .kp-dock {
+  border-radius: 999px;
 }
-.kp-name { color: var(--c-muted); font-style: normal; font-weight: 500; }
-.kp-val { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.kp-head {
+  position: relative;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 32px; padding: 6px 12px 4px;
+  border: 0; background: transparent; cursor: pointer;
+  color: var(--c-muted);
+  font: 600 10.5px/1 var(--ui-font); letter-spacing: .05em; text-transform: uppercase;
+  border-radius: 14px 14px 0 0;
+  transition: color .18s var(--ease), background .18s var(--ease);
+}
+.kp-head::after { content: ""; position: absolute; inset: -6px 0; }
+.kp-head:hover { color: var(--c-text); background: var(--ui-hover); }
+.kp-head-chev { font-size: 11px; line-height: 1; opacity: .75; }
+.key-params.collapsed .kp-head {
+  min-height: 44px; padding: 0 14px; border-radius: 999px;
+  font: 500 13px/1 var(--ui-font); letter-spacing: 0; text-transform: none;
+  color: var(--c-text);
+}
+.key-params.collapsed .kp-head::after { inset: 0; }
+
+.kp-list {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 2px 12px 8px;
+}
+.key-params.collapsed .kp-list { display: none; }
+
+.kp-row {
+  display: flex; flex-direction: column;
+  padding: 2px 0 0;
+}
+.kp-row + .kp-row {
+  border-top: 1px solid var(--hair-subtle);
+  padding-top: 6px;
+}
+
+.kp-row-head {
+  position: relative; z-index: 2;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  min-height: 20px;
+}
+.kp-name {
+  color: var(--c-text); font-size: 13.5px; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kp-val {
+  position: relative; flex: none;
+  border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px;
+  background: transparent; cursor: text;
+  color: var(--accent);
+  font: 600 12.5px/1.15 var(--ui-font); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background .15s var(--ease);
+}
+.kp-val::after { content: ""; position: absolute; inset: -8px -6px; }
+.kp-val:hover { background: var(--accent-soft); }
+.kp-val .num-edit {
+  width: 68px; padding: 1px 4px; border-radius: 5px;
+  border: 1px solid var(--accent); background: var(--panel-solid); color: var(--c-text);
+  font: 600 12.5px/1.2 var(--ui-font); font-variant-numeric: tabular-nums; text-align: right;
+  outline: none;
+}
+
+/* Traccia ultrasottile Manim (3 px) con pallino nitido (14 px) e area di tocco verticale ≥ 44 px */
+.kp-slider {
+  position: relative; z-index: 1;
+  display: flex; align-items: center;
+  height: 44px; margin: -10px 0 -8px;
+  touch-action: none; cursor: pointer;
+}
+.kp-track {
+  position: relative; width: 100%; height: 3px;
+  margin: 0 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c-text) 16%, transparent);
+  pointer-events: none;
+}
+.kp-fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: calc(var(--f, 0) * 100%);
+  border-radius: 999px;
+  background: var(--accent);
+}
+.kp-thumb {
+  position: absolute; top: 50%; left: calc(var(--f, 0) * 100%);
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent), 0 1px 4px rgba(0, 0, 0, .24);
+  transition: box-shadow .16s var(--ease), transform .16s var(--ease);
+}
+.kp-slider:hover .kp-thumb,
+.kp-slider.dragging .kp-thumb {
+  transform: translate(-50%, -50%) scale(1.1);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.kp-range {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; opacity: 0; pointer-events: none;
+}
 
 /* Popover slider singolo al volo (da pastiglia in alto a sinistra o dal clic su un oggetto sulla scena) */
 .kp-pop {
@@ -1519,7 +1636,8 @@ body.no-sim .tour-nudge { bottom: calc(env(safe-area-inset-bottom) + 66px); }
 /* ---------- Lezione guidata: didascalia in basso, come i sottotitoli di un video ---------- */
 body.guided .quickbar, body.guided #timeline, body.guided .kp-preset-wrap, body.guided .tour-nudge,
 body.guided:not(.deriving) #deriveBtn { opacity: 0 !important; visibility: hidden; pointer-events: none !important; }
-body.guided:not(.deriving) .kp-pill { opacity: 1 !important; }
+body.guided:not(.deriving) .kp-pill,
+body.guided:not(.deriving) .kp-dock { opacity: 1 !important; }
 #guide {
   position: fixed; z-index: 17; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: translateX(-50%);
   width: min(760px, calc(100vw - 28px)); padding: 10px 18px 6px; border-radius: 18px; text-align: center;

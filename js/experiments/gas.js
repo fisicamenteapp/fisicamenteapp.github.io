@@ -32,11 +32,11 @@ const CYL = {
   rodH: 0.62,
 };
 
-// Geometria del termometro 2D
+// Geometria del termometro 2D (spostato leggermente in basso per restare libero sotto il dock parametri)
 const THM = {
   x: -4.42,
-  yBot: -1.25,
-  yTop: 1.40,
+  yBot: -1.82,
+  yTop: 0.30,
 };
 
 // Geometria del piano di Clapeyron p-V in 2D

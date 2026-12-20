@@ -1,8 +1,9 @@
 import { store } from './store.js';
 
 // Ispettore: riquadro in alto a destra nello stile «Studio Manim».
-// In cima le formule chiave dell'esperimento, subito sotto la barra didattica (#teachRow: ✦ Dimostra · ▶ Lezione guidata)
-// e sotto una Segmented Tab Bar chiara (Parametri · Formule · Grafici · Teoria) con Parametri aperto di default in Esplora.
+// In cima le formule chiave dell'esperimento e la barra didattica (#teachRow: ✦ Dimostra · ▶ Lezione guidata)
+// restano sempre visibili e leggere anche quando il pannello parametri destro è chiuso (chiuso di default).
+// Sotto, quando aperto, una Segmented Tab Bar chiara (Parametri · Formule · Grafici · Teoria).
 // In modalità Spiega restano solo le formule chiave (e la barra didattica se disponibile).
 
 const SECS = [['params', 'Parametri'], ['formulas', 'Formule'], ['graphs', 'Grafici'], ['theory', 'Teoria']];
@@ -103,7 +104,7 @@ export class Inspector {
     this.pages = { formulas: body('formulas'), graphs: body('graphs'), theory: body('theory') };
 
     const saved = store.get('inspector', {});
-    this.open = saved.open ?? true;
+    this.open = saved.v === 2 ? !!saved.open : false;
     this.available = SECS.map(([k]) => k);
     this.tab = saved.sec && this.available.includes(saved.sec) ? saved.sec : 'params';
     this.lesson = false;
@@ -139,8 +140,12 @@ export class Inspector {
   }
 
   syncTeachRow() {
-    const any = !this.deriveBtn.classList.contains('hidden') || !this.lessonBtn.classList.contains('hidden');
+    const dVis = !this.deriveBtn.classList.contains('hidden');
+    const lVis = !this.lessonBtn.classList.contains('hidden');
+    const any = dVis || lVis;
     this.teachRow.classList.toggle('hidden', !any);
+    this.teachRow.classList.toggle('single', (dVis ? 1 : 0) + (lVis ? 1 : 0) === 1);
+    this.el.classList.toggle('has-teach', any);
   }
 
   // Costruisce il corpo di Parametri suddividendo automaticamente i controlli in eccesso in "Parametri avanzati (N)".
@@ -208,6 +213,6 @@ export class Inspector {
       pane.hidden = !active;
     });
     document.getElementById('inspBtn')?.classList.toggle('on', this.open);
-    store.set('inspector', { open: this.open, sec: this.tab });
+    store.set('inspector', { v: 2, open: this.open, sec: this.tab });
   }
 }
