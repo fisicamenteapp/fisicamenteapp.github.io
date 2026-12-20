@@ -32,6 +32,7 @@ export class QuickNav {
     this.curArea = null;
     this.curExp = null;
     this.viewArea = null;
+    this.subject = 'fisica';
     this.anchor = null;
     this.query = '';
 
@@ -45,6 +46,10 @@ export class QuickNav {
     el.innerHTML = `
       <div class="nav-cat-grid">
         <div class="nav-cat-side">
+          <div class="nav-subj-seg" role="tablist" aria-label="Materia">
+            <button type="button" class="nav-subj-btn on" role="tab" data-subj="fisica" aria-selected="true">Fisica</button>
+            <button type="button" class="nav-subj-btn" role="tab" data-subj="matematica" aria-selected="false">Matematica</button>
+          </div>
           <div class="nav-search-wrap">
             <span class="nav-search-ic" aria-hidden="true">${SEARCH_ICON}</span>
             <input type="search" class="nav-search" placeholder="Cerca esperimento…" aria-label="Cerca esperimento" autocomplete="off" spellcheck="false">
@@ -56,10 +61,27 @@ export class QuickNav {
       </div>`;
     document.body.appendChild(el);
 
+    this.subjBtns = [...el.querySelectorAll('.nav-subj-btn')];
     this.searchEl = el.querySelector('.nav-search');
     this.clearEl = el.querySelector('.nav-search-clear');
     this.areasEl = el.querySelector('.nav-areas');
     this.mainEl = el.querySelector('.nav-cat-main');
+
+    for (const b of this.subjBtns) {
+      b.onclick = () => {
+        const s = b.dataset.subj;
+        if (this.subject === s && !this.query) return;
+        this.subject = s;
+        if (this.query) {
+          this.query = '';
+          this.searchEl.value = '';
+          this.clearEl.classList.add('hidden');
+        }
+        const list = this.subjectAreas();
+        this.viewArea = (this.curArea && (this.curArea.subject ?? 'fisica') === s) ? this.curArea : (list[0] ?? this.areas[0]);
+        this.render();
+      };
+    }
 
     this.searchEl.addEventListener('input', () => {
       this.query = this.searchEl.value;
@@ -108,9 +130,14 @@ export class QuickNav {
 
   get open() { return !this.el.classList.contains('hidden'); }
 
+  subjectAreas() {
+    return this.areas.filter(a => (a.subject ?? 'fisica') === this.subject);
+  }
+
   setCurrent(area, exp) {
     this.curArea = area;
     this.curExp = exp;
+    this.subject = area?.subject ?? 'fisica';
     this.viewArea = area;
     if (this.open) this.render();
   }
@@ -129,7 +156,8 @@ export class QuickNav {
   toggle(anchor) {
     if (this.open) { this.close(); return; }
     this.anchor = anchor ?? null;
-    this.viewArea = this.curArea ?? this.areas[0];
+    this.subject = this.curArea?.subject ?? 'fisica';
+    this.viewArea = this.curArea ?? this.subjectAreas()[0] ?? this.areas[0];
     this.query = '';
     this.searchEl.value = '';
     this.clearEl.classList.add('hidden');
@@ -141,15 +169,25 @@ export class QuickNav {
   close() { this.el.classList.add('hidden'); }
 
   render() {
+    this.renderSubject();
     this.renderAreas();
     this.renderMain();
   }
 
+  renderSubject() {
+    for (const b of this.subjBtns) {
+      const on = b.dataset.subj === this.subject;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    }
+  }
+
   renderAreas() {
-    const area = this.viewArea ?? this.areas[0];
+    const list = this.subjectAreas();
+    const area = list.includes(this.viewArea) ? this.viewArea : list[0];
     const searching = this.query.trim().length > 0;
     this.areasEl.innerHTML = '';
-    for (const a of this.areas) {
+    for (const a of list) {
       const b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('role', 'tab');
@@ -195,7 +233,8 @@ export class QuickNav {
       }
       countText = exps.length === 1 ? '1 esperimento' : `${exps.length} esperimenti`;
     } else {
-      const area = this.viewArea ?? this.areas[0];
+      const list = this.subjectAreas();
+      const area = list.includes(this.viewArea) ? this.viewArea : (list[0] ?? this.areas[0]);
       heading = area.title;
       exps = area.experiments.map(e => ({ exp: e, area }));
       soonItems = [...(area.soon ?? [])];

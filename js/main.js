@@ -1130,7 +1130,7 @@ function updateTimeline() {
   const t = viewSim().t;
   // Unità del tempo della simulazione: secondi, salvo che l'esperimento ne dichiari un'altra (anni, minuti...).
   const tu = timeUnit();
-  $('clock').textContent = `t = ${fmt(t)} ${tu}`;
+  $('clock').textContent = tu ? `t = ${fmt(t)} ${tu}` : `t = ${fmt(t)}`;
   tlLabel.textContent = app.view == null ? `${fmt(t)} ${tu}` : `◀ ${fmt(t)} / ${fmt(app.sim.t)} ${tu}`;
   $('timeline').classList.toggle('past', app.view != null);
 }

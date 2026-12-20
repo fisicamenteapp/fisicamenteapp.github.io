@@ -107,10 +107,10 @@ export function drawPlaneGrid(ctx, cam, M) {
 
 // Assi con tacche e numeri in Computer Modern. Se l'origine esce dalla vista l'asse resta sul bordo.
 // k converte i metri nell'unità mostrata (100 per i centimetri).
-export function drawPlaneAxes(P, M, { unit = 'm', k = 1 } = {}) {
+export function drawPlaneAxes(P, M, { unit = 'm', k = 1, xLabel = 'x', yLabel = 'y' } = {}) {
   if (!axesOn) return;
   const { ctx, cam } = P;
-  { const U = unitView(unit); unit = U.name; k *= U.f; }   // unità scelta nel menu Unità
+  if (unit !== '') { const U = unitView(unit); unit = U.name; k *= U.f; }   // unità scelta nel menu Unità
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
   const L = pad.left + 8, R = cam.w - pad.right - 8, T = pad.top - 6, Bm = cam.h - pad.bottom + 6;
   let [ox, oy] = cam.toScreen(0, 0);
@@ -152,8 +152,10 @@ export function drawPlaneAxes(P, M, { unit = 'm', k = 1 } = {}) {
   ctx.restore();
   for (const [a, t] of xs) tex(P, a, oy + 16, t, { size: 13, color: M.muted, halo: M.bg });
   for (const [b, t] of ys) tex(P, ox - 9, b, t, { size: 13, color: M.muted, align: 'right', halo: M.bg });
-  tex(P, R - 4, oy - 15, `x\\ (\\mathrm{${unit}})`, { size: 16, color: M.text, align: 'right', halo: M.bg });
-  tex(P, ox + 11, Ttop + 10, `y\\ (\\mathrm{${unit}})`, { size: 16, color: M.text, align: 'left', halo: M.bg });
+  const xTxt = unit !== '' ? `${xLabel}\\ (\\mathrm{${unit}})` : xLabel;
+  const yTxt = unit !== '' ? `${yLabel}\\ (\\mathrm{${unit}})` : yLabel;
+  tex(P, R - 4, oy - 15, xTxt, { size: 16, color: M.text, align: 'right', halo: M.bg });
+  tex(P, ox + 11, Ttop + 10, yTxt, { size: 16, color: M.text, align: 'left', halo: M.bg });
 }
 
 /* ---------------- Curve morbide e frecce ---------------- */
@@ -251,7 +253,8 @@ const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ', sigma: 'σ', 
 const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], oint: ['∮', 1.5], iint: ['∬', 1.5], partial: ['∂', 0], nabla: ['∇', 0], cdot: ['·', 3], times: ['×', 3.5], approx: ['≈', 3.5], to: ['→', 3.5], Rightarrow: ['⇒', 3.5], parallel: ['∥', 0], perp: ['⊥', 0], infty: ['∞', 0], pm: ['±', 3],
   le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0],
   neq: ['≠', 3.5], leq: ['≤', 3.5], geq: ['≥', 3.5], propto: ['∝', 3.5], equiv: ['≡', 3.5], sim: ['∼', 3.5], mp: ['∓', 3], ll: ['≪', 3.5], gg: ['≫', 3.5],
-  Longrightarrow: ['⟹', 3.5], Leftrightarrow: ['⇔', 3.5], rightarrow: ['→', 3.5], leftarrow: ['←', 3.5], cdots: ['⋯', 1], ldots: ['…', 1] };
+  Longrightarrow: ['⟹', 3.5], Leftrightarrow: ['⇔', 3.5], rightarrow: ['→', 3.5], leftarrow: ['←', 3.5], cdots: ['⋯', 1], ldots: ['…', 1],
+  lfloor: ['⌊', 0], rfloor: ['⌋', 0] };
 // Operatori grandi (∫ ∮ ∑ …): glifi alti del font KaTeX_Size2, come nelle formule in display di KaTeX.
 const BIGOP = new Set(['sum', 'prod', 'int', 'oint', 'iint']);
 export const BIG = { k: 0.8, dy: -0.1, gap: 0.2 };

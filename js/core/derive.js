@@ -293,6 +293,25 @@ export class DerivationOverlay {
     });
 
     ctx.save();
+    // Fondino discreto in modalità colonna per garantire leggibilità anche sopra curve e griglie continue
+    if (this.mode === 'column') {
+      const cardPadX = 18, cardPadY = 18;
+      const cardTop = Lo.y0 - (this.title ? 40 : cardPadY);
+      const cardRight = Math.max(Lo.x0 + Lo.W + cardPadX, Lo.x0 + 240);
+      const cardLeft = Math.max(8, Lo.x0 - cardPadX);
+      const cardBot = Math.min(cam.h - 56, Lo.y0 + Lo.Hwin + 54);
+      ctx.save();
+      ctx.globalAlpha = fade * (M.dark ? 0.88 : 0.92);
+      ctx.fillStyle = M.bg;
+      ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.14)' : 'rgba(20,24,32,0.14)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cardLeft, cardTop, cardRight - cardLeft, Math.max(80, cardBot - cardTop), 16);
+      else ctx.rect(cardLeft, cardTop, cardRight - cardLeft, Math.max(80, cardBot - cardTop));
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     // Righe ferme (precedenti attenuate, quelle che se ne vanno in dissolvenza).
     this.rows.forEach((row, q) => {
       if (q === r) return;
@@ -380,7 +399,7 @@ export class DerivationOverlay {
       if (ctx.measureText(s).width > maxW && cur) { lines.push(cur); cur = w; } else cur = s;
     }
     if (cur) lines.push(cur);
-    ctx.strokeStyle = M.bg; ctx.lineWidth = 4; ctx.fillStyle = color;
+    ctx.strokeStyle = M.bg; ctx.lineWidth = 5; ctx.fillStyle = color;
     lines.forEach((l, k) => { const ly = y + k * size * 1.35; ctx.strokeText(l, x, ly); ctx.fillText(l, x, ly); });
     ctx.restore();
   }

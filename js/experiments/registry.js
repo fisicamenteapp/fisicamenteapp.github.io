@@ -31,6 +31,8 @@ import archimedes from './archimedes.js';
 import bernoulli from './bernoulli.js';
 import gas from './gas.js';
 import cycles from './cycles.js';
+import functions from './functions.js';
+import sequences from './sequences.js';
 
 // Mappa dei moduli. Le voci senza esperimenti compaiono come "in arrivo".
 export const AREAS = [
@@ -44,6 +46,8 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave, circuits], soon: ['Potenziale ed equipotenziali'] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [], soon: ['Riflessione e rifrazione', 'Lenti'] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, sequences], soon: ['Limiti e teoremi (ε–δ)', 'Derivata e retta tangente', 'Integrale di Riemann e TFC', 'Serie numeriche', 'Polinomi di Taylor'] },
+  { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [], soon: ['Superfici e curve di livello', 'Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
 export function findExperiment(id) {
