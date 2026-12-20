@@ -1506,12 +1506,13 @@ const GL_ADVECT_GLSL = `
   }
 `;
 
-function buildGravLatticeGeo(rings, step, subdiv) {
-  const nLines = 3 * (2 * rings + 1) * (2 * rings + 1);
-  const segsPerLine = 2 * rings * subdiv;
-  const ptsPerLine = segsPerLine + 1;
-  const nv = 2 * nLines * ptsPerLine * 2;
-  const ni = 2 * nLines * segsPerLine * 6;
+function buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
+  const nx = 2 * ringsXY + 1;
+  const nz = 2 * ringsZ + 1;
+  const segsXY = 2 * ringsXY * subdiv;
+  const segsZ = 2 * ringsZ * subdiv;
+  const nv = 2 * (2 * nx * nz * (segsXY + 1) + nx * nx * (segsZ + 1)) * 2;
+  const ni = 2 * (2 * nx * nz * segsXY + nx * nx * segsZ) * 6;
   const pos = new Float32Array(nv * 3);
   const next = new Float32Array(nv * 3);
   const side = new Float32Array(nv);
@@ -1523,29 +1524,32 @@ function buildGravLatticeGeo(rings, step, subdiv) {
 
   for (let L = 0; L < 2; L++) {
     for (let axis = 0; axis < 3; axis++) {
-      for (let a = -rings; a <= rings; a++) {
-        for (let b = -rings; b <= rings; b++) {
+      const bLim = axis === 2 ? ringsXY : ringsZ;
+      const tLim = axis === 2 ? ringsZ : ringsXY;
+      const segs = axis === 2 ? segsZ : segsXY;
+      for (let a = -ringsXY; a <= ringsXY; a++) {
+        for (let b = -bLim; b <= bLim; b++) {
           const isEq = axis !== 2 && b === 0 ? 1.0 : 0.0;
           const v0 = v;
-          for (let i = 0; i <= segsPerLine; i++) {
-            const t = -rings * step + i * ds;
+          for (let i = 0; i <= segs; i++) {
+            const t = -tLim * step + i * ds;
             const tn = t + ds;
             const x = axis === 0 ? t : a * step;
             const y = axis === 1 ? t : (axis === 0 ? a * step : b * step);
             const z = axis === 2 ? t : b * step;
-            const nx = axis === 0 ? tn : a * step;
-            const ny = axis === 1 ? tn : (axis === 0 ? a * step : b * step);
-            const nz = axis === 2 ? tn : b * step;
+            const nx0 = axis === 0 ? tn : a * step;
+            const ny0 = axis === 1 ? tn : (axis === 0 ? a * step : b * step);
+            const nz0 = axis === 2 ? tn : b * step;
             for (let sd = -1; sd <= 1; sd += 2) {
               pos[3 * v] = x; pos[3 * v + 1] = y; pos[3 * v + 2] = z;
-              next[3 * v] = nx; next[3 * v + 1] = ny; next[3 * v + 2] = nz;
+              next[3 * v] = nx0; next[3 * v + 1] = ny0; next[3 * v + 2] = nz0;
               side[v] = sd;
               layer[v] = L;
               eq[v] = isEq;
               v++;
             }
           }
-          for (let i = 0; i < segsPerLine; i++) {
+          for (let i = 0; i < segs; i++) {
             const p = v0 + 2 * i;
             idx[k++] = p; idx[k++] = p + 1; idx[k++] = p + 2;
             idx[k++] = p + 1; idx[k++] = p + 3; idx[k++] = p + 2;
@@ -1565,11 +1569,11 @@ function buildGravLatticeGeo(rings, step, subdiv) {
   return g;
 }
 
-function gravLatticeGeo(rings, step, subdiv) {
-  const key = `${rings}|${step.toFixed(3)}|${subdiv}`;
+function gravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
+  const key = `${ringsXY}|${ringsZ}|${step.toFixed(3)}|${subdiv}`;
   let g = GL_GEOS.get(key);
   if (g) return g;
-  g = buildGravLatticeGeo(rings, step, subdiv);
+  g = buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv);
   GL_GEOS.set(key, g);
   while (GL_GEOS.size > 6) {
     const [k0, g0] = GL_GEOS.entries().next().value;
@@ -1578,17 +1582,18 @@ function gravLatticeGeo(rings, step, subdiv) {
   return g;
 }
 
-function buildGravNodeGeo(rings, step) {
-  const sideN = 2 * rings + 1;
-  const nv = 2 * sideN * sideN * sideN;
+function buildGravNodeGeo(ringsXY, ringsZ, step) {
+  const nx = 2 * ringsXY + 1;
+  const nz = 2 * ringsZ + 1;
+  const nv = 2 * nx * nx * nz;
   const pos = new Float32Array(nv * 3);
   const layer = new Float32Array(nv);
   const eq = new Float32Array(nv);
   let v = 0;
   for (let L = 0; L < 2; L++) {
-    for (let i = -rings; i <= rings; i++) {
-      for (let j = -rings; j <= rings; j++) {
-        for (let k = -rings; k <= rings; k++) {
+    for (let i = -ringsXY; i <= ringsXY; i++) {
+      for (let j = -ringsXY; j <= ringsXY; j++) {
+        for (let k = -ringsZ; k <= ringsZ; k++) {
           pos[3 * v] = i * step; pos[3 * v + 1] = j * step; pos[3 * v + 2] = k * step;
           layer[v] = L;
           eq[v] = k === 0 ? 1.0 : 0.0;
@@ -1604,11 +1609,11 @@ function buildGravNodeGeo(rings, step) {
   return g;
 }
 
-function gravNodeGeo(rings, step) {
-  const key = `${rings}|${step.toFixed(3)}`;
+function gravNodeGeo(ringsXY, ringsZ, step) {
+  const key = `${ringsXY}|${ringsZ}|${step.toFixed(3)}`;
   let g = GN_GEOS.get(key);
   if (g) return g;
-  g = buildGravNodeGeo(rings, step);
+  g = buildGravNodeGeo(ringsXY, ringsZ, step);
   GN_GEOS.set(key, g);
   while (GN_GEOS.size > 6) {
     const [k0, g0] = GN_GEOS.entries().next().value;
@@ -1672,7 +1677,7 @@ function createGravLatticeMesh() {
         vec3 p0 = glAdvect(position, tau);
         vec3 p1 = glAdvect(aNext, tau);
 
-        float outerFade = smoothstep(uRMax, 0.58 * uRMax, length(p0));
+        float outerFade = smoothstep(uRMax, 0.78 * uRMax, length(p0));
         float innerFade = 1.0;
         float phi = 0.0;
         for (int i = 0; i < 3; i++) {
@@ -1758,7 +1763,7 @@ function createGravNodePoints() {
         float tau = u * uTauMax;
 
         vec3 p = glAdvect(position, tau);
-        float outerFade = smoothstep(uRMax, 0.58 * uRMax, length(p));
+        float outerFade = smoothstep(uRMax, 0.78 * uRMax, length(p));
         float innerFade = 1.0;
         float phi = 0.0;
         for (int i = 0; i < 3; i++) {
@@ -1841,8 +1846,10 @@ function applyGravUniforms(u, masses, { cycle, tauMax, time, staticMode, alpha, 
 // masses: [{ x, y, z?, GM|m, r? }, ...] (fino a 3 masse).
 export function gravLattice(masses, {
   rings = 2,
+  ringsXY = null,
+  ringsZ = null,
   step = 2.0,
-  subdiv = 16,
+  subdiv = 12,
   cycle = 3.2,
   tauMax = null,
   time = 0,
@@ -1856,12 +1863,15 @@ export function gravLattice(masses, {
   phiHi = null,
 } = {}) {
   if (!st.active || !masses?.length || alpha <= 0.004) return;
+  const rXY = Math.max(1, Math.round(ringsXY ?? rings));
+  const rZ = Math.max(0, Math.round(ringsZ ?? Math.min(rXY, 2)));
   const list = masses.slice(0, 3);
   const mTot = list.reduce((s, q) => s + Math.max(0, q.GM ?? q.m ?? 0), 0) || 1;
-  const rMaxEff = rMax ?? rings * step * 1.6;
+  const halfExtent = rXY * step;
+  const rMaxEff = rMax ?? halfExtent * 1.15;
   const vChar = Math.sqrt(2 * mTot / 3.0);
   const tauEff = tauMax ?? Math.min(2.4, (0.88 * step) / Math.max(0.25, vChar));
-  const R = fogR ?? Math.max(rMaxEff * 1.05, st.D * 0.35);
+  const R = fogR ?? Math.max(rMaxEff * 1.25, st.D * 0.45);
   const shared = {
     cycle,
     tauMax: tauEff,
@@ -1869,20 +1879,20 @@ export function gravLattice(masses, {
     staticMode,
     alpha,
     rMax: rMaxEff,
-    fogNear: st.D - R,
-    fogFar: st.D + R,
+    fogNear: st.D - R * 0.35,
+    fogFar: st.D + R * 1.15,
     phiLo: phiLo ?? mTot / (rMaxEff * 1.15),
     phiHi: phiHi ?? mTot / 0.85,
     ramp: ramp ?? (st.dark ? GL_RAMP_DARK : GL_RAMP_LIGHT),
   };
 
   const mesh = take('gravLattice', createGravLatticeMesh);
-  mesh.geometry = gravLatticeGeo(rings, step, subdiv);
+  mesh.geometry = gravLatticeGeo(rXY, rZ, step, subdiv);
   applyGravUniforms(mesh.material.uniforms, list, shared);
 
   if (nodes) {
     const pts = take('gravNodes', createGravNodePoints);
-    pts.geometry = gravNodeGeo(rings, step);
+    pts.geometry = gravNodeGeo(rXY, rZ, step);
     applyGravUniforms(pts.material.uniforms, list, shared);
   }
 }

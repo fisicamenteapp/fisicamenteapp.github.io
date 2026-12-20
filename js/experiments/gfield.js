@@ -176,17 +176,29 @@ export default {
       m3.floor({ up: 'z', step: 2 });
       axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.36, snap: S.snap });
 
+      const b = cam.bounds();
+      const span = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+      const maxAbs = Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.y0), Math.abs(b.y1));
+      const halfReq = Math.max(span * 0.85, maxAbs * 1.25);
+      // Passo 2.0 alla scala standard; raddoppia (2, 4, 8...) in forte zoom-out o pan lontano.
+      const step = halfReq <= 17.5 ? 2.0 : 2.0 * (2 ** Math.ceil(Math.log2(halfReq / 16)));
+      const ringsXY = Math.max(5, Math.min(8, Math.ceil(halfReq / step)));
+      const ringsZ = 2;
+      const halfExtent = ringsXY * step;
+      const subdiv = ringsXY <= 5 ? 10 : (ringsXY <= 7 ? 8 : 6);
+
       const masses3 = ms.map(q => ({ x: q.x, y: q.y, z: 0, GM: G * q.m, r: rad(q.m) }));
       m3.gravLattice(masses3, {
-        rings: 2,
-        step: 2.0,
-        subdiv: 16,
+        ringsXY,
+        ringsZ,
+        step,
+        subdiv,
         cycle: 3.2,
         time: flowClock,
         staticMode: S.still || !p.showFlow,
         alpha: k3,
         nodes: true,
-        rMax: 6.4,
+        rMax: halfExtent * 1.15,
       });
 
       // Masse sorgente con alone morbido in tema scuro.
