@@ -1,16 +1,19 @@
 import { tn, clamp } from '../core/math.js';
-import { tex, rampColor, arrowS } from '../core/manim.js';
+import { palette, drawPlaneGrid, tex, rampColor, arrowS } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
+import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
+import * as m3 from '../core/manim3d.js';
 import { planet } from '../core/grav.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
+// In Vista 3D mostra il "fiume di spazio" di Gullstrand–Painlevé: un reticolo lagrangiano deformato su GPU.
 const stage = new Stage();
 const G = 1, EPS = 0.05;                       // costante e "ammorbidimento" vicino alle masse
 const deg = Math.PI / 180;
 const VA = { min: 34, max: 110 };
-let SC = 50;
+let SC = 50, CAM = null, k3Last = 0, flowClock = 0;
 let equipCache = { key: '', segs: null };
 
 const masses = p => [1, 2, 3].map(i => ({ i, m: p['m' + i], x: p['x' + i], y: p['y' + i] })).filter(q => q.m > 0);
@@ -46,8 +49,10 @@ export default {
     { key: 'y3', label: 'y₃', unit: 'm', min: -6, max: 6, step: 0.05, value: 2.5, hidden: true, tune: true },
     { key: 'px', label: 'x della prova', unit: 'm', min: -8, max: 8, step: 0.05, value: 3, hidden: true },
     { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
-    { key: 'showVec', type: 'toggle', label: 'Vettori del campo', value: true, live: true },
-    { key: 'showEquip', type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
+    { key: 'showVec', showIf: p => !p.show3d, type: 'toggle', label: 'Vettori del campo', value: true, live: true },
+    { key: 'showEquip', showIf: p => !p.show3d, type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D (Fiume di spazio)', value: false, live: true, refit: true },
+    { key: 'showFlow', showIf: p => !!p.show3d, type: 'toggle', label: 'Flusso dello spazio', short: 'Flusso', value: true, live: true },
   ],
 
   presets: [
@@ -96,18 +101,22 @@ export default {
   ],
 
   handles(s, p) {
-    const h = masses(p).map(q => ({ id: 'm' + q.i, x: q.x, y: q.y, r: 24 }));
-    h.push({ id: 'probe', x: p.px, y: p.py });
+    const pr = (x, y) => (CAM && CAM.tilt(0.001) > 0 ? CAM.p(x, y, 0) : [x, y]);
+    const h = masses(p).map(q => { const [x, y] = pr(q.x, q.y); return { id: 'm' + q.i, x, y, r: 24 }; });
+    const [px, py] = pr(p.px, p.py);
+    h.push({ id: 'probe', x: px, y: py });
     const L = Math.max(arrowPx(p.v0, 20, VA), VA.min) / SC;
-    h.push({ id: 'v0', x: p.px + L * Math.cos(p.phi * deg), y: p.py + L * Math.sin(p.phi * deg) });
+    const [vx, vy] = pr(p.px + L * Math.cos(p.phi * deg), p.py + L * Math.sin(p.phi * deg));
+    h.push({ id: 'v0', x: vx, y: vy });
     return h;
   },
 
   drag(id, wx, wy, p) {
-    const x = clamp(Math.round(wx * 20) / 20, -8, 8), y = clamp(Math.round(wy * 20) / 20, -6, 6);
+    const [x0, y0] = p.show3d && CAM ? CAM.unproject(wx, wy, 0) : [wx, wy];
+    const x = clamp(Math.round(x0 * 20) / 20, -8, 8), y = clamp(Math.round(y0 * 20) / 20, -6, 6);
     if (id === 'probe') { p.px = x; p.py = y; return; }
     if (id === 'v0') {
-      const dx = wx - p.px, dy = wy - p.py;
+      const dx = x0 - p.px, dy = y0 - p.py;
       p.v0 = clamp(Math.round(arrowMag(Math.hypot(dx, dy) * SC, 20, VA) * 20) / 20, 0, 20);
       if (Math.hypot(dx, dy) * SC > 8) p.phi = Math.round(Math.atan2(dy, dx) / deg);
       return;
@@ -117,33 +126,125 @@ export default {
 
   // La massa di prova (1 kg): una forza per ogni massa che la attira; la loro somma è m·g.
   bodies(s, p) {
+    const pr = (x, y) => (CAM && CAM.tilt(0.001) > 0 ? CAM.p(x, y, 0) : [x, y]);
+    const [bx, by] = pr(s.x, s.y);
     const forces = masses(p).map(q => {
       const dx = q.x - s.x, dy = q.y - s.y, r2 = dx * dx + dy * dy + EPS * EPS, r = Math.sqrt(r2), F = G * q.m / r2;
       return { name: `F_${q.i}`, fx: F * dx / r, fy: F * dy / r, color: q.i === 1 ? 'vel' : q.i === 2 ? 'weight' : 'normal' };
     });
     const g = gAt(p, s.x, s.y);
-    return [{ key: 'probe', title: 'la massa di prova (1 kg)', x: s.x, y: s.y, rPx: 10, m: 1, color: 'text', noResize: true,
+    return [{ key: 'probe', title: 'la massa di prova (1 kg)', x: bx, y: by, wx: s.x, wy: s.y, z: 0,
+      proj: CAM ? (a, b, c) => CAM.p(a, b, c) : null, rPx: 10, m: 1, color: 'text', noResize: true,
       forces, a: [g.gx, g.gy], v: [s.vx, s.vy] }];
   },
 
-  mount() { stage.reset(); equipCache = { key: '', segs: null }; },
+  mount() { stage.reset(); equipCache = { key: '', segs: null }; flowClock = 0; },
+
+  drawBackground(ctx, cam, colors) {
+    const M = palette(colors);
+    if (k3Last > 0.001) {
+      ctx.clearRect(0, 0, cam.w, cam.h);
+      if (k3Last < 0.1) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - k3Last / 0.1);
+        drawPlaneGrid(ctx, cam, M);
+        ctx.restore();
+      }
+      return;
+    }
+    ctx.fillStyle = M.bg;
+    ctx.fillRect(0, 0, cam.w, cam.h);
+    drawPlaneGrid(ctx, cam, M);
+  },
+
+  orbit(dx, dy, p) { return orbit3d('gfield', !!p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx;
     if (!ui.snapshot) SC = cam.scale;
+    const V = camera3d(S, 'gfield', !!p.show3d, -30 * deg, -34 * deg, { up: 'z' });
+    const k3 = V.k ?? 0;
+    if (!ui.snapshot) { CAM = V; k3Last = k3; }
     const ms = masses(p), mTot = ms.reduce((a, q) => a + q.m, 0) || 1;
     const gRef = G * mTot / 9;   // campo a 3 m da tutta la massa: riferimento per colori e frecce
+    const g = gAt(p, s.x, s.y);
+    const gl = k3 > 0.001 && m3.is3dActive() && !S.snap;
+
+    // Vista 3D: il fiume di spazio di Gullstrand–Painlevé.
+    if (gl) {
+      if (!S.still && p.showFlow) flowClock += Math.min(0.05, Math.max(0, S.R?.dt ?? 0));
+      m3.floor({ up: 'z', step: 2 });
+      axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.36, snap: S.snap });
+
+      const masses3 = ms.map(q => ({ x: q.x, y: q.y, z: 0, GM: G * q.m, r: rad(q.m) }));
+      m3.gravLattice(masses3, {
+        rings: 2,
+        step: 2.0,
+        subdiv: 16,
+        cycle: 3.2,
+        time: flowClock,
+        staticMode: S.still || !p.showFlow,
+        alpha: k3,
+        nodes: true,
+        rMax: 6.4,
+      });
+
+      // Masse sorgente con alone morbido in tema scuro.
+      for (const q of ms) {
+        const rq = rad(q.m);
+        const col = q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green';
+        m3.sphere([q.x, q.y, 0], rq, { color: col, mesh: true, glow: true, alpha: S.born('m' + q.i) * k3 });
+        const [sx, sy] = V.S(P, q.x, q.y, -rq);
+        tex(P, sx, sy + 22, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.90 * k3 });
+      }
+
+      // Scia 3D della massa di prova nel piano equatoriale z = 0.
+      const pts3 = s.path.concat([[s.x, s.y]]).map(([x, y]) => [x, y, 0]);
+      if (pts3.length > 1) m3.tube(pts3, { color: 'vel', widthPx: 2.4, alpha: 0.9 * k3, fadeTail: true });
+
+      // Vettore campo g nella posizione della sonda.
+      const arrowLab = (a, b, label, color) => {
+        m3.arrow(a, b, { color, widthPx: 3.0, tipPx: 13, alpha: k3 });
+        const [ax, ay] = V.S(P, ...a), [bx, by] = V.S(P, ...b);
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len > 18) {
+          tex(P, bx + (bx - ax) / len * 18, by + (by - ay) / len * 18, `\\vec ${label}`, { size: 17, color: P.col(color), halo: M.bg, alpha: k3 });
+        }
+      };
+      if (ui.sel !== 'probe' && g.g > 1e-9) {
+        const L = arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / cam.scale;
+        arrowLab([s.x, s.y, 0], [s.x + g.gx / g.g * L, s.y + g.gy / g.g * L, 0], 'g', 'weight');
+      }
+
+      // Massa di prova.
+      m3.sphere([s.x, s.y, 0], Math.max(0.10, 6 / cam.scale), { color: 'text', mesh: false, glow: true, alpha: k3 });
+
+      // Velocità iniziale v₀ (o velocità istantanea v durante il moto).
+      if (s.t === 0 && p.v0 > 0) {
+        const L = arrowPx(p.v0, 20, VA) / cam.scale;
+        arrowLab([p.px, p.py, 0], [p.px + L * Math.cos(p.phi * deg), p.py + L * Math.sin(p.phi * deg), 0], 'v_0', 'vel');
+      } else if (s.t > 0) {
+        const vMag = Math.hypot(s.vx, s.vy);
+        if (vMag > 1e-6) {
+          const L = arrowPx(vMag, 20, VA) / cam.scale;
+          arrowLab([s.x, s.y, 0], [s.x + s.vx / vMag * L, s.y + s.vy / vMag * L, 0], 'v', 'vel');
+        }
+      }
+
+      if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+      return;
+    }
 
     // Equipotenziali: marching squares su una griglia di celle di 14 px, livelli in progressione geometrica.
     if (p.showEquip && ms.length) {
       const key = ms.map(q => `${q.m.toFixed(4)},${q.x.toFixed(4)},${q.y.toFixed(4)}`).join('|') + `|${Math.round(cam.cx * 100)},${Math.round(cam.cy * 100)},${Math.round(cam.scale * 100)},${cam.w},${cam.h}`;
       if (equipCache.key !== key) {
-        const cell = 14, nx = Math.ceil(cam.w / cell) + 1, ny = Math.ceil(cam.h / cell) + 1, V = new Float64Array(nx * ny);
-        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [x, y] = cam.toWorld(i * cell, j * cell); V[j * nx + i] = gAt(p, x, y).phi; }
+        const cell = 14, nx = Math.ceil(cam.w / cell) + 1, ny = Math.ceil(cam.h / cell) + 1, Vg = new Float64Array(nx * ny);
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [x, y] = cam.toWorld(i * cell, j * cell); Vg[j * nx + i] = gAt(p, x, y).phi; }
         const levels = []; for (let k = 0; k < 14; k++) levels.push(-G * mTot / (0.6 * 1.35 ** k));
         const segs = [];
         for (const L of levels) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-          const a = V[j * nx + i], b = V[j * nx + i + 1], c = V[(j + 1) * nx + i + 1], d = V[(j + 1) * nx + i];
+          const a = Vg[j * nx + i], b = Vg[j * nx + i + 1], c = Vg[(j + 1) * nx + i + 1], d = Vg[(j + 1) * nx + i];
           const pts = [];
           const edge = (v1, v2, x1, y1, x2, y2) => { if ((v1 - L) * (v2 - L) < 0) { const t = (L - v1) / (v2 - v1); pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); } };
           const X = i * cell, Y = j * cell;
@@ -167,10 +268,10 @@ export default {
       for (let b = step / 2; b < cam.h; b += step) for (let a = step / 2; a < cam.w; a += step) {
         const [x, y] = cam.toWorld(a, b);
         if (ms.some(q => Math.hypot(q.x - x, q.y - y) < rad(q.m) + 0.25)) continue;
-        const g = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, g.g / (gRef * 4)))) * g0;
-        if (g.g < 1e-9 || L < 2) continue;
-        const col = rampColor(M, g.g, gRef / 20, gRef * 6);
-        arrowS(ctx, a - g.gx / g.g * L / 2, b + g.gy / g.g * L / 2, a + g.gx / g.g * L / 2, b - g.gy / g.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 });
+        const gv = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, gv.g / (gRef * 4)))) * g0;
+        if (gv.g < 1e-9 || L < 2) continue;
+        const col = rampColor(M, gv.g, gRef / 20, gRef * 6);
+        arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 });
       }
     }
 
@@ -183,7 +284,7 @@ export default {
 
     // Traiettoria e massa di prova, con il campo nel punto in cui si trova.
     P.line(s.path.concat([[s.x, s.y]]), { color: 'vel', width: 2.2, alpha: 0.85 });
-    const g = gAt(p, s.x, s.y), [a, b] = P.S(s.x, s.y);
+    const [a, b] = P.S(s.x, s.y);
     if (ui.sel !== 'probe' && g.g > 1e-9) {
       const L = arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / cam.scale;
       P.arrow(s.x, s.y, s.x + g.gx / g.g * L, s.y + g.gy / g.g * L, { color: 'weight', key: 'g', width: 3, label: 'g' });
@@ -225,6 +326,12 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 <h3>Velocità di fuga</h3>
 <p>L'energia per unità di massa della massa di prova, $E = \\tfrac12 v^2 + \\varphi$, si conserva. Se $E < 0$ resta legata e torna indietro; se $E \\ge 0$ si allontana per sempre. Il confine è la <b>velocità di fuga</b>:</p>
 $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
+
+<h3>Vista 3D: il fiume di spazio (Gullstrand–Painlevé)</h3>
+<p>In relatività generale la caduta libera si può visualizzare come lo spazio stesso che scorre verso la massa come l'acqua verso uno scarico (coordinate di Gullstrand–Painlevé). Per una singola massa sferica la velocità di scorrimento radiale coincide esattamente con la velocità di fuga:</p>
+$$v(r) = \\sqrt{\\frac{2 G M}{r}} \\qquad\\Longrightarrow\\qquad a = v\\,\\frac{dv}{dr} = -\\frac{G M}{r^2}$$
+<p>Un reticolo di celle trascinato da questa corrente si stira in direzione radiale e si restringe in direzione tangenziale man mano che si avvicina al pozzo; con due o tre masse la corrente si divide attorno ai punti di sella (come $L_1$), mostrando visivamente i diversi bacini d'attrazione. Il colore segue il potenziale gravitazionale: freddo lontano, caldo vicino alla massa. Puoi trascinare la scena per ruotarla, spostare le masse e la sonda sul piano equatoriale $z=0$, e usare il pulsante <b>Flusso</b> per congelare o riavviare la corrente.</p>
+<p class="note"><i>Nota didattica:</i> è una visualizzazione esatta della metrica spaziale statica in coordinate di Gullstrand–Painlevé per una massa sferica; per più masse si usa il campo di flusso $\\vec v = \\sqrt{-2\\varphi}\\,\\hat g$ come analogia newtoniana intuitiva.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

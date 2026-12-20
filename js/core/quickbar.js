@@ -88,7 +88,7 @@ const BY_KEY = {
   auto: ['Automatico', 'loop'], b_sphere: ['Sfera', 'sphere'], b_cyl: ['Cilindro', 'cylinder'], b_ring: ['Anello', 'ring'],
   b_block: ['Blocco', 'block'],
   showAreas: ['Aree uguali', 'wedge'], showConic: ['Orbita prevista', 'orbit'], keepShots: ['Colpi precedenti', 'cannon'],
-  showVec: ['Vettori del campo', 'field'], showEquip: ['Equipotenziali', 'contours'], showCM: ['Centro di massa', 'cm'],
+  showVec: ['Vettori del campo', 'field'], showEquip: ['Equipotenziali', 'contours'], showCM: ['Centro di massa', 'cm'], showFlow: ['Flusso', 'streamlines'],
   showB: ['Vettori B', 'field'], showCompass: ['Bussola', 'compass'],
   showTrails: ['Scie', 'trace'],
   showFields: ['Campi E e B', 'fieldsEB'],
