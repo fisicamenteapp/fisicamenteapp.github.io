@@ -1,20 +1,99 @@
-// Navigatore rapido in 1 tocco dal titolo in alto (#crumbBtn) + menu rapido dei casi notevoli (preset) sulla scena.
-// Permette di cambiare macroarea, scegliere un esperimento dell'area e lanciare i casi notevoli senza aprire il cassetto ☰.
+// Catalogo esperimenti unificato (#crumbPop, da #crumbBtn) e menu Situazione / Casi notevoli (#scenarioBtn).
+// Permette di cercare e lanciare un esperimento in 1 tocco (2 colonne: aree + ricerca a sinistra, card a destra)
+// e di cambiare la situazione fisica o applicare un caso notevole senza appesantire l'ispettore.
 import { icons } from './icons.js';
 
+const SEARCH_ICON = `<svg class="i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[ch]));
+
+// Rileva le capacità principali dell'esperimento per i badge del catalogo.
+function expBadges(exp) {
+  const out = [];
+  const has3d = typeof exp.orbit === 'function' || (exp.params ?? []).some(p => p.key === 'show3d');
+  if (has3d) out.push(['3D', 'nav-badge-3d']);
+  if (exp.derivation) out.push(['Dimostra', 'nav-badge-derive']);
+  if (exp.lesson) out.push(['Lezione', 'nav-badge-lesson']);
+  return out;
+}
+
+// Parametro `scene` (type: 'select') dell'esperimento, se presente e visibile.
+function findSceneParam(exp) {
+  return (exp?.params ?? []).find(p => p.key === 'scene' && p.type === 'select' && !p.hidden && p.options?.length) ?? null;
+}
+
 export class QuickNav {
-  constructor({ areas, onPickExp, onPickPreset }) {
+  constructor({ areas, onPickExp, onPickPreset = null }) {
     this.areas = areas;
     this.onPickExp = onPickExp;
     this.onPickPreset = onPickPreset;
     this.curArea = null;
     this.curExp = null;
     this.viewArea = null;
+    this.anchor = null;
+    this.query = '';
 
     const el = this.el = document.createElement('div');
     el.id = 'crumbPop';
-    el.className = 'nav-pop hidden';
+    el.className = 'nav-pop nav-catalog hidden';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Catalogo esperimenti');
+
+    // Struttura stabile a 2 colonne: la barra di ricerca non viene ricreata durante la digitazione.
+    el.innerHTML = `
+      <div class="nav-cat-grid">
+        <div class="nav-cat-side">
+          <div class="nav-search-wrap">
+            <span class="nav-search-ic" aria-hidden="true">${SEARCH_ICON}</span>
+            <input type="search" class="nav-search" placeholder="Cerca esperimento…" aria-label="Cerca esperimento" autocomplete="off" spellcheck="false">
+            <button type="button" class="nav-search-clear hidden" aria-label="Pulisci ricerca" title="Pulisci ricerca">${icons.close}</button>
+          </div>
+          <div class="nav-areas" role="tablist" aria-label="Aree"></div>
+        </div>
+        <div class="nav-cat-main"></div>
+      </div>`;
     document.body.appendChild(el);
+
+    this.searchEl = el.querySelector('.nav-search');
+    this.clearEl = el.querySelector('.nav-search-clear');
+    this.areasEl = el.querySelector('.nav-areas');
+    this.mainEl = el.querySelector('.nav-cat-main');
+
+    this.searchEl.addEventListener('input', () => {
+      this.query = this.searchEl.value;
+      this.clearEl.classList.toggle('hidden', !this.query.length);
+      this.renderAreas();
+      this.renderMain();
+    });
+    this.searchEl.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (this.query) {
+          this.query = '';
+          this.searchEl.value = '';
+          this.clearEl.classList.add('hidden');
+          this.renderAreas();
+          this.renderMain();
+          e.stopPropagation();
+        } else {
+          this.close();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        const first = this.mainEl.querySelector('.nav-card');
+        if (first) { first.click(); e.preventDefault(); }
+      }
+    });
+    this.clearEl.onclick = () => {
+      this.query = '';
+      this.searchEl.value = '';
+      this.clearEl.classList.add('hidden');
+      this.renderAreas();
+      this.renderMain();
+      this.searchEl.focus?.();
+    };
 
     document.addEventListener('pointerdown', e => {
       if (!this.open) return;
@@ -24,6 +103,7 @@ export class QuickNav {
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.open) this.close();
     });
+    addEventListener('resize', () => { if (this.open) this.place(); });
   }
 
   get open() { return !this.el.classList.contains('hidden'); }
@@ -35,111 +115,308 @@ export class QuickNav {
     if (this.open) this.render();
   }
 
-  toggle(anchor) {
-    if (this.open) { this.close(); return; }
-    this.viewArea = this.curArea ?? this.areas[0];
-    this.render();
-    this.el.classList.remove('hidden');
-    const r = anchor.getBoundingClientRect();
-    const w = Math.min(440, innerWidth - 20);
+  place() {
+    const anchor = this.anchor ?? document.getElementById('crumbBtn');
+    const r = anchor ? anchor.getBoundingClientRect() : { left: 12, bottom: 52 };
+    const w = Math.min(760, innerWidth - 20);
+    const top = Math.min(innerHeight - 160, r.bottom + 8);
     this.el.style.width = w + 'px';
     this.el.style.left = Math.max(10, Math.min(innerWidth - w - 10, r.left)) + 'px';
-    this.el.style.top = r.bottom + 8 + 'px';
+    this.el.style.top = top + 'px';
+    this.el.style.maxHeight = Math.max(240, innerHeight - top - 16) + 'px';
+  }
+
+  toggle(anchor) {
+    if (this.open) { this.close(); return; }
+    this.anchor = anchor ?? null;
+    this.viewArea = this.curArea ?? this.areas[0];
+    this.query = '';
+    this.searchEl.value = '';
+    this.clearEl.classList.add('hidden');
+    this.render();
+    this.el.classList.remove('hidden');
+    this.place();
   }
 
   close() { this.el.classList.add('hidden'); }
 
   render() {
-    const area = this.viewArea ?? this.areas[0];
-    const el = this.el;
-    el.innerHTML = '';
+    this.renderAreas();
+    this.renderMain();
+  }
 
-    // 1. Macroaree: pastiglie orizzontali in cima (1 tocco per sfogliare gli esperimenti dell'area)
-    const areaRow = document.createElement('div');
-    areaRow.className = 'nav-areas';
+  renderAreas() {
+    const area = this.viewArea ?? this.areas[0];
+    const searching = this.query.trim().length > 0;
+    this.areasEl.innerHTML = '';
     for (const a of this.areas) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = a.title;
-      b.className = a === area ? 'on' : '';
-      b.onclick = () => { this.viewArea = a; this.render(); };
-      areaRow.appendChild(b);
+      b.setAttribute('role', 'tab');
+      const active = !searching && a === area;
+      b.className = 'nav-area-btn' + (active ? ' on' : '') + (a.experiments.length ? '' : ' is-soon');
+      b.setAttribute('aria-selected', String(active));
+      const count = a.experiments.length ? String(a.experiments.length) : 'presto';
+      b.innerHTML = `<span class="nav-area-name">${esc(a.title)}</span><span class="nav-area-count">${count}</span>`;
+      b.onclick = () => {
+        this.viewArea = a;
+        if (this.query) {
+          this.query = '';
+          this.searchEl.value = '';
+          this.clearEl.classList.add('hidden');
+        }
+        this.renderAreas();
+        this.renderMain();
+      };
+      this.areasEl.appendChild(b);
     }
-    el.appendChild(areaRow);
+  }
 
-    // 2. Esperimenti della macroarea selezionata
-    const expList = document.createElement('div');
-    expList.className = 'nav-exps';
-    for (const e of area.experiments) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = e === this.curExp ? 'on' : '';
-      b.innerHTML = `<strong>${e.title}</strong><small>${e.subtitle}</small>`;
-      b.onclick = () => { this.onPickExp(e.id); this.close(); };
-      expList.appendChild(b);
+  renderMain() {
+    const q = this.query.trim().toLowerCase();
+    const main = this.mainEl;
+    main.innerHTML = '';
+
+    let heading = '';
+    let countText = '';
+    let exps = [];
+    let soonItems = [];
+
+    if (q) {
+      heading = 'Risultati ricerca';
+      for (const a of this.areas) {
+        for (const e of a.experiments) {
+          const hay = `${e.title} ${e.subtitle ?? ''} ${a.title} ${e.id ?? ''}`.toLowerCase();
+          if (hay.includes(q)) exps.push({ exp: e, area: a });
+        }
+        for (const s of (a.soon ?? [])) {
+          if (s.toLowerCase().includes(q)) soonItems.push(`${s} · ${a.title}`);
+        }
+      }
+      countText = exps.length === 1 ? '1 esperimento' : `${exps.length} esperimenti`;
+    } else {
+      const area = this.viewArea ?? this.areas[0];
+      heading = area.title;
+      exps = area.experiments.map(e => ({ exp: e, area }));
+      soonItems = [...(area.soon ?? [])];
+      countText = exps.length === 1 ? '1 esperimento' : `${exps.length} esperimenti`;
     }
-    el.appendChild(expList);
 
-    // 3. Casi notevoli (preset) dell'esperimento aperto (se appartiene all'area selezionata)
-    const exp = area.experiments.includes(this.curExp) ? this.curExp : null;
-    if (exp?.presets?.length) {
+    const head = document.createElement('div');
+    head.className = 'nav-main-head';
+    head.innerHTML = `<span class="nav-main-title">${esc(heading)}</span><span class="nav-main-count">${esc(countText)}</span>`;
+    main.appendChild(head);
+
+    if (exps.length) {
+      const grid = document.createElement('div');
+      grid.className = 'nav-exps';
+      for (const { exp: e, area: a } of exps) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'nav-card' + (e === this.curExp ? ' on' : '');
+        const badges = expBadges(e)
+          .map(([label, cls]) => `<span class="nav-badge ${cls}">${label}</span>`)
+          .join('');
+        const areaTag = q ? `<span class="nav-card-area">${esc(a.title)}</span>` : '';
+        b.innerHTML = `
+          <div class="nav-card-top">
+            <strong>${esc(e.title)}</strong>
+            ${badges ? `<span class="nav-badges">${badges}</span>` : ''}
+          </div>
+          <small>${esc(e.subtitle ?? '')}</small>
+          ${areaTag}`;
+        b.onclick = () => { this.onPickExp(e.id); this.close(); };
+        grid.appendChild(b);
+      }
+      main.appendChild(grid);
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'nav-empty';
+      empty.textContent = q
+        ? `Nessun esperimento trovato per «${this.query.trim()}».`
+        : 'Nuovi esperimenti in arrivo per quest’area.';
+      main.appendChild(empty);
+    }
+
+    if (soonItems.length) {
+      const soon = document.createElement('div');
+      soon.className = 'nav-soon';
+      soon.innerHTML = `<div class="nav-soon-title">In arrivo</div><div class="nav-soon-list">${
+        soonItems.map(s => `<span class="nav-soon-item">${esc(s)}</span>`).join('')
+      }</div>`;
+      main.appendChild(soon);
+    }
+  }
+}
+
+// Menu Situazione / Casi notevoli legato a #scenarioBtn nella topbar.
+// Mostra la scelta diretta di `scene` (se presente) e i `presets` dell'esperimento in 1 tocco.
+export class ScenarioMenu {
+  constructor({ btn = null, pop = null, onPickScene = null, onPickPreset = null } = {}) {
+    this.btn = btn ?? document.getElementById('scenarioBtn');
+    this.onPickScene = onPickScene;
+    this.onPickPreset = onPickPreset;
+    this.exp = null;
+    this.params = null;
+    this.sceneDef = null;
+
+    if (pop) {
+      this.el = pop;
+    } else {
+      this.el = document.getElementById('scenarioPop');
+      if (!this.el) {
+        this.el = document.createElement('div');
+        this.el.id = 'scenarioPop';
+        this.el.className = 'scenario-pop hidden';
+        document.body.appendChild(this.el);
+      }
+    }
+    this.el.setAttribute('role', 'dialog');
+    this.el.setAttribute('aria-label', 'Situazione e casi notevoli');
+
+    if (this.btn) {
+      this.btn.setAttribute('aria-haspopup', 'true');
+      this.btn.setAttribute('aria-expanded', 'false');
+      this.btn.onclick = () => this.toggle();
+    }
+
+    document.addEventListener('pointerdown', e => {
+      if (!this.open) return;
+      if (e.target.closest('#scenarioPop, #scenarioBtn')) return;
+      this.close();
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && this.open) { this.close(); this.btn?.focus?.(); }
+    });
+    addEventListener('resize', () => { if (this.open) this.place(); });
+  }
+
+  get open() { return !this.el.classList.contains('hidden'); }
+  isOpen() { return this.open; }
+
+  hasContent(exp = this.exp) {
+    return !!(findSceneParam(exp) || exp?.presets?.length);
+  }
+
+  setExperiment(exp, params = {}) {
+    this.exp = exp;
+    this.params = params;
+    this.sceneDef = findSceneParam(exp);
+    const has = this.hasContent(exp);
+    if (this.btn) {
+      this.btn.classList.toggle('hidden', !has);
+      this.syncBtnLabel();
+    }
+    if (!has) { this.close(); return; }
+    if (this.open) this.render();
+  }
+
+  sync(params = this.params) {
+    this.params = params;
+    this.syncBtnLabel();
+    if (!this.open || !this.sceneDef) return;
+    const cur = String(params?.[this.sceneDef.key] ?? '');
+    this.el.querySelectorAll('.sc-pill').forEach(b => {
+      const on = b.dataset.v === cur;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  syncBtnLabel() {
+    if (!this.btn) return;
+    const lab = this.btn.querySelector('.sc-label');
+    if (!lab) return;
+    if (this.sceneDef && this.params) {
+      const opt = this.sceneDef.options.find(o => String(o.value) === String(this.params[this.sceneDef.key]));
+      if (opt) { lab.textContent = opt.label; return; }
+    }
+    lab.textContent = 'Casi notevoli';
+  }
+
+  place(anchor = this.btn) {
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    const w = Math.min(340, innerWidth - 16);
+    this.el.style.width = w + 'px';
+    this.el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+    this.el.style.top = r.bottom + 8 + 'px';
+    this.el.style.maxHeight = Math.max(200, innerHeight - r.bottom - 20) + 'px';
+  }
+
+  toggle(openOrAnchor) {
+    let wantOpen;
+    let anchor = this.btn;
+    if (typeof openOrAnchor === 'boolean') wantOpen = openOrAnchor;
+    else {
+      if (openOrAnchor instanceof Element) anchor = openOrAnchor;
+      wantOpen = !this.open;
+    }
+    if (!wantOpen || !this.hasContent()) { this.close(); return; }
+    this.render();
+    this.el.classList.remove('hidden');
+    this.btn?.classList.add('on');
+    this.btn?.setAttribute('aria-expanded', 'true');
+    this.place(anchor);
+  }
+
+  close() {
+    this.el.classList.add('hidden');
+    this.btn?.classList.remove('on');
+    this.btn?.setAttribute('aria-expanded', 'false');
+  }
+
+  render() {
+    const el = this.el;
+    el.innerHTML = '';
+    const exp = this.exp;
+    if (!exp) return;
+
+    // 1. Situazione (parametro select `scene`), pillole dirette
+    if (this.sceneDef) {
       const sec = document.createElement('div');
-      sec.className = 'nav-presets';
-      sec.innerHTML = `<div class="nav-sub">Casi notevoli · ${exp.title}</div><div class="nav-chips"></div>`;
-      const chips = sec.querySelector('.nav-chips');
+      sec.className = 'sc-section';
+      sec.innerHTML = `<div class="sc-title">Situazione</div><div class="sc-pills"></div>`;
+      const pills = sec.querySelector('.sc-pills');
+      const cur = String(this.params?.[this.sceneDef.key] ?? '');
+      for (const opt of this.sceneDef.options) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const on = String(opt.value) === cur;
+        b.className = 'sc-pill' + (on ? ' on' : '');
+        b.dataset.v = String(opt.value);
+        b.setAttribute('aria-pressed', String(on));
+        b.textContent = opt.label;
+        b.onclick = () => {
+          this.onPickScene?.(this.sceneDef, opt.value);
+          this.close();
+        };
+        pills.appendChild(b);
+      }
+      el.appendChild(sec);
+    }
+
+    // 2. Casi notevoli (`exp.presets`) + Valori iniziali
+    if (exp.presets?.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sc-section';
+      sec.innerHTML = `<div class="sc-title">Casi notevoli</div><div class="sc-list"></div>`;
+      const list = sec.querySelector('.sc-list');
       for (const pr of [...exp.presets, ...(exp.params?.length ? [null] : [])]) {
         const b = document.createElement('button');
         b.type = 'button';
+        b.className = 'sc-preset' + (pr ? '' : ' reset');
         b.textContent = pr ? pr.label : 'Valori iniziali';
-        if (!pr) b.className = 'reset';
-        b.onclick = () => { this.onPickPreset(pr); this.close(); };
-        chips.appendChild(b);
+        b.onclick = () => {
+          this.onPickPreset?.(pr);
+          this.close();
+        };
+        list.appendChild(b);
       }
       el.appendChild(sec);
     }
   }
 }
 
-// Aggiunge la pastiglia "Casi ▾" dentro #keyParams (a destra dei parametri chiave) per lanciare un preset in 1 tocco.
-let closePresetPop = null;
-document.addEventListener('pointerdown', e => {
-  if (closePresetPop && !e.target.closest('.kp-preset-wrap')) closePresetPop();
-}, true);
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && closePresetPop) closePresetPop();
-});
-
-export function appendPresetPill(container, exp, onPickPreset) {
-  closePresetPop = null;
-  if (!exp?.presets?.length) return;
-  const wrap = document.createElement('div');
-  wrap.className = 'kp-preset-wrap';
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'kp-pill kp-preset-btn';
-  btn.title = 'Scegli un caso notevole (preset)';
-  btn.innerHTML = `<span class="kp-name">Casi</span>${icons.chevron}`;
-
-  const pop = document.createElement('div');
-  pop.className = 'kp-preset-pop hidden';
-  for (const pr of [...exp.presets, ...(exp.params?.length ? [null] : [])]) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.textContent = pr ? pr.label : 'Valori iniziali';
-    if (!pr) item.className = 'reset';
-    item.onclick = () => { onPickPreset(pr); pop.classList.add('hidden'); btn.classList.remove('open'); };
-    pop.appendChild(item);
-  }
-
-  btn.onclick = () => {
-    const open = pop.classList.contains('hidden');
-    pop.classList.toggle('hidden', !open);
-    btn.classList.toggle('open', open);
-  };
-  closePresetPop = () => { pop.classList.add('hidden'); btn.classList.remove('open'); };
-
-  wrap.append(btn, pop);
-  container.appendChild(wrap);
-  container.classList.remove('hidden');
-}
+// Retrocompatibilità: i casi notevoli sono ora in ScenarioMenu (#scenarioBtn).
+export function appendPresetPill() {}

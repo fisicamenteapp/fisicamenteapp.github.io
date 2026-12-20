@@ -1,7 +1,7 @@
-// Barra degli interruttori della scena (scelta dell'utente, 2026-11-14): tutti i sì/no di un esperimento stanno in
-// una fila di pastiglie con icona e testo, in basso a sinistra sopra la moviola, invece che tra i Parametri.
-// Si attenua con il resto dell'interfaccia e sparisce in modalità Spiega (css: .quickbar).
-// Etichetta breve e icona si ricavano dalla chiave del parametro; un parametro può dichiarare short e icon.
+// Barra degli interruttori della scena: chip parlanti (icona + etichetta sempre visibile, niente dipendenza da :hover)
+// in basso a sinistra sopra la moviola. Oltre MAX_INLINE chip, i restanti confluiscono nel menu "Altro ▾".
+// Supporta `extra = { fbd: { active, toggle }, hide3d }` per il chip esplicito "Corpo libero" e per nascondere show3d
+// quando la Vista 3D è promossa nella topbar.
 
 const SVG = body => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const ARROW = (x1, y1, x2, y2) => {
@@ -45,42 +45,28 @@ const ICONS = {
   flines: SVG('<circle cx="6" cy="10" r="2" fill="currentColor"/><path d="M8 10h9M8 8.5q5-6 9-5M8 11.5q5 6 9 5"/>'),
   grid2d: SVG('<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14" stroke-opacity=".6"/>'),
   lattice3d: SVG('<path d="M3.5 6.5L10 3l6.5 3.5v7L10 17l-6.5-3.5z"/><path d="M3.5 6.5L10 10l6.5-3.5M10 10v7"/><path d="M6.8 4.8L13.2 8.2M13.2 4.8L6.8 8.2" stroke-opacity=".55"/>'),
-  // Campi E e B: B uscente (⊙) in alto, E come freccia in basso.
   fieldsEB: SVG('<g stroke-width="1.2"><circle cx="4" cy="5.5" r="2.6"/><circle cx="10" cy="5.5" r="2.6"/><circle cx="16" cy="5.5" r="2.6"/></g>'
     + '<circle cx="4" cy="5.5" r=".8" fill="currentColor" stroke="none"/><circle cx="10" cy="5.5" r=".8" fill="currentColor" stroke="none"/><circle cx="16" cy="5.5" r=".8" fill="currentColor" stroke="none"/>'
     + ARROW(2.5, 14.5, 17.5, 14.5)),
-  // Forza di Lorentz: carica + con due forze perpendicolari.
   lorentzForce: SVG('<circle cx="6" cy="14" r="2.6"/><path d="M4.9 14h2.2M6 12.9v2.2" stroke-width="1.2"/>' + ARROW(6, 11.4, 6, 2.5) + ARROW(8.6, 14, 17.5, 14)),
-  // Traiettoria circolare con raggio R dal centro.
   radius: SVG('<circle cx="10" cy="10" r="7.5" stroke-dasharray="2.2 1.8"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/><path d="M10 10L15.3 4.7"/><circle cx="15.3" cy="4.7" r="1.5" fill="currentColor"/>'),
-  // Torricelli: serbatoio con il getto che esce dal foro.
   jet: SVG('<path d="M3 3v14h8V3"/><path d="M3 6.5h8" stroke-dasharray="1.6 1.6"/><path d="M11 12.5q5 0 6.5 4.5"/>'),
-  // Svuotamento: il livello scende.
   drain: SVG('<path d="M3 3v14h10V3"/><path d="M3 6h10" stroke-dasharray="1.6 1.6"/><path d="M3 11h10"/>' + ARROW(17, 4, 17, 13)),
-  // Due fori simmetrici (h e H − h) con i getti che arrivano nello stesso punto.
   symHoles: SVG('<path d="M3 3v14h6V3"/><path d="M9 7.5q5.5 0 8 9.5M9 12.5q6 0 8 4.5" stroke-dasharray="1.8 1.6"/><circle cx="17" cy="17" r="1.3" fill="currentColor"/>'),
-  // Profilo di Stevino: la pressione cresce con la profondità.
   pressureProfile: SVG('<path d="M4 3v14M4 3l12 14"/>' + ARROW(4, 9, 9.6, 9) + ARROW(4, 14.5, 13.8, 14.5)),
-  // Archimede: corpo a pelo d'acqua con spinta in su e peso in giù.
   buoyancy: SVG('<rect x="6.5" y="7.5" width="7" height="5" rx=".6"/><path d="M1.5 10h5M13.5 10h5"/>' + ARROW(10, 7.5, 10, 1.5) + ARROW(10, 12.5, 10, 18.5)),
-  // Volume immerso: livello a riposo H₀ (tratteggio) e livello alzato dal corpo, parte immersa ombreggiata.
   displaced: SVG('<path d="M3 4v13h14V4"/><path d="M3 12h14" stroke-dasharray="1.6 1.6"/><path d="M3 9h4.5M12.5 9H17"/>'
     + '<rect x="7.5" y="5" width="5" height="7.5" rx=".5"/><rect x="7.5" y="9" width="5" height="3.5" fill="currentColor" fill-opacity=".35" stroke="none"/>'),
-  // Piezometri su un tubo orizzontale, con la linea di carico tratteggiata.
   piezo: SVG('<path d="M2 13h3M7 13h5M14 13h4M2 17h16"/><path d="M5 13V5M7 13V5M12 13V8M14 13V8"/>'
     + '<rect x="5" y="7" width="2" height="6" fill="currentColor" fill-opacity=".4" stroke="none"/><rect x="12" y="10" width="2" height="3" fill="currentColor" fill-opacity=".4" stroke="none"/>'
     + '<path d="M2 3h16" stroke-dasharray="1.6 1.6"/>'),
-  // Linee di corrente che si stringono nella strozzatura, con le particelle.
   streamlines: SVG('<path d="M2 4q8 6 16 0M2 10h16M2 16q8-6 16 0"/><circle cx="6" cy="5.8" r="1.2" fill="currentColor"/><circle cx="12" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="14.9" r="1.2" fill="currentColor"/>'),
-  // Trinomio di Bernoulli: due colonne divise diversamente ma con la stessa somma.
   trinomial: SVG('<path d="M2 3h16" stroke-dasharray="1.6 1.6"/><rect x="4" y="3" width="4" height="14"/><rect x="12" y="3" width="4" height="14"/>'
     + '<path d="M4 8h4M4 12h4M12 6h4M12 13h4"/><rect x="12" y="6" width="4" height="7" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="4" y="8" width="4" height="4" fill="currentColor" fill-opacity=".35" stroke="none"/>'),
-  // Ripiego neutro per un interruttore senza icona propria.
   compass: SVG('<circle cx="10" cy="10" r="7.5"/><polygon points="10,4.2 12.1,10 10,9.3 7.9,10" fill="currentColor" stroke="none"/><polygon points="10,15.8 12.1,10 10,10.7 7.9,10"/>'),
   waveE: SVG('<path d="M2 12h16" stroke-opacity=".45"/><path d="M2 12q4-11 8 0t8 0"/>' + ARROW(6, 12, 6, 4.5)),
   waveB: SVG('<ellipse cx="10" cy="10" rx="7.5" ry="4"/><path d="M13 6l3 2.8-3.4.9"/>'),
   poynting: SVG('<path d="M10 3l4 3.5v7L10 17l-4-3.5v-7z" stroke-opacity=".55"/>' + ARROW(3, 10, 17.5, 10)),
-  // Circuiti: sonde (voltmetro V con puntali), leggi di Kirchhoff (maglia chiusa), mappa di potenziale.
   probes: SVG('<circle cx="10" cy="8.5" r="5"/><path d="M8.3 6.6L10 10.6l1.7-4"/><path d="M6.5 12.2L4 17M13.5 12.2L16 17"/>'),
   kirchhoff: SVG('<rect x="4" y="5" width="12" height="10" rx="2.5" stroke-dasharray="2.4 1.8"/><path d="M12.5 5L9.5 3.3v3.4z" fill="currentColor" stroke="none"/><path d="M7.5 15l3 1.7v-3.4z" fill="currentColor" stroke="none"/>'),
   potential: SVG('<rect x="7" y="3" width="6" height="14" rx="3"/><path d="M7 8h6M7 12h6"/><path d="M10 3v14" stroke-opacity=".35"/>'),
@@ -110,7 +96,6 @@ const BY_KEY = {
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }
 
-// Con ?debug nell'indirizzo segnala in console gli interruttori senza icona propria (una volta per chiave).
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const warned = new Set();
 export function quickIcon(def) {
@@ -123,10 +108,9 @@ export function quickIcon(def) {
   return ICONS.toggle;
 }
 
-const MORE_ICON = SVG('<circle cx="4.5" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="15.5" cy="10" r="1.5" fill="currentColor"/>');
-const MAX_INLINE = 5;   // oltre 5 interruttori, i meno usati vanno nel menu "⋯"
+const CHEV_DOWN = SVG('<path d="M5 7.5l5 5 5-5"/>');
+const MAX_INLINE = 4;   // oltre 4 chip visibili, i restanti vanno nel menu "Altro ▾"
 
-// Chiude l'eventuale menu "⋯" aperto al tocco fuori dalla quickbar.
 let closeMore = null;
 document.addEventListener('pointerdown', e => {
   if (closeMore && !e.target.closest('.quickbar')) closeMore();
@@ -135,68 +119,88 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && closeMore) closeMore();
 });
 
-// Costruisce la barra compatta su una sola riga: pastiglie solo icona (etichetta al passaggio/pressione)
-// e, se gli interruttori sono più di MAX_INLINE, un pulsante "⋯" con menu per i restanti.
-export function buildQuickbar(el, defs, get, set, isVisible = null) {
+// Costruisce la barra con chip parlanti (icona + .qb-lbl sempre visibile, altezza ≥ 44 px).
+// extra: { fbd?: { active: boolean|(()=>boolean), toggle: ()=>void }, hide3d?: boolean }
+export function buildQuickbar(el, defs, get, set, isVisible = null, extra = null) {
   el.innerHTML = '';
   closeMore = null;
   const syncs = [];
-  const vis = d => (!isVisible || isVisible(d));
-  // Un interruttore può cambiare lo stato di un altro: dopo ogni tocco si riallineano tutti.
+  const vis = d => (d.__fbd ? true : (!isVisible || isVisible(d)));
+  const isOn = d => (d.__fbd ? (typeof d.active === 'function' ? !!d.active() : !!d.active) : !!get(d));
+  const toggleItem = d => { if (d.__fbd) d.toggle?.(); else set(d, !get(d)); };
   const syncAll = () => syncs.forEach(f => f());
-  const inline = defs.length > MAX_INLINE ? defs.slice(0, MAX_INLINE - 1) : defs;
-  const extra = defs.length > MAX_INLINE ? defs.slice(MAX_INLINE - 1) : [];
+
+  const baseDefs = extra?.hide3d ? defs.filter(d => d.key !== 'show3d') : defs;
+  const items = [];
+  if (extra?.fbd) {
+    items.push({
+      __fbd: true,
+      key: '__fbd',
+      label: 'Diagramma di corpo libero',
+      short: 'Corpo libero',
+      icon: 'force',
+      active: extra.fbd.active,
+      toggle: extra.fbd.toggle,
+    });
+  }
+  items.push(...baseDefs);
+
+  const inline = items.length > MAX_INLINE ? items.slice(0, MAX_INLINE - 1) : items;
+  const overflow = items.length > MAX_INLINE ? items.slice(MAX_INLINE - 1) : [];
 
   for (const def of inline) {
     const b = document.createElement('button');
     b.type = 'button';
+    b.className = 'qb-chip' + (def.__fbd ? ' qb-fbd' : '');
     const lab = quickLabel(def);
     b.title = def.label;
     b.setAttribute('aria-label', def.label);
-    b.dataset.tip = lab;
-    b.innerHTML = `${quickIcon(def)}<span class="qb-tip">${lab}</span>`;
+    b.innerHTML = `${quickIcon(def)}<span class="qb-lbl">${lab}</span>`;
     const sync = () => {
       b.hidden = !vis(def);
-      const on = !!get(def);
+      const on = isOn(def);
       b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on);
+      b.setAttribute('aria-pressed', String(on));
     };
-    b.onclick = () => { set(def, !get(def)); syncAll(); };
+    b.onclick = () => { toggleItem(def); syncAll(); };
     sync();
     syncs.push(sync);
     el.appendChild(b);
   }
 
-  if (extra.length) {
+  if (overflow.length) {
     const wrap = document.createElement('div');
     wrap.className = 'qb-more-wrap';
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
-    moreBtn.className = 'qb-more';
+    moreBtn.className = 'qb-chip qb-more';
     moreBtn.title = 'Altre opzioni della scena';
     moreBtn.setAttribute('aria-label', 'Altre opzioni della scena');
-    moreBtn.innerHTML = `${MORE_ICON}<span class="qb-tip">Altro</span>`;
+    moreBtn.setAttribute('aria-haspopup', 'true');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.innerHTML = `<span class="qb-lbl">Altro</span>${CHEV_DOWN}`;
 
     const pop = document.createElement('div');
     pop.className = 'qb-more-pop hidden';
     const syncMore = () => {
-      const anyVis = extra.some(vis);
+      const anyVis = overflow.some(vis);
       wrap.hidden = !anyVis;
-      moreBtn.classList.toggle('on', extra.some(d => vis(d) && !!get(d)));
+      moreBtn.classList.toggle('on', overflow.some(d => vis(d) && isOn(d)));
     };
-    for (const def of extra) {
+    for (const def of overflow) {
       const item = document.createElement('button');
       item.type = 'button';
+      item.className = 'qb-pop-item';
       item.innerHTML = `${quickIcon(def)}<span>${quickLabel(def)}</span>`;
       item.title = def.label;
       const sync = () => {
         item.hidden = !vis(def);
-        const on = !!get(def);
+        const on = isOn(def);
         item.classList.toggle('on', on);
-        item.setAttribute('aria-pressed', on);
+        item.setAttribute('aria-pressed', String(on));
         syncMore();
       };
-      item.onclick = () => { set(def, !get(def)); syncAll(); };
+      item.onclick = () => { toggleItem(def); syncAll(); };
       sync();
       syncs.push(sync);
       pop.appendChild(item);
@@ -205,13 +209,13 @@ export function buildQuickbar(el, defs, get, set, isVisible = null) {
     moreBtn.onclick = () => {
       const open = pop.classList.contains('hidden');
       pop.classList.toggle('hidden', !open);
-      moreBtn.setAttribute('aria-expanded', open);
+      moreBtn.setAttribute('aria-expanded', String(open));
     };
     closeMore = () => { pop.classList.add('hidden'); moreBtn.setAttribute('aria-expanded', 'false'); };
     wrap.append(moreBtn, pop);
     el.appendChild(wrap);
   }
 
-  el.classList.toggle('hidden', !defs.length);
+  el.classList.toggle('hidden', !items.length);
   return syncs;
 }

@@ -20,7 +20,8 @@ import { DerivationOverlay } from './core/derive.js';
 import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
 import { Guide, lessonIndex } from './core/guide.js';
 import { pickKeyParams, buildKeyParams, openParamPopover, closeParamPopover, shortParamName } from './core/keyparams.js';
-import { QuickNav, appendPresetPill } from './core/navpop.js';
+import { QuickNav, ScenarioMenu } from './core/navpop.js';
+import { InkBar } from './core/inkbar.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
 import { isLattice3d, setLattice3d } from './core/space3d.js';
 import { isGrid2d, setGrid2d, isAxesShown, setAxesShown } from './core/manim.js';
@@ -84,6 +85,7 @@ theoryBody.innerHTML = '<div class="theory"></div>';
 // Aprendo o chiudendo l'ispettore la scena scorre morbida di metà della sua larghezza: resta centrata nello spazio libero.
 insp.onChange = (before, after) => cam.flyTo({ scale: cam.scale, cx: cam.cx - ((before - after) / 2) / cam.scale, cy: cam.cy }, 0.35);
 insp.onSection = sec => { app.formulasDirty = true; if (sec === 'formulas') { renderFormulas(); app.formulasDirty = false; } };
+insp.onLesson = () => { if (app.exp?.lesson) guide.open(app.exp.id, app.exp.lesson, 0); };
 const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
 // Spazio riservato dalla derivazione ai lati della scena (zero se chiusa); protetta perché padFn può servire prima che derive esista.
@@ -92,6 +94,13 @@ function deriveRes(freeW) { try { return derive.reserve(freeW); } catch { return
 function deriveKeyRes() { try { return derive.active && insp.lesson && !insp.narrow ? INSPECTOR_W + 12 : 0; } catch { return 0; } }
 function guideRes() { try { return guide.reserved; } catch { return 0; } }
 const quickNav = new QuickNav({ areas: AREAS, onPickExp: id => loadExperiment(id), onPickPreset: pr => applyPreset(pr) });
+const scenarioMenu = new ScenarioMenu({
+  btn: $('scenarioBtn'),
+  pop: $('scenarioPop'),
+  onPickScene: (def, v) => setParam(def, v),
+  onPickPreset: pr => applyPreset(pr),
+});
+const inkBar = new InkBar($('inkDock'));
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
 });
@@ -293,14 +302,13 @@ function control(def, get, set, key = def.key) {
 // - Griglia: in 2D i quadretti del piano, in vista 3D il reticolo spaziale (scelte ricordate separatamente).
 // - Assi e numeri: assi, tacche, numeri ed etichette degli assi, per una scena pulita.
 // - Tema scuro: la stessa toggleTheme di prima, con la sua transizione.
-const viewMenu = new ViewMenu($('viewBtn'), $('viewPop'));
+const viewMenu = new ViewMenu($('viewBtn'), $('viewPop'), { onHelp: () => tour.toggle() });
 function viewItems(d3) {
   const { exp } = app;
-  const tget = d => (d.get ? d.get() : app.params[d.key]), tset = (d, v) => (d.set ? d.set(v) : setParam(d, v));
+  const tget = d => (d.get ? d.get() : app.params[d.key]);
   // Senza «Vista 3D» l'esperimento è 2D, salvo quelli solo 3D (hanno orbit ma nessun show3d).
   const is3d = () => (d3 ? !!tget(d3) : typeof exp.orbit === 'function');
   const items = [];
-  if (d3) items.push({ key: 'show3d', label: 'Vista 3D', icon: icons.cube, get: () => tget(d3), set: v => { tset(d3, v); syncParams(); } });
   if (exp.id !== 'board') items.push({ key: 'grid', label: 'Griglia', icon: icons.grid,
     get: () => (is3d() ? isLattice3d() : isGrid2d()), set: v => (is3d() ? setLattice3d(v) : setGrid2d(v)) });
   items.push({ key: 'axes', label: 'Assi e numeri', icon: icons.axesNum, get: isAxesShown, set: v => { setAxesShown(v); app.formulasDirty = true; } });
@@ -318,17 +326,58 @@ function buildParams() {
   // Un esperimento con un pannello suo (exp.buildPanel) dichiara i suoi interruttori con exp.toggles(api):
   // [{ key, label, short?, icon?, get(), set(v) }].
   const baseToggles = exp.toggles ? exp.toggles(api) : exp.buildPanel ? [] : (exp.params ?? []).filter(d => d.type === 'toggle' && !d.hidden);
-  // «Vista 3D» va nel menu «Vista» (con Griglia, Assi e numeri, Tema); nella quickbar resta solo la fisica.
+  // «Vista 3D» è promossa a pillola diretta #btn3d nella topbar; nella quickbar resta solo la fisica.
   const d3 = baseToggles.find(d => d.key === 'show3d');
+  const tget = d => (d.get ? d.get() : app.params[d.key]);
+  const tset = (d, v) => (d.set ? d.set(v) : setParam(d, v));
+  const btn3d = $('btn3d');
+  if (btn3d) {
+    btn3d.hidden = !d3;
+    if (d3) {
+      const sync3d = () => {
+        const on = !!tget(d3);
+        btn3d.classList.toggle('on', on);
+        btn3d.setAttribute('aria-pressed', String(on));
+        btn3d.title = on ? 'Torna alla vista 2D' : (d3.label || 'Passa alla vista 3D');
+      };
+      btn3d.onclick = () => { tset(d3, !tget(d3)); syncParams(); };
+      sync3d();
+      app.syncs.push(sync3d);
+    } else {
+      btn3d.onclick = null;
+    }
+  }
   const toggles = baseToggles.filter(d => d !== d3);
   app.syncs.push(viewMenu.setItems(viewItems(d3)));
-  app.syncs.push(...buildQuickbar($('quickbar'), toggles, d => (d.get ? d.get() : app.params[d.key]), (d, v) => (d.set ? d.set(v) : setParam(d, v)), d => !d.showIf || d.showIf(app.params)));
-  document.body.classList.toggle('has-quick', toggles.length > 0);
-  // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider) + Casi notevoli.
+  app.syncs.push(() => scenarioMenu.sync(app.params));
+  const fbdExtra = exp.bodies ? {
+    active: () => !!app.sizeSel,
+    toggle: () => {
+      if (app.sizeSel) {
+        app.sizeSel = null;
+      } else {
+        const list = bodies(viewSim());
+        app.sizeSel = (list.find(b => b.forces) ?? list[0])?.key ?? null;
+      }
+      app.formulasDirty = true;
+      tour.notify('scene');
+    },
+  } : null;
+  const quickSyncs = buildQuickbar(
+    $('quickbar'),
+    toggles,
+    tget,
+    tset,
+    d => !d.showIf || d.showIf(app.params),
+    { hide3d: true, fbd: fbdExtra }
+  );
+  app._syncQuick = () => quickSyncs.forEach(f => f());
+  app.syncs.push(...quickSyncs);
+  document.body.classList.toggle('has-quick', toggles.length > 0 || !!fbdExtra);
+  // Parametri più importanti subito a prima vista in alto a sinistra (trascinabili o toccabili per lo slider).
   const kps = exp.buildPanel ? [] : pickKeyParams(exp, app.params);
   app.syncs.push(...buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); }));
-  appendPresetPill($('keyParams'), exp, pr => applyPreset(pr));
-  document.body.classList.toggle('has-kp', kps.length > 0 || !!exp.presets?.length);
+  document.body.classList.toggle('has-kp', kps.length > 0);
   if (exp.buildPanel) {
     rail.dataset.used = '';
     exp.buildPanel(body, api);
@@ -337,26 +386,30 @@ function buildParams() {
   }
   showRail(false);
 
-  // Ripristino dei valori iniziali, in vista in cima ai Parametri (prima stava solo in fondo al cassetto ☰).
+  // Ripristino dei valori iniziali, in vista in cima ai Parametri.
+  const header = [];
   if (exp.params.some(d => !d.hidden && d.type !== 'toggle')) {
     const rb = document.createElement('button');
     rb.className = 'btn reset-params';
     rb.innerHTML = `${icons.reset}<span>Ripristina i valori iniziali</span>`;
     rb.onclick = () => applyPreset(null);
-    body.appendChild(rb);
+    header.push(rb);
   }
+  const entries = [];
   for (const def of exp.params) {
     if (def.hidden || def.type === 'toggle') continue;
     const row = control(def, () => app.params[def.key], v => setParam(def, v));
-    if (def.showIf) {
-      const syncRow = () => { row.hidden = !def.showIf(app.params); };
+    const isVisible = def.showIf ? () => !!def.showIf(app.params) : null;
+    if (isVisible) {
+      const syncRow = () => { row.hidden = !isVisible(); };
       app.syncs.push(syncRow);
       syncRow();
     }
-    body.appendChild(row);
+    entries.push({ el: row, def, isVisible });
   }
+  app.syncs.push(insp.setParams(entries, { header }));
 
-  // Le situazioni tipiche stanno nel cassetto ☰, come sotto-voci dell'esperimento (buildDrawer).
+  // Le situazioni tipiche stanno in ScenarioMenu (#scenarioBtn) e nel cassetto ☰.
   buildPins();
 }
 
@@ -710,7 +763,10 @@ function loadExperiment(id) {
   keyFormulas.clear();
   derive.close(true);
   closeParamPopover();
-  $('deriveBtn')?.classList.toggle('hidden', !exp.derivation);
+  insp.setHasDerive(!!exp.derivation);
+  insp.setHasLesson(!!exp.lesson);
+  scenarioMenu.setExperiment(exp, app.params);
+  if ($('scenarioBtn')) $('scenarioBtn').hidden = !scenarioMenu.hasContent(exp);
   app._freshKey = true;
   resetSim({ autoFit: false });
   buildParams(); buildGraphTabs(); buildDrawer(); renderTheory();
@@ -1004,9 +1060,18 @@ function updateCtxbar() {
       ctxbar.appendChild(b);
     }
   }
-  const [sx, sy] = cam.toScreen(bar.x, bar.y), w = ctxbar.offsetWidth || 200;
-  ctxbar.style.left = Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2)) + 'px';
-  ctxbar.style.top = Math.max(64, sy - 54) + 'px';
+  const [sx, sy] = cam.toScreen(bar.x, bar.y), w = ctxbar.offsetWidth || 200, h = ctxbar.offsetHeight || 42;
+  const left = Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2));
+  let top = Math.max(64, sy - 54);
+  const kp = $('keyParams');
+  if (kp && !kp.classList.contains('hidden')) {
+    const kr = kp.getBoundingClientRect();
+    if (kr.width > 0 && left < kr.right + 8 && left + w > kr.left - 8 && top < kr.bottom + 8 && top + h > kr.top - 8) {
+      top = kr.bottom + 8;
+    }
+  }
+  ctxbar.style.left = left + 'px';
+  ctxbar.style.top = top + 'px';
 }
 
 // Barretta dell'oggetto selezionato negli esperimenti pronti: parametri diretti dell'oggetto + velocità e scia.
@@ -1104,7 +1169,7 @@ function drawFrame(ts) {
   look.live = app.running && app.view == null;
   updateLook(dt * (app.running ? app.speed : 1));
   if (app.view !== lastViewShown) { app.formulasDirty = true; lastViewShown = app.view; }
-  if (app.sizeSel !== lastSelShown) { app.formulasDirty = true; lastSelShown = app.sizeSel; }   // corpo libero nelle formule
+  if (app.sizeSel !== lastSelShown) { app.formulasDirty = true; lastSelShown = app.sizeSel; app._syncQuick?.(); }   // corpo libero nelle formule e quickbar
   render();
   updateTimeline();
   const g = graphs()[app.graphIdx];
@@ -1278,7 +1343,7 @@ function onPointerDown(e) {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const [x, y] = pos(e);
   if (e.pointerType === 'pen') {
-    if (!app.penSeen) { app.penSeen = true; store.set('penSeen', true); }
+    if (!app.penSeen) { app.penSeen = true; store.set('penSeen', true); inkBar.expand(); }
     palm.penDown = true; palm.lastPen = performance.now();
     if (gesture?.touch) revertTouchGesture();
     for (const id of touches.keys()) palm.ignored.add(id);
@@ -1636,11 +1701,11 @@ function setPenSize(v) {
 function togglePenPop(open = penPop.classList.contains('hidden'), anchor = null) {
   penPop.classList.toggle('hidden', !open);
   if (!open) return;
-  const ref = anchor ?? document.querySelector('#toolSeg [data-tool=pen]');
-  const r = ref.getBoundingClientRect(), pw = penPop.offsetWidth || 270;
-  penPop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, r.left + r.width / 2 - pw / 2)) + 'px';
-  penPop.style.top = r.bottom + 10 + 'px';
   syncPenPop();
+  const ref = anchor ?? document.querySelector('#toolSeg [data-tool=pen]');
+  const r = ref.getBoundingClientRect(), pw = penPop.offsetWidth || 270, ph = penPop.offsetHeight || 340;
+  penPop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, r.left + r.width / 2 - pw / 2)) + 'px';
+  penPop.style.top = (r.bottom + 10 + ph > innerHeight - 12 ? Math.max(64, r.top - ph - 10) : r.bottom + 10) + 'px';
 }
 
 penPop.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { app.penType = b.dataset.type; store.set('penType', app.penType); syncPenPop(); });
@@ -1672,11 +1737,13 @@ function setTool(t, startup = false) {
   eb.title = app.eraserMode === 'part' ? 'Gomma precisa: cancella solo la parte toccata (E; tocca di nuovo per i tratti interi)' : 'Gomma: cancella tratti interi (E; tocca di nuovo per la gomma precisa)';
   app.tool = t; store.set('tool', t);
   document.querySelectorAll('#toolSeg button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  inkBar.setActiveTool(t);
 }
 function setInkColor(c) {
   app.inkColor = c; store.set('inkColor', c);
   document.querySelectorAll('#swatches button').forEach(b => b.classList.toggle('on', b.dataset.color === c));
   $('inkDotBtn')?.setAttribute('data-color', c);
+  inkBar.setColor(c);
   if (!penPop.classList.contains('hidden')) drawPenPreview();
   if (app.tool === 'eraser') setTool('pen');
 }
@@ -1749,8 +1816,10 @@ function stepFrame() {
   }
 }
 
-$('menuBtn').onclick = () => { quickNav.close(); toggleDrawer(true); };
-$('crumbBtn').onclick = () => { toggleDrawer(false); quickNav.toggle($('crumbBtn')); };
+if ($('menuBtn')) $('menuBtn').onclick = () => { quickNav.close(); scenarioMenu.close(); viewMenu.toggle(false); toggleDrawer(true); };
+$('crumbBtn').onclick = () => { toggleDrawer(false); scenarioMenu.close(); viewMenu.toggle(false); quickNav.toggle($('crumbBtn')); };
+$('scenarioBtn')?.addEventListener('click', () => { quickNav.close(); viewMenu.toggle(false); }, true);
+$('viewBtn')?.addEventListener('click', () => { quickNav.close(); scenarioMenu.close(); }, true);
 $('scrim').onclick = () => toggleDrawer(false);
 $('playBtn').onclick = togglePlay;
 $('resetBtn').onclick = () => { stopSweep(); resetSim({ fit: true }); };
@@ -1825,7 +1894,7 @@ function wakeChrome(ms = 3500) {
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => document.body.classList.add('chrome-idle'), ms);
 }
-for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('penPop'), $('viewPop'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
+for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('inkDock'), $('penPop'), $('viewPop'), $('scenarioPop'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
   el.addEventListener('pointerdown', () => wakeChrome(), { passive: true, capture: true });
   el.addEventListener('pointermove', () => wakeChrome(), { passive: true });
 }

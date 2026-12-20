@@ -32,42 +32,50 @@
   <canvas id="stage3d"></canvas>
   <canvas id="stage"></canvas>
 
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <div class="group nav">
-      <button class="icon-btn" id="menuBtn" data-icon="menu" title="Esperimenti"></button>
-      <button class="crumb" id="crumbBtn" title="Scegli un esperimento"><span id="crumbArea"></span><span class="sep">›</span><strong id="crumbExp"></strong><span class="crumb-chev" data-icon="chevron"></span></button>
+      <button id="menuBtn" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+      <button class="crumb" id="crumbBtn" type="button" title="Scegli un esperimento">
+        <span class="crumb-ic" data-icon="menu" aria-hidden="true"></span>
+        <span id="crumbArea"></span>
+        <span class="sep">›</span>
+        <strong id="crumbExp"></strong>
+        <span class="crumb-chev" data-icon="chevron" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="group sim">
-      <button class="icon-btn" id="resetBtn" data-icon="reset" title="Ricomincia (R)"></button>
-      <button class="icon-btn primary" id="playBtn" data-icon="play" title="Avvia / pausa (spazio)"></button>
-      <button class="icon-btn" id="stepBtn" data-icon="step" title="Avanza di un fotogramma"></button>
-      <button class="speed-btn" id="speedBtn" title="Velocità della simulazione">1×</button>
+      <button class="icon-btn" id="resetBtn" type="button" data-icon="reset" title="Ricomincia (R)"></button>
+      <button class="icon-btn primary" id="playBtn" type="button" data-icon="play" title="Avvia / pausa (spazio)"></button>
+      <button class="icon-btn" id="stepBtn" type="button" data-icon="step" title="Avanza di un fotogramma"></button>
+      <button class="speed-btn" id="speedBtn" type="button" title="Velocità della simulazione">1×</button>
       <span class="clock" id="clock">t = 0,00 s</span>
-    </div>
-
-    <div class="group tools">
-      <div class="seg" id="toolSeg">
-        <button data-tool="hand" data-icon="hand" title="Mano: sposta e manipola (H)"></button>
-        <button data-tool="pen" data-icon="pen" title="Penna (P)"></button>
-        <button data-tool="eraser" data-icon="eraser" title="Gomma (E)"></button>
-        <button data-tool="lasso" data-icon="lasso" title="Lazo: seleziona, sposta, ingrandisci (L)"></button>
-      </div>
-      <button class="ink-dot-btn" id="inkDotBtn" title="Colore, spessore e gomma" aria-label="Colore e impostazioni penna"><span></span></button>
-      <button class="icon-btn" id="undoBtn" data-icon="undo" title="Annulla (⌘Z)"></button>
-      <button class="icon-btn" id="redoBtn" data-icon="redo" title="Ripeti (⇧⌘Z)"></button>
-      <button class="icon-btn" id="clearBtn" data-icon="trash" title="Cancella tutti gli appunti a penna (non la scena)"></button>
+      <button class="pill-btn scenario-btn" id="scenarioBtn" type="button" hidden aria-haspopup="true" aria-expanded="false" title="Scegli uno scenario dell'esperimento">
+        <span class="tb-lbl sc-label">Scenari</span>
+        <span class="pill-chev" data-icon="chevron" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="group view">
-      <button class="icon-btn" id="fitBtn" data-icon="target" title="Inquadra la scena"></button>
-      <button class="icon-btn" id="viewBtn" data-icon="eye" title="Vista" aria-label="Vista"></button>
+      <button class="pill-btn btn-3d" id="btn3d" type="button" hidden aria-pressed="false" title="Passa alla vista 3D">
+        <span class="pill-ic" data-icon="cube" aria-hidden="true"></span>
+        <span class="pill-txt">3D</span>
+      </button>
       <div class="seg mode" id="modeSeg">
-        <button data-mode="explore" title="Esplora: controlli, formule e grafici">Esplora</button>
-        <button data-mode="lesson" title="Spiega: solo la scena e gli appunti">Spiega</button>
+        <button type="button" data-mode="explore" title="Esplora: controlli, formule e grafici">Esplora</button>
+        <button type="button" data-mode="lesson" title="Spiega: solo la scena e gli appunti">Spiega</button>
       </div>
-      <button class="icon-btn" id="helpBtn" data-icon="help" title="Prova in 60 secondi · Guida (?)"></button>
-      <button class="icon-btn" id="inspBtn" data-icon="sidebar" title="Mostra / nascondi il pannello"></button>
+      <button class="icon-btn labeled" id="viewBtn" type="button" title="Vista" aria-label="Vista">
+        <span class="tb-ic" data-icon="eye" aria-hidden="true"></span>
+        <span class="tb-lbl">Vista</span>
+        <span class="pill-chev" data-icon="chevron" aria-hidden="true"></span>
+      </button>
+      <button class="icon-btn" id="fitBtn" type="button" data-icon="target" title="Inquadra la scena" aria-label="Inquadra la scena"></button>
+      <button class="icon-btn" id="helpBtn" type="button" data-icon="help" title="Prova in 60 secondi · Guida (?)" aria-label="Guida"></button>
+      <button class="icon-btn labeled" id="inspBtn" type="button" title="Mostra / nascondi il pannello" aria-label="Pannello">
+        <span class="tb-ic" data-icon="sidebar" aria-hidden="true"></span>
+        <span class="tb-lbl">Pannello</span>
+      </button>
     </div>
   </header>
 
@@ -75,24 +83,50 @@
   <div id="keyParams" class="key-params hidden" aria-label="Parametri principali"></div>
   <div id="pins" class="hidden"></div>
 
+  <!-- Pillola flottante stile Apple Freeform per l'inchiostro (gestita da js/core/inkbar.js) -->
+  <div class="ink-dock" id="inkDock" aria-label="Annotazioni">
+    <button class="ink-toggle-btn" id="inkToggleBtn" type="button" aria-expanded="false" aria-label="Annota sulla scena" title="Annota con penna o Apple Pencil">
+      <span class="ink-toggle-ic" data-icon="pen" aria-hidden="true"></span>
+      <span class="ink-toggle-lbl">Annota</span>
+      <span class="ink-toggle-dot" id="inkToggleDot" aria-hidden="true"></span>
+    </button>
+    <div class="ink-tray" id="inkTray" role="toolbar" aria-label="Strumenti di annotazione" aria-hidden="true">
+      <div class="seg" id="toolSeg">
+        <button id="toolHand" type="button" data-tool="hand" data-icon="hand" title="Mano: sposta e manipola (H)" aria-label="Mano"></button>
+        <button id="toolPen" type="button" data-tool="pen" data-icon="pen" title="Penna (P)" aria-label="Penna"></button>
+        <button id="toolEraser" type="button" data-tool="eraser" data-icon="eraser" title="Gomma (E)" aria-label="Gomma"></button>
+        <button id="toolLasso" type="button" data-tool="lasso" data-icon="lasso" title="Lazo: seleziona, sposta, ingrandisci (L)" aria-label="Lazo"></button>
+      </div>
+      <span class="ink-sep" aria-hidden="true"></span>
+      <button class="ink-dot-btn" id="inkDotBtn" type="button" title="Colore, spessore e gomma" aria-label="Colore e impostazioni penna"><span></span></button>
+      <span class="ink-sep" aria-hidden="true"></span>
+      <button class="icon-btn" id="undoBtn" type="button" data-icon="undo" title="Annulla (⌘Z)" aria-label="Annulla"></button>
+      <button class="icon-btn" id="redoBtn" type="button" data-icon="redo" title="Ripeti (⇧⌘Z)" aria-label="Ripeti"></button>
+      <button class="icon-btn" id="clearBtn" type="button" data-icon="trash" title="Cancella tutti gli appunti a penna (non la scena)" aria-label="Cancella appunti"></button>
+      <span class="ink-sep" aria-hidden="true"></span>
+      <button class="icon-btn ink-close-btn" id="inkCloseBtn" type="button" data-icon="close" title="Chiudi barra annotazioni" aria-label="Chiudi barra annotazioni"></button>
+    </div>
+  </div>
+
   <div class="quickbar hidden" id="quickbar" aria-label="Interruttori della scena"></div>
   <div class="timeline" id="timeline">
-    <button class="icon-btn" id="tlStart" data-icon="skipBack" title="Torna all'inizio"></button>
+    <button class="icon-btn" id="tlStart" type="button" data-icon="skipBack" title="Torna all'inizio"></button>
     <input type="range" id="tlRange" min="0" max="1" step="1" value="0" aria-label="Moviola">
-    <button class="icon-btn" id="tlEnd" data-icon="skipFwd" title="Torna all'istante attuale"></button>
+    <button class="icon-btn" id="tlEnd" type="button" data-icon="skipFwd" title="Torna all'istante attuale"></button>
     <span class="tl-label" id="tlLabel">0,00 s</span>
   </div>
 
+  <div class="popover scenario-pop hidden" id="scenarioPop" role="menu" aria-label="Scenari"></div>
   <div class="popover view-pop hidden" id="viewPop" role="menu" aria-label="Vista"></div>
   <div class="popover hidden" id="penPop">
-    <div class="seg wide"><button data-type="pen">Penna</button><button data-type="brush">Pennello</button></div>
+    <div class="seg wide"><button type="button" data-type="pen">Penna</button><button type="button" data-type="brush">Pennello</button></div>
     <div class="sub">Colore</div>
     <div class="swatches" id="swatches">
-      <button data-color="ink" title="Inchiostro"></button>
-      <button data-color="inkRed" title="Rosso"></button>
-      <button data-color="inkBlue" title="Blu"></button>
-      <button data-color="inkGreen" title="Verde"></button>
-      <button data-color="inkYellow" title="Giallo"></button>
+      <button type="button" data-color="ink" title="Inchiostro"></button>
+      <button type="button" data-color="inkRed" title="Rosso"></button>
+      <button type="button" data-color="inkBlue" title="Blu"></button>
+      <button type="button" data-color="inkGreen" title="Verde"></button>
+      <button type="button" data-color="inkYellow" title="Giallo"></button>
     </div>
     <div class="sub">Spessore <span id="penSizeLabel"></span></div>
     <div class="pen-presets" id="penPresets"></div>
@@ -100,16 +134,16 @@
     <canvas id="penPreview" class="pen-preview"></canvas>
     <div class="sub">Gomma</div>
     <div class="seg wide" id="eraserModeSeg">
-      <button data-eraser="stroke">Tratti interi</button>
-      <button data-eraser="part">Precisa</button>
+      <button type="button" data-eraser="stroke">Tratti interi</button>
+      <button type="button" data-eraser="part">Precisa</button>
     </div>
   </div>
 
   <div class="ctxbar hidden" id="ctxbar"></div>
 
   <div class="selbar hidden" id="selbar">
-    <button id="selCopy">Copia</button>
-    <button id="selDelete" class="danger">Elimina</button>
+    <button type="button" id="selCopy">Copia</button>
+    <button type="button" id="selDelete" class="danger">Elimina</button>
   </div>
 
   <div id="scrim"></div>

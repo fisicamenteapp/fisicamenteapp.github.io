@@ -32,7 +32,8 @@ export function paramControl(def, opts) {
   if (def.type === 'select') {
     const row = document.createElement('div');
     row.className = 'param';
-    const cls = def.cols === 2 ? 'seg wide cols-2' : 'seg wide';
+    const cols2 = def.cols === 2 || (def.options.length >= 4 && def.options.some(o => o.label.length > 10));
+    const cls = cols2 ? 'seg wide cols-2' : 'seg wide';
     row.innerHTML = `<div class="param-head"><span class="param-label">${def.label}</span></div><div class="${cls}"></div>`;
     const seg = row.querySelector('.seg');
     for (const o of def.options) {
