@@ -315,6 +315,26 @@ function viewItems(d3) {
   items.push({ key: 'theme', label: 'Tema scuro', icon: icons.theme, get: () => document.documentElement.dataset.theme === 'dark', set: () => toggleTheme() });
   return items;
 }
+// Inserisce «Inquadra vista» nel piede di Vista ▾ (sopra Guida rapida) senza toccare viewmenu.js.
+function injectViewFit() {
+  const pop = $('viewPop');
+  if (!pop || pop.querySelector('#viewFitBtn')) return;
+  let foot = pop.querySelector('.vm-footer');
+  if (!foot) {
+    const sep = document.createElement('div');
+    sep.className = 'vm-sep';
+    foot = document.createElement('div');
+    foot.className = 'vm-footer';
+    pop.append(sep, foot);
+  }
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'vm-action';
+  b.id = 'viewFitBtn';
+  b.innerHTML = `<span class="vm-ic">${icons.target}</span><span class="vm-lab">Inquadra vista</span><kbd class="vm-kbd">0</kbd>`;
+  b.onclick = () => { viewMenu.toggle(false); fitView(); };
+  foot.prepend(b);
+}
 
 function buildParams() {
   const { exp } = app;
@@ -349,6 +369,7 @@ function buildParams() {
   }
   const toggles = baseToggles.filter(d => d !== d3);
   app.syncs.push(viewMenu.setItems(viewItems(d3)));
+  injectViewFit();
   app.syncs.push(() => scenarioMenu.sync(app.params));
   const fbdExtra = exp.bodies ? {
     active: () => !!app.sizeSel,
@@ -386,14 +407,15 @@ function buildParams() {
   }
   showRail(false);
 
-  // Ripristino dei valori iniziali, in vista in cima ai Parametri.
-  const header = [];
+  // Ripristino dei valori iniziali, discreto in fondo ai Parametri (non ruba spazio in cima).
+  const footer = [];
   if (exp.params.some(d => !d.hidden && d.type !== 'toggle')) {
     const rb = document.createElement('button');
+    rb.type = 'button';
     rb.className = 'btn reset-params';
     rb.innerHTML = `${icons.reset}<span>Ripristina i valori iniziali</span>`;
     rb.onclick = () => applyPreset(null);
-    header.push(rb);
+    footer.push(rb);
   }
   const entries = [];
   for (const def of exp.params) {
@@ -407,7 +429,7 @@ function buildParams() {
     }
     entries.push({ el: row, def, isVisible });
   }
-  app.syncs.push(insp.setParams(entries, { header }));
+  app.syncs.push(insp.setParams(entries, { footer }));
 
   // Le situazioni tipiche stanno in ScenarioMenu (#scenarioBtn) e nel cassetto ☰.
   buildPins();
@@ -1064,7 +1086,7 @@ function updateCtxbar() {
   const left = Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2));
   let top = Math.max(64, sy - 54);
   const kp = $('keyParams');
-  if (kp && !kp.classList.contains('hidden')) {
+  if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
     const kr = kp.getBoundingClientRect();
     if (kr.width > 0 && left < kr.right + 8 && left + w > kr.left - 8 && top < kr.bottom + 8 && top + h > kr.top - 8) {
       top = kr.bottom + 8;

@@ -3,6 +3,8 @@
 // Supporta `extra = { fbd: { active, toggle }, hide3d }` per il chip esplicito "Corpo libero" e per nascondere show3d
 // quando la Vista 3D è promossa nella topbar.
 
+import { mathHTML } from './mathlabel.js';
+
 const SVG = body => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const ARROW = (x1, y1, x2, y2) => {
   const a = Math.atan2(y2 - y1, x2 - x1), h = 4.5, w = 0.5;
@@ -163,7 +165,7 @@ export function buildQuickbar(el, defs, get, set, isVisible = null, extra = null
     const lab = quickLabel(def);
     b.title = def.label;
     b.setAttribute('aria-label', def.label);
-    b.innerHTML = `${quickIcon(def)}<span class="qb-lbl">${lab}</span>`;
+    b.innerHTML = `${quickIcon(def)}<span class="qb-lbl">${mathHTML(lab)}</span>`;
     const sync = () => {
       b.hidden = !vis(def);
       const on = isOn(def);
@@ -199,7 +201,7 @@ export function buildQuickbar(el, defs, get, set, isVisible = null, extra = null
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'qb-pop-item';
-      item.innerHTML = `${quickIcon(def)}<span>${quickLabel(def)}</span>`;
+      item.innerHTML = `${quickIcon(def)}<span>${mathHTML(quickLabel(def))}</span>`;
       item.title = def.label;
       const sync = () => {
         item.hidden = !vis(def);

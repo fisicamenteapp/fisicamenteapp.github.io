@@ -1,6 +1,7 @@
 import { fmt, decimalsOf } from './math.js';
 import { icons } from './icons.js';
 import { unitView, unitDec } from './units.js';
+import { mathHTML } from './mathlabel.js';
 
 // Limiti "duri" per i valori digitati: si può uscire dall'intervallo dello slider,
 // ma non dare valori senza senso (masse negative, g nulla…).
@@ -21,7 +22,7 @@ export function paramControl(def, opts) {
   if (def.type === 'toggle') {
     const row = document.createElement('label');
     row.className = 'toggle';
-    row.innerHTML = `<input type="checkbox"><span class="sw"></span><span>${def.label}</span>`;
+    row.innerHTML = `<input type="checkbox"><span class="sw"></span><span>${mathHTML(def.label)}</span>`;
     const input = row.querySelector('input');
     input.onchange = () => opts.set(input.checked);
     const sync = () => { input.checked = !!opts.get(); };
@@ -34,11 +35,12 @@ export function paramControl(def, opts) {
     row.className = 'param';
     const cols2 = def.cols === 2 || (def.options.length >= 4 && def.options.some(o => o.label.length > 10));
     const cls = cols2 ? 'seg wide cols-2' : 'seg wide';
-    row.innerHTML = `<div class="param-head"><span class="param-label">${def.label}</span></div><div class="${cls}"></div>`;
+    row.innerHTML = `<div class="param-head"><span class="param-label">${mathHTML(def.label)}</span></div><div class="${cls}"></div>`;
     const seg = row.querySelector('.seg');
     for (const o of def.options) {
       const b = document.createElement('button');
-      b.textContent = o.label; b.dataset.v = o.value;
+      b.innerHTML = `<span class="seg-lbl">${mathHTML(o.label)}</span>`;
+      b.dataset.v = o.value;
       b.onclick = () => { opts.set(o.value); sync(); };
       seg.appendChild(b);
     }
@@ -51,7 +53,7 @@ export function paramControl(def, opts) {
   row.className = 'param';
   row.innerHTML = `
     <div class="param-head">
-      <span class="param-label">${def.label}</span>
+      <span class="param-label">${mathHTML(def.label)}</span>
       <span class="param-tools">
         <button class="param-value" title="Tocca per scrivere il valore"></button>
         ${opts.pin ? `<button class="param-pin" title="Mostra il valore sulla scena">${icons.pin}</button>` : ''}

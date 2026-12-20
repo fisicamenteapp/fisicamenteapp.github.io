@@ -6,6 +6,7 @@
 import { fmt, decimalsOf } from './math.js';
 import { unitView, unitDec } from './units.js';
 import { touchSlider, parseNum } from './ui.js';
+import { mathHTML } from './mathlabel.js';
 
 // Etichetta breve per una pastiglia (es. "Inclinazione α" → "α", "Lunghezza del piano L" → "L", "Attrito statico μs" → "μs").
 export function shortParamName(def) {
@@ -56,7 +57,7 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
   pop.className = 'kp-pop';
   pop.innerHTML = `
     <div class="kp-pop-head">
-      <span class="kp-pop-title">${def.label}</span>
+      <span class="kp-pop-title">${mathHTML(def.label)}</span>
       <button type="button" class="param-value" title="Tocca per scrivere il valore"></button>
     </div>
     <div class="slider">
@@ -131,7 +132,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
     btn.type = 'button';
     btn.className = 'kp-pill';
     btn.title = `${def.label} — tocca per lo slider o trascina orizzontalmente`;
-    btn.innerHTML = `<span class="kp-name">${shortParamName(def)}</span><strong class="kp-val"></strong>`;
+    btn.innerHTML = `<span class="kp-name">${mathHTML(shortParamName(def))}</span><strong class="kp-val"></strong>`;
     const valEl = btn.querySelector('.kp-val');
 
     const sync = () => {

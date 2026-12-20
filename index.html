@@ -47,7 +47,7 @@
     <div class="group sim">
       <button class="icon-btn" id="resetBtn" type="button" data-icon="reset" title="Ricomincia (R)"></button>
       <button class="icon-btn primary" id="playBtn" type="button" data-icon="play" title="Avvia / pausa (spazio)"></button>
-      <button class="icon-btn" id="stepBtn" type="button" data-icon="step" title="Avanza di un fotogramma"></button>
+      <button class="icon-btn" id="stepBtn" type="button" data-icon="step" title="Avanza di un fotogramma" hidden aria-hidden="true" tabindex="-1"></button>
       <button class="speed-btn" id="speedBtn" type="button" title="Velocità della simulazione">1×</button>
       <span class="clock" id="clock">t = 0,00 s</span>
       <button class="pill-btn scenario-btn" id="scenarioBtn" type="button" hidden aria-haspopup="true" aria-expanded="false" title="Scegli uno scenario dell'esperimento">
@@ -70,8 +70,8 @@
         <span class="tb-lbl">Vista</span>
         <span class="pill-chev" data-icon="chevron" aria-hidden="true"></span>
       </button>
-      <button class="icon-btn" id="fitBtn" type="button" data-icon="target" title="Inquadra la scena" aria-label="Inquadra la scena"></button>
-      <button class="icon-btn" id="helpBtn" type="button" data-icon="help" title="Prova in 60 secondi · Guida (?)" aria-label="Guida"></button>
+      <button class="icon-btn" id="fitBtn" type="button" data-icon="target" title="Inquadra la scena" aria-label="Inquadra la scena" hidden aria-hidden="true" tabindex="-1"></button>
+      <button class="icon-btn" id="helpBtn" type="button" data-icon="help" title="Prova in 60 secondi · Guida (?)" aria-label="Guida" hidden aria-hidden="true" tabindex="-1"></button>
       <button class="icon-btn labeled" id="inspBtn" type="button" title="Mostra / nascondi il pannello" aria-label="Pannello">
         <span class="tb-ic" data-icon="sidebar" aria-hidden="true"></span>
         <span class="tb-lbl">Pannello</span>

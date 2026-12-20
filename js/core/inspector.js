@@ -79,7 +79,7 @@ export class Inspector {
       <div class="insp-key"><div class="formulas key"></div></div>
       <div class="teach-row hidden" id="teachRow">
         <button type="button" class="derive-btn hidden" id="deriveBtn" title="Mostra la dimostrazione passo-passo">✦ Dimostra</button>
-        <button type="button" class="lesson-btn hidden" id="lessonBtn" title="Avvia la lezione guidata">▶ Lezione guidata</button>
+        <button type="button" class="lesson-btn hidden" id="lessonBtn" title="Avvia la lezione guidata" aria-label="Lezione guidata">▶ Lezione</button>
       </div>
       <div class="insp-acc insp-panel">
         <div class="insp-tabs" role="tablist" aria-label="Schede ispettore">${SECS.map(([k, t]) => `
@@ -145,7 +145,11 @@ export class Inspector {
 
   // Costruisce il corpo di Parametri suddividendo automaticamente i controlli in eccesso in "Parametri avanzati (N)".
   setParams(entries, opts = {}) {
-    return groupParamRows(this.paramsBody, entries, opts);
+    const syncAdv = groupParamRows(this.paramsBody, entries, opts);
+    if (opts.footer) {
+      for (const f of opts.footer) if (f) this.paramsBody.appendChild(f);
+    }
+    return syncAdv;
   }
 
   // Schede disponibili per l'esperimento corrente (la Lavagna non ha né formule né grafici).
@@ -181,6 +185,7 @@ export class Inspector {
     const b = document.body, el = this.el;
     b.classList.toggle('insp-open', this.open);
     b.classList.toggle('insp-overlay', this.open && this.narrow);
+    b.classList.toggle('insp-params-open', this.open && !this.lesson && this.tab === 'params');
     b.style.setProperty('--insp-w', this.reserved + 'px');
     el.classList.toggle('lesson', this.lesson);
     el.classList.toggle('sec-open', !!this.tab && !this.lesson);

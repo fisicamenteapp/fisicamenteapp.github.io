@@ -2,6 +2,7 @@
 // Permette di cercare e lanciare un esperimento in 1 tocco (2 colonne: aree + ricerca a sinistra, card a destra)
 // e di cambiare la situazione fisica o applicare un caso notevole senza appesantire l'ispettore.
 import { icons } from './icons.js';
+import { mathHTML, setMathText } from './mathlabel.js';
 
 const SEARCH_ICON = `<svg class="i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
 
@@ -259,10 +260,10 @@ export class QuickNav {
         const areaTag = q ? `<span class="nav-card-area">${esc(a.title)}</span>` : '';
         b.innerHTML = `
           <div class="nav-card-top">
-            <strong>${esc(e.title)}</strong>
+            <strong>${mathHTML(e.title)}</strong>
             ${badges ? `<span class="nav-badges">${badges}</span>` : ''}
           </div>
-          <small>${esc(e.subtitle ?? '')}</small>
+          <small>${mathHTML(e.subtitle ?? '')}</small>
           ${areaTag}`;
         b.onclick = () => { this.onPickExp(e.id); this.close(); };
         grid.appendChild(b);
@@ -281,7 +282,7 @@ export class QuickNav {
       const soon = document.createElement('div');
       soon.className = 'nav-soon';
       soon.innerHTML = `<div class="nav-soon-title">In arrivo</div><div class="nav-soon-list">${
-        soonItems.map(s => `<span class="nav-soon-item">${esc(s)}</span>`).join('')
+        soonItems.map(s => `<span class="nav-soon-item">${mathHTML(s)}</span>`).join('')
       }</div>`;
       main.appendChild(soon);
     }
@@ -368,7 +369,7 @@ export class ScenarioMenu {
     if (!lab) return;
     if (this.sceneDef && this.params) {
       const opt = this.sceneDef.options.find(o => String(o.value) === String(this.params[this.sceneDef.key]));
-      if (opt) { lab.textContent = opt.label; return; }
+      if (opt) { setMathText(lab, opt.label); return; }
     }
     lab.textContent = 'Casi notevoli';
   }
@@ -425,7 +426,7 @@ export class ScenarioMenu {
         b.className = 'sc-pill' + (on ? ' on' : '');
         b.dataset.v = String(opt.value);
         b.setAttribute('aria-pressed', String(on));
-        b.textContent = opt.label;
+        setMathText(b, opt.label);
         b.onclick = () => {
           this.onPickScene?.(this.sceneDef, opt.value);
           this.close();
@@ -445,7 +446,7 @@ export class ScenarioMenu {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'sc-preset' + (pr ? '' : ' reset');
-        b.textContent = pr ? pr.label : 'Valori iniziali';
+        b.innerHTML = `<span class="sc-preset-lbl">${mathHTML(pr ? pr.label : 'Valori iniziali')}</span>`;
         b.onclick = () => {
           this.onPickPreset?.(pr);
           this.close();
