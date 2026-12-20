@@ -1,13 +1,13 @@
-// Modulo «Funzioni e graficatore» (Matematica — Analisi 1, Cap. 3–4 del Compendio):
-// 4 scenari in stile 3Blue1Brown / Manim:
-//   1. grapher — Graficatore libero f(x) e g(x) stile Desmos/GeoGebra con zeri, intersezioni e punto tracciabile
-//   2. elem    — Funzioni elementari e trasformazioni a·f(b(x − c)) + d con vettori di traslazione e punto chiave
-//   3. inverse — Iniettività (test retta orizzontale y = y₀ trascinabile) e funzione inversa simmetrica rispetto a y = x
-//   4. compose — Composizione g(f(x)) passo-passo con percorso visivo in 3 frecce
+// Modulo «Funzioni e grafici» (Matematica — Analisi 1, Cap. 3–4 del Compendio):
+// 4 scenari personalizzabili in stile 3Blue1Brown / Manim:
+//   1. grapher — Graficatore libero f(x), g(x), h(x) stile Desmos/GeoGebra con toggle, tastierino iPad, zeri, intersezioni e punto tracciabile
+//   2. elem    — Funzioni elementari o f(x) libera con trasformazioni a·f(b(x − c)) + d, frecce di traslazione e punto chiave
+//   3. inverse — Iniettività (test retta orizzontale y = y₀ trascinabile) e funzione inversa su qualsiasi f(x) libera riflessa rispetto a y = x
+//   4. compose — Composizione g(f(x)) per qualsiasi coppia f, g libera con percorso visivo in 3 frecce
 
 import { clamp, fmt, tn } from '../core/math.js';
 import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, tex, texWidth, arrowS, glowStroke, reducedMotion } from '../core/manim.js';
-import { Stage, C as Ccol, CT } from '../core/annot.js';
+import { Stage, C as Ccol } from '../core/annot.js';
 import {
   compileExpr,
   exprToTex,
@@ -25,28 +25,21 @@ let curState = null;
 let curCam = null;
 
 // Cache espressioni compilate per evitare ricompilazioni a ogni fotogramma
-const exprCache = {
-  fRaw: null, fRes: null,
-  gRaw: null, gRes: null,
-};
+const exprCache = new Map();
 
-function getCompiledF(raw) {
+function getCompiled(key, raw, allowEmpty = false) {
   const s = String(raw ?? '').trim();
-  if (exprCache.fRaw !== s || !exprCache.fRes) {
-    exprCache.fRaw = s;
-    exprCache.fRes = compileExpr(s);
-  }
-  return exprCache.fRes;
+  const prev = exprCache.get(key);
+  if (prev && prev.raw === s && prev.allowEmpty === allowEmpty) return prev.res;
+  const res = allowEmpty && !s
+    ? { ok: true, empty: true, raw: '', fn: () => NaN }
+    : compileExpr(s);
+  exprCache.set(key, { raw: s, allowEmpty, res });
+  return res;
 }
 
-function getCompiledG(raw) {
-  const s = String(raw ?? '').trim();
-  if (exprCache.gRaw !== s || !exprCache.gRes) {
-    exprCache.gRaw = s;
-    exprCache.gRes = s ? compileExpr(s) : { ok: true, empty: true, raw: '', fn: () => NaN };
-  }
-  return exprCache.gRes;
-}
+// Cache per la stima di iniettività sul viewport nello scenario inverse
+const injCache = { key: '', value: true };
 
 // Stato geometrico per trascinamento diretto e hover (coordinate schermo)
 const HIT = {
@@ -57,14 +50,23 @@ const HIT = {
 let hoverKind = null;
 let dragKind = null;
 
-// Riferimento ai controlli del pannello custom per mantenerli sincronizzati con presets / ScenarioMenu / lezione
+// Riferimento ai controlli del pannello custom per sincronizzare presets / ScenarioMenu / lezione
 let panelSync = null;
 let lastPanelSig = '';
 
 const DEFAULT_VIEWS = {
   grapher: { xmin: -5.4, xmax: 5.4, ymin: -3.8, ymax: 3.8 },
   compose: { xmin: -3.8, xmax: 3.8, ymin: -2.8, ymax: 3.2 },
+  elemCustom: { xmin: -5.4, xmax: 5.4, ymin: -3.8, ymax: 3.8 },
+  invCustom: { xmin: -4.8, xmax: 4.8, ymin: -3.8, ymax: 3.8 },
 };
+
+const SCENARIO_TABS = [
+  ['grapher', 'Grafici'],
+  ['elem', 'Trasform.'],
+  ['inverse', 'Inversa'],
+  ['compose', 'Composta'],
+];
 
 const QUICK_CHIPS = [
   ['x^2', 'x²'],
@@ -79,32 +81,255 @@ const QUICK_CHIPS = [
   ['1/(', '1/x'],
 ];
 
-/* ================= Helper di disegno ================= */
+const GRAPHER_EXAMPLES = [
+  ['x^2 - 2', 'x² − 2'],
+  ['sin(x)', 'sin(x)'],
+  ['e^x', 'eˣ'],
+  ['ln(x)', 'ln(x)'],
+  ['1/x', '1/x'],
+  ['|x|', '|x|'],
+];
+
+const INVERSE_EXAMPLES = [
+  ['x^2', 'x²'],
+  ['x^3', 'x³'],
+  ['e^x', 'eˣ'],
+  ['sin(x)', 'sin(x)'],
+  ['sqrt(x)', '√x'],
+  ['2x - 1', '2x − 1'],
+];
+
+const COMPOSE_EXAMPLES = [
+  ['x^2', 'sin(x)', 'sin(x²)'],
+  ['x^2 - 1', 'sqrt(x)', '√(x²−1)'],
+  ['x^2 + 1', 'ln(x)', 'ln(x²+1)'],
+  ['-x^2', 'e^x', 'e^(−x²)'],
+  ['x + 1', 'x^2', '(x+1)²'],
+  ['sin(x)', '|x|', '|sin(x)|'],
+];
+
+const INV_NOTE_CLEAN = {
+  linear: '\\text{biiettiva su } \\mathrm{R}',
+  quad: '\\text{su } x \\ge 0',
+  cubic: '\\text{biiettiva su } \\mathrm{R}',
+  abs: '\\text{solo su } x \\ge 0',
+  recip: '\\text{involuzione}',
+  sqrt: '\\text{su } x \\ge 0',
+  exp: '\\text{su } x > 0',
+  ln: '\\text{su } \\mathrm{R}',
+  sin: '\\text{su } [-\\pi/2,\\,\\pi/2]',
+  cos: '\\text{su } [0,\\,\\pi]',
+  tan: '\\text{su } (-\\pi/2,\\,\\pi/2)',
+};
+
+/* ================= Normalizzazione e riconoscimento elementari ================= */
+
+function normalizeKey(raw) {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[−–—]/g, '-')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/√\(([^)]+)\)/g, 'sqrt($1)')
+    .replace(/√([a-z0-9.]+)/g, 'sqrt($1)')
+    .replace(/\|([^|]+)\|/g, 'abs($1)')
+    .replace(/\bsen\(/g, 'sin(')
+    .replace(/\btg\(/g, 'tan(');
+}
+
+const ELEM_BY_EXPR = new Map();
+for (const e of ELEMENTARY_LIST) {
+  ELEM_BY_EXPR.set(normalizeKey(e.expr), e);
+}
+ELEM_BY_EXPR.set('e^x', ELEMENTARY.exp);
+ELEM_BY_EXPR.set('e^(x)', ELEMENTARY.exp);
+ELEM_BY_EXPR.set('x^-1', ELEMENTARY.recip);
+ELEM_BY_EXPR.set('x^(-1)', ELEMENTARY.recip);
+ELEM_BY_EXPR.set('1/(x)', ELEMENTARY.recip);
+
+function matchElementary(raw) {
+  const k = normalizeKey(raw);
+  return k ? (ELEM_BY_EXPR.get(k) ?? null) : null;
+}
+
+function elemObj(p) {
+  return ELEMENTARY[p.elemType] ?? ELEMENTARY.quad;
+}
+
+function effectiveInvExpr(p) {
+  return p.invExpr === undefined ? elemObj(p).expr : String(p.invExpr);
+}
+
+function effectiveElemExpr(p) {
+  return p.elemExpr === undefined ? elemObj(p).expr : String(p.elemExpr);
+}
+
+/* ================= Stili del pannello custom ================= */
 
 function ensurePanelStyle() {
   if (document.getElementById('fn-panel-style')) return;
   const st = document.createElement('style');
   st.id = 'fn-panel-style';
   st.textContent = `
-    .fn-expr-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-    .fn-expr-row { display: flex; align-items: center; gap: 8px; }
-    .fn-tag { font: 600 13px/1 KaTeX_Math, "Times New Roman", serif; font-style: italic; min-width: 36px; text-align: right; padding-right: 1px; }
-    .fn-inp-wrap { flex: 1; display: flex; align-items: center; border: 1px solid var(--panel-border); border-left: 3px solid var(--c-vel); border-radius: 9px; background: var(--c-bg); overflow: hidden; }
+    .fn-scen-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 3px;
+      margin: 0 0 10px;
+      border: 1px solid var(--panel-border);
+      border-radius: 11px;
+      background: var(--ui-hover);
+    }
+    .fn-scen-btn {
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--c-muted);
+      font: 600 12px/1.15 var(--ui-font);
+      min-height: 44px;
+      padding: 4px 2px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .fn-scen-btn:hover { color: var(--c-text); }
+    .fn-scen-btn.on {
+      background: var(--c-bg);
+      color: var(--c-text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
+    }
+    .fn-expr-box { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
+    .fn-expr-box.is-off .fn-inp-wrap { opacity: .48; }
+    .fn-expr-row { display: flex; align-items: stretch; gap: 6px; }
+    .fn-tag-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-width: 62px;
+      min-height: 44px;
+      padding: 0 7px;
+      border: 1px solid var(--panel-border);
+      border-radius: 9px;
+      background: var(--ui-hover);
+      color: var(--c-text);
+      cursor: pointer;
+      font: 600 12.5px/1 KaTeX_Math, "Times New Roman", serif;
+      font-style: italic;
+      flex-shrink: 0;
+    }
+    .fn-tag-btn.static { cursor: default; }
+    .fn-tag-btn.is-off { opacity: .48; }
+    .fn-tag-btn.is-off .fn-dot { background: transparent !important; }
+    .fn-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .fn-tag-btn.is-f { color: var(--c-vel); }
+    .fn-tag-btn.is-g { color: var(--c-normal); }
+    .fn-tag-btn.is-h { color: var(--c-acc); }
+    .fn-inp-wrap {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      border: 1px solid var(--panel-border);
+      border-left: 3px solid var(--c-vel);
+      border-radius: 9px;
+      background: var(--c-bg);
+      overflow: hidden;
+      min-height: 44px;
+    }
     .fn-inp-wrap.is-g { border-left-color: var(--c-normal); }
+    .fn-inp-wrap.is-h { border-left-color: var(--c-acc); }
     .fn-inp-wrap.is-err { border-color: var(--danger); border-left-color: var(--danger); }
-    .fn-inp { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--c-text); padding: 9px 10px; font: 500 14px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; -webkit-user-select: text; user-select: text; }
-    .fn-clr { border: 0; background: transparent; color: var(--c-muted); width: 32px; height: 34px; cursor: pointer; font-size: 16px; display: grid; place-items: center; }
+    .fn-inp {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--c-text);
+      padding: 8px 8px;
+      font: 500 14px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+      outline: none;
+      -webkit-user-select: text;
+      user-select: text;
+      min-height: 42px;
+    }
+    .fn-clr {
+      border: 0;
+      background: transparent;
+      color: var(--c-muted);
+      width: 40px;
+      min-height: 44px;
+      cursor: pointer;
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
     .fn-clr:hover { color: var(--c-text); background: var(--ui-hover); }
-    .fn-err { font-size: 12px; color: var(--danger); padding-left: 40px; line-height: 1.3; }
-    .fn-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 10px; }
-    .fn-chip { border: 1px solid var(--panel-border); background: var(--ui-hover); color: var(--c-text); border-radius: 7px; padding: 5px 8px; font: 500 12.5px/1 var(--ui-font); min-height: 30px; cursor: pointer; }
+    .fn-err { font-size: 12px; color: var(--danger); padding-left: 68px; line-height: 1.3; }
+    .fn-sub-lbl {
+      font: 600 11px/1.2 var(--ui-font);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--c-muted);
+      margin: 8px 0 5px;
+    }
+    .fn-ex-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin: 0 0 8px;
+    }
+    .fn-ex-chip {
+      border: 1px solid var(--panel-border);
+      background: var(--ui-hover);
+      color: var(--c-text);
+      border-radius: 8px;
+      padding: 4px 6px;
+      font: 500 12.5px/1.1 var(--ui-font);
+      min-height: 44px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .fn-ex-chip:hover { border-color: var(--accent); }
+    .fn-ex-chip:active { background: var(--accent-soft); }
+    .fn-keypad {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      margin: 0 0 8px;
+    }
+    .fn-chip {
+      border: 1px solid var(--panel-border);
+      background: var(--c-bg);
+      color: var(--c-text);
+      border-radius: 8px;
+      padding: 4px 2px;
+      font: 600 13px/1 var(--ui-font);
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .fn-chip:hover { background: var(--ui-hover); }
     .fn-chip:active { background: var(--accent-soft); }
-    .fn-hint { font-size: 12px; color: var(--c-muted); margin: 0 0 8px; line-height: 1.35; }
-    .fn-sec-sep { height: 1px; background: var(--panel-border); margin: 8px 0 10px; }
-    .fn-reset-row { margin-bottom: 8px; }
+    .fn-hint { font-size: 11.5px; color: var(--c-muted); margin: 0 0 8px; line-height: 1.35; }
+    .fn-sec-sep { height: 1px; background: var(--panel-border); margin: 10px 0; }
+    .fn-reset-row { margin-top: 10px; min-height: 44px; width: 100%; }
   `;
   document.head.appendChild(st);
 }
+
+/* ================= Helper di disegno ================= */
 
 function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
   ctx.save();
@@ -229,8 +454,8 @@ function transformFn(baseFn, p) {
   return x => a * baseFn(b * (x - c)) + d;
 }
 
-function elemObj(p) {
-  return ELEMENTARY[p.elemType] ?? ELEMENTARY.quad;
+function invColorOf(M) {
+  return M.dark ? '#CAA3E8' : '#7d55b0';
 }
 
 function transformTex(el, p) {
@@ -239,8 +464,11 @@ function transformTex(el, p) {
   const aStr = Math.abs(a - 1) < 1e-3 ? '' : Math.abs(a + 1) < 1e-3 ? '-' : `${tn(a, 2)}\\,`;
   const arg = Math.abs(c) < 1e-3
     ? (Math.abs(b - 1) < 1e-3 ? 'x' : Math.abs(b + 1) < 1e-3 ? '-x' : `${tn(b, 2)}x`)
-    : (Math.abs(b - 1) < 1e-3 ? `(x${c > 0 ? ` - ${tn(c, 2)}` : ` + ${tn(-c, 2)}`})` : `${tn(b, 2)}(x${c > 0 ? ` - ${tn(c, 2)}` : ` + ${tn(-c, 2)}`})`);
+    : (Math.abs(b - 1) < 1e-3
+      ? `(x${c > 0 ? ` - ${tn(c, 2)}` : ` + ${tn(-c, 2)}`})`
+      : `${tn(b, 2)}(x${c > 0 ? ` - ${tn(c, 2)}` : ` + ${tn(-c, 2)}`})`);
   const dStr = Math.abs(d) < 1e-3 ? '' : fmtSigned(d);
+  if (!el) return `y = ${aStr}f(${arg.replace(/^\((.*)\)$/, '$1')})${dStr}`;
   let body = '';
   switch (el.id) {
     case 'quad': body = `${arg}^{2}`; break;
@@ -258,52 +486,159 @@ function transformTex(el, p) {
   return `y = ${aStr}${body}${dStr}`;
 }
 
+function isInjectiveApprox(raw, fn, x0, x1) {
+  const key = `${raw}|${x0.toFixed(2)}|${x1.toFixed(2)}`;
+  if (injCache.key === key) return injCache.value;
+
+  const N = 160;
+  const pts = [];
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i <= N; i++) {
+    const x = x0 + (i / N) * (x1 - x0);
+    const y = fn(x);
+    if (Number.isFinite(y)) {
+      pts.push({ i, x, y });
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  let ok = true;
+  if (pts.length >= 4) {
+    const ySpan = Math.max(1e-6, maxY - minY);
+    if (ySpan < 1e-4) {
+      ok = false; // costante
+    } else {
+      const sorted = pts.slice().sort((a, b) => a.y - b.y);
+      const xSep = (x1 - x0) * 0.045;
+      const yTol = ySpan * 0.018;
+      const yGap = ySpan * 0.025;
+      for (let k = 0; k < sorted.length - 1; k++) {
+        const a = sorted[k], b = sorted[k + 1];
+        if (Math.abs(b.y - a.y) < yTol && Math.abs(b.x - a.x) > xSep) {
+          const iLo = Math.min(a.i, b.i);
+          const iHi = Math.max(a.i, b.i);
+          const yRef = 0.5 * (a.y + b.y);
+          for (const q of pts) {
+            if (q.i > iLo && q.i < iHi && Math.abs(q.y - yRef) > yGap) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) break;
+        }
+      }
+    }
+  }
+  injCache.key = key;
+  injCache.value = ok;
+  return ok;
+}
+
 /* ================= Disegno dei 4 scenari ================= */
 
 function drawGrapher(P, M, st, p) {
-  const { ctx, cam } = P;
+  const { cam } = P;
   const { x0, x1, y0, y1 } = cam.bounds();
-  const cf = getCompiledF(p.exprF);
-  const cg = getCompiledG(p.exprG);
-  const hasG = !cg.empty && cg.ok;
+  const cf = getCompiled('f', p.exprF, true);
+  const cg = getCompiled('g', p.exprG, true);
+  const ch = getCompiled('h', p.exprH, true);
+  const showF = p.onF !== false;
+  const showG = p.onG !== false;
+  const showH = p.onH !== false;
+  const hasF = showF && !cf.empty && cf.ok;
+  const hasG = showG && !cg.empty && cg.ok;
+  const hasH = showH && !ch.empty && ch.ok;
+  const hIntCol = invColorOf(M);
 
   drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
 
-  // Curve
-  const segsF = cf.ok ? sampleCurve(cf.fn, x0, x1, y0, y1, { samples: 320 }) : [];
-  const segsG = hasG ? sampleCurve(cg.fn, x0, x1, y0, y1, { samples: 280 }) : [];
+  // Curve (ordine dal fondo verso f così f resta più nitida)
+  if (hasH) {
+    const segsH = sampleCurve(ch.fn, x0, x1, y0, y1, { samples: 280 });
+    if (segsH.length) drawSegments(P, segsH, M.force, { width: 2.3, alpha: 0.9 });
+  }
+  if (hasG) {
+    const segsG = sampleCurve(cg.fn, x0, x1, y0, y1, { samples: 280 });
+    if (segsG.length) drawSegments(P, segsG, M.fy, { width: 2.4, alpha: 0.92 });
+  }
+  if (hasF) {
+    const segsF = sampleCurve(cf.fn, x0, x1, y0, y1, { samples: 320 });
+    if (segsF.length) drawSegments(P, segsF, M.neg, { width: 2.85, alpha: 1 });
+  }
 
-  if (segsG.length) drawSegments(P, segsG, M.fy, { width: 2.35, alpha: 0.92 });
-  if (segsF.length) drawSegments(P, segsF, M.neg, { width: 2.8, alpha: 1 });
-
-  // Zeri di f(x) = 0 e intersezioni f(x) = g(x)
-  if (p.showZeros !== false && cf.ok) {
+  // Zeri di f(x) = 0 e intersezioni f(x) = g(x), f(x) = h(x) (con anti-collisione etichette)
+  if (p.showZeros !== false && hasF) {
     const roots = findRoots(cf.fn, x0, x1, { max: 12 });
+    const intersG = hasG ? findIntersections(cf.fn, cg.fn, x0, x1, { max: 12 }).filter(pt => pt.y >= y0 - 0.5 && pt.y <= y1 + 0.5) : [];
+    const intersH = hasH ? findIntersections(cf.fn, ch.fn, x0, x1, { max: 12 }).filter(pt => pt.y >= y0 - 0.5 && pt.y <= y1 + 0.5) : [];
+    const placed = [];
+    // Prenota uno spazio attorno a tutti i pallini per evitare etichette appoggiate sopra i punti
+    for (const rx of roots) { const [sx, sy] = P.S(rx, 0); placed.push([sx - 8, sy - 8, sx + 8, sy + 8]); }
+    for (const pt of intersG) { const [sx, sy] = P.S(pt.x, pt.y); placed.push([sx - 9, sy - 9, sx + 9, sy + 9]); }
+    for (const pt of intersH) { const [sx, sy] = P.S(pt.x, pt.y); placed.push([sx - 9, sy - 9, sx + 9, sy + 9]); }
+
+    const placeLabel = (sx, sy, label, size, preferredDy, preferredDx = 0) => {
+      const w = texWidth(P, label, size) + 12;
+      const h = size + 8;
+      const candidates = [
+        [preferredDx, preferredDy],
+        [preferredDx, -preferredDy],
+        [-w * 0.55 - 8, preferredDy * 0.6],
+        [w * 0.55 + 8, preferredDy * 0.6],
+        [0, preferredDy + (preferredDy < 0 ? -22 : 22)],
+        [0, -preferredDy + (preferredDy < 0 ? 22 : -22)],
+      ];
+      const padT = cam.padFn?.().top ?? 72;
+      const padB = cam.padFn?.().bottom ?? 32;
+      const padR = cam.padFn?.().right ?? 24;
+      const padL = cam.padFn?.().left ?? 24;
+      let best = [sx + preferredDx, sy + preferredDy];
+      for (const [ox, oy] of candidates) {
+        const cx = sx + ox;
+        const cy = sy + oy;
+        const box = [cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5];
+        if (box[0] < padL + 4 || box[2] > cam.w - padR - 4 || box[1] < padT + 4 || box[3] > cam.h - padB - 4) continue;
+        const hit = placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]));
+        if (!hit) { best = [cx, cy]; placed.push(box); return best; }
+      }
+      placed.push([best[0] - w * 0.5, best[1] - h * 0.5, best[0] + w * 0.5, best[1] + h * 0.5]);
+      return best;
+    };
+
     for (const rx of roots) {
-      drawDot(P, M, rx, 0, M.force, 5.0);
+      drawDot(P, M, rx, 0, M.field, 5.0);
       if (roots.length <= 5) {
         const [sx, sy] = P.S(rx, 0);
-        tex(P, sx, sy + 18, tn(rx, 2), { size: 11.5, color: M.force, halo: M.bg });
+        const lbl = tn(rx, 2);
+        const [lx, ly] = placeLabel(sx, sy, lbl, 11.5, 19);
+        tex(P, lx, ly, lbl, { size: 11.5, color: M.field, halo: M.bg });
       }
     }
-    if (hasG) {
-      const inters = findIntersections(cf.fn, cg.fn, x0, x1, { max: 12 });
-      for (const pt of inters) {
-        if (pt.y < y0 - 0.5 || pt.y > y1 + 0.5) continue;
-        drawDot(P, M, pt.x, pt.y, M.pos, 5.8, { ring: true });
-        if (inters.length <= 4) {
-          const [sx, sy] = P.S(pt.x, pt.y);
-          tex(P, sx, sy - 18, coordLabel(pt.x, pt.y, 2), { size: 11.5, color: M.pos, halo: M.bg });
-        }
+    for (const pt of intersG) {
+      drawDot(P, M, pt.x, pt.y, M.pos, 5.8, { ring: true });
+      if (intersG.length <= 4) {
+        const [sx, sy] = P.S(pt.x, pt.y);
+        const lbl = coordLabel(pt.x, pt.y, 2);
+        const [lx, ly] = placeLabel(sx, sy, lbl, 11.5, -20);
+        tex(P, lx, ly, lbl, { size: 11.5, color: M.pos, halo: M.bg });
+      }
+    }
+    for (const pt of intersH) {
+      drawDot(P, M, pt.x, pt.y, hIntCol, 5.4, { ring: true });
+      if (intersH.length <= 4) {
+        const [sx, sy] = P.S(pt.x, pt.y);
+        const lbl = coordLabel(pt.x, pt.y, 2);
+        const [lx, ly] = placeLabel(sx, sy, lbl, 11.2, 22);
+        tex(P, lx, ly, lbl, { size: 11.2, color: hIntCol, halo: M.bg });
       }
     }
   }
 
   // Punto tracciabile (x0, f(x0))
   const tx = activeX0(st, p);
-  const ty = cf.ok ? cf.fn(tx) : NaN;
+  const ty = hasF ? cf.fn(tx) : NaN;
   HIT.x0 = null;
-  if (Number.isFinite(ty) && ty >= y0 - 2 && ty <= y1 + 2) {
+  if (hasF && Number.isFinite(ty) && ty >= y0 - 2 && ty <= y1 + 2) {
     if (p.showProj !== false) {
       drawDashedSeg(P, tx, 0, tx, ty, M.neg, 0.55);
       drawDashedSeg(P, 0, ty, tx, ty, M.neg, 0.45);
@@ -321,34 +656,43 @@ function drawGrapher(P, M, st, p) {
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
   const lx = pad.left + 14;
   let ly = pad.top + 16;
-  const fTxt = cf.ok ? `f(x) = ${exprToTex(p.exprF)}` : '\\text{f(x): sintassi non valida}';
-  tex(P, lx, ly, fTxt, { size: 14, color: cf.ok ? M.neg : M.pos, align: 'left', halo: M.bg });
-  if (hasG) {
-    ly += 22;
-    tex(P, lx, ly, `g(x) = ${exprToTex(p.exprG)}`, { size: 14, color: M.fy, align: 'left', halo: M.bg });
-  } else if (!cg.empty && !cg.ok) {
-    ly += 22;
-    tex(P, lx, ly, '\\text{g(x): sintassi non valida}', { size: 12.5, color: M.pos, align: 'left', halo: M.bg });
-  }
-  void ctx;
+  const legendRow = (name, raw, compiled, shown, color) => {
+    if (!shown) return;
+    if (compiled.empty) return;
+    if (compiled.ok) {
+      tex(P, lx, ly, `${name}(x) = ${exprToTex(raw)}`, { size: 13.8, color, align: 'left', halo: M.bg });
+    } else {
+      tex(P, lx, ly, `\\text{${name}(x): sintassi non valida}`, { size: 12.2, color: M.pos, align: 'left', halo: M.bg });
+    }
+    ly += 21;
+  };
+  legendRow('f', p.exprF, cf, showF, M.neg);
+  legendRow('g', p.exprG, cg, showG, M.fy);
+  legendRow('h', p.exprH, ch, showH, M.force);
 }
 
 function drawElem(P, M, st, p) {
   const { cam } = P;
   const { x0, x1, y0, y1 } = cam.bounds();
-  const el = elemObj(p);
-  const fTrans = transformFn(el.fn, p);
+  const baseRaw = effectiveElemExpr(p);
+  const elMatch = matchElementary(baseRaw);
+  const compiled = getCompiled('elem', baseRaw, true);
+  const ok = !compiled.empty && compiled.ok;
+  const baseFn = elMatch ? elMatch.fn : (ok ? compiled.fn : null);
   const c = p.c ?? 0, d = p.d ?? 0;
 
   drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
 
-  // Curva base tratteggiata di riferimento
-  const segsBase = sampleCurve(el.fn, x0, x1, y0, y1, { samples: 240 });
-  drawSegments(P, segsBase, M.muted, { width: 1.9, alpha: 0.65, dash: [7, 6], glow: false });
+  if (baseFn) {
+    const fTrans = transformFn(baseFn, p);
+    // Curva base tratteggiata di riferimento
+    const segsBase = sampleCurve(baseFn, x0, x1, y0, y1, { samples: 240 });
+    drawSegments(P, segsBase, M.muted, { width: 1.9, alpha: 0.65, dash: [7, 6], glow: false });
 
-  // Curva trasformata luminosa
-  const segsT = sampleCurve(fTrans, x0, x1, y0, y1, { samples: 300 });
-  drawSegments(P, segsT, M.neg, { width: 2.85, alpha: 1 });
+    // Curva trasformata luminosa
+    const segsT = sampleCurve(fTrans, x0, x1, y0, y1, { samples: 300 });
+    drawSegments(P, segsT, M.neg, { width: 2.85, alpha: 1 });
+  }
 
   // Frecce di traslazione (0,0) -> (c,0) -> (c,d)
   const [ox, oy] = P.S(0, 0);
@@ -372,42 +716,72 @@ function drawElem(P, M, st, p) {
 
   // Badge formula trasformata in alto a sinistra
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
-  tex(P, pad.left + 14, pad.top + 16, transformTex(el, p), { size: 15, color: M.neg, align: 'left', halo: M.bg });
-  tex(P, pad.left + 14, pad.top + 38, `\\text{base: } y = ${el.shortTex}`, { size: 12.5, color: M.muted, align: 'left', halo: M.bg });
+  if (ok || elMatch) {
+    tex(P, pad.left + 14, pad.top + 16, transformTex(elMatch, p), { size: 15, color: M.neg, align: 'left', halo: M.bg });
+    const baseTex = elMatch ? elMatch.shortTex : exprToTex(baseRaw);
+    tex(P, pad.left + 14, pad.top + 38, `\\text{base: } f(x) = ${baseTex}`, { size: 12.5, color: M.muted, align: 'left', halo: M.bg });
+  } else {
+    tex(P, pad.left + 14, pad.top + 16, '\\text{Inserisci una f(x) valida}', { size: 13.5, color: M.pos, align: 'left', halo: M.bg });
+  }
 }
 
 function drawInverse(P, M, st, p) {
   const { ctx, cam } = P;
   const { x0, x1, y0, y1 } = cam.bounds();
-  const el = elemObj(p);
-  const invCol = M.dark ? '#CAA3E8' : '#7d55b0';
+  const raw = effectiveInvExpr(p);
+  const elMatch = matchElementary(raw);
+  const compiled = getCompiled('inv', raw, true);
+  const ok = !compiled.empty && compiled.ok;
+  const fn = elMatch ? elMatch.fn : (ok ? compiled.fn : null);
+  const invCol = invColorOf(M);
   const yLine = clamp(p.y0 ?? 1.5, y0 + 0.15, y1 - 0.15);
 
   drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
   drawBisector(P, M, { x0, x1, y0, y1 });
 
+  const pad = cam.padFn?.() ?? { top: 76, left: 24, right: 24 };
+  const [lx0, lyPx] = P.S(x0, yLine);
+  const [lx1] = P.S(x1, yLine);
+
+  if (!fn) {
+    HIT.x0 = null;
+    HIT.y0 = null;
+    tex(P, pad.left + 14, pad.top + 16, compiled.empty ? '\\text{Scrivi o scegli } f(x)' : '\\text{f(x): sintassi non valida}', {
+      size: 13.5, color: M.pos, align: 'left', halo: M.bg,
+    });
+    return;
+  }
+
   // Curva f(x)
-  const segsF = sampleCurve(el.fn, x0, x1, y0, y1, { samples: 280 });
+  const segsF = sampleCurve(fn, x0, x1, y0, y1, { samples: 280 });
   drawSegments(P, segsF, M.neg, { width: 2.75, alpha: 1 });
 
-  // Funzione inversa f⁻¹: riflessione esatta rispetto a y = x
+  // Controllo iniettività (analitico se nota, numerico sul piano se libera)
+  const pre = findPreimages(fn, yLine, x0, x1, { max: 12 });
+  const globallyInj = elMatch ? elMatch.injective : isInjectiveApprox(raw, fn, x0, x1);
+
+  // Funzione inversa f⁻¹: riflessione esatta rispetto a y = x per qualsiasi f(x)!
   if (p.showInv !== false) {
-    // Ramo riflesso tenue (utile per vedere quando NON è una funzione!)
-    if (!el.injective) {
-      const refSegs = sampleCurve(el.fn, Math.min(x0, y0) - 2, Math.max(x1, y1) + 2, x0, x1, { samples: 260 });
+    const rMin = Math.min(x0, y0) - 2;
+    const rMax = Math.max(x1, y1) + 2;
+    const refSegs = sampleCurve(fn, rMin, rMax, x0, x1, { samples: 280 });
+    if (elMatch && !elMatch.injective) {
       drawReflectedSegments(P, refSegs, invCol, { width: 1.55, alpha: 0.36, dash: [5, 5], glow: false });
+      const segsInv = sampleCurve(elMatch.invFn, x0, x1, y0, y1, { samples: 260 });
+      drawSegments(P, segsInv, invCol, { width: 2.6, alpha: 0.96 });
+    } else if (elMatch) {
+      const segsInv = sampleCurve(elMatch.invFn, x0, x1, y0, y1, { samples: 260 });
+      drawSegments(P, segsInv, invCol, { width: 2.6, alpha: 0.96 });
+    } else if (globallyInj) {
+      drawReflectedSegments(P, refSegs, invCol, { width: 2.6, alpha: 0.96 });
+    } else {
+      drawReflectedSegments(P, refSegs, invCol, { width: 2.0, alpha: 0.62, dash: [6, 5], glow: false });
     }
-    // Ramo principale dell'inversa
-    const segsInv = sampleCurve(el.invFn, x0, x1, y0, y1, { samples: 260 });
-    drawSegments(P, segsInv, invCol, { width: 2.55, alpha: 0.96 });
   }
 
   // Test della retta orizzontale y = y₀ trascinabile
-  const pre = findPreimages(el.fn, yLine, x0, x1, { max: 12 });
   const multi = pre.length >= 2;
   const lineCol = multi ? M.pos : pre.length === 1 ? M.fy : M.muted;
-  const [lx0, lyPx] = P.S(x0, yLine);
-  const [lx1] = P.S(x1, yLine);
 
   ctx.save();
   ctx.strokeStyle = lineCol;
@@ -420,8 +794,7 @@ function drawInverse(P, M, st, p) {
   ctx.stroke();
   ctx.restore();
 
-  // Pillola maniglia della retta orizzontale (bersaglio ≥ 44 px!)
-  const pad = cam.padFn?.() ?? { top: 76, left: 24, right: 24 };
+  // Pillola maniglia della retta orizzontale (bersaglio ≥ 44 px)
   const pillX = pad.left + 64;
   drawBadge(ctx, M, pillX, lyPx, 92, 26, lineCol, 0.95);
   tex(P, pillX, lyPx + 0.5, `y = ${tn(yLine, 2)}`, { size: 12.2, color: lineCol, halo: null });
@@ -442,11 +815,10 @@ function drawInverse(P, M, st, p) {
 
   // Punto speculare (x0, f(x0)) <-> (f(x0), x0)
   const tx = activeX0(st, p);
-  const ty = el.fn(tx);
+  const ty = fn(tx);
   HIT.x0 = null;
   if (p.showInv !== false && Number.isFinite(ty) && ty >= y0 - 1 && ty <= y1 + 1 && tx >= x0 - 1 && tx <= x1 + 1) {
     drawDashedSeg(P, tx, ty, ty, tx, M.force, 0.72, [4, 4], 1.5);
-    // Punto medio sulla bisettrice y = x
     const mx = 0.5 * (tx + ty);
     drawDot(P, M, mx, mx, M.force, 3.0);
     const active = hoverKind === 'x0' || dragKind === 'x0';
@@ -462,17 +834,11 @@ function drawInverse(P, M, st, p) {
   }
 
   // Badge diagnostico iniettività in alto a destra
-  const msg = pre.length === 0
-    ? '0 controimmagini nel piano visibile'
-    : pre.length === 1
-      ? '1 controimmagine (iniettiva qui)'
-      : `${pre.length} controimmagini \\to \\text{non iniettiva!}`;
   const bTxt = pre.length >= 2
     ? `${pre.length}\\text{ controimmagini} \\to \\text{non iniettiva!}`
     : pre.length === 1
       ? '\\text{1 controimmagine (iniettiva qui)}'
       : '\\text{0 controimmagini nel piano}';
-  void msg;
   const rx = cam.w - pad.right - 14;
   const ry = pad.top + 18;
   const bw = Math.max(220, texWidth(P, bTxt, 12.2) + 26);
@@ -480,32 +846,32 @@ function drawInverse(P, M, st, p) {
   tex(P, rx - bw / 2, ry + 0.5, bTxt, { size: 12.2, color: lineCol, halo: null });
 
   // Legenda curve in alto a sinistra
-  const invNoteClean = {
-    linear: '\\text{biiettiva su } \\mathrm{R}',
-    quad: '\\text{su } x \\ge 0',
-    cubic: '\\text{biiettiva su } \\mathrm{R}',
-    abs: '\\text{solo su } x \\ge 0',
-    recip: '\\text{involuzione}',
-    sqrt: '\\text{su } x \\ge 0',
-    exp: '\\text{su } x > 0',
-    ln: '\\text{su } \\mathrm{R}',
-    sin: '\\text{su } [-\\pi/2,\\,\\pi/2]',
-    cos: '\\text{su } [0,\\,\\pi]',
-    tan: '\\text{su } (-\\pi/2,\\,\\pi/2)',
-  }[el.id] ?? '';
-  tex(P, pad.left + 14, pad.top + 16, `f(x) = ${el.shortTex}`, { size: 14, color: M.neg, align: 'left', halo: M.bg });
+  const fTex = elMatch ? elMatch.shortTex : exprToTex(raw);
+  tex(P, pad.left + 14, pad.top + 16, `f(x) = ${fTex}`, { size: 14, color: M.neg, align: 'left', halo: M.bg });
   if (p.showInv !== false) {
-    tex(P, pad.left + 14, pad.top + 38, `f^{-1}(x) = ${el.invTex}\\;\\;(${invNoteClean})`, { size: 12.5, color: invCol, align: 'left', halo: M.bg });
+    if (elMatch) {
+      const invNote = INV_NOTE_CLEAN[elMatch.id] ?? '';
+      tex(P, pad.left + 14, pad.top + 38, `f^{-1}(x) = ${elMatch.invTex}\\;\\;(${invNote})`, {
+        size: 12.5, color: invCol, align: 'left', halo: M.bg,
+      });
+    } else {
+      const label = globallyInj
+        ? '\\text{riflesso di } f \\text{ su } y = x'
+        : '\\text{riflesso su } y = x \\text{ (non iniettiva)}';
+      tex(P, pad.left + 14, pad.top + 38, label, { size: 12.5, color: invCol, align: 'left', halo: M.bg });
+    }
   }
 }
 
 function drawCompose(P, M, st, p) {
   const { ctx, cam } = P;
   const { x0, x1, y0, y1 } = cam.bounds();
-  const cf = getCompiledF(p.exprF);
-  const cg = getCompiledG(p.exprG);
+  const cf = getCompiled('f', p.exprF, true);
+  const cg = getCompiled('g', p.exprG, true);
+  const hasF = !cf.empty && cf.ok;
+  const hasG = !cg.empty && cg.ok;
   const hFn = x => {
-    if (!cf.ok || !cg.ok) return NaN;
+    if (!hasF || !hasG) return NaN;
     const u = cf.fn(x);
     return Number.isFinite(u) ? cg.fn(u) : NaN;
   };
@@ -513,17 +879,17 @@ function drawCompose(P, M, st, p) {
   drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
   drawBisector(P, M, { x0, x1, y0, y1 });
 
-  // Curve f (azzurro), g (verde), h = g(f(x)) (oro luminoso)
-  if (cf.ok) drawSegments(P, sampleCurve(cf.fn, x0, x1, y0, y1, { samples: 260 }), M.neg, { width: 2.3, alpha: 0.88 });
-  if (cg.ok) drawSegments(P, sampleCurve(cg.fn, x0, x1, y0, y1, { samples: 260 }), M.fy, { width: 2.3, alpha: 0.88 });
-  if (p.showComp !== false && cf.ok && cg.ok) {
+  // Curve f (blu), g (verde), h = g(f(x)) (oro luminoso)
+  if (hasF) drawSegments(P, sampleCurve(cf.fn, x0, x1, y0, y1, { samples: 260 }), M.neg, { width: 2.3, alpha: 0.88 });
+  if (hasG) drawSegments(P, sampleCurve(cg.fn, x0, x1, y0, y1, { samples: 260 }), M.fy, { width: 2.3, alpha: 0.88 });
+  if (p.showComp !== false && hasF && hasG) {
     drawSegments(P, sampleCurve(hFn, x0, x1, y0, y1, { samples: 320 }), M.force, { width: 3.0, alpha: 1 });
   }
 
   // Percorso visivo in 3 frecce: x₀ -> (x₀, y₁) -> (y₁, y₁) -> (y₁, y₂)
   const tx = activeX0(st, p);
-  const y1v = cf.ok ? cf.fn(tx) : NaN;
-  const y2v = Number.isFinite(y1v) && cg.ok ? cg.fn(y1v) : NaN;
+  const y1v = hasF ? cf.fn(tx) : NaN;
+  const y2v = Number.isFinite(y1v) && hasG ? cg.fn(y1v) : NaN;
 
   const [px0, py0] = P.S(tx, 0);
   HIT.x0 = { x: px0, y: py0 };
@@ -532,11 +898,9 @@ function drawCompose(P, M, st, p) {
     const [p1x, p1y] = P.S(tx, y1v);
     const [p2x, p2y] = P.S(y1v, y1v);
 
-    // Freccia 1: (x0, 0) -> (x0, f(x0))
     arrowS(ctx, px0, py0, p1x, p1y, M.neg, { width: 2.4, tip: 10, halo: M.bg, glow: false });
     drawDot(P, M, tx, y1v, M.neg, 5.2);
 
-    // Freccia 2: (x0, f(x0)) -> (f(x0), f(x0)) su y = x
     if (Math.hypot(p2x - p1x, p2y - p1y) > 8) {
       arrowS(ctx, p1x, p1y, p2x, p2y, M.muted, { width: 2.0, tip: 9, dash: [6, 4], halo: M.bg, glow: false });
     }
@@ -546,17 +910,14 @@ function drawCompose(P, M, st, p) {
       const [p3x, p3y] = P.S(y1v, y2v);
       const [phx, phy] = P.S(tx, y2v);
 
-      // Freccia 3: (y1, y1) -> (y1, g(y1))
       arrowS(ctx, p2x, p2y, p3x, p3y, M.fy, { width: 2.4, tip: 10, halo: M.bg, glow: false });
       drawDot(P, M, y1v, y2v, M.fy, 5.2);
 
-      // Ritorno tratteggiato al punto (x0, g(f(x0))) sulla curva composta
       if (p.showComp !== false) {
         drawDashedSeg(P, y1v, y2v, tx, y2v, M.force, 0.72, [5, 4], 1.5);
         drawDot(P, M, tx, y2v, M.force, 6.6, { ring: true });
         tex(P, phx - 10, phy - 16, `g(f(x_0))=${tn(y2v, 2)}`, { size: 11.8, color: M.force, align: 'right', halo: M.bg });
       }
-      void p3x; void p3y;
     }
 
     tex(P, p1x + 8, (py0 + p1y) / 2, `y_1=${tn(y1v, 2)}`, { size: 11.2, color: M.neg, align: 'left', halo: M.bg });
@@ -570,8 +931,8 @@ function drawCompose(P, M, st, p) {
   // Legenda compatta in alto a sinistra
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
   const lx = pad.left + 14;
-  tex(P, lx, pad.top + 16, `f(x) = ${cf.ok ? exprToTex(p.exprF) : '?'}`, { size: 13.5, color: M.neg, align: 'left', halo: M.bg });
-  tex(P, lx, pad.top + 37, `g(x) = ${cg.ok ? exprToTex(p.exprG) : '?'}`, { size: 13.5, color: M.fy, align: 'left', halo: M.bg });
+  tex(P, lx, pad.top + 16, `f(x) = ${hasF ? exprToTex(p.exprF) : '?'}`, { size: 13.5, color: M.neg, align: 'left', halo: M.bg });
+  tex(P, lx, pad.top + 37, `g(x) = ${hasG ? exprToTex(p.exprG) : '?'}`, { size: 13.5, color: M.fy, align: 'left', halo: M.bg });
   if (p.showComp !== false) {
     tex(P, lx, pad.top + 58, 'h(x) = g(f(x))', { size: 13.5, color: M.force, align: 'left', halo: M.bg });
   }
@@ -583,30 +944,39 @@ function hitTest(sx, sy, p) {
   if (!p) return null;
   if (p.scene === 'inverse' && HIT.y0) {
     const h = HIT.y0;
-    const onPill = Math.abs(sx - h.x) <= 52 && Math.abs(sy - h.y) <= 24;
-    const onLine = sx >= h.x0 - 8 && sx <= h.x1 + 8 && Math.abs(sy - h.y) <= 18;
+    const onPill = Math.abs(sx - h.x) <= 56 && Math.abs(sy - h.y) <= 24;
+    const onLine = sx >= h.x0 - 8 && sx <= h.x1 + 8 && Math.abs(sy - h.y) <= 20;
     if (onPill || onLine) return 'y0';
   }
   if (p.scene === 'elem' && HIT.cd) {
-    if (Math.hypot(sx - HIT.cd.x, sy - HIT.cd.y) <= 26) return 'cd';
+    if (Math.hypot(sx - HIT.cd.x, sy - HIT.cd.y) <= 28) return 'cd';
   }
   if ((p.scene === 'grapher' || p.scene === 'inverse' || p.scene === 'compose') && HIT.x0) {
-    if (Math.hypot(sx - HIT.x0.x, sy - HIT.x0.y) <= 26) return 'x0';
+    if (Math.hypot(sx - HIT.x0.x, sy - HIT.x0.y) <= 28) return 'x0';
   }
   return null;
 }
 
 /* ================= Pannello custom (input espressioni offline) ================= */
 
-function buildExprField(container, { label, cls, placeholder, get, set, onErr }) {
+function buildExprField(container, { label, cls, placeholder, get, set, getOn, setOn, onErr, onFocus }) {
   const box = document.createElement('div');
   box.className = 'fn-expr-box';
   const row = document.createElement('div');
   row.className = 'fn-expr-row';
-  const tag = document.createElement('span');
-  tag.className = 'fn-tag';
-  tag.style.color = cls === 'is-g' ? 'var(--c-normal)' : 'var(--c-vel)';
-  tag.textContent = label;
+
+  const hasToggle = typeof getOn === 'function' && typeof setOn === 'function';
+  const tagBtn = document.createElement(hasToggle ? 'button' : 'div');
+  if (hasToggle) {
+    tagBtn.type = 'button';
+    tagBtn.title = `Mostra o nascondi ${label}`;
+  }
+  tagBtn.className = `fn-tag-btn ${cls || ''}${hasToggle ? '' : ' static'}`;
+  const dot = document.createElement('span');
+  dot.className = 'fn-dot';
+  const lbl = document.createElement('span');
+  lbl.textContent = label;
+  tagBtn.append(dot, lbl);
 
   const wrap = document.createElement('div');
   wrap.className = `fn-inp-wrap ${cls || ''}`;
@@ -638,8 +1008,28 @@ function buildExprField(container, { label, cls, placeholder, get, set, onErr })
     err.textContent = res || '';
   };
 
+  const syncOn = () => {
+    if (!hasToggle) return;
+    const on = getOn() !== false;
+    box.classList.toggle('is-off', !on);
+    tagBtn.classList.toggle('is-off', !on);
+    tagBtn.setAttribute('aria-pressed', String(on));
+  };
+
+  if (hasToggle) {
+    tagBtn.onclick = () => {
+      setOn(!(getOn() !== false));
+      syncOn();
+    };
+  }
+
+  inp.addEventListener('focus', () => onFocus?.(inp));
   inp.addEventListener('input', () => {
     set(inp.value);
+    if (hasToggle && inp.value.trim() && getOn() === false) {
+      setOn(true);
+      syncOn();
+    }
     validate(inp.value);
   });
   inp.addEventListener('keydown', e => {
@@ -654,10 +1044,11 @@ function buildExprField(container, { label, cls, placeholder, get, set, onErr })
   };
 
   wrap.append(inp, clr);
-  row.append(tag, wrap);
+  row.append(tagBtn, wrap);
   box.append(row, err);
   container.appendChild(box);
   validate(inp.value);
+  syncOn();
 
   return {
     el: box,
@@ -668,11 +1059,13 @@ function buildExprField(container, { label, cls, placeholder, get, set, onErr })
         inp.value = v;
       }
       validate(v);
+      syncOn();
     },
   };
 }
 
 function insertAtCursor(inp, snippet) {
+  if (!inp) return;
   const start = inp.selectionStart ?? inp.value.length;
   const end = inp.selectionEnd ?? inp.value.length;
   const text = inp.value;
@@ -683,12 +1076,33 @@ function insertAtCursor(inp, snippet) {
   inp.focus();
 }
 
+function buildExampleGrid(parent, title, items, onPick) {
+  const wrap = document.createElement('div');
+  const lbl = document.createElement('div');
+  lbl.className = 'fn-sub-lbl';
+  lbl.textContent = title;
+  const grid = document.createElement('div');
+  grid.className = 'fn-ex-grid';
+  for (const item of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fn-ex-chip';
+    b.textContent = item.label;
+    b.onpointerdown = e => e.preventDefault();
+    b.onclick = () => onPick(item);
+    grid.appendChild(b);
+  }
+  wrap.append(lbl, grid);
+  parent.appendChild(wrap);
+  return wrap;
+}
+
 /* ================= Esperimento esportato ================= */
 
 export default {
   id: 'functions',
-  title: 'Funzioni e graficatore',
-  subtitle: 'Graficatore libero f(x), elementari e trasformazioni, inversa e composizione g∘f',
+  title: 'Funzioni e grafici',
+  subtitle: 'Graficatore libero, trasformazioni, inversa e composizione',
   timeUnit: '',
   keepPanels: ['formulas', 'graphs'],
 
@@ -701,8 +1115,14 @@ export default {
     ] },
     { key: 'exprF', hidden: true, value: 'x^2 - 2', live: true },
     { key: 'exprG', hidden: true, value: 'x', live: true },
-    { key: 'elemType', type: 'select', label: 'Funzione base', value: 'quad', refit: true, tune: true,
-      showIf: p => p.scene === 'elem' || p.scene === 'inverse',
+    { key: 'exprH', hidden: true, value: '', live: true },
+    { key: 'onF', hidden: true, value: true, live: true },
+    { key: 'onG', hidden: true, value: true, live: true },
+    { key: 'onH', hidden: true, value: true, live: true },
+    { key: 'invExpr', hidden: true, value: 'exp(x)', live: true },
+    { key: 'elemExpr', hidden: true, value: 'x^2', live: true },
+    { key: 'elemType', type: 'select', label: 'Funzione elementare', value: 'quad', refit: true, tune: true,
+      showIf: p => p.scene === 'elem',
       options: ELEMENTARY_LIST.map(e => ({ value: e.id, label: e.label })),
     },
     { key: 'a', label: 'Scala verticale a', short: 'a', unit: '', min: -3, max: 3, step: 0.1, value: 1, tune: true, showIf: p => p.scene === 'elem' },
@@ -726,7 +1146,7 @@ export default {
       icon,
       showIf,
       get: () => p()[key] !== false,
-      set: v => { if (curParams) { curParams[key] = v; } },
+      set: v => { if (curParams) curParams[key] = v; },
     });
     return [
       mk('showZeros', 'Zeri e intersezioni', 'Zeri e inters.', 'dots', q => q.scene === 'grapher'),
@@ -737,17 +1157,24 @@ export default {
   },
 
   presets: [
-    { label: 'Graficatore: parabola e retta (intersezioni)', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', x0: 1.0, showZeros: true, showProj: true } },
-    { label: 'Graficatore: sin(x) e x/2', values: { scene: 'grapher', exprF: 'sin(x)', exprG: 'x/2', x0: 1.4, showZeros: true, showProj: true } },
-    { label: 'Trasformazioni: 2sin(x − 1) + 0,5', values: { scene: 'elem', elemType: 'sin', a: 2, b: 1, c: 1, d: 0.5 } },
-    { label: 'Inversa: eˣ ↔ ln(x)', values: { scene: 'inverse', elemType: 'exp', y0: 1.5, x0: 0.6, showInv: true } },
-    { label: 'Non iniettiva: x² (test retta orizzontale)', values: { scene: 'inverse', elemType: 'quad', y0: 1.8, x0: 1.2, showInv: true } },
+    { label: 'Grafici: parabola e retta (intersezioni)', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true } },
+    { label: 'Grafici: 3 curve (x²−2, x, sin(x))', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: 'sin(x)', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true } },
+    { label: 'Grafici: sin(x) e x/2', values: { scene: 'grapher', exprF: 'sin(x)', exprG: 'x/2', exprH: '', onF: true, onG: true, onH: true, x0: 1.4, showZeros: true, showProj: true } },
+    { label: 'Trasformazioni: 2sin(x − 1) + 0,5', values: { scene: 'elem', elemType: 'sin', elemExpr: 'sin(x)', a: 2, b: 1, c: 1, d: 0.5 } },
+    { label: 'Inversa: eˣ ↔ ln(x)', values: { scene: 'inverse', elemType: 'exp', invExpr: 'exp(x)', y0: 1.5, x0: 0.6, showInv: true } },
+    { label: 'Non iniettiva: x² (test retta orizzontale)', values: { scene: 'inverse', elemType: 'quad', invExpr: 'x^2', y0: 1.8, x0: 1.2, showInv: true } },
+    { label: 'Inversa libera: 2x − 1', values: { scene: 'inverse', elemType: 'linear', invExpr: '2x - 1', y0: 1.0, x0: 1.2, showInv: true } },
     { label: 'Composizione: sin(x²)', values: { scene: 'compose', exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true } },
   ],
 
   buildPanel(body, api) {
     ensurePanelStyle();
-    const getP = () => curParams ?? { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', elemType: 'quad', a: 1, b: 1, c: 0, d: 0, x0: 1, y0: 1.5 };
+    const getP = () => curParams ?? {
+      scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '',
+      onF: true, onG: true, onH: true,
+      elemType: 'quad', elemExpr: 'x^2', invExpr: 'exp(x)',
+      a: 1, b: 1, c: 0, d: 0, x0: 1, y0: 1.5,
+    };
     const setField = (k, v, refit = false) => {
       const p = getP();
       p[k] = v;
@@ -756,83 +1183,168 @@ export default {
       api.refresh();
       syncVis();
     };
-
-    const defs = Object.fromEntries(this.params.map(d => [d.key, d]));
-
-    // Pulsante ripristino
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn reset-params fn-reset-row';
-    resetBtn.textContent = 'Ripristina valori dello scenario';
-    resetBtn.onclick = () => {
+    const setMulti = (patch, refit = false) => {
       const p = getP();
-      if (p.scene === 'grapher') Object.assign(p, { exprF: 'x^2 - 2', exprG: 'x', x0: 1.0, showZeros: true, showProj: true });
-      else if (p.scene === 'elem') Object.assign(p, { elemType: 'quad', a: 1, b: 1, c: 0, d: 0 });
-      else if (p.scene === 'inverse') Object.assign(p, { elemType: 'exp', y0: 1.5, x0: 0.6, showInv: true });
-      else if (p.scene === 'compose') Object.assign(p, { exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true });
+      Object.assign(p, patch);
       if (curState) curState.xAnim = null;
-      api.fit();
+      if (refit) api.fit();
       api.refresh();
       syncVis();
     };
-    body.appendChild(resetBtn);
 
-    // Scenario
-    const sceneEl = api.control(defs.scene, () => getP().scene, v => {
-      setField('scene', v, true);
-    });
-    body.appendChild(sceneEl);
+    const defs = Object.fromEntries(this.params.map(d => [d.key, d]));
 
-    // Sezione espressioni f(x) e g(x) (grapher & compose)
-    const exprBox = document.createElement('div');
+    // Selettore scenario a 4 tab sempre visibili in cima al pannello
+    const scenBar = document.createElement('div');
+    scenBar.className = 'fn-scen-bar';
+    scenBar.setAttribute('role', 'tablist');
+    scenBar.setAttribute('aria-label', 'Scenario');
+    const scenBtns = new Map();
+    for (const [val, label] of SCENARIO_TABS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fn-scen-btn';
+      b.setAttribute('role', 'tab');
+      b.textContent = label;
+      b.onclick = () => setField('scene', val, true);
+      scenBar.appendChild(b);
+      scenBtns.set(val, b);
+    }
+    body.appendChild(scenBar);
+
     let activeInp = null;
-    const fField = buildExprField(exprBox, {
-      label: 'f(x)=',
+    const onFocusInp = inp => { activeInp = inp; };
+    const optErr = v => {
+      if (!String(v ?? '').trim()) return '';
+      const c = compileExpr(v);
+      return c.ok ? '' : c.error;
+    };
+
+    // Campi liberi: grapher & compose (f, g, h — h solo in grapher)
+    const multiBox = document.createElement('div');
+    const fField = buildExprField(multiBox, {
+      label: 'f(x)',
       cls: 'is-f',
       placeholder: 'es. x^2 - 2',
       get: () => getP().exprF,
       set: v => setField('exprF', v),
-      onErr: v => {
-        const c = compileExpr(v);
-        return c.ok ? '' : c.error;
-      },
+      getOn: () => getP().onF,
+      setOn: v => setField('onF', v),
+      onErr: optErr,
+      onFocus: onFocusInp,
     });
-    const gField = buildExprField(exprBox, {
-      label: 'g(x)=',
+    const gField = buildExprField(multiBox, {
+      label: 'g(x)',
       cls: 'is-g',
-      placeholder: 'opzionale, es. x',
+      placeholder: 'es. x',
       get: () => getP().exprG,
       set: v => setField('exprG', v),
-      onErr: v => {
-        if (!String(v ?? '').trim()) return '';
-        const c = compileExpr(v);
-        return c.ok ? '' : c.error;
-      },
+      getOn: () => getP().onG,
+      setOn: v => setField('onG', v),
+      onErr: optErr,
+      onFocus: onFocusInp,
     });
-    activeInp = fField.inp;
-    fField.inp.addEventListener('focus', () => { activeInp = fField.inp; });
-    gField.inp.addEventListener('focus', () => { activeInp = gField.inp; });
+    const hField = buildExprField(multiBox, {
+      label: 'h(x)',
+      cls: 'is-h',
+      placeholder: 'es. sin(x)',
+      get: () => getP().exprH,
+      set: v => setField('exprH', v),
+      getOn: () => getP().onH,
+      setOn: v => setField('onH', v),
+      onErr: optErr,
+      onFocus: onFocusInp,
+    });
+    body.appendChild(multiBox);
 
-    const chips = document.createElement('div');
-    chips.className = 'fn-chips';
+    // Campo libero per inverse
+    const invBox = document.createElement('div');
+    const invField = buildExprField(invBox, {
+      label: 'f(x)=',
+      cls: 'is-f',
+      placeholder: 'es. x^2, e^x, 2x - 1',
+      get: () => effectiveInvExpr(getP()),
+      set: v => {
+        const m = matchElementary(v);
+        setMulti(m ? { invExpr: v, elemType: m.id } : { invExpr: v }, false);
+      },
+      onErr: optErr,
+      onFocus: onFocusInp,
+    });
+    body.appendChild(invBox);
+
+    // Campo libero + selettore elementare per elem
+    const elemBox = document.createElement('div');
+    const elemEl = api.control(defs.elemType, () => getP().elemType, v => {
+      const e = ELEMENTARY[v] ?? ELEMENTARY.quad;
+      setMulti({ elemType: v, elemExpr: e.expr }, true);
+    });
+    const elemField = buildExprField(elemBox, {
+      label: 'f(x)=',
+      cls: 'is-f',
+      placeholder: 'o scrivi una f(x) libera',
+      get: () => effectiveElemExpr(getP()),
+      set: v => {
+        const m = matchElementary(v);
+        setMulti(m ? { elemExpr: v, elemType: m.id } : { elemExpr: v }, false);
+      },
+      onErr: optErr,
+      onFocus: onFocusInp,
+    });
+    elemBox.append(elemField.el, elemEl);
+    body.appendChild(elemBox);
+
+    // Chip rapidi di esempio (specifici per scenario)
+    const exGrapher = buildExampleGrid(body, 'Esempi rapidi per f(x)',
+      GRAPHER_EXAMPLES.map(([expr, label]) => ({ expr, label })),
+      it => setMulti({ exprF: it.expr, onF: true }));
+
+    const exInverse = buildExampleGrid(body, 'Funzioni da invertire',
+      INVERSE_EXAMPLES.map(([expr, label]) => ({ expr, label })),
+      it => {
+        const m = matchElementary(it.expr);
+        setMulti(m ? { invExpr: it.expr, elemType: m.id } : { invExpr: it.expr }, true);
+      });
+
+    const exCompose = buildExampleGrid(body, 'Coppie rapide g(f(x))',
+      COMPOSE_EXAMPLES.map(([f, g, label]) => ({ f, g, label })),
+      it => setMulti({ exprF: it.f, exprG: it.g }, true));
+
+    // Tastierino matematico compatto per iPad (inserisce nel campo con focus)
+    const kpWrap = document.createElement('div');
+    const kpLbl = document.createElement('div');
+    kpLbl.className = 'fn-sub-lbl';
+    kpLbl.textContent = 'Tastierino matematico';
+    const keypad = document.createElement('div');
+    keypad.className = 'fn-keypad';
+    const defaultInpForScene = sc => {
+      if (sc === 'inverse') return invField.inp;
+      if (sc === 'elem') return elemField.inp;
+      return fField.inp;
+    };
+    const isVisibleInp = inp => inp && !inp.closest('[hidden]');
     for (const [snip, lab] of QUICK_CHIPS) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'fn-chip';
       b.textContent = lab;
       b.onpointerdown = e => e.preventDefault();
-      b.onclick = () => insertAtCursor(activeInp ?? fField.inp, snip);
-      chips.appendChild(b);
+      b.onclick = () => {
+        const sc = getP().scene;
+        const target = isVisibleInp(activeInp) ? activeInp : defaultInpForScene(sc);
+        insertAtCursor(target, snip);
+      };
+      keypad.appendChild(b);
     }
     const hint = document.createElement('p');
     hint.className = 'fn-hint';
-    hint.textContent = 'Moltiplicazione implicita supportata (2x, 3sin(x)). Nessuna eval: calcolo 100% offline.';
-    exprBox.append(chips, hint);
-    body.appendChild(exprBox);
+    hint.textContent = 'Moltiplicazione implicita (2x, 3sin(x)). Nessuna eval: calcolo 100% offline.';
+    kpWrap.append(kpLbl, keypad, hint);
+    body.appendChild(kpWrap);
 
-    // Selettore funzione elementare (elem & inverse)
-    const elemEl = api.control(defs.elemType, () => getP().elemType, v => setField('elemType', v, true));
-    body.appendChild(elemEl);
+    const sep = document.createElement('div');
+    sep.className = 'fn-sec-sep';
+    body.appendChild(sep);
 
     // Slider a, b, c, d (elem)
     const abcdBox = document.createElement('div');
@@ -846,33 +1358,70 @@ export default {
     const y0El = api.control(defs.y0, () => getP().y0, v => setField('y0', v));
     body.append(x0El, y0El);
 
+    // Pulsante ripristino discreto in fondo
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn reset-params fn-reset-row';
+    resetBtn.textContent = 'Ripristina valori dello scenario';
+    resetBtn.onclick = () => {
+      const sc = getP().scene;
+      if (sc === 'grapher') {
+        setMulti({ exprF: 'x^2 - 2', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true }, true);
+      } else if (sc === 'elem') {
+        setMulti({ elemType: 'quad', elemExpr: 'x^2', a: 1, b: 1, c: 0, d: 0 }, true);
+      } else if (sc === 'inverse') {
+        setMulti({ elemType: 'exp', invExpr: 'exp(x)', y0: 1.5, x0: 0.6, showInv: true }, true);
+      } else if (sc === 'compose') {
+        setMulti({ exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true }, true);
+      }
+    };
+    body.appendChild(resetBtn);
+
     const syncVis = () => {
       const p = getP();
       const sc = p.scene;
-      exprBox.hidden = !(sc === 'grapher' || sc === 'compose');
-      elemEl.hidden = !(sc === 'elem' || sc === 'inverse');
+      for (const [val, b] of scenBtns) {
+        const on = val === sc;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', String(on));
+      }
+      multiBox.hidden = !(sc === 'grapher' || sc === 'compose');
+      hField.el.hidden = sc !== 'grapher';
+      invBox.hidden = sc !== 'inverse';
+      elemBox.hidden = sc !== 'elem';
+      exGrapher.hidden = sc !== 'grapher';
+      exInverse.hidden = sc !== 'inverse';
+      exCompose.hidden = sc !== 'compose';
       abcdBox.hidden = sc !== 'elem';
       x0El.hidden = sc === 'elem';
       y0El.hidden = sc !== 'inverse';
+
       fField.sync();
       gField.sync();
-      gField.inp.placeholder = sc === 'compose' ? 'es. sin(x)' : 'opzionale, es. x';
+      hField.sync();
+      invField.sync();
+      elemField.sync();
+      gField.inp.placeholder = sc === 'compose' ? 'es. sin(x)' : 'es. x';
+
+      if (!isVisibleInp(activeInp)) activeInp = defaultInpForScene(sc);
     };
 
+    activeInp = fField.inp;
     panelSync = syncVis;
     syncVis();
   },
 
   view(p) {
-    if (p.scene === 'elem' || p.scene === 'inverse') {
-      const el = elemObj(p);
-      if (p.scene === 'inverse') {
-        const v = el.defaultView;
-        const lo = Math.min(v.xmin, v.ymin);
-        const hi = Math.max(v.xmax, v.ymax);
-        return { xmin: lo, xmax: hi, ymin: lo * 0.78, ymax: hi * 0.78 };
-      }
-      return { ...el.defaultView };
+    if (p.scene === 'elem') {
+      const m = matchElementary(effectiveElemExpr(p));
+      return { ...(m ? m.defaultView : DEFAULT_VIEWS.elemCustom) };
+    }
+    if (p.scene === 'inverse') {
+      const m = matchElementary(effectiveInvExpr(p));
+      const v = m ? m.defaultView : DEFAULT_VIEWS.invCustom;
+      const lo = Math.min(v.xmin, v.ymin);
+      const hi = Math.max(v.xmax, v.ymax);
+      return { xmin: lo, xmax: hi, ymin: lo * 0.78, ymax: hi * 0.78 };
     }
     return { ...(DEFAULT_VIEWS[p.scene] ?? DEFAULT_VIEWS.grapher) };
   },
@@ -895,7 +1444,6 @@ export default {
   step(st, dt, p) {
     curParams = p;
     st.t += dt;
-    // Animazione fluida di x₀ lungo il dominio quando si preme Play
     if (p.scene === 'compose') {
       st.xAnim = -2.0 + 4.0 * (0.5 - 0.5 * Math.cos(st.t * 0.9));
     } else if (p.scene === 'grapher' || p.scene === 'inverse') {
@@ -915,21 +1463,31 @@ export default {
   sample(st, p) {
     const x = activeX0(st, p);
     if (p.scene === 'elem') {
-      const el = elemObj(p);
-      const y = transformFn(el.fn, p)(x);
-      return { t: st.t, fx: Number.isFinite(y) ? y : 0, gx: el.fn(x), hx: 0 };
+      const raw = effectiveElemExpr(p);
+      const m = matchElementary(raw);
+      const c = getCompiled('elem', raw, true);
+      const baseFn = m ? m.fn : (c.ok && !c.empty ? c.fn : null);
+      const y = baseFn ? transformFn(baseFn, p)(x) : NaN;
+      const yb = baseFn ? baseFn(x) : NaN;
+      return { t: st.t, fx: Number.isFinite(y) ? y : 0, gx: Number.isFinite(yb) ? yb : 0, hx: 0 };
     }
     if (p.scene === 'inverse') {
-      const el = elemObj(p);
-      const y = el.fn(x);
-      const inv = el.invFn(x);
+      const raw = effectiveInvExpr(p);
+      const m = matchElementary(raw);
+      const c = getCompiled('inv', raw, true);
+      const fn = m ? m.fn : (c.ok && !c.empty ? c.fn : null);
+      const y = fn ? fn(x) : NaN;
+      const inv = m ? m.invFn(x) : NaN;
       return { t: st.t, fx: Number.isFinite(y) ? y : 0, gx: Number.isFinite(inv) ? inv : 0, hx: 0 };
     }
-    const cf = getCompiledF(p.exprF);
-    const cg = getCompiledG(p.exprG);
-    const fx = cf.ok ? cf.fn(x) : NaN;
-    const gx = !cg.empty && cg.ok ? cg.fn(x) : NaN;
-    const hx = Number.isFinite(fx) && !cg.empty && cg.ok ? cg.fn(fx) : NaN;
+    const cf = getCompiled('f', p.exprF, true);
+    const cg = getCompiled('g', p.exprG, true);
+    const ch = getCompiled('h', p.exprH, true);
+    const fx = p.onF !== false && !cf.empty && cf.ok ? cf.fn(x) : NaN;
+    const gx = p.onG !== false && !cg.empty && cg.ok ? cg.fn(x) : NaN;
+    const hx = p.scene === 'compose'
+      ? (Number.isFinite(fx) && !cg.empty && cg.ok ? cg.fn(fx) : NaN)
+      : (p.onH !== false && !ch.empty && ch.ok ? ch.fn(x) : NaN);
     return {
       t: st.t,
       fx: Number.isFinite(fx) ? fx : 0,
@@ -941,18 +1499,29 @@ export default {
   graphs(st, p) {
     if (p.scene === 'compose') {
       return [
-        { title: 'Composta g(f(x))', series: [{ key: 'hx', label: 'g(f(x))', color: 'friction' }, { key: 'fx', label: 'f(x)', color: 'vel' }] },
+        { title: 'Composta g(f(x))', series: [{ key: 'hx', label: 'g(f(x))', color: 'acc' }, { key: 'fx', label: 'f(x)', color: 'vel' }] },
         { title: 'Interne f e g', series: [{ key: 'fx', label: 'f(x)', color: 'vel' }, { key: 'gx', label: 'g(x)', color: 'normal' }] },
       ];
     }
     if (p.scene === 'inverse') {
+      const m = matchElementary(effectiveInvExpr(p));
+      const series = [{ key: 'fx', label: 'f(x)', color: 'vel' }];
+      if (m) series.push({ key: 'gx', label: 'f⁻¹(x)', color: 'tension' });
+      return [{ title: m ? 'f(x) e f⁻¹(x)' : 'Valore di f(x)', series }];
+    }
+    if (p.scene === 'elem') {
       return [
-        { title: 'f(x) e f⁻¹(x)', series: [{ key: 'fx', label: 'f(x)', color: 'vel' }, { key: 'gx', label: 'f⁻¹(x)', color: 'tension' }] },
+        { title: 'Trasformata e base', series: [{ key: 'fx', label: 'trasf.', color: 'vel' }, { key: 'gx', label: 'base', color: 'normal' }] },
       ];
     }
-    return [
-      { title: 'Valori f(x) e g(x)', series: [{ key: 'fx', label: 'f(x)', color: 'vel' }, { key: 'gx', label: 'g(x)', color: 'normal' }] },
+    const series = [
+      { key: 'fx', label: 'f(x)', color: 'vel' },
+      { key: 'gx', label: 'g(x)', color: 'normal' },
     ];
+    if (p.onH !== false && String(p.exprH ?? '').trim()) {
+      series.push({ key: 'hx', label: 'h(x)', color: 'acc' });
+    }
+    return [{ title: 'Valori f(x), g(x), h(x)', series }];
   },
 
   pointerHover({ sx, sy }) {
@@ -1022,7 +1591,7 @@ export default {
     curState = st;
     curParams = p;
     curCam = P.cam;
-    const sig = `${p.scene}|${p.exprF}|${p.exprG}|${p.elemType}`;
+    const sig = `${p.scene}|${p.exprF}|${p.exprG}|${p.exprH}|${p.onF !== false}|${p.onG !== false}|${p.onH !== false}|${p.elemType}|${p.elemExpr}|${p.invExpr}`;
     if (panelSync && sig !== lastPanelSig) {
       lastPanelSig = sig;
       panelSync();
@@ -1044,29 +1613,46 @@ export default {
     const bounds = curCam?.bounds?.() ?? DEFAULT_VIEWS.grapher;
 
     if (p.scene === 'elem') {
-      const el = elemObj(p);
+      const baseRaw = effectiveElemExpr(p);
+      const elMatch = matchElementary(baseRaw);
       const a = p.a ?? 1, b = p.b ?? 1, c = p.c ?? 0, d = p.d ?? 0;
+      const baseTex = elMatch ? elMatch.shortTex : (String(baseRaw).trim() ? exprToTex(baseRaw) : '?');
       return [
         { h: 'Trasformazioni del grafico' },
         { key: true, tex: `y = ${Ccol('normal', 'a')}\\,f\\big(${Ccol('vel', 'b')}(x - ${Ccol('acc', 'c')})\\big) + ${Ccol('friction', 'd')}` },
-        { key: true, tex: Ccol('vel', transformTex(el, p)) },
+        { key: true, tex: Ccol('vel', transformTex(elMatch, p)) },
+        { tex: `\\text{base: } f(x) = ${baseTex}` },
         { tex: `${Ccol('normal', `a = ${tn(a, 1)}`)} \\quad ${Ccol('vel', `b = ${tn(b, 1)}`)} \\quad ${Ccol('acc', `c = ${tn(c, 1)}`)} \\quad ${Ccol('friction', `d = ${tn(d, 1)}`)}` },
         { tex: `\\text{Vettore di traslazione: } \\vec{v} = (${tn(c, 1)};\\,${tn(d, 1)})` },
       ];
     }
 
     if (p.scene === 'inverse') {
-      const el = elemObj(p);
+      const raw = effectiveInvExpr(p);
+      const elMatch = matchElementary(raw);
+      const compiled = getCompiled('inv', raw, true);
+      const ok = !compiled.empty && compiled.ok;
+      const fn = elMatch ? elMatch.fn : (ok ? compiled.fn : null);
+      if (!fn) {
+        return [
+          { h: 'Iniettività e funzione inversa' },
+          { key: true, tex: Ccol('weight', compiled.empty ? '\\text{Inserisci } f(x)' : '\\text{f(x): sintassi non valida}') },
+        ];
+      }
       const y0 = p.y0 ?? 1.5;
-      const pre = findPreimages(el.fn, y0, bounds.x0, bounds.x1, { max: 12 });
+      const pre = findPreimages(fn, y0, bounds.x0, bounds.x1, { max: 12 });
       const col = pre.length >= 2 ? 'weight' : pre.length === 1 ? 'normal' : 'vel';
       const preStr = pre.length === 0
         ? '\\text{nessuna}'
         : pre.slice(0, 4).map(v => tn(v, 2)).join(',\\; ') + (pre.length > 4 ? ',\\,\\ldots' : '');
-      const fx = el.fn(x);
+      const fx = fn(x);
+      const fTex = elMatch ? elMatch.shortTex : exprToTex(raw);
+      const invLine = elMatch
+        ? Ccol('tension', `f^{-1}(x) = ${elMatch.invTex}`)
+        : Ccol('tension', '\\text{riflesso su } y = x');
       return [
         { h: 'Iniettività e funzione inversa' },
-        { key: true, tex: `${Ccol('vel', `f(x) = ${el.shortTex}`)} \\qquad ${Ccol('tension', `f^{-1}(x) = ${el.invTex}`)}` },
+        { key: true, tex: `${Ccol('vel', `f(x) = ${fTex}`)} \\qquad ${invLine}` },
         { key: true, tex: `f(x) = ${tn(y0, 2)} \\Longrightarrow x = ${Ccol(col, preStr)}` },
         { tex: pre.length >= 2
           ? Ccol('weight', `\\text{${pre.length} controimmagini: non iniettiva su } \\mathbb{R}`)
@@ -1080,10 +1666,12 @@ export default {
     }
 
     if (p.scene === 'compose') {
-      const cf = getCompiledF(p.exprF);
-      const cg = getCompiledG(p.exprG);
-      const y1 = cf.ok ? cf.fn(x) : NaN;
-      const y2 = Number.isFinite(y1) && cg.ok ? cg.fn(y1) : NaN;
+      const cf = getCompiled('f', p.exprF, true);
+      const cg = getCompiled('g', p.exprG, true);
+      const hasF = !cf.empty && cf.ok;
+      const hasG = !cg.empty && cg.ok;
+      const y1 = hasF ? cf.fn(x) : NaN;
+      const y2 = Number.isFinite(y1) && hasG ? cg.fn(y1) : NaN;
       const chain = Number.isFinite(y2)
         ? `${Ccol('acc', tn(x, 2))} \\to ${Ccol('vel', tn(y1, 2))} \\to ${Ccol('friction', tn(y2, 2))}`
         : Number.isFinite(y1)
@@ -1091,31 +1679,40 @@ export default {
           : `${Ccol('acc', tn(x, 2))} \\to \\text{n.d.}`;
       return [
         { h: 'Composizione g∘f' },
-        { key: true, tex: `h(x) = (g \\circ f)(x) = g(f(x))` },
+        { key: true, tex: 'h(x) = (g \\circ f)(x) = g(f(x))' },
         { key: true, tex: chain },
-        { tex: `${Ccol('vel', `f(x) = ${cf.ok ? exprToTex(p.exprF) : '\\text{errore}'}`)}` },
-        { tex: `${Ccol('normal', `g(x) = ${cg.ok ? exprToTex(p.exprG) : '\\text{errore}'}`)}` },
+        { tex: Ccol('vel', `f(x) = ${hasF ? exprToTex(p.exprF) : '\\text{?}'}`) },
+        { tex: Ccol('normal', `g(x) = ${hasG ? exprToTex(p.exprG) : '\\text{?}'}`) },
       ];
     }
 
     // grapher
-    const cf = getCompiledF(p.exprF);
-    const cg = getCompiledG(p.exprG);
-    const hasG = !cg.empty && cg.ok;
-    const fx = cf.ok ? cf.fn(x) : NaN;
-    const roots = cf.ok ? findRoots(cf.fn, bounds.x0, bounds.x1, { max: 8 }) : [];
-    const inters = cf.ok && hasG ? findIntersections(cf.fn, cg.fn, bounds.x0, bounds.x1, { max: 6 }) : [];
+    const cf = getCompiled('f', p.exprF, true);
+    const cg = getCompiled('g', p.exprG, true);
+    const ch = getCompiled('h', p.exprH, true);
+    const hasF = p.onF !== false && !cf.empty && cf.ok;
+    const hasG = p.onG !== false && !cg.empty && cg.ok;
+    const hasH = p.onH !== false && !ch.empty && ch.ok;
+    const fx = hasF ? cf.fn(x) : NaN;
+    const roots = hasF ? findRoots(cf.fn, bounds.x0, bounds.x1, { max: 8 }) : [];
+    const intersG = hasF && hasG ? findIntersections(cf.fn, cg.fn, bounds.x0, bounds.x1, { max: 6 }) : [];
+    const intersH = hasF && hasH ? findIntersections(cf.fn, ch.fn, bounds.x0, bounds.x1, { max: 6 }) : [];
     const rTex = roots.length ? roots.slice(0, 5).map(v => tn(v, 2)).join(',\\; ') + (roots.length > 5 ? ',\\ldots' : '') : '\\text{nessuno nel piano}';
-    const iTex = inters.length ? inters.slice(0, 3).map(q => coordLabel(q.x, q.y, 2)).join(',\\; ') + (inters.length > 3 ? ',\\ldots' : '') : '\\text{nessuna nel piano}';
+    const iGTex = intersG.length ? intersG.slice(0, 3).map(q => coordLabel(q.x, q.y, 2)).join(',\\; ') + (intersG.length > 3 ? ',\\ldots' : '') : '\\text{nessuna nel piano}';
+    const iHTex = intersH.length ? intersH.slice(0, 3).map(q => coordLabel(q.x, q.y, 2)).join(',\\; ') + (intersH.length > 3 ? ',\\ldots' : '') : '\\text{nessuna nel piano}';
 
-    const lines = [
-      { h: 'Graficatore libero' },
-      { key: true, tex: cf.ok ? Ccol('vel', `f(x) = ${exprToTex(p.exprF)}`) : Ccol('weight', '\\text{f(x): sintassi non valida}') },
-      { key: true, tex: Number.isFinite(fx) ? `f(${tn(x, 2)}) = ${Ccol('vel', tn(fx, 3))}` : `f(${tn(x, 2)}) \\text{ non definito}` },
-    ];
+    const lines = [{ h: 'Graficatore libero' }];
+    if (p.onF !== false) {
+      lines.push({ key: true, tex: hasF ? Ccol('vel', `f(x) = ${exprToTex(p.exprF)}`) : (cf.empty ? '\\text{f(x) vuota}' : Ccol('weight', '\\text{f(x): sintassi non valida}')) });
+    }
     if (hasG) lines.push({ key: true, tex: Ccol('normal', `g(x) = ${exprToTex(p.exprG)}`) });
-    lines.push({ tex: `\\text{Zeri } f(x)=0:\\; ${Ccol('acc', rTex)}` });
-    if (hasG) lines.push({ tex: `\\text{Inters. } f=g:\\; ${Ccol('weight', iTex)}` });
+    if (hasH) lines.push({ key: true, tex: Ccol('acc', `h(x) = ${exprToTex(p.exprH)}`) });
+    if (hasF) {
+      lines.push({ tex: Number.isFinite(fx) ? `f(${tn(x, 2)}) = ${Ccol('vel', tn(fx, 3))}` : `f(${tn(x, 2)}) \\text{ non definito}` });
+      lines.push({ tex: `\\text{Zeri } f(x)=0:\\; ${Ccol('friction', rTex)}` });
+    }
+    if (hasF && hasG) lines.push({ tex: `\\text{Inters. } f=g:\\; ${Ccol('weight', iGTex)}` });
+    if (hasF && hasH) lines.push({ tex: `\\text{Inters. } f=h:\\; ${Ccol('tension', iHTex)}` });
     return lines;
   },
 
@@ -1165,15 +1762,14 @@ export default {
       };
     }
 
-    // grapher
     const res = 'f(x) - g(x) = 0';
     return {
       id: 'inter_zero',
       title: 'Zeri e intersezioni col metodo di bisezione',
       steps: [
         { tex: 'f(x) = g(x)', note: 'Cerchiamo le ascisse dei punti comuni tra i due grafici' },
-        { tex: res, note: 'Riduciamo il problema alla ricerca degli zeri di h(x) = f(x) − g(x)' },
-        { tex: 'h(a) \\cdot h(b) < 0', note: 'Teorema degli zeri: se h è continua e cambia segno su [a, b]…' },
+        { tex: res, note: 'Riduciamo il problema alla ricerca degli zeri di d(x) = f(x) − g(x)' },
+        { tex: 'd(a) \\cdot d(b) < 0', note: 'Teorema degli zeri: se d è continua e cambia segno su [a, b]…' },
         { tex: 'm = \\frac{a + b}{2}', note: '…dimezziamo l’intervallo conservando la metà col cambio di segno' },
         { box: res, note: 'Dopo 40 iterazioni l’errore scende sotto 10⁻¹¹' },
       ],
@@ -1181,22 +1777,22 @@ export default {
   },
 
   lesson: {
-    base: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', x0: 1.0, showZeros: true, showProj: true },
+    base: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true },
     steps: [
       { title: 'Graficatore libero e intersezioni',
-        say: 'In questo scenario $[vel f(x)]$ e $[normal g(x)]$ sono disegnate dal motore offline: i pallini dorati sono gli zeri $f(x)=0$, i pallini rossi le intersezioni $f(x)=g(x)$.' },
-      { title: 'Trasla la parabola a destra', set: { scene: 'elem', elemType: 'quad', a: 1, b: 1, c: 0, d: 0 },
-        say: 'In $y = a\\,f(b(x - c)) + d$, il parametro $[acc c]$ sposta il grafico lungo l’asse $x$.',
+        say: 'Puoi scrivere fino a tre funzioni libere $[vel f(x)]$, $[normal g(x)]$ e $[acc h(x)]$ con toggle rapido: i pallini arancioni sono gli zeri $f(x)=0$, i pallini rossi le intersezioni $f(x)=g(x)$.' },
+      { title: 'Trasla la parabola a destra', set: { scene: 'elem', elemType: 'quad', elemExpr: 'x^2', a: 1, b: 1, c: 0, d: 0 },
+        say: 'In $y = a\\,f(b(x - c)) + d$, puoi trasformare sia le elementari sia una $f(x)$ libera. Il parametro $[acc c]$ sposta il grafico lungo l’asse $x$.',
         goal: { ask: 'Prova tu: trascina il vertice giallo (o lo slider $c$) fino a $c \\ge 2$.', only: ['c'], test: p => p.c >= 1.95,
           ok: 'Perfetto! Con $c = 2$ la parabola diventa $(x - 2)^2$: il vertice si è spostato di $2$ unità a destra.' } },
-      { title: 'Test della retta orizzontale', derive: 'inv_sym', set: { scene: 'inverse', elemType: 'quad', y0: -0.8, x0: 1.2, showInv: true },
-        say: 'Una funzione è iniettiva se ogni retta orizzontale $y = y_0$ incontra il grafico al massimo una volta. Ora la retta non incontra $x^2$.',
+      { title: 'Test della retta orizzontale', derive: 'inv_sym', set: { scene: 'inverse', elemType: 'quad', invExpr: 'x^2', y0: -0.8, x0: 1.2, showInv: true },
+        say: 'Una funzione è iniettiva se ogni retta orizzontale $y = y_0$ incontra il grafico al massimo una volta. Puoi scrivere qualsiasi $f(x)$ da testare e riflettere su $y = x$.',
         goal: { ask: 'Prova tu: trascina la retta orizzontale sopra l’asse $x$ ($y_0 \\ge 0{,}5$) per trovare 2 controimmagini.', only: ['y0'], test: p => p.y0 >= 0.5,
           ok: 'Esatto! Per $y_0 > 0$ ci sono due controimmagini $\\pm\\sqrt{y_0}$, quindi $x^2$ non è iniettiva su $\\mathbb{R}$: serve restringerla a $x \\ge 0$.' } },
-      { title: 'Esponenziale e logaritmo', set: { scene: 'inverse', elemType: 'exp', y0: 1.5, x0: 0.6, showInv: true },
+      { title: 'Esponenziale e logaritmo', set: { scene: 'inverse', elemType: 'exp', invExpr: 'exp(x)', y0: 1.5, x0: 0.6, showInv: true },
         say: 'La funzione $e^x$ è strettamente crescente su tutto $\\mathbb{R}$: la sua inversa $\\ln x$ è il riflesso esatto rispetto alla bisettrice $y = x$.' },
       { title: 'Composizione g(f(x))', play: true, set: { scene: 'compose', exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true },
-        say: 'Premi Play per seguire le 3 frecce: da $x_0$ si sale a $[vel f(x_0)]$, si rimbalza sulla bisettrice $y = x$ e si entra in $[normal g]$ ottenendo la curva oro $[friction g(f(x))]$.' },
+        say: 'Premi Play per seguire le 3 frecce: da $x_0$ si sale a $[vel f(x_0)]$, si rimbalza sulla bisettrice $y = x$ e si entra in $[normal g]$ ottenendo la curva oro $[acc g(f(x))]$.' },
     ],
   },
 
