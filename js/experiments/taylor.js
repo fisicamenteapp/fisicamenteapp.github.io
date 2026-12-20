@@ -6,7 +6,7 @@
 //   4. leibniz — Serie a segni alterni (Criterio di Leibniz): zig-zag attorno a S e tenaglia |S − S_n| ≤ a_{n+1}
 
 import { clamp, niceStep, tn } from '../core/math.js';
-import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, reducedMotion } from '../core/manim.js';
+import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, texBox, reducedMotion } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { compileExpr, exprToTex, sampleCurve } from './functions-math.js';
@@ -789,16 +789,20 @@ function drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui) {
       if (tStr && alpha > 0.02) {
         const prefix = isAdded ? '\\text{aggiunto } ' : '\\text{rimosso } ';
         const badgeTex = `${prefix}${tStr}`;
-        const bw = clamp(texWidth(P, badgeTex, 11.8) + 26, 120, Math.max(140, freeW - 24));
+        const bSize = 11.8;
+        const B = texBox(P, badgeTex, bSize);
+        const bh = Math.max(36, Math.ceil((B.bot - B.top) + 18));
+        const bw = clamp(B.w + 28, 120, Math.max(140, freeW - 24));
         const lift = ui?.snapshot || reducedMotion() ? 0 : (1 - fadeIn) * 6;
-        const bcy = pillY - 48 + lift;
+        const bcy = pillY - 36 - bh * 0.5 + lift;
+        const textCy = bcy - (B.top + B.bot) * 0.5;
         ctx.save();
         ctx.globalAlpha = alpha * 0.96;
-        drawBadge(ctx, M, cx, bcy, bw, 28, isAdded ? M.vec.acc : M.muted, alpha * 0.95);
+        drawBadge(ctx, M, cx, bcy, bw, bh, isAdded ? M.vec.acc : M.muted, alpha * 0.95);
         ctx.restore();
         ctx.save();
         ctx.globalAlpha = alpha;
-        tex(P, cx, bcy + 0.5, badgeTex, { size: 11.8, color: isAdded ? M.vec.acc : M.muted, halo: null });
+        tex(P, cx, textCy, badgeTex, { size: bSize, color: isAdded ? M.vec.acc : M.muted, halo: null });
         ctx.restore();
       }
     }

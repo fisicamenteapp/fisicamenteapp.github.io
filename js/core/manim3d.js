@@ -1466,32 +1466,66 @@ const GL_ADVECT_GLSL = `
     return vMag * (g / gMag);
   }
 
+  float glMinDist(vec3 p) {
+    float dMin = 1e6;
+    for (int i = 0; i < 3; i++) {
+      if (i >= uCount) break;
+      dMin = min(dMin, length(p - glMassAt(i).xyz));
+    }
+    return dMin;
+  }
+
+  vec3 glClampOut(vec3 p) {
+    for (int i = 0; i < 3; i++) {
+      if (i >= uCount) break;
+      vec4 m = glMassAt(i);
+      vec3 dm = p - m.xyz;
+      float rMin = max(0.08, 1.05 * glRadAt(i));
+      float ld = length(dm);
+      if (ld < rMin) p = m.xyz + (ld > 1e-5 ? dm / ld : vec3(1.0, 0.0, 0.0)) * rMin;
+    }
+    return p;
+  }
+
+  float glInnerFade(vec3 p) {
+    float f = 1.0;
+    for (int i = 0; i < 3; i++) {
+      if (i >= uCount) break;
+      vec4 m = glMassAt(i);
+      float ri = glRadAt(i);
+      float dist = length(p - m.xyz);
+      f *= smoothstep(1.35 * ri, 2.75 * ri, dist);
+    }
+    return f;
+  }
+
   vec3 glAdvect(vec3 x0, float tau) {
     if (uCount <= 0 || tau <= 0.0) return x0;
     if (uCount == 1) {
       vec4 m = uMasses[0];
       vec3 d = x0 - m.xyz;
       float r0 = max(length(d), 1e-4);
-      float rMin = max(0.08, 0.72 * uRadii.x);
+      float rMin = max(0.08, 1.05 * uRadii.x);
       float arg = r0 * sqrt(r0) - 1.5 * sqrt(max(0.0, 2.0 * m.w)) * tau;
       float r = arg > 0.0 ? max(rMin, pow(max(arg, 1e-8), 0.6666667)) : rMin;
       return m.xyz + (r / r0) * d;
     }
-    vec3 x = x0;
+    vec3 x = glClampOut(x0);
     float h = tau * 0.25;
     for (int s = 0; s < 4; s++) {
-      vec3 k1 = glVel(x);
-      vec3 xm = x + 0.5 * h * k1;
-      vec3 k2 = glVel(xm);
-      x += h * k2;
-      for (int i = 0; i < 3; i++) {
-        if (i >= uCount) break;
-        vec4 m = glMassAt(i);
-        vec3 dm = x - m.xyz;
-        float rMin = max(0.08, 0.72 * glRadAt(i));
-        float ld = length(dm);
-        if (ld < rMin) x = m.xyz + (ld > 1e-5 ? dm / ld : vec3(1.0, 0.0, 0.0)) * rMin;
-      }
+      float dMin = glMinDist(x);
+      vec3 dp1 = 0.5 * h * glVel(x);
+      float l1 = length(dp1);
+      float cap1 = 0.38 * dMin;
+      if (l1 > cap1) dp1 *= cap1 / l1;
+      vec3 xm = glClampOut(x + dp1);
+
+      float dMinM = min(dMin, glMinDist(xm));
+      vec3 dp2 = h * glVel(xm);
+      float l2 = length(dp2);
+      float cap2 = 0.38 * dMinM;
+      if (l2 > cap2) dp2 *= cap2 / l2;
+      x = glClampOut(x + dp2);
     }
     return x;
   }
@@ -1511,11 +1545,15 @@ function buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
   const nz = 2 * ringsZ + 1;
   const segsXY = 2 * ringsXY * subdiv;
   const segsZ = 2 * ringsZ * subdiv;
-  const nv = 2 * (2 * nx * nz * (segsXY + 1) + nx * nx * (segsZ + 1)) * 2;
-  const ni = 2 * (2 * nx * nz * segsXY + nx * nx * segsZ) * 6;
+  const totalSegs = 2 * (2 * nx * nz * segsXY + nx * nx * segsZ);
+  // Quad billboard indipendenti per ogni segmento (4 vertici, 6 indici): così innerFade e stretchFade
+  // si applicano uniformemente a tutto il segmento, azzerando qualsiasi spuntone o flicker.
+  const nv = totalSegs * 4;
+  const ni = totalSegs * 6;
   const pos = new Float32Array(nv * 3);
   const next = new Float32Array(nv * 3);
   const side = new Float32Array(nv);
+  const end = new Float32Array(nv);
   const layer = new Float32Array(nv);
   const eq = new Float32Array(nv);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -1530,29 +1568,29 @@ function buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
       for (let a = -ringsXY; a <= ringsXY; a++) {
         for (let b = -bLim; b <= bLim; b++) {
           const isEq = axis !== 2 && b === 0 ? 1.0 : 0.0;
-          const v0 = v;
-          for (let i = 0; i <= segs; i++) {
+          for (let i = 0; i < segs; i++) {
             const t = -tLim * step + i * ds;
             const tn = t + ds;
-            const x = axis === 0 ? t : a * step;
-            const y = axis === 1 ? t : (axis === 0 ? a * step : b * step);
-            const z = axis === 2 ? t : b * step;
-            const nx0 = axis === 0 ? tn : a * step;
-            const ny0 = axis === 1 ? tn : (axis === 0 ? a * step : b * step);
-            const nz0 = axis === 2 ? tn : b * step;
-            for (let sd = -1; sd <= 1; sd += 2) {
-              pos[3 * v] = x; pos[3 * v + 1] = y; pos[3 * v + 2] = z;
-              next[3 * v] = nx0; next[3 * v + 1] = ny0; next[3 * v + 2] = nz0;
-              side[v] = sd;
-              layer[v] = L;
-              eq[v] = isEq;
-              v++;
+            const x0 = axis === 0 ? t : a * step;
+            const y0 = axis === 1 ? t : (axis === 0 ? a * step : b * step);
+            const z0 = axis === 2 ? t : b * step;
+            const x1 = axis === 0 ? tn : a * step;
+            const y1 = axis === 1 ? tn : (axis === 0 ? a * step : b * step);
+            const z1 = axis === 2 ? tn : b * step;
+            const pBase = v;
+            for (let ed = 0; ed <= 1; ed++) {
+              for (let sd = -1; sd <= 1; sd += 2) {
+                pos[3 * v] = x0; pos[3 * v + 1] = y0; pos[3 * v + 2] = z0;
+                next[3 * v] = x1; next[3 * v + 1] = y1; next[3 * v + 2] = z1;
+                side[v] = sd;
+                end[v] = ed;
+                layer[v] = L;
+                eq[v] = isEq;
+                v++;
+              }
             }
-          }
-          for (let i = 0; i < segs; i++) {
-            const p = v0 + 2 * i;
-            idx[k++] = p; idx[k++] = p + 1; idx[k++] = p + 2;
-            idx[k++] = p + 1; idx[k++] = p + 3; idx[k++] = p + 2;
+            idx[k++] = pBase;     idx[k++] = pBase + 1; idx[k++] = pBase + 2;
+            idx[k++] = pBase + 1; idx[k++] = pBase + 3; idx[k++] = pBase + 2;
           }
         }
       }
@@ -1563,6 +1601,7 @@ function buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aNext', new THREE.BufferAttribute(next, 3));
   g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+  g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
   g.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1));
   g.setAttribute('aEq', new THREE.BufferAttribute(eq, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -1630,6 +1669,7 @@ function makeGravUniforms() {
     uTime: { value: 0 },
     uCycle: { value: 3.2 },
     uTauMax: { value: 0.55 },
+    uStep: { value: 0.2 },
     uStaticMode: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
     uDpr: { value: 1 },
@@ -1655,11 +1695,11 @@ function createGravLatticeMesh() {
       uniform vec4 uMasses[3];
       uniform vec3 uRadii;
       uniform int uCount;
-      uniform float uTime, uCycle, uTauMax, uStaticMode, uDark, uAlpha, uRMax, uFogNear, uFogFar, uPhiLo, uPhiHi;
+      uniform float uTime, uCycle, uTauMax, uStep, uStaticMode, uDark, uAlpha, uRMax, uFogNear, uFogFar, uPhiLo, uPhiHi;
       uniform vec2 uResolution;
       uniform vec3 uRamp[5];
       attribute vec3 aNext;
-      attribute float aSide, aLayer, aEq;
+      attribute float aSide, aEnd, aLayer, aEq;
       varying float vSide, vEq, vAlpha;
       varying vec3 vColor;
       ${GL_ADVECT_GLSL}
@@ -1676,31 +1716,47 @@ function createGravLatticeMesh() {
 
         vec3 p0 = glAdvect(position, tau);
         vec3 p1 = glAdvect(aNext, tau);
+        float segLen = length(p1 - p0);
+        // Finestra interna su entrambi gli estremi e attenuazione anti-spuntone sullo stiramento eccessivo.
+        float innerFade = min(glInnerFade(p0), glInnerFade(p1));
+        float stretchFade = smoothstep(2.8 * uStep, 1.8 * uStep, segLen);
+        vec3 pEnd = mix(p0, p1, aEnd);
+        float outerFade = smoothstep(uRMax, 0.78 * uRMax, length(pEnd));
+        float fadeAll = layerAlpha * outerFade * innerFade * stretchFade;
+        if (fadeAll <= 0.004 || segLen < 1e-5) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          vAlpha = 0.0; vSide = aSide; vEq = aEq; vColor = vec3(0.0);
+          return;
+        }
 
-        float outerFade = smoothstep(uRMax, 0.78 * uRMax, length(p0));
-        float innerFade = 1.0;
         float phi = 0.0;
         for (int i = 0; i < 3; i++) {
           if (i >= uCount) break;
           vec4 m = glMassAt(i);
-          float ri = glRadAt(i);
-          float dist = length(p0 - m.xyz);
-          innerFade *= smoothstep(1.12 * ri, 2.35 * ri, dist);
+          float dist = length(pEnd - m.xyz);
           phi -= m.w / sqrt(dist * dist + EPS_SOFT * EPS_SOFT);
         }
 
-        vec4 mv = modelViewMatrix * vec4(p0, 1.0);
-        vec4 c0 = projectionMatrix * mv;
-        vec4 c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
+        vec4 mv0 = modelViewMatrix * vec4(p0, 1.0);
+        vec4 mv1 = modelViewMatrix * vec4(p1, 1.0);
+        vec4 c0 = projectionMatrix * mv0;
+        vec4 c1 = projectionMatrix * mv1;
+        if (c0.w <= 1e-4 || c1.w <= 1e-4) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          vAlpha = 0.0; vSide = aSide; vEq = aEq; vColor = vec3(0.0);
+          return;
+        }
         vec2 hv = uResolution * 0.5;
-        vec2 d = c1.xy / max(1e-5, c1.w) * hv - c0.xy / max(1e-5, c0.w) * hv;
+        vec2 d = c1.xy / c1.w * hv - c0.xy / c0.w * hv;
         float L = length(d);
-        d = L > 1e-5 ? d / L : vec2(1.0, 0.0);
+        d = L > 1e-4 ? d / L : vec2(1.0, 0.0);
         vec2 n = vec2(-d.y, d.x);
         float halfW = (aEq > 0.5 ? 1.9 : 1.15) * 0.5;
         float pad = halfW + 0.85;
-        c0.xy += (n * aSide * pad) / hv * c0.w;
-        gl_Position = c0;
+        vec4 mv = aEnd < 0.5 ? mv0 : mv1;
+        vec4 c = aEnd < 0.5 ? c0 : c1;
+        c.xy += (n * aSide * pad + d * (aEnd < 0.5 ? -0.3 : 0.3)) / hv * c.w;
+        gl_Position = c;
 
         float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
         float depthFade = mix(1.0, 0.22, fog);
@@ -1710,7 +1766,7 @@ function createGravLatticeMesh() {
         vSide = aSide;
         vEq = aEq;
         vColor = glRampColor(phi);
-        vAlpha = uAlpha * themeA * eqBoost * layerAlpha * outerFade * innerFade * depthFade;
+        vAlpha = uAlpha * themeA * eqBoost * fadeAll * depthFade;
       }
     `,
     fragmentShader: `
@@ -1764,14 +1820,19 @@ function createGravNodePoints() {
 
         vec3 p = glAdvect(position, tau);
         float outerFade = smoothstep(uRMax, 0.78 * uRMax, length(p));
-        float innerFade = 1.0;
+        float innerFade = glInnerFade(p);
+        float fadeAll = layerAlpha * outerFade * innerFade;
+        if (fadeAll <= 0.004) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vAlpha = 0.0; vColor = vec3(0.0);
+          return;
+        }
         float phi = 0.0;
         for (int i = 0; i < 3; i++) {
           if (i >= uCount) break;
           vec4 m = glMassAt(i);
-          float ri = glRadAt(i);
           float dist = length(p - m.xyz);
-          innerFade *= smoothstep(1.12 * ri, 2.35 * ri, dist);
           phi -= m.w / sqrt(dist * dist + EPS_SOFT * EPS_SOFT);
         }
 
@@ -1786,7 +1847,7 @@ function createGravNodePoints() {
         float themeA = uDark > 0.5 ? 0.85 : 0.68;
 
         vColor = glRampColor(phi);
-        vAlpha = uAlpha * themeA * eqBoost * layerAlpha * outerFade * innerFade * depthFade;
+        vAlpha = uAlpha * themeA * eqBoost * fadeAll * depthFade;
       }
     `,
     fragmentShader: `
@@ -1811,7 +1872,7 @@ function createGravNodePoints() {
 const GL_RAMP_DARK = ['#1E4D6B', '#2886A8', '#33C3E0', '#E8B645', '#FFE07A'];
 const GL_RAMP_LIGHT = ['#6B8FA3', '#2A7696', '#148494', '#D47B14', '#C43D1F'];
 
-function applyGravUniforms(u, masses, { cycle, tauMax, time, staticMode, alpha, rMax, fogNear, fogFar, phiLo, phiHi, ramp }) {
+function applyGravUniforms(u, masses, { cycle, tauMax, segStep, time, staticMode, alpha, rMax, fogNear, fogFar, phiLo, phiHi, ramp }) {
   const n = Math.min(3, masses.length);
   u.uCount.value = n;
   let r0 = 0.3, r1 = 0.3, r2 = 0.3;
@@ -1829,6 +1890,7 @@ function applyGravUniforms(u, masses, { cycle, tauMax, time, staticMode, alpha, 
   u.uTime.value = time;
   u.uCycle.value = cycle;
   u.uTauMax.value = tauMax;
+  u.uStep.value = segStep;
   u.uStaticMode.value = staticMode ? 1.0 : 0.0;
   u.uResolution.value.set(st.w, st.h);
   u.uDpr.value = st.dpr;
@@ -1875,6 +1937,7 @@ export function gravLattice(masses, {
   const shared = {
     cycle,
     tauMax: tauEff,
+    segStep: step / Math.max(1, subdiv),
     time,
     staticMode,
     alpha,

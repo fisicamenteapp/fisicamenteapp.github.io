@@ -19,7 +19,7 @@ import { KeyFormulas, extractKeyLines } from './core/keyformulas.js';
 import { DerivationOverlay } from './core/derive.js';
 import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
 import { Guide, lessonIndex } from './core/guide.js';
-import { pickKeyParams, buildKeyParams, openParamPopover, closeParamPopover, shortParamName } from './core/keyparams.js';
+import { pickKeyParams, pickTextParams, buildKeyParams, openParamPopover, closeParamPopover, shortParamName } from './core/keyparams.js';
 import { QuickNav, ScenarioMenu } from './core/navpop.js';
 import { InkBar } from './core/inkbar.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
@@ -448,11 +448,27 @@ let kpSig = '';
 let kpSyncs = [];
 function refreshKeyParams(force = false) {
   const kps = pickKeyParams(app.exp, app.params);
-  const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',');
+  const textKps = pickTextParams(app.exp, app.params);
+  const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',');
   if (force || sig !== kpSig) {
     kpSig = sig;
-    kpSyncs = buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); });
-    document.body.classList.toggle('has-kp', kps.length > 0);
+    kpSyncs = buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); }, {
+      textDefs: textKps,
+      getText: d => app.params[d.key],
+      setText: (d, v) => {
+        const old = { ...app.params };
+        app.params[d.key] = v;
+        guide.hold(app.params);
+        if (app.exp.retune) app.exp.retune(app.sim, app.params, old);
+        if (app.exp.id === 'functions' && app.sim) app.sim.xAnim = null;
+        if (app.exp.id === 'derivatives' && app.sim) app.sim.trace = [];
+        keyFormulas.indicate(d.key);
+        app.formulasDirty = true;
+        saveParams();
+        syncParams();
+      },
+    });
+    document.body.classList.toggle('has-kp', kps.length > 0 || textKps.length > 0);
   }
 }
 function syncParams() {

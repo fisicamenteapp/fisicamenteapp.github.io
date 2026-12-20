@@ -62,8 +62,8 @@ export default {
     { label: 'Velocità di fuga', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 2.58, phi: 90, tMax: 60 } },
     { label: 'Caduta da ferma', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 2, v0: 0 } },
     { label: 'Due masse uguali', values: { m1: 10, m2: 10, m3: 0, x1: -2, y1: 0, x2: 2, y2: 0, px: 0, py: 3, v0: 0 } },
-    { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1.2, py: 0.4, v0: 0 } },
-    { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 0, py: 0.2, v0: 0.6, phi: 0 } },
+    { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1, py: 2, v0: 2.4, phi: 0 } },
+    { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 3.8, py: 0.5, v0: 2.8, phi: 105 } },
   ],
 
   view() { return { xmin: -6, xmax: 6, ymin: -4.2, ymax: 4.2 }; },
@@ -210,9 +210,9 @@ export default {
         tex(P, sx, sy + 22, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.90 * k3 });
       }
 
-      // Scia 3D della massa di prova nel piano equatoriale z = 0.
+      // Scia 3D della massa di prova nel piano equatoriale z = 0 (magenta Manim ben distinto da assi e reticolo).
       const pts3 = s.path.concat([[s.x, s.y]]).map(([x, y]) => [x, y, 0]);
-      if (pts3.length > 1) m3.tube(pts3, { color: 'vel', widthPx: 2.4, alpha: 0.9 * k3, fadeTail: true });
+      if (pts3.length > 1) m3.tube(pts3, { color: 'applied', widthPx: 2.8, alpha: 0.95 * k3, fadeTail: true });
 
       // Vettore campo g nella posizione della sonda.
       const arrowLab = (a, b, label, color) => {
@@ -295,7 +295,7 @@ export default {
     }
 
     // Traiettoria e massa di prova, con il campo nel punto in cui si trova.
-    P.line(s.path.concat([[s.x, s.y]]), { color: 'vel', width: 2.2, alpha: 0.85 });
+    P.line(s.path.concat([[s.x, s.y]]), { color: 'applied', width: 2.4, alpha: 0.92 });
     const [a, b] = P.S(s.x, s.y);
     if (ui.sel !== 'probe' && g.g > 1e-9) {
       const L = arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / cam.scale;

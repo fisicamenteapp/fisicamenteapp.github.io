@@ -250,14 +250,13 @@ function plotRange(p) {
   }
   // geom
   const q = p.q ?? 0.78;
-  const maxAbs = (() => {
-    let m = 1.2;
-    const cap = Math.abs(q) > 1 ? Math.min(8, Math.max(2.5, Math.pow(Math.abs(q), Math.min(nMax, 8)))) : 1.25;
-    if (Math.abs(q) <= 1 + 1e-9) m = q < 0 ? 1.25 : 1.25;
-    else m = cap;
-    return m;
-  })();
-  const y0 = q < 0 ? -maxAbs : -0.25 * maxAbs;
+  let maxAbs = 1.25;
+  if (Math.abs(q) > 1 + 1e-9) {
+    // Adatta ymax fino a 35 così si vedono molti più termini crescere esponenzialmente
+    const full = Math.pow(Math.abs(q), nMax);
+    maxAbs = Math.min(35, Math.max(4, full * 1.08));
+  }
+  const y0 = q < 0 ? -maxAbs : -0.18 * maxAbs;
   const y1 = maxAbs;
   return { n0: -0.7, n1: nMax + 1.1, y0, y1, nMax };
 }
@@ -687,6 +686,16 @@ function drawSqueezeScene(P, M, st, p, still) {
 
 /* ================= Disegno Scenario 3: Successione geometrica q^n ================= */
 
+function formatGeomOut(v) {
+  const av = Math.abs(v);
+  const sgn = v < 0 ? '−' : '';
+  if (av < 1000) return sgn + String(Math.round(av));
+  if (av < 10000) return sgn + (av / 1000).toFixed(1).replace('.', ',') + 'k';
+  if (av < 1e6) return sgn + Math.round(av / 1000) + 'k';
+  if (av < 1e9) return sgn + (av / 1e6).toFixed(av < 1e7 ? 1 : 0).replace('.', ',') + 'M';
+  return sgn + av.toExponential(0).replace('+', '');
+}
+
 function drawGeomScene(P, M, st, p, still) {
   const { ctx } = P;
   const q = p.q ?? 0.78;
@@ -698,7 +707,49 @@ function drawGeomScene(P, M, st, p, still) {
   const maxIdx = Math.min(r.nMax, Math.floor(prog - 1e-6));
   const [sx0] = map.toS(0, 0);
   const [sxR, syT] = map.toS(r.n1, r.y1);
+  const [, syB] = map.toS(0, r.y0);
   const [, syZero] = map.toS(0, 0);
+
+  // Calcola posizione del badge regime in alto al centro tra #keyParams e #pins / #teachRow / #inspector
+  const camW = P.cam?.w ?? 1280;
+  let safeL = 16, safeR = camW - 16, topSafe = Math.max(20, syT - 26);
+  if (typeof document !== 'undefined') {
+    const bar = document.querySelector('.topbar');
+    if (bar) {
+      const br = bar.getBoundingClientRect();
+      if (br.height > 0) topSafe = Math.max(topSafe, br.bottom + 12);
+    }
+    const kp = document.getElementById('keyParams');
+    if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
+      const kr = kp.getBoundingClientRect();
+      if (kr.width > 0) safeL = Math.max(safeL, kr.right + 16);
+    }
+    for (const id of ['pins', 'teachRow', 'inspector']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const er = el.getBoundingClientRect();
+      if (er.width > 0 && er.top < topSafe + 80) safeR = Math.min(safeR, er.left - 16);
+    }
+  }
+  // Rettangolo delle formule/pulsanti in alto a destra da non invadere con frecce ed etichette fuori scala
+  let rightGuardL = camW, rightGuardBot = 0;
+  if (typeof document !== 'undefined') {
+    for (const el of document.querySelectorAll('#pins, #teachRow, #inspector .insp-key')) {
+      if (el.classList.contains('hidden')) continue;
+      const er = el.getBoundingClientRect();
+      if (er.width > 0 && er.height > 0 && er.left > camW * 0.45 && er.top < camW * 0.4 && er.bottom < (P.cam?.h ?? 800) * 0.65) {
+        rightGuardL = Math.min(rightGuardL, er.left);
+        rightGuardBot = Math.max(rightGuardBot, er.bottom);
+      }
+    }
+  }
+  const availW = Math.max(130, safeR - safeL);
+  const bwRaw = texWidth(P, reg.badgeTex, 11.8) + 28;
+  const badgeSize = availW < bwRaw + 8 ? 10.6 : 11.8;
+  const bw = Math.min(availW, Math.max(150, texWidth(P, reg.badgeTex, badgeSize) + 24));
+  const badgeCx = (safeL + safeR) * 0.5;
+  const badgeCy = topSafe + 15;
+  const badgeBot = badgeCy + 15;
 
   // Linea di riferimento L se esiste
   if (reg.L !== null) {
@@ -740,14 +791,66 @@ function drawGeomScene(P, M, st, p, still) {
     ctx.restore();
   }
 
-  // Termini a_n = q^n per n = 0..N_max
-  let clippedTop = false, clippedBot = false;
+  // Termini a_n = q^n per n = 0..N_max (disegna tutti gli steli, con freccia e valore se oltre il bordo)
+  let lastTopLblX = -Infinity, topRow = 0;
+  let lastBotLblX = -Infinity, botRow = 0;
   for (let n = 0; n <= maxIdx; n++) {
     const val = Math.pow(q, n);
     const localT = clamp(prog - n, 0, 1);
     const pop = n === maxIdx && prog < r.nMax + 1 ? (0.35 + 0.65 * rate.easeOutCubic(localT)) : 1;
-    if (val > r.y1) { clippedTop = true; continue; }
-    if (val < r.y0) { clippedBot = true; continue; }
+    const outTop = val > r.y1;
+    const outBot = val < r.y0;
+
+    if (outTop || outBot) {
+      const [sx] = map.toS(n, 0);
+      const dir = outTop ? -1 : 1;
+      const underBadge = outTop && sx > badgeCx - bw / 2 - 14 && sx < badgeCx + bw / 2 + 14;
+      const underRight = outTop && rightGuardBot > 0 && sx > rightGuardL - 22;
+      let syEdge = outTop
+        ? Math.max(syT + 22, underBadge ? badgeBot + 34 : syT + 22, underRight ? rightGuardBot + 36 : syT + 22)
+        : syB - 22;
+      if (outTop) syEdge = Math.min(syEdge, syZero - 18);
+      const sySolid = outTop ? Math.min(syZero, syEdge + 22) : Math.max(syZero, syEdge - 22);
+
+      // Stelo pieno fino vicino al bordo + tratto tratteggiato che prosegue oltre scala
+      ctx.save();
+      ctx.strokeStyle = regCol;
+      ctx.globalAlpha = 0.34 * localT;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath(); ctx.moveTo(sx, syZero); ctx.lineTo(sx, sySolid); ctx.stroke();
+
+      ctx.globalAlpha = 0.72 * localT;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(sx, sySolid); ctx.lineTo(sx, syEdge - dir * 2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Punta di freccia al bordo
+      ctx.fillStyle = regCol;
+      ctx.globalAlpha = 0.92 * localT;
+      ctx.beginPath();
+      ctx.moveTo(sx, syEdge);
+      ctx.lineTo(sx - 4.4, syEdge - dir * 8.5);
+      ctx.lineTo(sx + 4.4, syEdge - dir * 8.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Etichetta discreta sfalsata se gli steli sono ravvicinati
+      const lbl = formatGeomOut(val);
+      const lastX = outTop ? lastTopLblX : lastBotLblX;
+      const prevRow = outTop ? topRow : botRow;
+      const dist = sx - lastX;
+      if (dist >= 18) {
+        const useAlt = dist < 38 && prevRow === 0;
+        const rowNow = useAlt ? 1 : 0;
+        const ly = syEdge + dir * (11 + rowNow * 12);
+        tex(P, sx, ly, lbl, { size: 9.8, color: regCol, halo: M.bg });
+        if (outTop) { lastTopLblX = sx; topRow = rowNow; }
+        else { lastBotLblX = sx; botRow = rowNow; }
+      }
+      continue;
+    }
+
     const [sx, sy] = map.toS(n, val);
 
     ctx.save();
@@ -760,18 +863,9 @@ function drawGeomScene(P, M, st, p, still) {
     drawGlowDot(ctx, sx, sy, 4.9 * pop, regCol, M, localT);
   }
 
-  // Indicatore di divergenza fuori cornice
-  if (clippedTop || clippedBot) {
-    const txt = clippedTop && clippedBot ? 'a_n \\to \\pm\\infty' : (clippedTop ? 'a_n \\to +\\infty' : 'a_n \\to -\\infty');
-    const iy = clippedTop ? syT + 46 : map.toS(0, r.y0)[1] - 20;
-    drawBadge(ctx, M, sxR - 58, iy, 106, 24, regCol, 0.92);
-    tex(P, sxR - 58, iy + 0.5, txt, { size: 11.6, color: regCol, halo: null });
-  }
-
-  // Badge regime attuale in alto a destra
-  const bw = Math.max(175, texWidth(P, reg.badgeTex, 11.8) + 28);
-  drawBadge(ctx, M, sxR - bw / 2, syT + 16, bw, 28, regCol, 0.95);
-  tex(P, sxR - bw / 2, syT + 16.5, reg.badgeTex, { size: 11.8, color: regCol, halo: null });
+  // Badge regime attuale in alto al centro (mai sopra formule chiave o ✦ Dimostra · ▶ Lezione)
+  drawBadge(ctx, M, badgeCx, badgeCy, bw, 28, regCol, 0.95);
+  tex(P, badgeCx, badgeCy + 0.5, reg.badgeTex, { size: badgeSize, color: regCol, halo: null });
 }
 
 /* ================= Disegno Scenario 4: Ricorsiva a ragnatela (cobweb) ================= */

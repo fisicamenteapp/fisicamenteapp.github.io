@@ -12,8 +12,8 @@ let lastState = null;
 let lastParams = null;
 let lastV3 = null;
 let hoverTarget = null;
-// Aree cliccabili in px schermo per il pulsante «Genera 3D / Schema 2D» e il pulsante del pannello generatore.
-let uiHits = { genBtn: null, genAction: null };
+// Area cliccabile in px schermo per il pulsante rapido del pannello generatore.
+let uiHits = { genAction: null };
 // Cache limitata (max 4 voci) delle linee di campo elettrico 3D del condensatore per riusare i buffer WebGL di m3.fieldLines.
 const capFieldCache = new Map();
 function getCapFieldLines(cx3, yTop, yBot, pt, sign, qStep) {
@@ -83,10 +83,78 @@ function defaultProbes(p, sol) {
   else if (p.scene === 'rc' || p.scene === 'rc_ac') { nP = 'n_c'; nN = 'n_gnd'; br = 'b_bot'; }
   const np = byNode(nP), nn = byNode(nN), nb = byBranch(br);
   return {
-    vPos: { x: np.x, y: np.y, nodeId: np.id },
-    vNeg: { x: nn.x, y: nn.y, nodeId: nn.id },
-    amp: { x: nb.x, y: nb.y, branchId: nb.id },
+    vPos: { x: np.x, y: np.y, nodeId: np.id, wireId: null, segIdx: 0, u: 0 },
+    vNeg: { x: nn.x, y: nn.y, nodeId: nn.id, wireId: null, segIdx: 0, u: 0 },
+    amp: { x: nb.x, y: nb.y, branchId: nb.id, wireId: null, segIdx: 0, u: 0 },
   };
+}
+
+// Risolve le coordinate mondo di un aggancio lungo un segmento di filo.
+function wirePoint(sol, wireId, segIdx, u) {
+  const w = sol.wires.find(o => o.id === wireId);
+  if (!w || !w.pts || segIdx < 0 || segIdx >= w.pts.length - 1) return null;
+  const [x0, y0] = w.pts[segIdx], [x1, y1] = w.pts[segIdx + 1];
+  const t = clamp(u ?? 0, 0, 1);
+  return { wire: w, x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t };
+}
+
+// Proietta un punto schermo (mx, my) sul segmento più vicino di tutti i fili sol.wires.
+function snapToWire(mx, my, cam, wires, maxPx = 44) {
+  let best = null, bestD = maxPx;
+  for (const w of wires) {
+    const pts = w.pts;
+    if (!pts || pts.length < 2) continue;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      const [sx0, sy0] = cam.toScreen(x0, y0);
+      const [sx1, sy1] = cam.toScreen(x1, y1);
+      const dx = sx1 - sx0, dy = sy1 - sy0;
+      const len2 = dx * dx + dy * dy;
+      const u = len2 > 1e-9 ? clamp(((mx - sx0) * dx + (my - sy0) * dy) / len2, 0, 1) : 0;
+      const px = sx0 + dx * u, py = sy0 + dy * u;
+      const d = Math.hypot(mx - px, my - py);
+      if (d < bestD) {
+        bestD = d;
+        best = {
+          wireId: w.id,
+          segIdx: i,
+          u,
+          x: x0 + (x1 - x0) * u,
+          y: y0 + (y1 - y0) * u,
+          dist: d,
+        };
+      }
+    }
+  }
+  return best;
+}
+
+// Legge il potenziale reale del puntale del voltmetro (nodo oppure filo).
+function probeVoltage(pr, sol) {
+  if (!pr) return null;
+  if (pr.nodeId) {
+    const n = sol.nodes.find(o => o.id === pr.nodeId);
+    if (n && n.V !== null && n.V !== undefined) return n.V;
+  }
+  if (pr.wireId) {
+    const w = sol.wires.find(o => o.id === pr.wireId);
+    if (w && w.V !== null && w.V !== undefined) return w.V;
+  }
+  return null;
+}
+
+// Legge corrente ed etichetta dalla pinza amperometrica (ramo oppure filo).
+function probeCurrent(pr, sol) {
+  if (!pr) return null;
+  if (pr.branchId) {
+    const b = sol.branches.find(o => o.id === pr.branchId);
+    if (b) return { I: b.absI ?? b.I, label: b.label };
+  }
+  if (pr.wireId) {
+    const w = sol.wires.find(o => o.id === pr.wireId);
+    if (w && w.I !== null && w.I !== undefined) return { I: w.I, label: w.label ?? 'I' };
+  }
+  return null;
 }
 
 function syncProbes(st, p, sol) {
@@ -100,11 +168,18 @@ function syncProbes(st, p, sol) {
     if (pr.nodeId) {
       const n = sol.nodes.find(o => o.id === pr.nodeId);
       if (n) { pr.x = n.x; pr.y = n.y; }
+    } else if (pr.wireId) {
+      const wp = wirePoint(sol, pr.wireId, pr.segIdx, pr.u);
+      if (wp) { pr.x = wp.x; pr.y = wp.y; }
     }
   }
-  if (st.probes.amp.branchId) {
-    const b = sol.branches.find(o => o.id === st.probes.amp.branchId);
-    if (b) { st.probes.amp.x = b.x; st.probes.amp.y = b.y; }
+  const amp = st.probes.amp;
+  if (amp.branchId) {
+    const b = sol.branches.find(o => o.id === amp.branchId);
+    if (b) { amp.x = b.x; amp.y = b.y; }
+  } else if (amp.wireId) {
+    const wp = wirePoint(sol, amp.wireId, amp.segIdx, amp.u);
+    if (wp) { amp.x = wp.x; amp.y = wp.y; }
   }
 }
 
@@ -669,9 +744,9 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
   const { ctx } = P;
   const pr = st.probes;
   if (!pr) return;
-  const nPos = pr.vPos.nodeId ? sol.nodes.find(n => n.id === pr.vPos.nodeId) : null;
-  const nNeg = pr.vNeg.nodeId ? sol.nodes.find(n => n.id === pr.vNeg.nodeId) : null;
-  const dV = (nPos && nNeg && nPos.V !== null && nNeg.V !== null) ? nPos.V - nNeg.V : null;
+  const vP = probeVoltage(pr.vPos, sol);
+  const vN = probeVoltage(pr.vNeg, sol);
+  const dV = (vP !== null && vN !== null) ? vP - vN : null;
 
   ctx.save();
   for (const n of sol.nodes) {
@@ -683,15 +758,29 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
   ctx.restore();
 
   const [px, py] = P.S(pr.vPos.x, pr.vPos.y), [nx, ny] = P.S(pr.vNeg.x, pr.vNeg.y);
-  const vMidX = (px + nx) * 0.5;
-  const vMidY = Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
+  const vLabel = dV === null ? '\\Delta V = \\text{—}' : `\\Delta V = ${tn(dV, 2)}\\ \\mathrm{V}`;
+  const vb = texBox(P, vLabel, 14.5), bw = vb.w + 22, bh = 28;
+  const isVerticalPair = Math.abs(px - nx) < 44 && Math.abs(py - ny) > 56;
+  const vMidX = isVerticalPair
+    ? Math.min(px, nx) - bw * 0.5 - 24
+    : (px + nx) * 0.5;
+  const vMidY = isVerticalPair
+    ? (py + ny) * 0.5
+    : Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
 
   ctx.save();
   ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
-  ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
-  ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px, vMidY + 12, vMidX - 18, vMidY + 8); ctx.stroke();
-  ctx.strokeStyle = M.neg;
-  ctx.beginPath(); ctx.moveTo(nx, ny); ctx.quadraticCurveTo(nx, vMidY + 12, vMidX + 18, vMidY + 8); ctx.stroke();
+  if (isVerticalPair) {
+    ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(vMidX + bw * 0.35, py, vMidX + 8, vMidY - bh * 0.4); ctx.stroke();
+    ctx.strokeStyle = M.neg;
+    ctx.beginPath(); ctx.moveTo(nx, ny); ctx.quadraticCurveTo(vMidX + bw * 0.35, ny, vMidX + 8, vMidY + bh * 0.4); ctx.stroke();
+  } else {
+    ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px, vMidY + 12, vMidX - 18, vMidY + 8); ctx.stroke();
+    ctx.strokeStyle = M.neg;
+    ctx.beginPath(); ctx.moveTo(nx, ny); ctx.quadraticCurveTo(nx, vMidY + 12, vMidX + 18, vMidY + 8); ctx.stroke();
+  }
   ctx.setLineDash([]); ctx.globalAlpha = 1;
 
   for (const [x, y, col, sym, key] of [[px, py, M.pos, '+', 'vPos'], [nx, ny, M.neg, '−', 'vNeg']]) {
@@ -704,8 +793,6 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
     ctx.fillText(sym, x, y + 0.5);
   }
 
-  const vLabel = dV === null ? '\\Delta V = \\text{—}' : `\\Delta V = ${tn(dV, 2)}\\ \\mathrm{V}`;
-  const vb = texBox(P, vLabel, 14.5), bw = vb.w + 22, bh = 28;
   ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
   ctx.strokeStyle = M.pos; ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -715,7 +802,7 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
   ctx.restore();
   tex(P, vMidX, vMidY + 4.5, vLabel, { size: 14.5, color: M.text });
 
-  const br = pr.amp.branchId ? sol.branches.find(b => b.id === pr.amp.branchId) : null;
+  const aRead = probeCurrent(pr.amp, sol);
   const [ax, ay] = P.S(pr.amp.x, pr.amp.y);
   const hovA = hoverTarget?.kind === 'probe' && hoverTarget.key === 'amp';
   const ampCol = M.vec.acc;
@@ -726,8 +813,7 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
   ctx.globalAlpha = 1; ctx.strokeStyle = ampCol; ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.arc(ax, ay, 11.5, 0, Math.PI * 2); ctx.stroke();
 
-  const Ival = br ? (br.absI ?? br.I) : null;
-  const aLabel = Ival === null ? 'I = \\text{—}' : `${br.label} = ${uElec(Ival, 'A', 1)}`;
+  const aLabel = !aRead ? 'I = \\text{—}' : `${aRead.label} = ${uElec(aRead.I, 'A', 1)}`;
   const ab = texBox(P, aLabel, 14), aw = ab.w + 18, ah = 26;
   const ayBox = pr.amp.y < -0.5 ? ay - 28 : ay + 28;
   ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
@@ -773,6 +859,27 @@ function drawKirchhoff(P, M, sol) {
   }
 }
 
+// Margine superiore sicuro per i pannelli a destra (Bilancio energia / Potenza P / Fasori)
+// così non finiscono mai sotto le formule chiave o il pulsante ✦ Dimostra.
+function rightPanelMinTop(cam, sx0, W, fallbackTop) {
+  if (typeof document === 'undefined' || document.body.classList.contains('insp-open')) return fallbackTop;
+  const insp = document.getElementById('inspector');
+  if (!insp || insp.classList.contains('hidden')) return fallbackTop;
+  const inspRect = insp.getBoundingClientRect();
+  const hasTopRight = !insp.classList.contains('no-key') || insp.classList.contains('has-teach');
+  if (!hasTopRight || inspRect.width <= 0) return fallbackTop;
+  if (sx0 + W <= inspRect.left - 8) return fallbackTop;
+  let yMin = Math.max(fallbackTop, 255);
+  for (const el of [document.getElementById('teachRow'), insp.querySelector('.insp-key')]) {
+    if (!el || el.classList.contains('hidden')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.left > cam.w * 0.5 && r.bottom < cam.h * 0.65) {
+      yMin = Math.max(yMin, r.bottom + 14);
+    }
+  }
+  return yMin;
+}
+
 function drawEnergyPanel(P, M, st, sol) {
   const { ctx, cam } = P;
   if (sol.scene === 'rc_ac') {
@@ -784,9 +891,10 @@ function drawEnergyPanel(P, M, st, sol) {
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
   const freeRight = cam.w - pad.right - 8;
   const [rightCompX] = P.S(3.25, 0);
-  const [worldX0, syTop] = P.S(5.35, 1.65), [, syBot] = P.S(7.65, -1.65);
+  const [worldX0, syTop0] = P.S(5.35, 1.65), [, syBot] = P.S(7.65, -1.65);
   const sx0 = Math.max(worldX0, rightCompX + 128);
   const W = Math.min(168, freeRight - sx0);
+  const syTop = Math.max(syTop0, rightPanelMinTop(cam, sx0, W, pad.top + 6));
   const H = syBot - syTop;
   if (W < 124 || H < 88) return;
   const sx1 = sx0 + W;
@@ -858,8 +966,14 @@ function drawPhasorPanel(P, M, st, sol) {
   const capGap = tight ? 106 : 128;
   const sx0 = Math.max(tight ? rightCompX + capGap : worldX0, rightCompX + capGap);
   const W = Math.min(182, freeRight - sx0);
-  const H = Math.max(tight ? 142 : 150, syBot0 - syTop0);
-  const syTop = (syTop0 + syBot0) * 0.5 - H * 0.5;
+  const H0 = Math.max(tight ? 142 : 150, syBot0 - syTop0);
+  const minTop = rightPanelMinTop(cam, sx0, W, pad.top + 6);
+  const syTop = Math.max((syTop0 + syBot0) * 0.5 - H0 * 0.5, minTop);
+  const syBotMax = (hasCap(lastParams ?? { scene: sol.scene }) && lastParams?.showTrace)
+    ? cam.h - pad.bottom - 122
+    : cam.h - pad.bottom - 10;
+  const syBot = Math.min(syBotMax, Math.max(syBot0, syTop + (tight ? 142 : 150)));
+  const H = syBot - syTop;
   if (W < 104 || H < 120) return;
   const sx1 = sx0 + W;
 
@@ -951,84 +1065,47 @@ function drawPhasorPanel(P, M, st, sol) {
   tex(P, sx0 + W * 0.80, syTop + H - 9, '\\varepsilon_0', { size: lbl, color: M.pos, alpha: g });
 }
 
-// Pannello compatto stile generatore da banco + pulsante «Genera 3D / Schema 2D» (evita sempre #keyParams).
+// Pannello compatto stile generatore da banco, centrato nella zona libera tra il Dock .kp-dock
+// a sinistra e le formule chiave / ✦ Dimostra a destra. (La vista 3D è nella pillola topbar «3D».)
 function drawHUD(P, M, st, p, sol) {
   if (document.body.classList.contains('deriving') || document.body.classList.contains('lesson')) {
-    uiHits.genBtn = null;
     uiHits.genAction = null;
     return;
   }
   const { ctx, cam } = P;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
-  const freeRight = cam.w - pad.right;
 
-  // Misura dinamica delle pillole #keyParams in alto a sinistra per non sovrapporci mai (1280×800 e 1024×768).
+  // Limite sinistro: dopo il Dock .kp-dock se aperto (altrimenti pad.left).
   const kpEl = document.getElementById('keyParams');
-  const kpShown = kpEl && !kpEl.classList.contains('hidden');
-  const kpRect = kpShown ? kpEl.getBoundingClientRect() : null;
-  const kpRight = kpRect && kpRect.width > 0 ? kpRect.right : pad.left;
-  const kpBottom = kpRect && kpRect.height > 0 ? kpRect.bottom : 66;
-  const topY = kpRect && kpRect.height > 0 ? Math.max(58, kpRect.top) : 66;
+  const kpShown = kpEl && !kpEl.classList.contains('hidden')
+    && (!document.body.classList.contains('insp-params-open') || document.body.classList.contains('lesson'));
+  const kpDock = kpShown ? (kpEl.querySelector('.kp-dock') ?? kpEl) : null;
+  const kpRect = kpDock ? kpDock.getBoundingClientRect() : null;
+  const leftBound = kpRect && kpRect.width > 0
+    ? Math.max(pad.left, kpRect.right + 12)
+    : pad.left;
 
-  // Dimensioni dei due blocchi HUD
-  const bw = 136, bh = 38;
-  const gw = 198, gh = 74;
-  const gap = 10;
+  // Limite destro: prima delle formule chiave / ✦ Dimostra (e dell'ispettore se aperto).
+  const inspEl = document.getElementById('inspector');
+  const inspShown = inspEl && !inspEl.classList.contains('hidden')
+    && (document.body.classList.contains('insp-open') || !inspEl.classList.contains('no-key') || inspEl.classList.contains('has-teach'));
+  const inspRect = inspShown ? inspEl.getBoundingClientRect() : null;
+  const rightBound = Math.min(
+    cam.w - 320,
+    inspRect && inspRect.width > 0 ? inspRect.left - 12 : cam.w - pad.right,
+  );
 
-  let bx, by, gx, gy;
-  const roomRight = freeRight - (kpRight + 12);
-
-  if (roomRight >= bw + gap + gw) {
-    // 1280×800 (e finestre larghe): entrambi affiancati a destra delle pillole #keyParams
-    gx = freeRight - gw;
-    gy = topY;
-    bx = gx - gap - bw;
-    by = topY + 3;
-  } else if (roomRight >= gw) {
-    // Spazio medio: Generatore a destra delle pillole, pulsante 3D appena sotto
-    gx = freeRight - gw;
-    gy = topY;
-    bx = freeRight - bw;
-    by = gy + gh + 8;
-  } else if (roomRight >= bw) {
-    // 1024×768 con ispettore aperto: pulsante 3D accanto a destra delle pillole, Generatore sotto di esso
-    bx = freeRight - bw;
-    by = topY + 3;
-    gx = freeRight - gw;
-    gy = Math.max(kpBottom + 8, by + bh + 8);
-  } else {
-    // Schermo strettissimo: entrambi impilati sotto #keyParams
-    gx = freeRight - gw;
-    gy = kpBottom + 8;
-    bx = gx - gap - bw >= pad.left ? gx - gap - bw : freeRight - bw;
-    by = gx - gap - bw >= pad.left ? gy + 3 : gy + gh + 8;
+  const freeW = rightBound - leftBound;
+  if (freeW < 200) {
+    uiHits.genAction = null;
+    return;
   }
 
-  // 1. Pulsante «Genera 3D ✦» / «← Schema 2D» (area tocco 44 px per iPad)
-  const cx = bx + bw / 2;
-  const label = p.show3d ? '← Schema 2D' : 'Genera 3D ✦';
-  uiHits.genBtn = { x: bx, y: by - 3, w: bw, h: 44 };
-  const hovGen = hoverTarget?.kind === 'genBtn';
+  const gw = 198, gh = 74;
+  const gx = leftBound + (freeW - gw) * 0.5;
+  const gy = pad.top + 6;
 
-  ctx.save();
-  ctx.fillStyle = p.show3d
-    ? (M.dark ? 'rgba(28,31,40,0.92)' : 'rgba(255,253,248,0.95)')
-    : (M.dark ? 'rgba(88,196,221,0.18)' : 'rgba(31,134,173,0.13)');
-  ctx.strokeStyle = hovGen ? M.sel : (p.show3d ? M.muted : M.sel);
-  ctx.lineWidth = hovGen ? 2 : 1.5;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 19);
-  else ctx.rect(bx, by, bw, bh);
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle = p.show3d ? M.text : M.sel;
-  ctx.font = '600 13.5px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, by + bh / 2 + 0.5);
-  ctx.restore();
-
-  // 2. Pannello compatto «Generatore»
-  if (gx < pad.left - 8) { uiHits.genAction = null; return; }
-
+  // Pannello compatto «Generatore»
   ctx.save();
   ctx.fillStyle = M.dark ? 'rgba(18,20,26,0.90)' : 'rgba(255,253,248,0.93)';
   ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.14)' : 'rgba(35,33,28,0.16)';
@@ -1206,7 +1283,6 @@ const inRect = (x, y, r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= 
 
 function hitTest(sx, sy, cam, p, st) {
   if (!st || !p) return null;
-  if (inRect(sx, sy, uiHits.genBtn)) return { kind: 'genBtn' };
   if (inRect(sx, sy, uiHits.genAction)) return { kind: 'genAction' };
 
   const sol = solveCircuit(p, st);
@@ -1408,13 +1484,6 @@ const CIRCUITS = {
     const h = hitTest(sx, sy, api.cam, p, st);
     if (!h) return null;
 
-    if (h.kind === 'genBtn') {
-      p.show3d = !p.show3d;
-      api.fit();
-      api.refresh();
-      return { move() {}, up() {} };
-    }
-
     if (h.kind === 'genAction') {
       if (isRC(p)) toggleRCMode(st, p);
       else st.swMain = !st.swMain;
@@ -1448,23 +1517,45 @@ const CIRCUITS = {
         move({ wx, wy, sx: mx, sy: my }) {
           const sol = solveCircuit(p, st);
           if (h.key === 'amp') {
-            let best = null, bestD = 42;
+            let best = null, bestD = 26;
             for (const b of sol.branches) {
               const [bx, by] = api.cam.toScreen(b.x, b.y);
               const d = Math.hypot(mx - bx, my - by);
               if (d < bestD) { bestD = d; best = b; }
             }
-            if (best) { pr.x = best.x; pr.y = best.y; pr.branchId = best.id; }
-            else { pr.x = wx; pr.y = wy; pr.branchId = null; }
+            if (best) {
+              pr.x = best.x; pr.y = best.y;
+              pr.branchId = best.id; pr.wireId = null; pr.segIdx = 0; pr.u = 0;
+            } else {
+              const ws = snapToWire(mx, my, api.cam, sol.wires, 44);
+              if (ws) {
+                pr.x = ws.x; pr.y = ws.y;
+                pr.branchId = null; pr.wireId = ws.wireId; pr.segIdx = ws.segIdx; pr.u = ws.u;
+              } else {
+                pr.x = wx; pr.y = wy;
+                pr.branchId = null; pr.wireId = null; pr.segIdx = 0; pr.u = 0;
+              }
+            }
           } else {
-            let best = null, bestD = 40;
+            let best = null, bestD = 26;
             for (const n of sol.nodes) {
               const [nx, ny] = api.cam.toScreen(n.x, n.y);
               const d = Math.hypot(mx - nx, my - ny);
               if (d < bestD) { bestD = d; best = n; }
             }
-            if (best) { pr.x = best.x; pr.y = best.y; pr.nodeId = best.id; }
-            else { pr.x = wx; pr.y = wy; pr.nodeId = null; }
+            if (best) {
+              pr.x = best.x; pr.y = best.y;
+              pr.nodeId = best.id; pr.wireId = null; pr.segIdx = 0; pr.u = 0;
+            } else {
+              const ws = snapToWire(mx, my, api.cam, sol.wires, 44);
+              if (ws) {
+                pr.x = ws.x; pr.y = ws.y;
+                pr.nodeId = null; pr.wireId = ws.wireId; pr.segIdx = ws.segIdx; pr.u = ws.u;
+              } else {
+                pr.x = wx; pr.y = wy;
+                pr.nodeId = null; pr.wireId = null; pr.segIdx = 0; pr.u = 0;
+              }
+            }
           }
           api.refresh();
         },
@@ -1670,7 +1761,7 @@ const CIRCUITS = {
 
   theory: `
 <h2>Circuiti in corrente continua e condensatore RC</h2>
-<p>In un circuito elettrico chiuso un generatore mantiene una <b>forza elettromotrice</b> $\\varepsilon$ che mette in moto le cariche nei conduttori. Tocca <b>Genera 3D ✦</b> sulla scena per passare dallo schema pulito alla vista fisica 3D con le armature del condensatore e il campo elettrico $\\vec E$.</p>
+<p>In un circuito elettrico chiuso un generatore mantiene una <b>forza elettromotrice</b> $\\varepsilon$ che mette in moto le cariche nei conduttori. Tocca la pillola <b>3D</b> nella barra in alto per passare dallo schema pulito alla vista fisica 3D con le armature del condensatore e il campo elettrico $\\vec E$.</p>
 
 <h3>Legge di Ohm e generatore reale</h3>
 $$\\Delta V = R\\,I \\qquad V_{\\text{mors}} = \\varepsilon - r_i\\,I$$
@@ -1696,7 +1787,7 @@ $$Z = \\sqrt{R_{\\text{tot}}^2 + X_C^2}, \\qquad I_0 = \\frac{\\varepsilon_0}{Z}
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Premi <b>Genera 3D ✦</b> (e ruota la scena trascinando lo sfondo) per vedere il campo elettrico 3D nascere tra le piastre del condensatore durante la carica.</li>
+  <li>Premi <b>3D</b> nella barra in alto (e ruota la scena trascinando lo sfondo) per vedere il campo elettrico 3D nascere tra le piastre del condensatore durante la carica.</li>
   <li>Tocca il <b>deviatore</b> (o il tasto sul pannello del generatore) per commutare da Carica a Scarica e osservare la risposta $V_{\\text{out}}(t)$ rispetto al gradino $V_{\\text{in}}(t)$.</li>
   <li>In Schema 2D trascina i puntali del voltmetro ($+$/$-$) e la pinza dell'amperometro sui vari nodi e rami.</li>
 </ol>

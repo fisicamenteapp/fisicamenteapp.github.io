@@ -24,6 +24,47 @@ export function pickKeyParams(exp, params = null) {
   return (flagged.length ? flagged : nums.slice(0, 3)).slice(0, 4);
 }
 
+// Campi espressione (es. f(x), g(x)) da esporre fuori dal pannello destro in cima al Dock flottante.
+// Riconosce automaticamente i parametri `type: 'text'` dei moduli di Analisi 1 e i campi di `functions`.
+export function pickTextParams(exp, params = null) {
+  const list = exp?.params ?? [];
+  if (!exp) return [];
+  const sc = params?.scene;
+
+  if (exp.id === 'functions') {
+    const byKey = Object.fromEntries(list.map(d => [d.key, d]));
+    const mk = (key, label, placeholder, cls) => byKey[key]
+      ? { ...byKey[key], type: 'text', label, placeholder, exprCls: cls }
+      : null;
+    if (sc === 'elem') return [mk('elemExpr', 'f(x)', 'es. x^2', 'is-f')].filter(Boolean);
+    if (sc === 'inverse') return [mk('invExpr', 'f(x)', 'es. e^x', 'is-f')].filter(Boolean);
+    if (sc === 'compose') return [
+      mk('exprF', 'f(x)', 'es. x^2', 'is-f'),
+      mk('exprG', 'g(x)', 'es. sin(x)', 'is-g'),
+    ].filter(Boolean);
+    return [
+      mk('exprF', 'f(x)', 'es. x^2 - 2', 'is-f'),
+      mk('exprG', 'g(x)', 'es. x', 'is-g'),
+      mk('exprH', 'h(x)', 'opzionale', 'is-h'),
+    ].filter(Boolean);
+  }
+
+  return list
+    .filter(d => {
+      if (d.type !== 'text' || d.dockHidden) return false;
+      if (d.showIf && params && !d.showIf(params)) return false;
+      if (exp.id === 'taylor' && d.key === 'exprF' && sc && sc !== 'taylor') return false;
+      if (exp.id === 'integrals' && d.key === 'exprG' && sc && sc !== 'area2') return false;
+      return true;
+    })
+    .slice(0, 3)
+    .map(d => ({
+      ...d,
+      exprCls: d.key === 'exprG' ? 'is-g' : d.key === 'exprH' ? 'is-h' : 'is-f',
+      placeholder: d.placeholder ?? (d.key === 'exprG' ? 'es. x/2 + 1' : d.key === 'exprH' ? 'opzionale' : 'es. sin(x)'),
+    }));
+}
+
 // Popover slider singolo riutilizzabile (sia dalle pastiglie in alto a sinistra sia dal clic sugli oggetti).
 let activePop = null;
 
@@ -136,13 +177,13 @@ function watchKpHeight(el) {
   syncKpHeight(el);
 }
 
-// Costruisce il dock flottante verticale/compatto di mini-slider traslucidi in alto a sinistra.
-export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
+// Costruisce il dock flottante verticale/compatto di campi espressione + mini-slider traslucidi in alto a sinistra.
+export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText } = {}) {
   el.innerHTML = '';
   closeParamPopover();
   const syncs = [];
 
-  if (!defs.length) {
+  if (!defs.length && !textDefs.length) {
     el.classList.add('hidden');
     el.classList.remove('collapsed');
     syncKpHeight(el);
@@ -152,9 +193,9 @@ export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
   let collapsed = !!store.get('kp.collapsed', false);
 
   const dock = document.createElement('div');
-  dock.className = 'kp-dock';
+  dock.className = 'kp-dock' + (textDefs.length ? ' has-exprs' : '');
   dock.setAttribute('role', 'region');
-  dock.setAttribute('aria-label', 'Parametri rapidi');
+  dock.setAttribute('aria-label', textDefs.length ? 'Funzioni e parametri rapidi' : 'Parametri rapidi');
 
   const head = document.createElement('button');
   head.type = 'button';
@@ -169,8 +210,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
   const applyCollapsed = () => {
     el.classList.toggle('collapsed', collapsed);
     head.setAttribute('aria-expanded', String(!collapsed));
-    head.title = collapsed ? 'Mostra gli slider dei parametri chiave' : 'Riduci gli slider per liberare lo schermo';
-    headLbl.textContent = collapsed ? 'Sliders' : 'Parametri';
+    head.title = collapsed ? 'Mostra i controlli rapidi' : 'Riduci i controlli per liberare lo schermo';
+    headLbl.textContent = collapsed ? (textDefs.length ? 'f(x) · Sliders' : 'Sliders') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
     headChev.textContent = collapsed ? '▾' : '▴';
     syncKpHeight(el);
   };
@@ -180,6 +221,72 @@ export function buildKeyParams(el, defs, get, set, { onAfter } = {}) {
     store.set('kp.collapsed', collapsed);
     applyCollapsed();
   };
+
+  // Campi espressione liberi (f(x) = ..., g(x) = ..., h(x) = ...) direttamente sulla scena
+  if (textDefs.length) {
+    const exprs = document.createElement('div');
+    exprs.className = 'kp-exprs';
+    for (const td of textDefs) {
+      const row = document.createElement('div');
+      row.className = 'kp-expr-row ' + (td.exprCls ?? 'is-f');
+      row.dataset.key = td.key;
+      row.innerHTML = `
+        <span class="kp-expr-lbl"></span>
+        <div class="kp-expr-wrap">
+          <input type="text" class="kp-expr-inp" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <button type="button" class="kp-expr-clr" aria-label="Svuota espressione" title="Svuota espressione">×</button>
+        </div>`;
+      const lblEl = row.querySelector('.kp-expr-lbl');
+      const inp = row.querySelector('.kp-expr-inp');
+      const clr = row.querySelector('.kp-expr-clr');
+      setMathText(lblEl, `${td.label} =`);
+      inp.placeholder = td.placeholder ?? 'es. sin(x)';
+      inp.setAttribute('aria-label', `Espressione ${td.label}`);
+
+      let timer = null;
+      const emit = val => {
+        if (timer) { clearTimeout(timer); timer = null; }
+        clr.hidden = !val;
+        setText?.(td, val);
+        onAfter?.();
+      };
+      const syncText = () => {
+        const cur = String(getText ? (getText(td) ?? '') : '');
+        if (document.activeElement !== inp && inp.value !== cur) inp.value = cur;
+        clr.hidden = !inp.value;
+      };
+
+      row.addEventListener('pointerdown', e => e.stopPropagation());
+      inp.addEventListener('input', () => {
+        clr.hidden = !inp.value;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => emit(inp.value), 60);
+      });
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          emit(inp.value);
+          inp.blur();
+        } else if (e.key === 'Escape') {
+          inp.blur();
+        }
+        e.stopPropagation();
+      });
+      inp.addEventListener('blur', () => {
+        if (timer) emit(inp.value);
+      });
+      clr.onclick = e => {
+        e.stopPropagation();
+        inp.value = '';
+        emit('');
+        inp.focus();
+      };
+
+      syncText();
+      syncs.push(syncText);
+      exprs.appendChild(row);
+    }
+    list.appendChild(exprs);
+  }
 
   for (const def of defs) {
     const row = document.createElement('div');
