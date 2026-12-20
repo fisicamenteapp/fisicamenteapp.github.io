@@ -80,6 +80,10 @@ const ICONS = {
   waveE: SVG('<path d="M2 12h16" stroke-opacity=".45"/><path d="M2 12q4-11 8 0t8 0"/>' + ARROW(6, 12, 6, 4.5)),
   waveB: SVG('<ellipse cx="10" cy="10" rx="7.5" ry="4"/><path d="M13 6l3 2.8-3.4.9"/>'),
   poynting: SVG('<path d="M10 3l4 3.5v7L10 17l-4-3.5v-7z" stroke-opacity=".55"/>' + ARROW(3, 10, 17.5, 10)),
+  // Circuiti: sonde (voltmetro V con puntali), leggi di Kirchhoff (maglia chiusa), mappa di potenziale.
+  probes: SVG('<circle cx="10" cy="8.5" r="5"/><path d="M8.3 6.6L10 10.6l1.7-4"/><path d="M6.5 12.2L4 17M13.5 12.2L16 17"/>'),
+  kirchhoff: SVG('<rect x="4" y="5" width="12" height="10" rx="2.5" stroke-dasharray="2.4 1.8"/><path d="M12.5 5L9.5 3.3v3.4z" fill="currentColor" stroke="none"/><path d="M7.5 15l3 1.7v-3.4z" fill="currentColor" stroke="none"/>'),
+  potential: SVG('<rect x="7" y="3" width="6" height="14" rx="3"/><path d="M7 8h6M7 12h6"/><path d="M10 3v14" stroke-opacity=".35"/>'),
   toggle: SVG('<rect x="2" y="6" width="16" height="8" rx="4"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/>'),
 };
 
@@ -101,6 +105,7 @@ const BY_KEY = {
   openHole: ['Foro di efflusso', 'jet'], drain: ['Svuotamento', 'drain'], showSym: ['Foro simmetrico', 'symHoles'],
   showProfile: ['Profilo di pressione', 'pressureProfile'], showDisplaced: ['Volume immerso', 'displaced'],
   showPiezo: ['Piezometri', 'piezo'], showStream: ['Linee di corrente', 'streamlines'], showBars: ['Trinomio', 'trinomial'],
+  showProbes: ['Sonde', 'probes'], showKirchhoff: ['Kirchhoff', 'kirchhoff'], showPot: ['Potenziale', 'potential'],
 };
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }

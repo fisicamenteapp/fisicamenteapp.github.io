@@ -1,0 +1,1434 @@
+import { clamp, deg, tn } from '../core/math.js';
+import { palette, mixHex, drawPlaneGrid, tex, texBox, reducedMotion } from '../core/manim.js';
+import { Stage, C as Ccol, CT } from '../core/annot.js';
+import { chartTrace } from '../core/osc.js';
+import { camera3d, orbit3d } from '../core/view3d.js';
+import { space3d } from '../core/space3d.js';
+import * as m3 from '../core/manim3d.js';
+import { solveCircuit, stepCircuit, fmtElec } from './circuits-phys.js';
+
+const stage = new Stage();
+let lastState = null;
+let lastParams = null;
+let lastV3 = null;
+let hoverTarget = null;
+// Aree cliccabili in px schermo per il pulsante «Genera 3D / Schema 2D» e il pulsante del pannello generatore.
+let uiHits = { genBtn: null, genAction: null };
+// Cache limitata (max 4 voci) delle linee di campo elettrico 3D del condensatore per riusare i buffer WebGL di m3.fieldLines.
+const capFieldCache = new Map();
+function getCapFieldLines(cx3, yTop, yBot, pt, sign, qStep) {
+  const key = `${cx3.toFixed(2)}|${yTop.toFixed(3)}|${yBot.toFixed(3)}|${sign}|${qStep}`;
+  let lines = capFieldCache.get(key);
+  if (lines) return lines;
+  const yStart = sign >= 0 ? yTop - pt - 0.02 : yBot + pt + 0.02;
+  const yEnd = sign >= 0 ? yBot + pt + 0.02 : yTop - pt - 0.02;
+  const rampVal = clamp(0.22 + 0.16 * qStep, 0, 1);
+  lines = [];
+  const N = 6;
+  for (const ox of [-0.30, 0, 0.30]) {
+    for (const oz of [0.16, 0.31, 0.46]) {
+      const pts = new Float32Array((N + 1) * 3);
+      const ramp = new Float32Array(N + 1);
+      for (let i = 0; i <= N; i++) {
+        const u = i / N;
+        pts[i * 3] = cx3 + ox;
+        pts[i * 3 + 1] = yStart + (yEnd - yStart) * u;
+        pts[i * 3 + 2] = oz;
+        ramp[i] = rampVal;
+      }
+      lines.push({ pts, ramp, dir: 1 });
+    }
+  }
+  if (capFieldCache.size >= 4) {
+    const firstKey = capFieldCache.keys().next().value;
+    capFieldCache.delete(firstKey);
+  }
+  capFieldCache.set(key, lines);
+  return lines;
+}
+
+const isRC = p => p.scene === 'rc';
+const hasR2 = p => p.scene !== 'rc';
+const hasR3 = p => p.scene === 'mixed';
+
+// Formattazione LaTeX compatta con auto-scala (mA, µC, mJ, mW...).
+function uElec(val, unit, dec = 2) {
+  const f = fmtElec(val, unit, dec);
+  const uTex = f.u.replace(/[μµ]/g, '\\mu ').replace(/Ω/g, '\\Omega');
+  return `${tn(f.v, f.d)}\\ \\mathrm{${uTex}}`;
+}
+
+// Colore del potenziale V ∈ [0, emf]: blu freddo (0 V) → neutro → rosso caldo (emf).
+function potColor(V, emf, M, showPot) {
+  if (V === null || V === undefined) return M.muted;
+  if (!showPot) return M.dark ? '#c9ccd6' : '#3a372f';
+  const u = clamp(emf > 1e-6 ? V / emf : 0, 0, 1);
+  const mid = M.dark ? '#b9beca' : '#7b7466';
+  return u < 0.5 ? mixHex(M.neg, mid, u * 2) : mixHex(mid, M.pos, (u - 0.5) * 2);
+}
+
+// Inizializza le posizioni di default delle sonde (voltmetro +/− e amperometro) per la topologia scelta.
+function defaultProbes(p, sol) {
+  const byNode = id => sol.nodes.find(n => n.id === id) ?? sol.nodes[0];
+  const byBranch = id => sol.branches.find(b => b.id === id) ?? sol.branches[0];
+  let nP = 'n_a', nN = 'n_b', br = 'b_top';
+  if (p.scene === 'parallel') { nP = 'n_a'; nN = 'n_b'; br = 'b_r2'; }
+  else if (p.scene === 'mixed') { nP = 'n_a'; nN = 'n_b'; br = 'b_r3'; }
+  else if (p.scene === 'rc') { nP = 'n_c'; nN = 'n_gnd'; br = 'b_bot'; }
+  const np = byNode(nP), nn = byNode(nN), nb = byBranch(br);
+  return {
+    vPos: { x: np.x, y: np.y, nodeId: np.id },
+    vNeg: { x: nn.x, y: nn.y, nodeId: nn.id },
+    amp: { x: nb.x, y: nb.y, branchId: nb.id },
+  };
+}
+
+function syncProbes(st, p, sol) {
+  if (!st.probes || st.probeScene !== p.scene) {
+    st.probes = defaultProbes(p, sol);
+    st.probeScene = p.scene;
+    return;
+  }
+  for (const key of ['vPos', 'vNeg']) {
+    const pr = st.probes[key];
+    if (pr.nodeId) {
+      const n = sol.nodes.find(o => o.id === pr.nodeId);
+      if (n) { pr.x = n.x; pr.y = n.y; }
+    }
+  }
+  if (st.probes.amp.branchId) {
+    const b = sol.branches.find(o => o.id === st.probes.amp.branchId);
+    if (b) { st.probes.amp.x = b.x; st.probes.amp.y = b.y; }
+  }
+}
+
+// Campiona punti a distanza regolare lungo una polilinea 2D per il flusso animato di corrente.
+function sampleFlowPoints(pts, I, phase, Iref, spacing = 0.52, still = false) {
+  if (Math.abs(I) < 1e-6) return [];
+  const segs = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-6) {
+      segs.push({ x0: pts[i][0], y0: pts[i][1], dx, dy, len, s0: total });
+      total += len;
+    }
+  }
+  if (total < 0.15) return [];
+  const ratio = Math.abs(I) / Math.max(1e-4, Iref);
+  const speed = Math.sign(I) * 1.45 * Math.tanh(0.85 * Math.sqrt(ratio));
+  const shift = still ? spacing * 0.5 : (((phase * speed) % spacing) + spacing) % spacing;
+  const inten = clamp(0.35 + 0.65 * Math.min(1, Math.sqrt(ratio)), 0.25, 1);
+  const out = [];
+  for (let s = shift; s < total - 0.06; s += spacing) {
+    for (const sg of segs) {
+      if (s <= sg.s0 + sg.len + 1e-9) {
+        const u = clamp((s - sg.s0) / sg.len, 0, 1);
+        out.push({ x: sg.x0 + sg.dx * u, y: sg.y0 + sg.dy * u, ux: sg.dx / sg.len, uy: sg.dy / sg.len, inten });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/* ================= VISTA SCHEMA 2D (stile iCircuit 2D × Manim) ================= */
+
+function drawWire2D(P, M, wire, emf, showPot, alpha = 1) {
+  const { ctx } = P;
+  const col = potColor(wire.V, emf, M, showPot);
+  const pts = wire.pts.map(([x, y]) => P.S(x, y));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = showPot && wire.V !== null ? 3.2 : 2.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFlow2D(P, M, wire, phase, Iref, still, alpha = 1) {
+  const dots = sampleFlowPoints(wire.pts, wire.I, phase, Iref, 0.52, still);
+  if (!dots.length) return;
+  const { ctx } = P;
+  const dotCol = M.dark ? '#F7D060' : '#c97a00';
+  const dir = Math.sign(wire.I);
+  ctx.save();
+  for (const d of dots) {
+    const [sx, sy] = P.S(d.x, d.y);
+    if (still) {
+      const vx = d.ux * dir, vy = -d.uy * dir;
+      ctx.strokeStyle = dotCol;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = alpha * d.inten;
+      ctx.beginPath();
+      ctx.moveTo(sx - vx * 4 - vy * 3.5, sy - vy * 4 + vx * 3.5);
+      ctx.lineTo(sx + vx * 3.5, sy + vy * 3.5);
+      ctx.lineTo(sx - vx * 4 + vy * 3.5, sy - vy * 4 - vx * 3.5);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = dotCol;
+      ctx.globalAlpha = alpha * d.inten * 0.25;
+      ctx.beginPath(); ctx.arc(sx, sy, 5.8, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = alpha * d.inten;
+      ctx.beginPath(); ctx.arc(sx, sy, 2.9, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawGenerator2D(P, M, c, showPot) {
+  const { ctx } = P;
+  const [cx, cy] = P.S(c.x, c.y);
+  const [, ty] = P.S(c.x, c.y + 0.55);
+  const [, by] = P.S(c.x, c.y - 0.55);
+  const half = Math.abs(by - ty) / 2;
+
+  ctx.save();
+  if (c.ri > 1e-6) {
+    const bw = Math.max(46, half * 1.1), bh = half * 2.35;
+    ctx.strokeStyle = M.muted;
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([4, 4]);
+    ctx.globalAlpha = 0.65;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(cx - bw / 2, cy - bh / 2, bw, bh, 8); ctx.stroke(); }
+    else ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  const pyPos = cy - half * 0.26, pyNeg = cy + half * 0.26;
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = potColor(c.Vterm, c.emf, M, showPot);
+  ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(cx, pyPos); ctx.stroke();
+  ctx.strokeStyle = potColor(0, c.emf, M, showPot);
+  ctx.beginPath(); ctx.moveTo(cx, pyNeg); ctx.lineTo(cx, by); ctx.stroke();
+
+  ctx.strokeStyle = M.pos; ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.moveTo(cx - 20, pyPos); ctx.lineTo(cx + 20, pyPos); ctx.stroke();
+  ctx.strokeStyle = M.neg; ctx.lineWidth = 4.6;
+  ctx.beginPath(); ctx.moveTo(cx - 11, pyNeg); ctx.lineTo(cx + 11, pyNeg); ctx.stroke();
+  ctx.restore();
+
+  tex(P, cx + 22, pyPos + 4, '+', { size: 15, color: M.pos, halo: M.bg });
+  tex(P, cx + 18, pyNeg + 5, '-', { size: 15, color: M.neg, halo: M.bg });
+  tex(P, cx - 26, cy - (c.ri > 1e-6 ? 12 : 2), `\\varepsilon=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
+    size: 15.5, color: M.text, halo: M.bg, align: 'right',
+  });
+  if (c.ri > 1e-6) {
+    tex(P, cx - 26, cy + 12, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: 13.5, color: M.vec.friction, halo: M.bg, align: 'right' });
+  }
+}
+
+function drawResistor2D(P, M, c) {
+  const { ctx } = P;
+  const horiz = c.orient === 'h';
+  const halfLen = 0.72;
+  const [x0, y0] = horiz ? P.S(c.x - halfLen, c.y) : P.S(c.x, c.y + halfLen);
+  const [x1, y1] = horiz ? P.S(c.x + halfLen, c.y) : P.S(c.x, c.y - halfLen);
+  const [cx, cy] = P.S(c.x, c.y);
+
+  const peaks = 6, amp = 10.5;
+  const pts = [[x0, y0]];
+  for (let i = 0; i < peaks; i++) {
+    const f = (i + 0.5) / peaks, sign = i % 2 === 0 ? -1 : 1;
+    pts.push(horiz ? [x0 + (x1 - x0) * f, y0 + sign * amp] : [x0 + sign * amp, y0 + (y1 - y0) * f]);
+  }
+  pts.push([x1, y1]);
+
+  ctx.save();
+  if (c.P > 1e-4) {
+    const heat = clamp(Math.log10(1 + c.P * 6) * 0.5, 0.08, 0.5);
+    const rGlow = Math.max(24, Math.hypot(x1 - x0, y1 - y0) * 0.5);
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rGlow);
+    g.addColorStop(0, `rgba(252,98,85,${heat.toFixed(3)})`);
+    g.addColorStop(1, 'rgba(252,98,85,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, rGlow, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = M.text;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.stroke();
+  ctx.restore();
+
+  const rTxt = `${c.label}=${tn(c.R, 0)}\\ \\Omega`;
+  const vTxt = Math.abs(c.dV) > 1e-4 ? `\\Delta V=${tn(Math.abs(c.dV), 2)}\\ \\mathrm{V}` : '';
+  if (horiz) {
+    tex(P, cx, cy - 26, rTxt, { size: 15.5, color: M.text, halo: M.bg });
+    if (vTxt) tex(P, cx, cy + 25, vTxt, { size: 13, color: M.muted, halo: M.bg });
+  } else {
+    const rightSide = c.x >= 2.0;
+    const dx = rightSide ? 24 : -24;
+    const align = rightSide ? 'left' : 'right';
+    tex(P, cx + dx, cy - (vTxt ? 8 : 0), rTxt, { size: 15.5, color: M.text, halo: M.bg, align });
+    if (vTxt) tex(P, cx + dx, cy + 12, vTxt, { size: 13, color: M.muted, halo: M.bg, align });
+  }
+}
+
+function drawCapacitor2D(P, M, c) {
+  const { ctx } = P;
+  const [cx, cy] = P.S(c.x, c.y);
+  const [, ty] = P.S(c.x, c.y + 0.28);
+  const [, by] = P.S(c.x, c.y - 0.28);
+  const plateW = 28;
+  const frac = c.Qinf > 1e-12 ? clamp(c.q / c.Qinf, -1, 1) : 0;
+  const absF = Math.abs(frac);
+
+  ctx.save();
+  if (absF > 0.02) {
+    const colE = M.field;
+    ctx.strokeStyle = colE; ctx.fillStyle = colE;
+    ctx.globalAlpha = clamp(absF * 0.85, 0.1, 0.85);
+    ctx.lineWidth = 1.5;
+    for (const ox of [-15, 0, 15]) {
+      const yStart = frac >= 0 ? ty + 6 : by - 6, yEnd = frac >= 0 ? by - 6 : ty + 6;
+      const dir = frac >= 0 ? 1 : -1;
+      ctx.beginPath(); ctx.moveTo(cx + ox, yStart); ctx.lineTo(cx + ox, yEnd); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + ox, yEnd);
+      ctx.lineTo(cx + ox - 3.5, yEnd - dir * 6);
+      ctx.lineTo(cx + ox + 3.5, yEnd - dir * 6);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.lineCap = 'round'; ctx.lineWidth = 4.0;
+  ctx.strokeStyle = absF > 0.03 ? mixHex(M.text, frac >= 0 ? M.pos : M.neg, absF * 0.85) : M.text;
+  ctx.beginPath(); ctx.moveTo(cx - plateW, ty); ctx.lineTo(cx + plateW, ty); ctx.stroke();
+  ctx.strokeStyle = absF > 0.03 ? mixHex(M.text, frac >= 0 ? M.neg : M.pos, absF * 0.85) : M.text;
+  ctx.beginPath(); ctx.moveTo(cx - plateW, by); ctx.lineTo(cx + plateW, by); ctx.stroke();
+  ctx.restore();
+
+  const nMarks = Math.min(5, Math.ceil(absF * 5));
+  if (nMarks > 0) {
+    const topCol = frac >= 0 ? M.pos : M.neg, botCol = frac >= 0 ? M.neg : M.pos;
+    for (let i = 0; i < nMarks; i++) {
+      const ox = nMarks === 1 ? 0 : -20 + (40 * i) / (nMarks - 1);
+      const a = clamp(absF * 5 - i, 0.25, 1);
+      tex(P, cx + ox, ty - 11, frac >= 0 ? '+' : '-', { size: 12, color: topCol, halo: M.bg, alpha: a });
+      tex(P, cx + ox, by + 16, frac >= 0 ? '-' : '+', { size: 12, color: botCol, halo: M.bg, alpha: a });
+    }
+  }
+
+  const C_uF = c.C_F * 1e6;
+  tex(P, cx + 36, cy - 18, `C=${tn(C_uF, 0)}\\ \\mu\\mathrm{F}`, { size: 15.5, color: M.text, halo: M.bg, align: 'left' });
+  tex(P, cx + 36, cy + 4, `V_C=${tn(c.VC, 2)}\\ \\mathrm{V}`, { size: 14.5, color: M.vec.vel, halo: M.bg, align: 'left' });
+  tex(P, cx + 36, cy + 24, `q=${uElec(c.q, 'C', 1)}`, { size: 13.5, color: M.muted, halo: M.bg, align: 'left' });
+}
+
+function drawSwitch2D(P, M, c) {
+  const { ctx } = P;
+  const vert = c.orient === 'v';
+  const [x0, y0] = vert ? P.S(c.x, c.y0) : P.S(c.x0, c.y);
+  const [x1, y1] = vert ? P.S(c.x, c.y1) : P.S(c.x1, c.y);
+  const [cx, cy] = P.S(c.x, c.y);
+  const [ang] = stage.smooth('sw:' + c.id, [c.closed ? 0 : 1], 0.08);
+  const hovered = hoverTarget?.kind === 'switch' && hoverTarget.id === c.id;
+
+  ctx.save();
+  if (hovered) {
+    ctx.fillStyle = M.sel;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = hovered ? M.sel : M.muted;
+  ctx.globalAlpha = hovered ? 0.55 : 0.18;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.arc(cx, cy, 20, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  const dx = x1 - x0, dy = y1 - y0, openAng = -0.58 * ang;
+  const cs = Math.cos(openAng), sn = Math.sin(openAng);
+  ctx.strokeStyle = c.closed ? M.vec.normal : M.pos;
+  ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + dx * cs - dy * sn, y0 + dx * sn + dy * cs); ctx.stroke();
+
+  for (const [px, py] of [[x0, y0], [x1, y1]]) {
+    ctx.fillStyle = M.bg; ctx.strokeStyle = M.text; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+
+  if (vert) tex(P, cx + 22, cy + 4, c.label, { size: 14, color: c.closed ? M.vec.normal : M.pos, halo: M.bg, align: 'left' });
+  else tex(P, cx, cy - 25, `${c.label}\\ (${c.closed ? '\\text{chiuso}' : '\\text{aperto}'})`, { size: 13.5, color: c.closed ? M.vec.normal : M.pos, halo: M.bg });
+}
+
+function drawDeviator2D(P, M, c) {
+  const { ctx } = P;
+  const [px, py] = P.S(...c.pivot), [cx, cy] = P.S(...c.cPos), [dx, dy] = P.S(...c.dPos), [mx, my] = P.S(c.x, c.y);
+  const target = c.mode === 'charge' ? [cx, cy] : c.mode === 'discharge' ? [dx, dy] : [cx + 8, cy - 28];
+  const [tx, ty] = stage.smooth('dev:' + c.id, target, 0.08);
+  const hovered = hoverTarget?.kind === 'deviator';
+
+  ctx.save();
+  const rThrow = Math.hypot(cx - px, cy - py);
+  const aC = Math.atan2(cy - py, cx - px);
+  const aD = Math.atan2(dy - py, dx - px);
+  if (hovered) {
+    ctx.fillStyle = M.sel;
+    ctx.globalAlpha = 0.14;
+    ctx.beginPath(); ctx.arc(mx, my, 26, 0, Math.PI * 2); ctx.fill();
+  }
+  // Arco guida tratteggiato della corsa del deviatore (Carica ↔ Scarica)
+  ctx.strokeStyle = hovered ? M.sel : M.muted;
+  ctx.globalAlpha = hovered ? 0.55 : 0.24;
+  ctx.lineWidth = 1.3;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.arc(px, py, rThrow, aD, aC, false);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  const col = c.mode === 'charge' ? M.pos : c.mode === 'discharge' ? M.vec.vel : M.muted;
+  ctx.strokeStyle = col; ctx.lineWidth = 3.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+
+  for (const [qx, qy, active] of [[px, py, true], [cx, cy, c.mode === 'charge'], [dx, dy, c.mode === 'discharge']]) {
+    ctx.fillStyle = active ? col : M.bg; ctx.strokeStyle = M.text; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(qx, qy, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+
+  tex(P, cx, cy - 18, '\\text{Carica}', { size: 12.5, color: c.mode === 'charge' ? M.pos : M.muted, halo: M.bg });
+  tex(P, dx - 14, dy + 4, '\\text{Scarica}', { size: 12.5, color: c.mode === 'discharge' ? M.vec.vel : M.muted, halo: M.bg, align: 'right' });
+  if (c.mode === 'open') tex(P, mx, cy - 36, '\\text{Aperto}', { size: 12.5, color: M.muted, halo: M.bg });
+}
+
+/* ================= VISTA FISICA 3D MANIM (stile Elettrostatica / Campi B) ================= */
+
+// Coordinate 3D con up = 'z': il piano (x, y) coincide con lo schema 2D e i componenti si ergono lungo +z.
+// Così passando tra Schema 2D e Fisica 3D la camera si inclina dolcemente senza mai schiacciare il circuito di taglio.
+const S3 = 0.72;
+const CAP_GAP3 = 0.44;
+const to3D = (x, y, h = 0.26) => [x * S3, y * S3, h];
+
+function drawPhysical3D(P, V, st, p, sol, M, still) {
+  const gl = m3.is3dActive() && !still;
+  const k = V.k ?? 1;
+  const Iref = Math.max(0.005, sol.emf / Math.min(p.R1, hasR2(p) ? p.R2 : p.R1));
+  const H_WIRE = 0.26;
+
+  // Piano coordinato sfumato di Fisicamente (nessuna breadboard invadente!)
+  space3d(P, V, { origin: [0, 0, 0], up: 'z', step: S3 });
+
+  if (gl) {
+    // 1. Fili conduttori 3D colorati per potenziale + impulsi luminosi di corrente
+    for (const w of sol.wires) {
+      const col = potColor(w.V, sol.emf, M, p.showPot);
+      // In 3D le armature del condensatore sono leggermente più distanziate (CAP_GAP3) per mostrare bene il campo E.
+      const pts2 = w.pts.map(([x, y], i) => {
+        if (w.id === 'w_r1_c' && i === w.pts.length - 1) return [x, CAP_GAP3];
+        if (w.id === 'w_c_d' && i === 0) return [x, -CAP_GAP3];
+        return [x, y];
+      });
+      const pts3 = pts2.map(([x, y]) => to3D(x, y, H_WIRE));
+      m3.tube(pts3, { color: col, widthPx: 4.0, alpha: k * 0.95, fadeTail: false });
+      const dots = sampleFlowPoints(pts2, w.I, st.flowPhase, Iref, 0.58, still);
+      for (const d of dots) {
+        m3.sphere(to3D(d.x, d.y, H_WIRE), 0.062, { color: M.dark ? '#F7D060' : '#c97a00', alpha: k * d.inten, mesh: false, glow: true });
+      }
+    }
+
+    // 2. Componenti fisici 3D (stessi mattoni di charges.js e bfield.js!)
+    for (const c of sol.components) {
+      if (c.type === 'gen') {
+        // Generatore da banco Manim (blocco sobrio + due morsetti + rosso e − blu in cima)
+        const [gx, gy] = to3D(c.x, c.y, 0);
+        const hw = 0.42, hd = 0.46;
+        m3.prism(
+          [[gx - hw, gy - hd], [gx + hw, gy - hd], [gx + hw, gy + hd], [gx - hw, gy + hd]],
+          0.02, 0.46,
+          { color: M.solid, edge: M.solidEdge, alpha: k * 0.95 }
+        );
+        // Morsetti cilindrici + (rosso, verso +y) e − (blu, verso -y) con cavi puliti dai bordi
+        const pPos = to3D(c.x, c.y + 0.55, H_WIRE);
+        const pNeg = to3D(c.x, c.y - 0.55, H_WIRE);
+        const yP = gy + 0.24, yN = gy - 0.24;
+        m3.rod([gx, yP, 0.46], [gx, yP, 0.62], 0.068, { color: M.pos, edge: M.solidEdge, alpha: k });
+        m3.rod([gx, yN, 0.46], [gx, yN, 0.62], 0.068, { color: M.neg, edge: M.solidEdge, alpha: k });
+        m3.tube([[gx, yP, 0.58], [gx, gy + hd + 0.04, 0.58], pPos], { color: M.pos, widthPx: 3.4, alpha: k, fadeTail: false });
+        m3.tube([[gx, yN, 0.58], [gx, gy - hd - 0.04, 0.58], pNeg], { color: M.neg, widthPx: 3.4, alpha: k, fadeTail: false });
+      } else if (c.type === 'resistor') {
+        // Resistenza fisica 3D: cilindro Manim con terminali metallici e bagliore termico proporzionale a P = I²R
+        const horiz = c.orient === 'h';
+        const a = horiz ? to3D(c.x - 0.72, c.y, H_WIRE) : to3D(c.x, c.y + 0.72, H_WIRE);
+        const b = horiz ? to3D(c.x + 0.72, c.y, H_WIRE) : to3D(c.x, c.y - 0.72, H_WIRE);
+        const aIn = horiz ? to3D(c.x - 0.44, c.y, H_WIRE) : to3D(c.x, c.y + 0.44, H_WIRE);
+        const bIn = horiz ? to3D(c.x + 0.44, c.y, H_WIRE) : to3D(c.x, c.y - 0.44, H_WIRE);
+        m3.rod(a, aIn, 0.032, { color: M.solidEdge, edge: M.solidEdge, alpha: k });
+        m3.rod(bIn, b, 0.032, { color: M.solidEdge, edge: M.solidEdge, alpha: k });
+        const heat = c.P > 1e-4 ? clamp(Math.log10(1 + c.P * 8) * 0.55, 0, 0.85) : 0;
+        const bodyCol = heat > 0.05 ? mixHex(M.dark ? '#5a6070' : '#9a9280', M.pos, heat) : (M.dark ? '#5a6070' : '#9a9280');
+        m3.rod(aIn, bIn, 0.135, { color: bodyCol, edge: M.solidEdge, alpha: k * 0.96 });
+        // Collarini alle estremità
+        m3.rod(aIn, [aIn[0] + (bIn[0] - aIn[0]) * 0.12, aIn[1] + (bIn[1] - aIn[1]) * 0.12, H_WIRE], 0.15, { color: M.solidEdge, edge: M.solidEdge, alpha: k });
+        m3.rod(bIn, [bIn[0] + (aIn[0] - bIn[0]) * 0.12, bIn[1] + (aIn[1] - bIn[1]) * 0.12, H_WIRE], 0.15, { color: M.solidEdge, edge: M.solidEdge, alpha: k });
+        if (heat > 0.08) {
+          const mid = to3D(c.x, c.y, H_WIRE);
+          m3.sphere(mid, 0.24 + heat * 0.14, { color: M.pos, alpha: k * heat * 0.35, mesh: false, glow: true });
+        }
+      } else if (c.type === 'capacitor') {
+        // Condensatore a piastre parallele 3D semi-traslucide così il campo elettrico 3D tra le armature resta ben visibile!
+        const frac = c.Qinf > 1e-12 ? clamp(c.q / c.Qinf, -1, 1) : 0;
+        const absF = Math.abs(frac);
+        const topCol = absF > 0.03 ? mixHex(M.dark ? '#9ca3af' : '#6b7280', frac >= 0 ? M.pos : M.neg, absF * 0.92) : (M.dark ? '#9ca3af' : '#6b7280');
+        const botCol = absF > 0.03 ? mixHex(M.dark ? '#9ca3af' : '#6b7280', frac >= 0 ? M.neg : M.pos, absF * 0.92) : (M.dark ? '#9ca3af' : '#6b7280');
+        const [cx3, yTop] = to3D(c.x, c.y + CAP_GAP3, H_WIRE);
+        const [, yBot] = to3D(c.x, c.y - CAP_GAP3, H_WIRE);
+        const pw = 0.48, ph = 0.50, pt = 0.036;
+        // Lastra superiore (carica +, y = yTop) e inferiore (carica −, y = yBot) in 3D
+        m3.prism(
+          [[cx3 - pw, yTop - pt], [cx3 + pw, yTop - pt], [cx3 + pw, yTop + pt], [cx3 - pw, yTop + pt]],
+          0.06, 0.06 + ph,
+          { color: topCol, edge: M.solidEdge, alpha: k * 0.80 }
+        );
+        m3.prism(
+          [[cx3 - pw, yBot - pt], [cx3 + pw, yBot - pt], [cx3 + pw, yBot + pt], [cx3 - pw, yBot + pt]],
+          0.06, 0.06 + ph,
+          { color: botCol, edge: M.solidEdge, alpha: k * 0.74 }
+        );
+        // Linee di campo elettrico 3D animate (m3.fieldLines + flow) + vettori E nitidi tra le armature
+        if (absF > 0.03) {
+          const sign = frac >= 0 ? 1 : -1;
+          const qStep = clamp(Math.round(absF * 5), 1, 5);
+          const flines = getCapFieldLines(cx3, yTop, yBot, pt, sign, qStep);
+          const flow = still || reducedMotion() ? null : { t: st.flowPhase, k: absF };
+          const aField = k * clamp(absF * 0.95, 0.22, 0.95);
+          m3.fieldLines(flines, { alpha: aField, widthPx: 2.0, fog: 0, flow });
+          const yA = sign >= 0 ? yTop - pt - 0.05 : yBot + pt + 0.05;
+          const yB = sign >= 0 ? yBot + pt + 0.05 : yTop - pt - 0.05;
+          for (const ox of [-0.26, 0, 0.26]) {
+            m3.arrow([cx3 + ox, yA, 0.34], [cx3 + ox, yB, 0.34], {
+              color: M.field, widthPx: 2.1, tipPx: 9, alpha: aField * 0.92, halo: false,
+            });
+          }
+        }
+      } else if (c.type === 'switch') {
+        const vert = c.orient === 'v';
+        const p0 = vert ? to3D(c.x, c.y0, H_WIRE) : to3D(c.x0, c.y, H_WIRE);
+        const p1 = vert ? to3D(c.x, c.y1, H_WIRE) : to3D(c.x1, c.y, H_WIRE);
+        const [ang] = stage.smooth('sw3:' + c.id, [c.closed ? 0 : 1], 0.08);
+        const tip = [
+          p0[0] + (p1[0] - p0[0]) * Math.cos(ang * 0.72),
+          p0[1] + (p1[1] - p0[1]) * Math.cos(ang * 0.72),
+          H_WIRE + Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * Math.sin(ang * 0.72),
+        ];
+        m3.sphere(p0, 0.062, { color: M.solidEdge, mesh: false, alpha: k });
+        m3.sphere(p1, 0.062, { color: M.solidEdge, mesh: false, alpha: k });
+        m3.rod(p0, tip, 0.042, { color: c.closed ? M.vec.normal : M.pos, edge: M.solidEdge, alpha: k });
+      } else if (c.type === 'deviator') {
+        const pPiv = to3D(...c.pivot, H_WIRE);
+        const pC = to3D(...c.cPos, H_WIRE);
+        const pD = to3D(...c.dPos, H_WIRE);
+        const pOpen = [pC[0], pC[1], H_WIRE + 0.48];
+        const tgt = c.mode === 'charge' ? pC : c.mode === 'discharge' ? pD : pOpen;
+        const sm = stage.smooth('dev3:' + c.id, tgt, 0.08);
+        const col = c.mode === 'charge' ? M.pos : c.mode === 'discharge' ? M.vec.vel : M.muted;
+        m3.sphere(pPiv, 0.068, { color: M.solidEdge, mesh: false, alpha: k });
+        m3.sphere(pC, 0.062, { color: c.mode === 'charge' ? M.pos : M.solidEdge, mesh: false, alpha: k });
+        m3.sphere(pD, 0.062, { color: c.mode === 'discharge' ? M.vec.vel : M.solidEdge, mesh: false, alpha: k });
+        m3.rod(pPiv, sm, 0.046, { color: col, edge: M.solidEdge, alpha: k });
+      }
+    }
+  }
+
+  // Etichette TeX nitide proiettate sopra i componenti 3D (sollevate per non toccare piastre, morsetti o fili)
+  if (!still) {
+    for (const c of sol.components) {
+      if (c.type === 'gen') {
+        const [sx, sy] = V.S(P, ...to3D(c.x - 0.15, c.y + 0.25, 0.96));
+        tex(P, sx, sy, `\\varepsilon=${tn(c.emf, 1)}\\ \\mathrm{V}`, { size: 15, color: M.text, halo: M.bg, alpha: k });
+      } else if (c.type === 'resistor') {
+        const [sx, sy] = V.S(P, ...to3D(c.x, c.y, 0.72));
+        tex(P, sx, sy, `${c.label}=${tn(c.R, 0)}\\ \\Omega`, { size: 14.5, color: M.text, halo: M.bg, alpha: k });
+      } else if (c.type === 'capacitor') {
+        const [sx, sy] = V.S(P, ...to3D(c.x + 0.56, c.y + 0.62, 1.24));
+        tex(P, sx, sy - 10, `C=${tn(c.C_F * 1e6, 0)}\\ \\mu\\mathrm{F}`, { size: 14.5, color: M.text, halo: M.bg, alpha: k });
+        tex(P, sx, sy + 9, `V_C=${tn(c.VC, 2)}\\ \\mathrm{V}`, { size: 13.5, color: M.vec.vel, halo: M.bg, alpha: k });
+        const absF = c.Qinf > 1e-12 ? Math.abs(c.q / c.Qinf) : 0;
+        if (absF > 0.08) {
+          const [ex, ey] = V.S(P, ...to3D(c.x + 0.88, c.y, 0.34));
+          tex(P, ex, ey, '\\vec{E}', { size: 15, color: M.field, halo: M.bg, alpha: k * clamp(absF * 1.4, 0.3, 1) });
+        }
+      } else if (c.type === 'deviator') {
+        const [sx, sy] = V.S(P, ...to3D(c.x, c.y + 0.15, 0.86));
+        const modeLbl = c.mode === 'charge' ? '\\text{Carica}' : c.mode === 'discharge' ? '\\text{Scarica}' : '\\text{Aperto}';
+        tex(P, sx, sy, modeLbl, { size: 13, color: c.mode === 'charge' ? M.pos : c.mode === 'discharge' ? M.vec.vel : M.muted, halo: M.bg, alpha: k });
+      }
+    }
+  }
+}
+
+/* ================= Sonde, Kirchhoff, Energia, Pannello Generatore, Oscilloscopio ================= */
+
+function drawProbes(P, M, st, sol, showKirchhoff = false) {
+  const { ctx } = P;
+  const pr = st.probes;
+  if (!pr) return;
+  const nPos = pr.vPos.nodeId ? sol.nodes.find(n => n.id === pr.vPos.nodeId) : null;
+  const nNeg = pr.vNeg.nodeId ? sol.nodes.find(n => n.id === pr.vNeg.nodeId) : null;
+  const dV = (nPos && nNeg && nPos.V !== null && nNeg.V !== null) ? nPos.V - nNeg.V : null;
+
+  ctx.save();
+  for (const n of sol.nodes) {
+    const [nx, ny] = P.S(n.x, n.y);
+    ctx.fillStyle = n.junction ? M.text : M.muted;
+    ctx.globalAlpha = n.junction ? 0.9 : 0.35;
+    ctx.beginPath(); ctx.arc(nx, ny, n.junction ? 4.2 : 3.0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+
+  const [px, py] = P.S(pr.vPos.x, pr.vPos.y), [nx, ny] = P.S(pr.vNeg.x, pr.vNeg.y);
+  const vMidX = (px + nx) * 0.5;
+  const vMidY = Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
+
+  ctx.save();
+  ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px, vMidY + 12, vMidX - 18, vMidY + 8); ctx.stroke();
+  ctx.strokeStyle = M.neg;
+  ctx.beginPath(); ctx.moveTo(nx, ny); ctx.quadraticCurveTo(nx, vMidY + 12, vMidX + 18, vMidY + 8); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+
+  for (const [x, y, col, sym, key] of [[px, py, M.pos, '+', 'vPos'], [nx, ny, M.neg, '−', 'vNeg']]) {
+    const hov = hoverTarget?.kind === 'probe' && hoverTarget.key === key;
+    ctx.fillStyle = col; ctx.globalAlpha = hov ? 0.35 : 0.18;
+    ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = M.bg; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sym, x, y + 0.5);
+  }
+
+  const vLabel = dV === null ? '\\Delta V = \\text{—}' : `\\Delta V = ${tn(dV, 2)}\\ \\mathrm{V}`;
+  const vb = texBox(P, vLabel, 14.5), bw = vb.w + 22, bh = 28;
+  ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
+  ctx.strokeStyle = M.pos; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(vMidX - bw / 2, vMidY - bh / 2, bw, bh, 8);
+  else ctx.rect(vMidX - bw / 2, vMidY - bh / 2, bw, bh);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  tex(P, vMidX, vMidY + 4.5, vLabel, { size: 14.5, color: M.text });
+
+  const br = pr.amp.branchId ? sol.branches.find(b => b.id === pr.amp.branchId) : null;
+  const [ax, ay] = P.S(pr.amp.x, pr.amp.y);
+  const hovA = hoverTarget?.kind === 'probe' && hoverTarget.key === 'amp';
+  const ampCol = M.vec.acc;
+
+  ctx.save();
+  ctx.fillStyle = ampCol; ctx.globalAlpha = hovA ? 0.28 : 0.14;
+  ctx.beginPath(); ctx.arc(ax, ay, 18, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1; ctx.strokeStyle = ampCol; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.arc(ax, ay, 11.5, 0, Math.PI * 2); ctx.stroke();
+
+  const Ival = br ? (br.absI ?? br.I) : null;
+  const aLabel = Ival === null ? 'I = \\text{—}' : `${br.label} = ${uElec(Ival, 'A', 1)}`;
+  const ab = texBox(P, aLabel, 14), aw = ab.w + 18, ah = 26;
+  const ayBox = pr.amp.y < -0.5 ? ay - 28 : ay + 28;
+  ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
+  ctx.strokeStyle = ampCol; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(ax - aw / 2, ayBox - ah / 2, aw, ah, 8);
+  else ctx.rect(ax - aw / 2, ayBox - ah / 2, aw, ah);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  tex(P, ax, ayBox + 4.5, aLabel, { size: 14, color: ampCol });
+}
+
+function drawKirchhoff(P, M, sol) {
+  const { ctx } = P;
+  const g = stage.grow('kirchhoff', 0.55);
+  if (g <= 0.01) return;
+
+  for (const lp of sol.kirchhoff.loops) {
+    const [cx, cy] = P.S(lp.cx, lp.cy);
+    const [rxPt] = P.S(lp.cx + lp.rx, lp.cy);
+    const [, ryPt] = P.S(lp.cx, lp.cy + lp.ry);
+    const rx = Math.abs(rxPt - cx), ry = Math.abs(cy - ryPt);
+    if (rx < 20 || ry < 20) continue;
+    ctx.save();
+    ctx.globalAlpha = g * (lp.active ? 0.72 : 0.25);
+    ctx.strokeStyle = M.vec.tension; ctx.fillStyle = M.vec.tension;
+    ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.72, ry * 0.62, 0, -Math.PI * 0.85, Math.PI * 0.95); ctx.stroke();
+    ctx.setLineDash([]);
+    const ax = cx + rx * 0.72 * Math.cos(-0.2), ay = cy + ry * 0.62 * Math.sin(-0.2);
+    ctx.beginPath(); ctx.moveTo(ax, ay + 6); ctx.lineTo(ax - 5, ay - 4); ctx.lineTo(ax + 5, ay - 3); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    tex(P, cx, cy + 4, lp.eq, { size: 14.5, color: M.vec.tension, halo: M.bg, alpha: g * (lp.active ? 0.95 : 0.45) });
+  }
+
+  for (const nd of sol.kirchhoff.nodes) {
+    const [nx, ny] = P.S(nd.x, nd.y);
+    ctx.save();
+    ctx.globalAlpha = g * 0.85; ctx.strokeStyle = M.vec.normal; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(nx, ny, 13, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    tex(P, nx + (nd.dx ?? 0), ny + (nd.side === 'above' ? -28 : 30), `\\text{Nodo }${nd.label}:\\ ${nd.eq}`, { size: 14, color: M.vec.normal, halo: M.bg, alpha: g });
+  }
+}
+
+function drawEnergyPanel(P, M, st, sol) {
+  const { ctx, cam } = P;
+  const g = stage.grow('energyPanel', 0.45);
+  if (g <= 0.01) return;
+  const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+  const freeRight = cam.w - pad.right - 8;
+  const [rightCompX] = P.S(3.25, 0);
+  const [worldX0, syTop] = P.S(5.35, 1.65), [, syBot] = P.S(7.65, -1.65);
+  const sx0 = Math.max(worldX0, rightCompX + 128);
+  const W = Math.min(168, freeRight - sx0);
+  const H = syBot - syTop;
+  if (W < 124 || H < 88) return;
+  const sx1 = sx0 + W;
+
+  ctx.save();
+  ctx.globalAlpha = g;
+  ctx.fillStyle = M.dark ? 'rgba(255,255,255,0.035)' : 'rgba(35,33,28,0.04)';
+  ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.12)' : 'rgba(35,33,28,0.14)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(sx0, syTop, W, H, 10);
+  else ctx.rect(sx0, syTop, W, H);
+  ctx.fill(); ctx.stroke();
+
+  const isDcPower = sol.scene !== 'rc';
+  const barBot = syBot - 36, barTop = syTop + (isDcPower ? 50 : 36), barH = Math.max(24, barBot - barTop);
+  const bw = Math.min(34, W * 0.22);
+  const xBar1 = sx0 + W * 0.27 - bw / 2, xBar2 = sx0 + W * 0.72 - bw / 2;
+  const lblSize = W < 148 ? 11.5 : 13;
+
+  if (sol.scene === 'rc') {
+    const Emax = Math.max(1e-9, sol.Qinf * sol.emf, st.Wgen, sol.UC + st.EJ);
+    const hGen = clamp(st.Wgen / Emax, 0, 1) * barH;
+    const hUC = clamp(sol.UC / Emax, 0, 1) * barH;
+    const hEJ = clamp(st.EJ / Emax, 0, 1) * barH;
+    ctx.fillStyle = M.vec.tension; ctx.globalAlpha = g * 0.82; ctx.fillRect(xBar1, barBot - hGen, bw, hGen);
+    ctx.fillStyle = M.vec.vel; ctx.fillRect(xBar2, barBot - hUC, bw, hUC);
+    ctx.fillStyle = M.pos; ctx.fillRect(xBar2, barBot - hUC - hEJ, bw, hEJ);
+    ctx.globalAlpha = g * 0.6; ctx.strokeStyle = M.muted;
+    ctx.beginPath(); ctx.moveTo(sx0 + 10, barBot); ctx.lineTo(sx1 - 10, barBot); ctx.stroke();
+    ctx.restore();
+    tex(P, (sx0 + sx1) / 2, syTop + 18, '\\text{Bilancio energia}', { size: 13.5, color: M.text, alpha: g });
+    tex(P, xBar1 + bw / 2, barBot + 18, 'W_{\\text{gen}}', { size: lblSize, color: M.vec.tension, alpha: g });
+    tex(P, xBar2 + bw / 2, barBot + 18, 'U_C + E_J', { size: lblSize, color: M.text, alpha: g });
+    if (st.Wgen > 1e-9) {
+      const pctC = Math.round((sol.UC / Math.max(1e-12, sol.UC + st.EJ)) * 100);
+      tex(P, xBar2 + bw / 2, barBot - hUC - hEJ - 10, `${pctC}\\%\\ C`, { size: 11.5, color: M.vec.vel, alpha: g });
+    }
+  } else {
+    const Pmax = Math.max(1e-6, sol.Pgen * 1.15);
+    const hGen = clamp(sol.Pgen / Pmax, 0, 1) * barH;
+    ctx.fillStyle = M.vec.tension; ctx.globalAlpha = g * 0.82; ctx.fillRect(xBar1, barBot - hGen, bw, hGen);
+    let yCur = barBot;
+    for (const pw of sol.powers) {
+      const h = clamp(pw.P / Pmax, 0, 1) * barH;
+      ctx.fillStyle = M.vec[pw.color] ?? M.pos; ctx.fillRect(xBar2, yCur - h, bw, h);
+      yCur -= h;
+    }
+    ctx.globalAlpha = g * 0.6; ctx.strokeStyle = M.muted;
+    ctx.beginPath(); ctx.moveTo(sx0 + 10, barBot); ctx.lineTo(sx1 - 10, barBot); ctx.stroke();
+    ctx.restore();
+    tex(P, (sx0 + sx1) / 2, syTop + 17, '\\text{Potenza } P', { size: 13.5, color: M.text, alpha: g });
+    tex(P, (sx0 + sx1) / 2, syTop + 34, uElec(sol.Pgen, 'W', 2), { size: 12.5, color: M.muted, alpha: g });
+    tex(P, xBar1 + bw / 2, barBot + 18, 'P_{\\text{gen}}', { size: lblSize, color: M.vec.tension, alpha: g });
+    tex(P, xBar2 + bw / 2, barBot + 18, '\\sum P_R', { size: lblSize, color: M.text, alpha: g });
+  }
+}
+
+// Pannello compatto stile generatore da banco + pulsante «Genera 3D / Schema 2D» (evita sempre #keyParams).
+function drawHUD(P, M, st, p, sol) {
+  if (document.body.classList.contains('deriving') || document.body.classList.contains('lesson')) {
+    uiHits.genBtn = null;
+    uiHits.genAction = null;
+    return;
+  }
+  const { ctx, cam } = P;
+  const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+  const freeRight = cam.w - pad.right;
+
+  // Misura dinamica delle pillole #keyParams in alto a sinistra per non sovrapporci mai (1280×800 e 1024×768).
+  const kpEl = document.getElementById('keyParams');
+  const kpShown = kpEl && !kpEl.classList.contains('hidden');
+  const kpRect = kpShown ? kpEl.getBoundingClientRect() : null;
+  const kpRight = kpRect && kpRect.width > 0 ? kpRect.right : pad.left;
+  const kpBottom = kpRect && kpRect.height > 0 ? kpRect.bottom : 66;
+  const topY = kpRect && kpRect.height > 0 ? Math.max(58, kpRect.top) : 66;
+
+  // Dimensioni dei due blocchi HUD
+  const bw = 136, bh = 38;
+  const gw = 198, gh = 74;
+  const gap = 10;
+
+  let bx, by, gx, gy;
+  const roomRight = freeRight - (kpRight + 12);
+
+  if (roomRight >= bw + gap + gw) {
+    // 1280×800 (e finestre larghe): entrambi affiancati a destra delle pillole #keyParams
+    gx = freeRight - gw;
+    gy = topY;
+    bx = gx - gap - bw;
+    by = topY + 3;
+  } else if (roomRight >= gw) {
+    // Spazio medio: Generatore a destra delle pillole, pulsante 3D appena sotto
+    gx = freeRight - gw;
+    gy = topY;
+    bx = freeRight - bw;
+    by = gy + gh + 8;
+  } else if (roomRight >= bw) {
+    // 1024×768 con ispettore aperto: pulsante 3D accanto a destra delle pillole, Generatore sotto di esso
+    bx = freeRight - bw;
+    by = topY + 3;
+    gx = freeRight - gw;
+    gy = Math.max(kpBottom + 8, by + bh + 8);
+  } else {
+    // Schermo strettissimo: entrambi impilati sotto #keyParams
+    gx = freeRight - gw;
+    gy = kpBottom + 8;
+    bx = gx - gap - bw >= pad.left ? gx - gap - bw : freeRight - bw;
+    by = gx - gap - bw >= pad.left ? gy + 3 : gy + gh + 8;
+  }
+
+  // 1. Pulsante «Genera 3D ✦» / «← Schema 2D» (area tocco 44 px per iPad)
+  const cx = bx + bw / 2;
+  const label = p.show3d ? '← Schema 2D' : 'Genera 3D ✦';
+  uiHits.genBtn = { x: bx, y: by - 3, w: bw, h: 44 };
+  const hovGen = hoverTarget?.kind === 'genBtn';
+
+  ctx.save();
+  ctx.fillStyle = p.show3d
+    ? (M.dark ? 'rgba(28,31,40,0.92)' : 'rgba(255,253,248,0.95)')
+    : (M.dark ? 'rgba(88,196,221,0.18)' : 'rgba(31,134,173,0.13)');
+  ctx.strokeStyle = hovGen ? M.sel : (p.show3d ? M.muted : M.sel);
+  ctx.lineWidth = hovGen ? 2 : 1.5;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 19);
+  else ctx.rect(bx, by, bw, bh);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = p.show3d ? M.text : M.sel;
+  ctx.font = '600 13.5px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, by + bh / 2 + 0.5);
+  ctx.restore();
+
+  // 2. Pannello compatto «Generatore»
+  if (gx < pad.left - 8) { uiHits.genAction = null; return; }
+
+  ctx.save();
+  ctx.fillStyle = M.dark ? 'rgba(18,20,26,0.90)' : 'rgba(255,253,248,0.93)';
+  ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.14)' : 'rgba(35,33,28,0.16)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(gx, gy, gw, gh, 10);
+  else ctx.rect(gx, gy, gw, gh);
+  ctx.fill(); ctx.stroke();
+
+  // Intestazione strumento: DC / Gradino (AC predisposta)
+  ctx.fillStyle = M.muted;
+  ctx.font = '600 10.5px -apple-system, system-ui, sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText(isRC(p) ? 'GEN · GRADINO' : 'GEN · DC', gx + 10, gy + 11);
+
+  // Pillola azione rapida (Carica/Scarica o ON/OFF), bersaglio centrato ≥ 44 px
+  const actW = 64, actH = 24, actX = gx + gw - actW - 8, actY = gy + 6;
+  uiHits.genAction = { x: actX - 6, y: actY + actH / 2 - 22, w: Math.max(44, actW + 12), h: 44 };
+  const actOn = isRC(p) ? sol.rcMode === 'charge' : sol.swMain;
+  const actTxt = isRC(p) ? (sol.rcMode === 'charge' ? 'Carica' : sol.rcMode === 'discharge' ? 'Scarica' : 'Aperto') : (sol.swMain ? 'ON' : 'OFF');
+  const actCol = isRC(p)
+    ? (sol.rcMode === 'charge' ? M.pos : sol.rcMode === 'discharge' ? M.vec.vel : M.muted)
+    : (sol.swMain ? M.vec.normal : M.pos);
+  ctx.fillStyle = actCol;
+  ctx.globalAlpha = hoverTarget?.kind === 'genAction' ? 0.28 : 0.16;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(actX, actY, actW, actH, 6);
+  else ctx.rect(actX, actY, actW, actH);
+  ctx.fill();
+  ctx.globalAlpha = 1; ctx.strokeStyle = actCol; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = actCol;
+  ctx.font = '600 11.5px -apple-system, system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(actTxt, actX + actW / 2, actY + actH / 2 + 0.5);
+
+  // Letture digitali live V_in e I
+  const iFmt = fmtElec(sol.I, 'A', 1);
+  ctx.fillStyle = M.text;
+  ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(`V: ${sol.Vterm.toFixed(2)} V`, gx + 10, gy + 44);
+  ctx.fillStyle = M.vec.acc;
+  ctx.fillText(`I: ${iFmt.v.toFixed(iFmt.d)} ${iFmt.u}`, gx + 10, gy + 61);
+  ctx.fillStyle = M.muted;
+  ctx.textAlign = 'right';
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(actOn ? 'OUT ●' : 'OUT ○', gx + gw - 10, gy + 61);
+  ctx.restore();
+}
+
+function drawPotLegend(P, M, emf) {
+  const { ctx, cam } = P;
+  const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+  const [gx] = P.S(-3.2, 0);
+  const [worldX, syTop] = P.S(-5.35, 1.35), [, syBot] = P.S(-5.35, -1.35);
+  const sx = Math.min(worldX, gx - 110);
+  const H = syBot - syTop;
+  if (H < 60 || sx < pad.left + 20) return;
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, syTop, 0, syBot);
+  grad.addColorStop(0, M.pos);
+  grad.addColorStop(0.5, M.dark ? '#b9beca' : '#7b7466');
+  grad.addColorStop(1, M.neg);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(sx - 4, syTop, 8, H, 4);
+  else ctx.rect(sx - 4, syTop, 8, H);
+  ctx.fill();
+  ctx.restore();
+  tex(P, sx, syTop - 12, `${tn(emf, 0)}\\ \\mathrm{V}`, { size: 12, color: M.pos, halo: M.bg });
+  tex(P, sx, syBot + 15, '0\\ \\mathrm{V}', { size: 12, color: M.neg, halo: M.bg });
+}
+
+// Oscilloscopio Input / Output live in RC: V_in (gradino, rosso tratteggiato) + V_out = V_C (azzurro) e I(t) (oro).
+function drawRCTraces(P, M, st, sol, is3d) {
+  const g = stage.grow('rcTraces', 0.5);
+  if (g <= 0.01) return;
+  const { ctx, cam } = P;
+  const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+  const tSpan = Math.max(0.5, sol.tau * 5.2);
+
+  // Posizionamento in coordinate schermo con gap garantito tra "t (s)" del primo grafico e le tacche Y del secondo!
+  const lPad = 42, rPad = 56;
+  const availW = cam.w - pad.left - pad.right - lPad - rPad;
+  const gap = Math.max(122, Math.min(138, Math.round(availW * 0.21)));
+  const wOne = Math.min(320, Math.floor((availW - gap) * 0.5));
+  if (wOne < 100) return;
+  const totalW = wOne * 2 + gap;
+  const x0 = pad.left + lPad + Math.max(0, (availW - totalW) * 0.5);
+  const l1 = x0, r1 = x0 + wOne;
+  const l2 = r1 + gap, r2 = l2 + wOne;
+
+  let yTop, yBot;
+  if (is3d) {
+    yBot = cam.h - pad.bottom - 18;
+    yTop = yBot - 108;
+  } else {
+    const [, circBot] = P.S(0, -1.9);
+    yBot = cam.h - pad.bottom - 14;
+    yTop = Math.min(yBot - 82, Math.max(circBot + 34, yBot - 122));
+    if (yBot - yTop < 64) return;
+  }
+
+  const vMax = Math.max(1, sol.emf * 1.12);
+  const vyV = v => yBot - (v / vMax) * (yBot - yTop);
+  chartTrace(P, st.trVC, st.t, {
+    left: l1, right: r1, vy: vyV, vmin: 0, vmax: vMax, tSpan,
+    color: M.vec.vel, grow: g, name: 'V_{\\text{out}}', unit: 'V', nowV: sol.VC,
+  });
+
+  // Curva V_in(t) tratteggiata sovrapposta (risposta al gradino!)
+  if (st.trVin?.length > 1) {
+    const W = r1 - l1, pxs = W / tSpan, t0w = Math.max(0, st.t - tSpan);
+    ctx.save();
+    ctx.strokeStyle = M.pos; ctx.lineWidth = 1.6; ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.78 * g;
+    ctx.beginPath();
+    let started = false, lastX = l1, lastVin = st.trVin[st.trVin.length - 1][1];
+    for (const [t, vin] of st.trVin) {
+      if (t < t0w) continue;
+      const x = l1 + (t - t0w) * pxs, y = vyV(vin);
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      lastX = x;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    const lblX = clamp(lastX + 18, l1 + 66, r1 - 4);
+    const lblY = Math.max(yTop + 10, Math.min(yBot - 12, vyV(lastVin) - 8));
+    tex(P, lblX, lblY, 'V_{\\text{in}}', { size: 12.5, color: M.pos, align: lblX > r1 - 12 ? 'right' : 'left', halo: M.bg, alpha: 0.92 * g });
+  }
+
+  const ImaxMA = Math.max(1, (sol.emf / Math.max(1, sol.Rtot)) * 1000 * 1.15);
+  const vyI = v => yBot - ((v + ImaxMA) / (2 * ImaxMA)) * (yBot - yTop);
+  chartTrace(P, st.trI, st.t, {
+    left: l2, right: r2, vy: vyI, vmin: -ImaxMA, vmax: ImaxMA, tSpan,
+    color: M.vec.acc, grow: g, name: 'I', unit: 'mA', nowV: sol.I * 1000,
+  });
+}
+
+/* ================= Interazione (pulsanti HUD, interruttori 2D/3D, sonde) ================= */
+
+const inRect = (x, y, r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+function hitTest(sx, sy, cam, p, st) {
+  if (!st || !p) return null;
+  if (inRect(sx, sy, uiHits.genBtn)) return { kind: 'genBtn' };
+  if (inRect(sx, sy, uiHits.genAction)) return { kind: 'genAction' };
+
+  const sol = solveCircuit(p, st);
+  const proj = (x, y) => (p.show3d && lastV3 && typeof lastV3.p === 'function'
+    ? cam.toScreen(...lastV3.p(...to3D(x, y, 0.26)))
+    : cam.toScreen(x, y));
+
+  // Sonde trascinabili (solo in Schema 2D)
+  if (!p.show3d && p.showProbes && st.probes) {
+    for (const key of ['vPos', 'vNeg', 'amp']) {
+      const pr = st.probes[key];
+      const [px, py] = cam.toScreen(pr.x, pr.y);
+      if (Math.hypot(sx - px, sy - py) <= 26) return { kind: 'probe', key };
+    }
+  }
+
+  // Interruttori e deviatore (cliccabili sia in Schema 2D che in Fisico 3D!)
+  for (const c of sol.components) {
+    if (c.type === 'switch') {
+      const [cx, cy] = proj(c.x, c.y);
+      if (Math.hypot(sx - cx, sy - cy) <= 28) return { kind: 'switch', id: c.id };
+    }
+    if (c.type === 'deviator') {
+      const [mx, my] = proj(c.x, c.y);
+      if (Math.hypot(sx - mx, sy - my) <= 34) return { kind: 'deviator', id: c.id, comp: c };
+    }
+  }
+  return null;
+}
+
+function toggleRCMode(st, p, next = null) {
+  const mode = next ?? (st.rcMode === 'charge' ? 'discharge' : st.rcMode === 'discharge' ? 'open' : 'charge');
+  st.rcMode = mode;
+  p.rcMode = mode;
+}
+
+/* ================= Esperimento esportato ================= */
+
+const CIRCUITS = {
+  id: 'circuits',
+  title: 'Circuiti e condensatore',
+  subtitle: 'Schema 2D → Circuito fisico 3D Manim · Ohm, Kirchhoff e transitorio RC',
+
+  params: [
+    { key: 'scene', type: 'select', label: 'Circuito', value: 'rc', refit: true, options: [
+      { value: 'series', label: 'Resistenze in serie' },
+      { value: 'parallel', label: 'Resistenze in parallelo' },
+      { value: 'mixed', label: 'Circuito misto (R₁ + R₂ ∥ R₃)' },
+      { value: 'rc', label: 'Circuito RC (carica / scarica)' },
+    ] },
+    { key: 'rcMode', showIf: isRC, type: 'select', label: 'Deviatore RC', value: 'charge', tune: true, options: [
+      { value: 'charge', label: 'Carica (collegato a E)' },
+      { value: 'discharge', label: 'Scarica (a massa)' },
+      { value: 'open', label: 'Aperto (carica ferma)' },
+    ] },
+    { key: 'emf', label: 'F.e.m. del generatore E', unit: 'V', min: 1, max: 24, step: 0.5, value: 12, quick: true, tune: true },
+    { key: 'ri', label: 'Resistenza interna rᵢ', unit: 'Ω', min: 0, max: 50, step: 0.5, value: 0, tune: true },
+    { key: 'R1', label: 'Resistenza R₁', unit: 'Ω', min: 10, max: 1000, step: 10, value: 200, quick: true, tune: true },
+    { key: 'R2', showIf: hasR2, label: 'Resistenza R₂', unit: 'Ω', min: 10, max: 1000, step: 10, value: 300, quick: true, tune: true },
+    { key: 'R3', showIf: hasR3, label: 'Resistenza R₃', unit: 'Ω', min: 10, max: 1000, step: 10, value: 600, tune: true },
+    { key: 'C', showIf: isRC, label: 'Capacità C', unit: 'µF', min: 100, max: 20000, step: 100, value: 5000, quick: true, tune: true },
+    { key: 'q0Frac', showIf: isRC, label: 'Carica iniziale q₀ / Q∞', unit: '%', min: 0, max: 100, step: 5, value: 0 },
+    { key: 'show3d', type: 'toggle', label: 'Circuito fisico 3D (Genera)', value: false, live: true, refit: true },
+    { key: 'showProbes', type: 'toggle', label: 'Voltmetro e amperometro', value: true, live: true },
+    { key: 'showKirchhoff', type: 'toggle', label: 'Leggi di Kirchhoff', value: false, live: true },
+    { key: 'showEnergy', type: 'toggle', label: 'Bilancio energetico', value: true, live: true, refit: true },
+    { key: 'showPot', type: 'toggle', label: 'Colore del potenziale', value: true, live: true },
+    { key: 'showTrace', showIf: isRC, type: 'toggle', label: 'Oscilloscopio V_in / V_out e I', value: true, live: true, refit: true },
+  ],
+
+  presets: [
+    { label: 'RC: carica da zero (τ = 1 s)', values: { scene: 'rc', rcMode: 'charge', emf: 12, ri: 0, R1: 200, C: 5000, q0Frac: 0, showTrace: true, showEnergy: true } },
+    { label: 'RC: scarica da 12 V (τ = 1 s)', values: { scene: 'rc', rcMode: 'discharge', emf: 12, ri: 0, R1: 200, C: 5000, q0Frac: 100, showTrace: true, showEnergy: true } },
+    { label: 'RC: vista fisica 3D (carica)', values: { scene: 'rc', rcMode: 'charge', emf: 12, ri: 0, R1: 200, C: 5000, q0Frac: 0, show3d: true, showTrace: true } },
+    { label: 'Serie: partitore 1 : 2', values: { scene: 'series', emf: 12, ri: 0, R1: 100, R2: 200, showKirchhoff: true, showEnergy: true } },
+    { label: 'Generatore reale (f.e.m. + rᵢ)', values: { scene: 'series', emf: 12, ri: 20, R1: 40, R2: 60, showKirchhoff: true, showEnergy: true } },
+    { label: 'Parallelo: nodi e partitore di I', values: { scene: 'parallel', emf: 12, ri: 0, R1: 100, R2: 300, showKirchhoff: true, showEnergy: true } },
+    { label: 'Circuito misto (R₁ + R₂ ∥ R₃)', values: { scene: 'mixed', emf: 12, ri: 0, R1: 100, R2: 300, R3: 600, showKirchhoff: true, showEnergy: true } },
+  ],
+
+  view(p) {
+    const deriving = typeof document !== 'undefined' && document.body.classList.contains('deriving');
+    if (p.show3d) return { xmin: -3.05, xmax: 3.05, ymin: isRC(p) && p.showTrace ? -3.15 : -2.15, ymax: 2.35 };
+    if (deriving) return { xmin: -4.85, xmax: 5.75, ymin: (isRC(p) && p.showTrace) ? -4.75 : -2.45, ymax: 3.15 };
+    const xmax = p.showEnergy ? 8.05 : 5.05;
+    const xmin = p.showPot ? -5.85 : -4.75;
+    const ymin = (isRC(p) && p.showTrace) ? -4.75 : -2.45;
+    const ymax = 3.55;
+    return { xmin, xmax, ymin, ymax };
+  },
+
+  drawBackground(ctx, cam, colors) {
+    const M = palette(colors);
+    if (lastParams?.show3d || (lastV3 && (lastV3.k ?? 0) > 0.001)) {
+      ctx.clearRect(0, 0, cam.w, cam.h);
+      return;
+    }
+    ctx.fillStyle = M.bg;
+    ctx.fillRect(0, 0, cam.w, cam.h);
+    drawPlaneGrid(ctx, cam, M);
+  },
+
+  orbit(dx, dy, p) {
+    return orbit3d('circuits', !!p.show3d, dx, dy);
+  },
+
+  init(p) {
+    const C_F = p.C * 1e-6;
+    const q0 = isRC(p) ? C_F * p.emf * (p.q0Frac / 100) : 0;
+    const v0 = q0 / C_F;
+    const st = {
+      t: 0, flowPhase: 0,
+      swMain: true, sw1: true, sw2: true, sw3: true,
+      rcMode: p.rcMode ?? 'charge',
+      q: q0, Wgen: 0, EJ: 0,
+      trVin: [[0, p.rcMode === 'discharge' ? 0 : p.rcMode === 'open' ? v0 : p.emf]],
+      trVC: [[0, v0]],
+      trI: [],
+      probes: null, probeScene: null,
+    };
+    const sol = solveCircuit(p, st);
+    st.trI.push([0, sol.I * 1000]);
+    syncProbes(st, p, sol);
+    lastState = st;
+    lastParams = p;
+    if (!p.show3d) lastV3 = null;
+    return st;
+  },
+
+  step(st, dt, p) {
+    stepCircuit(st, dt, p);
+  },
+
+  retune(st, p) {
+    if (isRC(p)) st.rcMode = p.rcMode ?? st.rcMode;
+    const sol = solveCircuit(p, st);
+    syncProbes(st, p, sol);
+  },
+
+  done: () => false,
+
+  timeScale(st, p) {
+    if (!isRC(p)) return 1;
+    const tau = Math.max(0.05, (p.R1 + p.ri) * p.C * 1e-6);
+    return clamp(tau / 1.1, 0.2, 2.5);
+  },
+
+  sample(st, p) {
+    const sol = solveCircuit(p, st);
+    return {
+      t: st.t,
+      VC: sol.VC, V1: sol.V1, Vterm: sol.Vterm,
+      I: sol.I * 1000, I1: sol.I1 * 1000, I2: sol.I2 * 1000,
+      Wgen: st.Wgen * 1000, UC: (sol.UC ?? 0) * 1000, EJ: st.EJ * 1000,
+    };
+  },
+
+  graphs: [
+    { title: 'Tensioni', series: [
+      { key: 'VC', label: 'V_C (V)', color: 'vel' },
+      { key: 'V1', label: 'V₁ (V)', color: 'normal' },
+      { key: 'Vterm', label: 'V_mors (V)', color: 'tension', dash: [4, 4] },
+    ] },
+    { title: 'Correnti', series: [
+      { key: 'I', label: 'I (mA)', color: 'acc' },
+      { key: 'I1', label: 'I₁ (mA)', color: 'vel' },
+      { key: 'I2', label: 'I₂ (mA)', color: 'normal' },
+    ] },
+    { title: 'Energia', series: [
+      { key: 'Wgen', label: 'W_gen (mJ)', color: 'tension', dash: [5, 4] },
+      { key: 'UC', label: 'U_C (mJ)', color: 'vel' },
+      { key: 'EJ', label: 'E_Joule (mJ)', color: 'weight' },
+    ] },
+  ],
+
+  pointerHover({ sx, sy, api }) {
+    hoverTarget = hitTest(sx, sy, api.cam, lastParams, lastState);
+  },
+
+  cursorAt({ sx, sy, api }) {
+    const h = hitTest(sx, sy, api.cam, lastParams, lastState);
+    if (!h) return null;
+    return h.kind === 'probe' ? 'grab' : 'pointer';
+  },
+
+  pointerDown({ sx, sy, api }) {
+    const st = lastState, p = lastParams;
+    const h = hitTest(sx, sy, api.cam, p, st);
+    if (!h) return null;
+
+    if (h.kind === 'genBtn') {
+      p.show3d = !p.show3d;
+      api.fit();
+      api.refresh();
+      return { move() {}, up() {} };
+    }
+
+    if (h.kind === 'genAction') {
+      if (isRC(p)) toggleRCMode(st, p);
+      else st.swMain = !st.swMain;
+      api.refresh();
+      return { move() {}, up() {} };
+    }
+
+    if (h.kind === 'switch') {
+      st[h.id] = !st[h.id];
+      api.refresh();
+      return { move() {}, up() {} };
+    }
+
+    if (h.kind === 'deviator') {
+      if (!p.show3d) {
+        const [cx, cy] = api.cam.toScreen(...h.comp.cPos);
+        const [dx, dy] = api.cam.toScreen(...h.comp.dPos);
+        if (Math.hypot(sx - cx, sy - cy) < 22 && st.rcMode !== 'charge') toggleRCMode(st, p, 'charge');
+        else if (Math.hypot(sx - dx, sy - dy) < 22 && st.rcMode !== 'discharge') toggleRCMode(st, p, 'discharge');
+        else toggleRCMode(st, p);
+      } else {
+        toggleRCMode(st, p);
+      }
+      api.refresh();
+      return { move() {}, up() {} };
+    }
+
+    if (h.kind === 'probe') {
+      const pr = st.probes[h.key];
+      return {
+        move({ wx, wy, sx: mx, sy: my }) {
+          const sol = solveCircuit(p, st);
+          if (h.key === 'amp') {
+            let best = null, bestD = 42;
+            for (const b of sol.branches) {
+              const [bx, by] = api.cam.toScreen(b.x, b.y);
+              const d = Math.hypot(mx - bx, my - by);
+              if (d < bestD) { bestD = d; best = b; }
+            }
+            if (best) { pr.x = best.x; pr.y = best.y; pr.branchId = best.id; }
+            else { pr.x = wx; pr.y = wy; pr.branchId = null; }
+          } else {
+            let best = null, bestD = 40;
+            for (const n of sol.nodes) {
+              const [nx, ny] = api.cam.toScreen(n.x, n.y);
+              const d = Math.hypot(mx - nx, my - ny);
+              if (d < bestD) { bestD = d; best = n; }
+            }
+            if (best) { pr.x = best.x; pr.y = best.y; pr.nodeId = best.id; }
+            else { pr.x = wx; pr.y = wy; pr.nodeId = null; }
+          }
+          api.refresh();
+        },
+        up() {},
+      };
+    }
+    return null;
+  },
+
+  draw(P, st, p, ui = {}) {
+    lastState = st;
+    lastParams = p;
+    const S = stage.begin(P, ui), M = S.M;
+    const sol = solveCircuit(p, st);
+    syncProbes(st, p, sol);
+
+    const V = camera3d(S, 'circuits', !!p.show3d, -54 * deg, -24 * deg, { up: 'z' });
+    const k3 = V.k ?? 0;
+    lastV3 = k3 > 0.001 ? V : null;
+
+    const still = S.still || reducedMotion();
+    const deriving = typeof document !== 'undefined' && document.body.classList.contains('deriving');
+
+    if (k3 > 0.001) {
+      drawPhysical3D(P, V, st, p, sol, M, S.snap);
+      if (isRC(p) && p.showTrace && !S.snap) drawRCTraces(P, M, st, sol, true);
+      if (!S.snap) drawHUD(P, M, st, p, sol);
+      return;
+    }
+
+    const Iref = Math.max(0.005, sol.emf / Math.min(p.R1, hasR2(p) ? p.R2 : p.R1));
+
+    for (const w of sol.wires) drawWire2D(P, M, w, sol.emf, p.showPot, 1);
+    for (const w of sol.wires) drawFlow2D(P, M, w, st.flowPhase, Iref, still, 1);
+    for (const c of sol.components) {
+      if (c.type === 'gen') drawGenerator2D(P, M, c, p.showPot);
+      else if (c.type === 'resistor') drawResistor2D(P, M, c);
+      else if (c.type === 'capacitor') drawCapacitor2D(P, M, c);
+      else if (c.type === 'switch') drawSwitch2D(P, M, c);
+      else if (c.type === 'deviator') drawDeviator2D(P, M, c);
+    }
+
+    if (p.showPot && !S.snap && !deriving) drawPotLegend(P, M, sol.emf);
+    if (p.showKirchhoff && !S.snap) drawKirchhoff(P, M, sol);
+    if (p.showEnergy && !S.snap && !deriving) drawEnergyPanel(P, M, st, sol);
+    if (isRC(p) && p.showTrace && !S.snap) drawRCTraces(P, M, st, sol, false);
+    if (p.showProbes && !S.snap && !deriving) drawProbes(P, M, st, sol, p.showKirchhoff);
+    if (!S.snap) drawHUD(P, M, st, p, sol);
+  },
+
+  formulas(st, p) {
+    const sol = solveCircuit(p, st);
+    const Ic = s => Ccol('acc', s);
+    const Vc = s => Ccol('vel', s);
+    const Pc = s => Ccol('weight', s);
+
+    if (p.scene === 'rc') {
+      const modeName = sol.rcMode === 'charge' ? 'Carica' : sol.rcMode === 'discharge' ? 'Scarica' : 'Aperto';
+      const pct = sol.Qinf > 1e-12 ? (sol.q / sol.Qinf) * 100 : 0;
+      return [
+        { h: `Transitorio RC (${modeName})` },
+        { key: true, tex: `\\tau = ${sol.ri > 1e-6 && sol.rcMode === 'charge' ? '(R+r_i)C' : 'RC'} = ${uElec(sol.tau, 's', 2)}` },
+        { key: true, tex: `${Vc('V_C')} = \\frac{q}{C} = ${tn(sol.VC, 2)}\\ \\mathrm{V}\\quad (${tn(pct, 1)}\\%)` },
+        { key: true, tex: `${Ic('I')} = ${uElec(sol.I, 'A', 2)}\\qquad q = ${uElec(sol.q, 'C', 2)}` },
+        { tex: `Q_\\infty = C\\varepsilon = ${uElec(sol.Qinf, 'C', 2)}\\qquad t / \\tau = ${tn(sol.tau > 0 ? st.t / sol.tau : 0, 2)}` },
+        { h: 'Bilancio energetico' },
+        { tex: `U_C = \\tfrac{1}{2}CV_C^2 = ${uElec(sol.UC, 'J', 2)}` },
+        { tex: `${Pc('E_J')} = ${uElec(st.EJ, 'J', 2)}\\qquad W_{\\text{gen}} = ${uElec(st.Wgen, 'J', 2)}` },
+        { tex: `W_{\\text{gen}} = U_C + E_J\\quad\\text{(in carica: }50\\%\\text{ in }C,\\ 50\\%\\text{ in }R)` },
+      ];
+    }
+
+    if (p.scene === 'series') {
+      return [
+        { h: 'Resistenze in serie' },
+        { key: true, tex: `R_{\\text{eq}} = R_1 + R_2 = ${tn(sol.Req, 1)}\\ \\Omega` },
+        { key: true, tex: `${Ic('I')} = \\frac{\\varepsilon}{R_{\\text{eq}}${sol.ri > 1e-6 ? '+r_i' : ''}} = ${uElec(sol.I, 'A', 2)}` },
+        { key: true, tex: `${Vc('V_1')} = ${tn(sol.V1, 2)}\\ \\mathrm{V}\\qquad ${Vc('V_2')} = ${tn(sol.V2, 2)}\\ \\mathrm{V}` },
+        sol.ri > 1e-6 && { tex: `V_{\\text{mors}} = \\varepsilon - Ir_i = ${tn(sol.Vterm, 2)}\\ \\mathrm{V}` },
+        { h: 'Potenza' },
+        { tex: `P_{\\text{gen}} = \\varepsilon I = ${uElec(sol.Pgen, 'W', 2)}\\qquad P_{\\text{est}} = ${uElec(sol.Pext, 'W', 2)}` },
+        sol.ri > 1e-6 && { tex: `\\eta = \\frac{P_{\\text{est}}}{P_{\\text{gen}}} = ${tn(sol.Pgen > 0 ? (sol.Pext / sol.Pgen) * 100 : 0, 1)}\\%` },
+      ].filter(Boolean);
+    }
+
+    if (p.scene === 'parallel') {
+      return [
+        { h: 'Resistenze in parallelo' },
+        { key: true, tex: `R_{\\text{eq}} = ${isFinite(sol.Req) ? `${tn(sol.Req, 1)}\\ \\Omega` : '\\infty'}` },
+        { key: true, tex: `${Ic('I')} = ${Ic('I_1')} + ${Ic('I_2')} = ${uElec(sol.I1, 'A', 1)} + ${uElec(sol.I2, 'A', 1)} = ${uElec(sol.I, 'A', 1)}` },
+        { tex: `${Vc('V_{AB}')} = V_1 = V_2 = ${tn(sol.Vterm, 2)}\\ \\mathrm{V}` },
+        { h: 'Potenza' },
+        { tex: `P_{\\text{gen}} = ${uElec(sol.Pgen, 'W', 2)}\\qquad P_1 = ${uElec(sol.powers[0].P, 'W', 2)}\\quad P_2 = ${uElec(sol.powers[1].P, 'W', 2)}` },
+      ];
+    }
+
+    return [
+      { h: 'Circuito misto (R₁ in serie a R₂ ∥ R₃)' },
+      { key: true, tex: `R_{\\parallel} = ${tn(sol.Rpar, 1)}\\ \\Omega\\qquad R_{\\text{eq}} = R_1 + R_{\\parallel} = ${tn(sol.Req, 1)}\\ \\Omega` },
+      { key: true, tex: `${Ic('I')} = ${uElec(sol.I, 'A', 2)}\\qquad I_2 = ${uElec(sol.I2, 'A', 2)}\\quad I_3 = ${uElec(sol.I3, 'A', 2)}` },
+      { tex: `${Vc('V_1')} = ${tn(sol.V1, 2)}\\ \\mathrm{V}\\qquad ${Vc('V_{AB}')} = ${tn(sol.V2, 2)}\\ \\mathrm{V}` },
+      { h: 'Potenza' },
+      { tex: `P_{\\text{gen}} = ${uElec(sol.Pgen, 'W', 2)}\\qquad P_{\\text{est}} = ${uElec(sol.Pext, 'W', 2)}` },
+    ];
+  },
+
+  derivation(p, st) {
+    if (p.scene === 'rc') {
+      const mode = st?.rcMode ?? p.rcMode ?? 'charge';
+      if (mode === 'discharge') {
+        return {
+          title: 'Scarica del condensatore RC',
+          steps: [
+            { tex: CT('vel', 'V_C') + ' + R ' + CT('acc', 'I') + ' = 0', note: 'Legge delle maglie di Kirchhoff nella maglia RC' },
+            { tex: '\\frac{q}{C} + R \\frac{dq}{dt} = 0', note: 'Sostituiamo V_C = q/C e I = dq/dt' },
+            { tex: '\\frac{dq}{q} = -\\frac{dt}{RC}', note: 'Separiamo le variabili q e t' },
+            { tex: '\\ln\\left(\\frac{q}{q_0}\\right) = -\\frac{t}{RC}', note: 'Integriamo da t = 0 (carica q₀) fino a t' },
+            { tex: 'q(t) = q_0\\, e^{-t/\\tau}', note: 'Con costante di tempo τ = RC' },
+            { box: 'q(t) = q_0\\, e^{-t/\\tau}', note: 'Dopo t = τ resta il 36,8% della carica iniziale' },
+          ],
+        };
+      }
+      return {
+        title: 'Carica del condensatore RC',
+        steps: [
+          { tex: '\\varepsilon - R ' + CT('acc', 'I') + ' - ' + CT('vel', 'V_C') + ' = 0', note: 'Legge delle maglie di Kirchhoff' },
+          { tex: '\\varepsilon - R \\frac{dq}{dt} - \\frac{q}{C} = 0', note: 'Sostituiamo I = dq/dt e V_C = q/C' },
+          { tex: '\\frac{dq}{C\\varepsilon - q} = \\frac{dt}{RC}', note: 'Separiamo le variabili (Q∞ = C ε)' },
+          { tex: '-\\ln\\left(1 - \\frac{q}{C\\varepsilon}\\right) = \\frac{t}{RC}', note: 'Integriamo da q(0) = 0 fino a q(t)' },
+          { tex: 'q(t) = C\\varepsilon\\left(1 - e^{-t/\\tau}\\right)', note: 'Con costante di tempo τ = RC' },
+          { box: 'q(t) = C\\varepsilon\\left(1 - e^{-t/\\tau}\\right)', note: 'A t = τ il condensatore raggiunge il 63,2% della carica finale' },
+        ],
+      };
+    }
+    if (p.scene === 'parallel') {
+      return {
+        title: 'Resistenza equivalente in parallelo',
+        steps: [
+          { tex: CT('acc', 'I') + ' = ' + CT('vel', 'I_1') + ' + ' + CT('normal', 'I_2'), note: 'Legge dei nodi di Kirchhoff al nodo A' },
+          { tex: '\\frac{V}{R_{\\text{eq}}} = \\frac{V}{R_1} + \\frac{V}{R_2}', note: 'I due rami sono alla stessa tensione V' },
+          { indicate: 'V', note: 'Dividiamo entrambi i membri per la tensione V' },
+          { tex: '\\frac{1}{R_{\\text{eq}}} = \\frac{1}{R_1} + \\frac{1}{R_2}', note: 'Si sommano le conduttanze 1/R' },
+          { tex: 'R_{\\text{eq}} = \\frac{R_1 R_2}{R_1 + R_2}', note: 'Risolviamo per la resistenza equivalente' },
+          { box: 'R_{\\text{eq}} = \\frac{R_1 R_2}{R_1 + R_2}', note: 'La resistenza equivalente è sempre minore della più piccola' },
+        ],
+      };
+    }
+    if (p.scene === 'series') {
+      return {
+        title: 'Resistenze in serie e partitore',
+        steps: [
+          { tex: '\\varepsilon - ' + CT('vel', 'V_1') + ' - ' + CT('normal', 'V_2') + ' = 0', note: 'Legge delle maglie di Kirchhoff' },
+          { tex: '\\varepsilon = ' + CT('acc', 'I') + ' R_1 + ' + CT('acc', 'I') + ' R_2', note: 'La stessa corrente I attraversa entrambe le resistenze' },
+          { tex: '\\varepsilon = ' + CT('acc', 'I') + '(R_1 + R_2)', note: 'Raccogliamo la corrente I' },
+          { tex: 'R_{\\text{eq}} = R_1 + R_2', note: 'In serie le resistenze si sommano' },
+          { tex: CT('vel', 'V_1') + ' = \\varepsilon\\,\\frac{R_1}{R_1 + R_2}', note: 'Sostituiamo I = ε / (R₁ + R₂) in V₁ = I R₁' },
+          { box: CT('vel', 'V_1') + ' = \\varepsilon\\,\\frac{R_1}{R_1 + R_2}', note: 'Partitore di tensione: cade più tensione sulla resistenza maggiore' },
+        ],
+      };
+    }
+    return {
+      title: 'Riduzione di un circuito misto',
+      steps: [
+        { tex: '\\frac{1}{R_{\\parallel}} = \\frac{1}{R_2} + \\frac{1}{R_3}', note: 'Prima si riduce il blocco in parallelo R₂ ∥ R₃' },
+        { tex: 'R_{\\parallel} = \\frac{R_2 R_3}{R_2 + R_3}', note: 'Resistenza equivalente del parallelo' },
+        { tex: 'R_{\\text{eq}} = R_1 + R_{\\parallel}', note: 'Il blocco R∥ è in serie con R₁' },
+        { tex: CT('acc', 'I') + ' = \\frac{\\varepsilon}{R_1 + R_{\\parallel}}', note: 'Legge di Ohm sull\'intera maglia' },
+        { box: CT('acc', 'I') + ' = \\frac{\\varepsilon}{R_1 + R_{\\parallel}}', note: 'Da I si ricavano V₁ = I R₁ e V_AB = I R∥' },
+      ],
+    };
+  },
+
+  theory: `
+<h2>Circuiti in corrente continua e condensatore RC</h2>
+<p>In un circuito elettrico chiuso un generatore mantiene una <b>forza elettromotrice</b> $\\varepsilon$ che mette in moto le cariche nei conduttori. Tocca <b>Genera 3D ✦</b> sulla scena per passare dallo schema pulito alla vista fisica 3D con le armature del condensatore e il campo elettrico $\\vec E$.</p>
+
+<h3>Legge di Ohm e generatore reale</h3>
+$$\\Delta V = R\\,I \\qquad V_{\\text{mors}} = \\varepsilon - r_i\\,I$$
+
+<h3>Leggi di Kirchhoff</h3>
+<ul>
+  <li><b>Legge dei nodi</b> (conservazione della carica): $\\sum I_{\\text{in}} = \\sum I_{\\text{out}}$.</li>
+  <li><b>Legge delle maglie</b> (conservazione dell'energia): $\\sum \\Delta V = 0$ lungo ogni percorso chiuso.</li>
+</ul>
+
+<h3>Serie e parallelo</h3>
+$$\\text{Serie: } R_{\\text{eq}} = R_1 + R_2 \\qquad \\text{Parallelo: } \\frac{1}{R_{\\text{eq}}} = \\frac{1}{R_1} + \\frac{1}{R_2}$$
+
+<h3>Transitorio RC (carica e scarica)</h3>
+$$\\text{Carica: } q(t) = C\\varepsilon\\left(1 - e^{-t/\\tau}\\right), \\quad I(t) = \\frac{\\varepsilon}{R}e^{-t/\\tau}, \\quad \\tau = RC$$
+$$\\text{Scarica: } q(t) = q_0\\,e^{-t/\\tau}, \\quad I(t) = -\\frac{V_0}{R}e^{-t/\\tau}$$
+<p>In carica da zero il generatore compie un lavoro $W_{\\text{gen}} = C\\varepsilon^2$: esattamente <b>metà</b> ($U_C = \\frac{1}{2}C\\varepsilon^2$) si accumula nel campo elettrico tra le armature e l'altra <b>metà</b> ($E_J = \\frac{1}{2}C\\varepsilon^2$) si dissipa per effetto Joule su $R$.</p>
+
+<h3>Prova con la simulazione</h3>
+<ol>
+  <li>Premi <b>Genera 3D ✦</b> (e ruota la scena trascinando lo sfondo) per vedere il campo elettrico 3D nascere tra le piastre del condensatore durante la carica.</li>
+  <li>Tocca il <b>deviatore</b> (o il tasto sul pannello del generatore) per commutare da Carica a Scarica e osservare la risposta $V_{\\text{out}}(t)$ rispetto al gradino $V_{\\text{in}}(t)$.</li>
+  <li>In Schema 2D trascina i puntali del voltmetro ($+$/$-$) e la pinza dell'amperometro sui vari nodi e rami.</li>
+</ol>
+
+<h3>Esercizi</h3>
+<details><summary>1. Un condensatore da $5000\\ \\mu\\text{F}$ viene caricato attraverso $R = 200\\ \\Omega$ con $\\varepsilon = 12\\ \\text{V}$. Calcola $\\tau$, $Q_\\infty$ e $V_C$ a $t = 1\\ \\text{s}$.</summary>
+<p>$\\tau = 1\\ \\text{s}$; $Q_\\infty = 60\\ \\text{mC}$; $V_C(\\tau) = 12(1 - e^{-1}) \\approx 7{,}59\\ \\text{V}$ (63,2%).</p></details>
+<details><summary>2. Due resistenze $R_1 = 100\\ \\Omega$ e $R_2 = 300\\ \\Omega$ sono in parallelo a $12\\ \\text{V}$. Calcola $R_{\\text{eq}}$, $I_1$, $I_2$ e $I$.</summary>
+<p>$R_{\\text{eq}} = 75\\ \\Omega$; $I_1 = 120\\ \\text{mA}$, $I_2 = 40\\ \\text{mA}$, $I = 160\\ \\text{mA}$.</p></details>
+<details><summary>3. Un generatore da $\\varepsilon = 12\\ \\text{V}$ con $r_i = 20\\ \\Omega$ alimenta $R_{\\text{est}} = 100\\ \\Omega$. Calcola $V_{\\text{mors}}$ e il rendimento $\\eta$.</summary>
+<p>$I = 100\\ \\text{mA}$; $V_{\\text{mors}} = 10\\ \\text{V}$; $\\eta = 83{,}3\\%$.</p></details>
+`,
+};
+
+export default CIRCUITS;
