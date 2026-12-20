@@ -70,6 +70,9 @@ const ICONS = {
   probes: SVG('<circle cx="10" cy="8.5" r="5"/><path d="M8.3 6.6L10 10.6l1.7-4"/><path d="M6.5 12.2L4 17M13.5 12.2L16 17"/>'),
   kirchhoff: SVG('<rect x="4" y="5" width="12" height="10" rx="2.5" stroke-dasharray="2.4 1.8"/><path d="M12.5 5L9.5 3.3v3.4z" fill="currentColor" stroke="none"/><path d="M7.5 15l3 1.7v-3.4z" fill="currentColor" stroke="none"/>'),
   potential: SVG('<rect x="7" y="3" width="6" height="14" rx="3"/><path d="M7 8h6M7 12h6"/><path d="M10 3v14" stroke-opacity=".35"/>'),
+  pv: SVG('<path d="M3 17h14M3 17V3"/><path d="M5 5q2 9 12 10"/><path d="M5 5v12h12v-2" fill="currentColor" fill-opacity=".22" stroke="none"/>'),
+  isotherms: SVG('<path d="M3 17h14M3 17V3" stroke-opacity=".5"/><path d="M4.5 5q2 7 12 9"/><path d="M6.5 4q3 6 10 6.5" stroke-dasharray="2 2"/>'),
+  thermo: SVG('<path d="M10 3a2 2 0 0 1 2 2v6.6a3.5 3.5 0 1 1-4 0V5a2 2 0 0 1 2-2z"/><path d="M10 10v4.5"/><circle cx="10" cy="14.5" r="1.4" fill="currentColor" stroke="none"/>'),
   toggle: SVG('<rect x="2" y="6" width="16" height="8" rx="4"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/>'),
 };
 
@@ -92,6 +95,7 @@ const BY_KEY = {
   showProfile: ['Profilo di pressione', 'pressureProfile'], showDisplaced: ['Volume immerso', 'displaced'],
   showPiezo: ['Piezometri', 'piezo'], showStream: ['Linee di corrente', 'streamlines'], showBars: ['Trinomio', 'trinomial'],
   showProbes: ['Sonde', 'probes'], showKirchhoff: ['Kirchhoff', 'kirchhoff'], showPot: ['Potenziale', 'potential'],
+  showPV: ['Piano p-V', 'pv'], showIsotherms: ['Isoterme', 'isotherms'], showSpeed: ['Colore termico', 'thermo'],
 };
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }
