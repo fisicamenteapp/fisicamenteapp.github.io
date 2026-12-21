@@ -7,6 +7,7 @@ import charges from './charges.js';
 import bfield from './bfield.js';
 import lorentz from './lorentz.js';
 import emwave from './emwave.js';
+import potential from './potential.js';
 import circuits from './circuits.js';
 import refraction from './refraction.js';
 import lenses from './lenses.js';
@@ -51,7 +52,7 @@ export const AREAS = [
   { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
-  { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave, circuits], soon: ['Potenziale ed equipotenziali'] },
+  { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
   { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, limits, derivatives, integrals, taylor, sequences], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
