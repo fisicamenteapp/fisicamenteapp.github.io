@@ -54,9 +54,23 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, limits, derivatives, integrals, taylor, sequences], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, sequences, limits, derivatives, integrals, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
+
+// Percorso di matematica: le tappe seguono l'ordine del registro; qui solo nome breve e filo del discorso.
+const STEPS = {
+  numbers: ['Numeri', 'i punti della retta'],
+  functions: ['Funzioni', 'a ogni x una sola y'],
+  sequences: ['Successioni', 'avvicinarsi a passi'],
+  limits: ['Limiti', 'avvicinarsi senza salti'],
+  derivatives: ['Derivate', 'il limite delle pendenze'],
+  integrals: ['Integrali', 'il limite delle somme'],
+  taylor: ['Taylor e serie', 'somme senza fine'],
+  surfaces: ['Superfici', 'da una a due variabili'],
+};
+export const mathPath = () => AREAS.filter(a => a.subject === 'matematica').flatMap(a => a.experiments)
+  .map(e => ({ id: e.id, name: STEPS[e.id]?.[0] ?? e.title, line: STEPS[e.id]?.[1] ?? '' }));
 
 export function findExperiment(id) {
   for (const a of AREAS) for (const e of a.experiments) if (e.id === id) return { exp: e, area: a };

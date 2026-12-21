@@ -222,6 +222,22 @@ function updateResumeLine(areas) {
   line.classList.remove('hidden');
 }
 
+/* ---------------- Percorso di matematica (tappe da registry.js) ---------------- */
+
+function renderPath(steps) {
+  const nav = document.getElementById('percorso');
+  const list = document.getElementById('pathList');
+  if (!nav || !list) return;
+  const last = readLastExpId();
+  list.style.setProperty('--steps', steps.length);
+  list.innerHTML = steps.map((s, i) => {
+    const here = s.id === last;
+    return `<li${here ? ' class="here"' : ''}><a href="app.html?exp=${encodeURIComponent(s.id)}"${here ? ' aria-current="step"' : ''}>`
+      + `<span class="n">${i + 1}</span><b>${esc(s.name)}</b><small>${esc(s.line)}</small></a></li>`;
+  }).join('');
+  nav.classList.remove('hidden');
+}
+
 /* ---------------- Indice dei capitoli dinamico da registry.js ---------------- */
 
 const tocGridEl = document.getElementById('tocGrid');
@@ -355,9 +371,10 @@ if (!window.katex) {
 
 (async () => {
   try {
-    const { AREAS } = await import('./experiments/registry.js');
+    const { AREAS, mathPath } = await import('./experiments/registry.js');
     areasData = AREAS;
     updateResumeLine(AREAS);
+    renderPath(mathPath());
     renderToc();
   } catch (err) {
     if (tocGridEl) {
