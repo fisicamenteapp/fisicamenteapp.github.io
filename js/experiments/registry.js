@@ -41,6 +41,7 @@ import derivatives from './derivatives.js';
 import integrals from './integrals.js';
 import taylor from './taylor.js';
 import explog from './explog.js';
+import expderiv from './expderiv.js';
 import sequences from './sequences.js';
 import surfaces from './surfaces.js';
 
@@ -56,7 +57,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, integrals, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, expderiv, integrals, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -68,8 +69,9 @@ const STEPS = {
   sequences: ['Successioni', 'avvicinarsi a passi'],
   limits: ['Limiti', 'avvicinarsi senza salti'],
   derivatives: ['Derivate', 'il limite delle pendenze'],
+  expderiv: ['eˣ e seno', 'le loro derivate'],
   integrals: ['Integrali', 'il limite delle somme'],
-  taylor: ['Taylor e serie', 'somme senza fine'],
+  taylor: ['Serie', 'somme senza fine'],
   surfaces: ['Superfici', 'da una a due variabili'],
 };
 export const mathPath = () => AREAS.filter(a => a.subject === 'matematica').flatMap(a => a.experiments)

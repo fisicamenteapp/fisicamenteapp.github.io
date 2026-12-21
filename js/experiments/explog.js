@@ -1,11 +1,12 @@
-// Modulo «Esponenziali, logaritmi e goniometria» (Matematica, terza tappa del percorso): un'unica lezione guidata (autoLesson).
-// Filo: una funzione la cui pendenza è uguale all'altezza (eˣ), la sua inversa (ln), e il moto sul cerchio (sin, cos).
-// Scene usate dai passi, nell'ordine:
-//   grow   — y = aˣ: moltiplicare a ogni passo (show 'mult'), poi pendenza e altezza a confronto (show 'tan')
-//   inv    — eˣ e ln x simmetriche rispetto a y = x
-//   prod   — sulla curva ln il prodotto diventa somma di altezze
+// Esponenziali, logaritmi, seno e coseno: scene condivise da due tappe del percorso di matematica, ciascuna una lezione unica (autoLesson).
+//   explog   (questo file, dopo Funzioni)  — aˣ, logaritmo, cerchio, seno e coseno: nessuna derivata
+//   expderiv (expderiv.js, dopo Derivata)  — le derivate di eˣ, ln x, sin t e cos t
+// Scene:
+//   grow   — y = aˣ: moltiplicare a ogni passo (mode 'mult'), oppure pendenza e altezza a confronto (mode 'tan')
+//   inv    — esponenziale e logaritmo in base lb, simmetrici rispetto a y = x (slope: con le due tangenti)
+//   prod   — sulla curva del logaritmo in base 2 il prodotto diventa somma di altezze
 //   circle — la retta avvolta sul cerchio di raggio 1, seno e coseno, velocità e accelerazione
-//   sq     — sin t < t < tan t: il limite di sin t / t
+//   sq     — sin t < t < tan t
 
 import { clamp, tn } from '../core/math.js';
 import { palette, drawPlaneGrid, tex } from '../core/manim.js';
@@ -19,6 +20,17 @@ const guided = () => document.body.classList.contains('guided');
 const base = p => (Math.abs(p.a - E) < 0.005 ? E : p.a);          // 2,72 sul cursore vale e
 const isE = p => base(p) === E;
 const aT = p => (isE(p) ? 'e' : Number.isInteger(p.a) ? String(p.a) : tn(p.a, 2));
+// Archi notevoli: multipli di π/6 e π/4, a cui cursore e punto si agganciano.
+const ARCS = Array.from({ length: 49 }, (_, k) => k).filter(k => k % 2 === 0 || k % 3 === 0).map(k => k * PI / 12);
+// Un arco notevole si scrive con π, gli altri con due decimali.
+function arcTeX(t) {
+  const k = Math.round(t / (PI / 12));
+  if (!k || Math.abs(t - k * PI / 12) > 1e-6) return tn(t, 2);
+  let g = 12, a = k; while (a) [g, a] = [a, g % a];
+  const n = k / g, d = 12 / g, top = `${n === 1 ? '' : n}\\pi`;
+  return d === 1 ? top : `\\frac{${top}}{${d}}`;
+}
+const expT = p => (p.lb === E ? 'e^x' : '2^x'), logT = p => (p.lb === E ? '\\ln' : '\\log_2');
 const TOP = 4.9;                                                  // quota a cui si tagliano le curve
 
 /* ---------------- Pezzi di scena ---------------- */
@@ -46,7 +58,7 @@ function drawGrow(P, S, p, ui) {
   const M = P.M, [a, x] = S.smooth('grow', [base(p), p.x0], 0.09, !!ui.active), f = t => a ** t, g = S.grow('curve', 1), cy = M.vec[K.y], cm = M.vec[K.m];
   axes(P, -4.4, 5, 0, 5.2);
   curve(P, f, -4.4, 5, cy, { g });
-  if (p.show === 'mult') {
+  if (p.mode === 'mult') {
     // Colonne a distanza costante: da una alla successiva l'altezza si moltiplica sempre per lo stesso numero.
     const d = Math.round(p.div), k = d === 1 ? 'a' : '\\sqrt{a}';
     for (let i = -4 * d; i <= 4 * d; i++) {
@@ -79,14 +91,20 @@ function drawGrow(P, S, p, ui) {
 }
 
 function drawInv(P, S, p, ui) {
-  const M = P.M, [x] = S.smooth('inv', [p.x0], 0.09, !!ui.active), y = Math.exp(x), ce = M.vec[K.y], cl = M.vec[K.m], g = S.grow('e', 1), h = S.grow('ln', 1, 0.6);
+  const M = P.M, b = p.lb, f = q => b ** q, [x] = S.smooth('inv', [p.x0], 0.09, !!ui.active), y = f(x), ce = M.vec[K.y], cl = M.vec[K.m], g = S.grow('e', 1), h = S.grow('ln', 1, 0.6);
   axes(P, -3, 6, -2, 5.4);
   P.line([[-2, -2], [5.2, 5.2]], { color: M.text, width: 1.3, dash: [6, 6], alpha: 0.5 });
-  curve(P, Math.exp, -3, 1.65, ce, { g, hi: 5.2 });
-  curve(P, Math.exp, -2, 1.65, cl, { g: h, hi: 5.6, map: (a, b) => [b, a] });
-  lab(P, -2.2, Math.exp(-2.2), 'e^x', ce, 0, -18, { alpha: g }); lab(P, 5.4, Math.log(5.4), '\\ln x', cl, 0, -18, { alpha: h });
-  P.line([[x, 0], [x, y], [0, y]], { color: ce, width: 1.6, dash: [4, 5] });
-  P.line([[y, 0], [y, x], [0, x]], { color: cl, width: 1.6, dash: [4, 5], alpha: h });
+  curve(P, f, -3, 2.6, ce, { g, hi: 5.2 });
+  curve(P, f, -2, 2.6, cl, { g: h, hi: 5.6, map: (u, v) => [v, u] });
+  lab(P, -2.2, f(-2.2), expT(p), ce, 0, -18, { alpha: g }); lab(P, 5.4, Math.log(5.4) / Math.log(b), `${logT(p)} x`, cl, 0, -18, { alpha: h });
+  if (p.slope) {
+    // Le due tangenti sono simmetriche: pendenza y in un punto, 1/y nell'altro.
+    const seg = (u, v, m, col) => { const k = 1.3 / Math.hypot(1, m); P.line([[u - k, v - k * m], [u + k, v + k * m]], { color: col, width: 4, alpha: h }); };
+    seg(x, y, y, ce); seg(y, x, 1 / y, cl);
+  } else {
+    P.line([[x, 0], [x, y], [0, y]], { color: ce, width: 1.6, dash: [4, 5] });
+    P.line([[y, 0], [y, x], [0, x]], { color: cl, width: 1.6, dash: [4, 5], alpha: h });
+  }
   P.line([[x, y], [y, x]], { color: M.text, width: 1.2, dash: [2, 5], alpha: 0.6 * h });
   P.circle(y, x, 5.5, { fill: cl, alpha: h });
   P.handle(x, y, ui.active === 'x0');
@@ -94,15 +112,15 @@ function drawInv(P, S, p, ui) {
 
 function drawProd(P, S, p, ui) {
   const M = P.M, [u, v] = S.smooth('uv', [p.u, p.v], 0.09, !!ui.active), w = u * v, cu = M.vec[K.u], cv = M.vec[K.v], g = S.grow('ln', 1), t = S.grow('sum', 0.8, 0.7);
-  axes(P, 0, 9.6, -0.9, 2.7, { yl: '' });
-  curve(P, Math.log, 0.41, 9.4, M.vec[K.y], { g });
-  lab(P, 9.2, Math.log(9.2), '\\ln x', M.vec[K.y], 0, -18, { alpha: g });
-  P.line([[u, 0], [u, Math.log(u)]], { color: cu, width: 5 });
-  P.line([[v, 0], [v, Math.log(v)]], { color: cv, width: 5 });
+  axes(P, 0, 9.6, -1.2, 3.6, { yl: '' });
+  curve(P, Math.log2, 0.45, 9.4, M.vec[K.y], { g });
+  lab(P, 9.2, Math.log2(9.2), '\\log_2 x', M.vec[K.y], 0, -18, { alpha: g });
+  P.line([[u, 0], [u, Math.log2(u)]], { color: cu, width: 5 });
+  P.line([[v, 0], [v, Math.log2(v)]], { color: cv, width: 5 });
   // Sul prodotto le due altezze si impilano, e arrivano esattamente alla curva.
-  P.line([[w, 0], [w, Math.log(u) * t]], { color: cu, width: 5 });
-  P.line([[w, Math.log(u)], [w, Math.log(u) + Math.log(v) * t]], { color: cv, width: 5 });
-  P.circle(w, Math.log(w), 5, { fill: M.text, alpha: t });
+  P.line([[w, 0], [w, Math.log2(u) * t]], { color: cu, width: 5 });
+  P.line([[w, Math.log2(u)], [w, Math.log2(u) + Math.log2(v) * t]], { color: cv, width: 5 });
+  P.circle(w, Math.log2(w), 5, { fill: M.text, alpha: t });
   lab(P, u, 0, 'u', cu, Math.abs(u - v) < 0.2 ? -9 : 0, 38, { size: 17 }); lab(P, v, 0, 'v', cv, Math.abs(u - v) < 0.2 ? 9 : 0, 38, { size: 17 });
   if (w - Math.max(u, v) > 0.25) lab(P, w, 0, 'uv', M.text, 0, 38, { size: 17 });
   P.handle(u, 0, ui.active === 'u'); P.handle(v, 0, ui.active === 'v');
@@ -171,20 +189,24 @@ const NOTE = {
   grow(p) {
     const a = base(p), A = aT(p);
     if (Math.abs(a - 1) < 1e-6) return { key: 'one', title: T('Costante'), why: '1^x=1' };
-    if (p.show === 'mult') return a > 1 ? { key: 'up', color: 'normal', title: T('Cresce'), why: `a=${A}>1` } : { key: 'down', color: 'weight', title: T('Decresce, senza toccare lo zero'), why: `0<a=${A}<1` };
+    if (p.mode === 'mult') return a > 1 ? { key: 'up', color: 'normal', title: T('Cresce'), why: `a=${A}>1` } : { key: 'down', color: 'weight', title: T('Decresce, senza toccare lo zero'), why: `0<a=${A}<1` };
     if (a < 1) return { key: 'neg', color: 'weight', title: T('La pendenza è negativa'), why: `a=${A}<1` };
     if (a === E) return { key: 'e', color: 'normal', title: T('Pendenza e altezza sono uguali'), why: 'a=e\\approx2{,}718' };
     return a < E ? { key: 'lt', color: 'acc', title: T('La pendenza è minore dell’altezza'), why: `a=${A}` } : { key: 'gt', color: 'applied', title: T('La pendenza è maggiore dell’altezza'), why: `a=${A}` };
   },
   inv(p) {
-    if (Math.abs(p.x0) < 1e-6) return { key: 'zero', title: `\\ln 1=0`, why: 'e^0=1' };
-    return p.x0 > 0 ? { key: 'pos', color: 'normal', title: T('Logaritmo positivo'), why: `y=${tn(Math.exp(p.x0), 2)}>1` } : { key: 'neg', color: 'weight', title: T('Logaritmo negativo'), why: `0<y=${tn(Math.exp(p.x0), 2)}<1` };
+    const y = p.lb ** p.x0, b = p.lb === E ? 'e' : '2';
+    if (p.slope) return { key: 'slope', color: 'normal', title: T('Pendenze reciproche'), why: `${tn(y, 2)}\\cdot${tn(1 / y, 2)}=1` };
+    if (Math.abs(p.x0) < 1e-6) return { key: 'zero', title: `${logT(p)} 1=0`, why: `${b}^0=1` };
+    return p.x0 > 0 ? { key: 'pos', color: 'normal', title: T('Logaritmo positivo'), why: `y=${tn(y, 2)}>1` } : { key: 'neg', color: 'weight', title: T('Logaritmo negativo'), why: `0<y=${tn(y, 2)}<1` };
   },
   prod: () => null,
   circle(p) {
     if (!p.coord || p.vel) return null;
     const n = Math.floor(p.t / (2 * PI) + 1e-9), q = Math.floor((p.t % (2 * PI)) / (PI / 2)) % 4;
-    if (n >= 1) return { key: 'turn', color: 'acc', title: T('Si ripete tutto da capo'), why: `t=${tn(p.t, 2)}>2\\pi` };
+    const ax = Math.round(p.t / (PI / 2));
+    if (n < 1 && Math.abs(p.t - ax * PI / 2) < 1e-6) return { key: 'ax' + ax, title: T(['Punto di partenza', 'Un quarto di giro', 'Mezzo giro', 'Tre quarti di giro'][ax]), why: `t=${arcTeX(p.t)}` };
+    if (n >= 1) return { key: 'turn', color: 'acc', title: T('Si ripete tutto da capo'), why: p.t > 2 * PI + 1e-6 ? `t=${arcTeX(p.t)}>2\\pi` : `t=2\\pi` };
     return { key: 'q' + q, color: ['normal', 'acc', 'weight', 'applied'][q], title: T(['Primo', 'Secondo', 'Terzo', 'Quarto'][q] + ' quadrante'), why: `\\cos t${'><<>'[q]}0,\\ \\ \\sin t${'>><<'[q]}0` };
   },
   sq: p => (p.tau <= 0.2 + 1e-9 ? { key: 'near', color: 'normal', title: T('Seno, arco e tangente quasi coincidono'), why: `t=${tn(p.tau, 2)}` }
@@ -204,12 +226,19 @@ function derivations() {
       { tex: "(e^x)'=e^x", note: 'Con quella base la pendenza è uguale all’altezza' },
       { box: "(e^x)'=e^x", note: 'È la proprietà che rende speciale il numero e' },
     ] },
-    { id: 'logprod', on: 'prod', title: 'Logaritmo di un prodotto', result: '\\ln(uv)=\\ln u+\\ln v', steps: [
-      { tex: 'u=e^p\\qquad v=e^q', note: 'Poniamo p = ln u e q = ln v' },
-      { tex: 'uv=e^p\\,e^q=e^{p+q}', note: 'Moltiplicando le potenze si sommano gli esponenti' },
-      { tex: '\\ln(uv)=p+q', note: 'Il logaritmo restituisce l’esponente' },
-      { tex: '\\ln(uv)=\\ln u+\\ln v', note: 'Rimettiamo ln u e ln v' },
-      { box: '\\ln(uv)=\\ln u+\\ln v', note: 'I prodotti diventano somme' },
+    { id: 'logprod', on: 'prod', title: 'Logaritmo di un prodotto', result: '\\log_2(uv)=\\log_2 u+\\log_2 v', steps: [
+      { tex: 'u=2^p\\qquad v=2^q', note: 'Poniamo p = log₂ u e q = log₂ v' },
+      { tex: 'uv=2^p\\,2^q=2^{p+q}', note: 'Moltiplicando le potenze si sommano gli esponenti' },
+      { tex: '\\log_2(uv)=p+q', note: 'Il logaritmo restituisce l’esponente' },
+      { tex: '\\log_2(uv)=\\log_2 u+\\log_2 v', note: 'Rimettiamo log₂ u e log₂ v' },
+      { box: '\\log_2(uv)=\\log_2 u+\\log_2 v', note: 'Vale in ogni base: i prodotti diventano somme' },
+    ] },
+    { id: 'dln', on: 'inv', title: 'La derivata di ln x', result: "(\\ln x)'=\\dfrac{1}{x}", steps: [
+      { tex: 'e^{\\ln x}=x', note: 'Il logaritmo è l’inversa dell’esponenziale (x > 0)' },
+      { tex: "e^{\\ln x}\\cdot(\\ln x)'=1", note: 'Deriviamo tutti e due i membri: a sinistra è una funzione composta' },
+      { tex: "x\\cdot(\\ln x)'=1", note: 'Ma e elevato a ln x è proprio x' },
+      { tex: "(\\ln x)'=\\frac{1}{x}", note: 'Dividiamo per x' },
+      { box: "(\\ln x)'=\\frac{1}{x}", note: 'Le pendenze di due funzioni inverse sono una il reciproco dell’altra' },
     ] },
     { id: 'sinx', on: 'sq', title: 'Il limite di sin t / t', result: '\\lim_{t\\to0}\\dfrac{\\sin t}{t}=1', steps: [
       { tex: `\\frac{1}{2}${s}<\\frac{1}{2}${t}<\\frac{1}{2}\\tan t`, note: 'Tre aree una dentro l’altra: triangolo, settore, triangolo grande (0 < t < π/2)' },
@@ -230,37 +259,39 @@ function derivations() {
 
 /* ---------------- Esperimento ---------------- */
 
+const withStart = (st, list) => list.map(d => (d.key in st ? { ...d, value: st[d.key] } : d));
 const on = (sc, more = () => true) => p => p.scene === sc && more(p);
 const V = {
   grow: { xmin: -4.7, xmax: 6.7, ymin: -1.7, ymax: 5.6 },
   inv: { xmin: -4.5, xmax: 6.8, ymin: -3.1, ymax: 5.7 },
-  prod: { xmin: -0.7, xmax: 10.2, ymin: -1.9, ymax: 3.6 },
+  prod: { xmin: -0.7, xmax: 10.2, ymin: -2.3, ymax: 4.6 },
   circle: { xmin: -1.55, xmax: 6.15, ymin: -1.95, ymax: 1.95 },
   sq: { xmin: -1.1, xmax: 2.3, ymin: -0.6, ymax: 1.65 },
 };
 
-export default {
-  id: 'explog',
-  title: 'Esponenziali, logaritmi e goniometria',
-  subtitle: 'Una lezione: la funzione uguale alla propria pendenza, la sua inversa e il moto sul cerchio',
+// Un modulo su queste scene: cambiano titolo, scena di partenza (start), lezione e teoria.
+export const module = ({ id, title, subtitle, start = {}, xMax, lesson, theory }) => ({
+  id, title, subtitle,
   noSim: true,
   keepPanels: ['formulas'],
 
   // La scena la sceglie il passo della lezione: niente situazioni sparse nei menu.
-  params: [
+  params: withStart(start, [
     { key: 'scene', hidden: true, value: 'grow' },
-    { key: 'show', hidden: true, value: 'tan' },
+    { key: 'mode', hidden: true, value: 'tan' },
     { key: 'div', hidden: true, value: 1 },
     { key: 'coord', hidden: true, value: true },
     { key: 'vel', hidden: true, value: false },
     { key: 'acc', hidden: true, value: false },
-    { key: 'a', showIf: on('grow'), label: 'Base a', short: 'a', unit: '', min: 0.3, max: 4, step: 0.01, value: 2, quick: true },
-    { key: 'x0', showIf: p => p.scene === 'inv' || on('grow', q => q.show === 'tan')(p), label: 'Punto x₀', short: 'x₀', unit: '', min: -3, max: 1.65, step: 0.05, value: 0.5, quick: true },
+    { key: 'lb', hidden: true, value: 2 },
+    { key: 'slope', hidden: true, value: false },
+    { key: 'a', showIf: on('grow'), label: 'Base a', short: 'a', unit: '', min: 0.3, max: 4, step: 0.01, value: 2, quick: true, snap: [1, E], snapR: 0.05 },
+    { key: 'x0', showIf: p => p.scene === 'inv' || on('grow', q => q.mode === 'tan')(p), label: 'Punto x₀', short: 'x₀', unit: '', min: -3, max: xMax, step: 0.05, value: 0.5, quick: true },
     { key: 'u', showIf: on('prod'), label: 'Primo fattore u', short: 'u', unit: '', min: 1, max: 3, step: 0.05, value: 2, quick: true },
     { key: 'v', showIf: on('prod'), label: 'Secondo fattore v', short: 'v', unit: '', min: 1, max: 3, step: 0.05, value: 1.5, quick: true },
-    { key: 't', showIf: on('circle'), label: 'Arco t', short: 't', unit: '', min: 0, max: 12.56, step: 0.01, value: 0.9, quick: true },
+    { key: 't', showIf: on('circle'), label: 'Arco t', short: 't', unit: '', min: 0, max: 4 * PI, step: 0.01, value: 0.9, quick: true, snap: ARCS },
     { key: 'tau', showIf: on('sq'), label: 'Arco t', short: 't', unit: '', min: 0.05, max: 0.95, step: 0.01, value: 0.9, quick: true },
-  ],
+  ]),
 
   // Fuori dalla lezione in basso non c'è la didascalia: si lascia più aria sotto, per la condizione.
   view: p => { const v = V[p.scene]; return guided() ? v : { ...v, ymin: v.ymin - (v.ymax - v.ymin) * 0.12 }; },
@@ -277,8 +308,8 @@ export default {
   },
 
   handles(s, p) {
-    if (p.scene === 'grow') return p.show === 'tan' ? [{ id: 'x0', x: p.x0, y: base(p) ** p.x0, r: 30 }] : [];
-    if (p.scene === 'inv') return [{ id: 'x0', x: p.x0, y: Math.exp(p.x0), r: 30 }];
+    if (p.scene === 'grow') return p.mode === 'tan' ? [{ id: 'x0', x: p.x0, y: base(p) ** p.x0, r: 30 }] : [];
+    if (p.scene === 'inv') return [{ id: 'x0', x: p.x0, y: p.lb ** p.x0, r: 30 }];
     if (p.scene === 'prod') return [{ id: 'u', x: p.u, y: 0, r: 26 }, { id: 'v', x: p.v, y: 0, r: 26 }];
     if (p.scene === 'circle') return [{ id: 't', x: Math.cos(p.t), y: Math.sin(p.t), r: 34 }];
     return [{ id: 'tau', x: Math.cos(p.tau), y: Math.sin(p.tau), r: 34 }];
@@ -286,13 +317,13 @@ export default {
 
   drag(id, wx, wy, p) {
     const r = (v, k) => Math.round(v * k) / k;
-    if (id === 'x0') p.x0 = clamp(r(wx, 20), -3, 1.65);
+    if (id === 'x0') p.x0 = clamp(r(wx, 20), -3, p.lb === E ? 1.65 : 2.5);
     if (id === 'u' || id === 'v') p[id] = clamp(r(wx, 20), 1, 3);
     if (id === 'tau') p.tau = clamp(r(Math.atan2(wy, wx), 100), 0.05, 0.95);
     if (id === 't') {
       // L'angolo continua oltre il giro: si prende il valore più vicino a quello di prima.
       const q = Math.atan2(wy, wx), k = Math.round((p.t - q) / (2 * PI));
-      p.t = clamp(r(q + 2 * PI * k, 100), 0, 12.56);
+      p.t = clamp(r(q + 2 * PI * k, 100), 0, 4 * PI);
     }
   },
 
@@ -304,7 +335,7 @@ export default {
 
   formulas(s, p) {
     const a = base(p), A = aT(p), y = a ** p.x0, X = tn(p.x0, 2);
-    if (p.scene === 'grow' && p.show === 'mult') return [
+    if (p.scene === 'grow' && p.mode === 'mult') return [
       { h: 'Funzione esponenziale' }, { key: true, tex: `f(x)=a^x\\qquad a=${A}` },
       { h: 'A ogni passo' }, { key: true, tex: p.div > 1 ? `f(x+\\tfrac{1}{2})=\\sqrt{a}\\,f(x)` : 'f(x+1)=a\\,f(x)' },
     ];
@@ -314,18 +345,25 @@ export default {
       { h: 'Rapporto' }, { key: true, tex: `\\dfrac{${C(K.m, "f'(x_0)")}}{${C(K.y, 'f(x_0)')}}=${isE(p) ? '1' : tn(Math.log(a), 2)}` },
       { tex: `(a^x)'=a^x\\ln a` },
     ];
-    if (p.scene === 'inv') return [
-      { h: 'Esponenziale' }, { key: true, tex: `y=${C(K.y, `e^{${X}}`)}=${tn(Math.exp(p.x0), 2)}` },
-      { h: 'Logaritmo' }, { key: true, tex: `${C(K.m, `\\ln ${tn(Math.exp(p.x0), 2)}`)}=${X}` },
-      { h: 'Una disfa l’altra' }, { tex: '\\ln e^x=x\\qquad e^{\\ln x}=x\\ \\ (x>0)' },
-    ];
-    if (p.scene === 'prod') { const lu = C(K.u, '\\ln u'), lv = C(K.v, '\\ln v'); return [
+    if (p.scene === 'inv') {
+      const e = p.lb === E, y = tn(p.lb ** p.x0, 2), L = logT(p);
+      if (p.slope) return [
+        { h: 'Pendenza dell’esponenziale' }, { key: true, tex: `${C(K.y, "(e^x)'=e^x")}=${y}` },
+        { h: 'Pendenza del logaritmo' }, { key: true, tex: `${C(K.m, "(\\ln x)'=\\dfrac{1}{x}")}=\\dfrac{1}{${y}}` },
+      ];
+      return [
+        { h: 'Esponenziale' }, { key: true, tex: `y=${C(K.y, `${e ? 'e' : 2}^{${X}}`)}=${y}` },
+        { h: 'Logaritmo' }, { key: true, tex: `${C(K.m, `${L}\\,${y}`)}=${X}` },
+        { h: 'Una disfa l’altra' }, { tex: `${L} ${expT(p)}=x` },
+      ];
+    }
+    if (p.scene === 'prod') { const l = Math.log2, lu = C(K.u, '\\log_2 u'), lv = C(K.v, '\\log_2 v'); return [
       { h: 'Prodotto' }, { key: true, tex: `u\\,v=${tn(p.u * p.v, 2)}` },
-      { h: 'Somma dei logaritmi' }, { key: true, tex: `\\ln(uv)=${lu}+${lv}` },
-      { key: true, tex: `${tn(Math.log(p.u * p.v), 3)}=${tn(Math.log(p.u), 3)}+${tn(Math.log(p.v), 3)}` },
+      { h: 'Somma dei logaritmi' }, { key: true, tex: `\\log_2(uv)=${lu}+${lv}` },
+      { key: true, tex: `${tn(l(p.u * p.v), 2)}=${tn(l(p.u), 2)}+${tn(l(p.v), 2)}` },
     ]; }
     if (p.scene === 'circle') { const c = C(K.cos, '\\cos t'), n = C(K.sin, '\\sin t'); return [
-      { h: 'Arco percorso' }, { key: true, tex: `${C(K.t, 't')}=${tn(p.t, 2)}\\ \\mathrm{rad}` },
+      { h: 'Arco percorso' }, { key: true, tex: `${C(K.t, 't')}=${arcTeX(p.t)}\\ \\mathrm{rad}=${Math.round(p.t * 180 / PI)}°` },
       p.coord && { h: 'Coordinate di P' }, p.coord && !p.vel && { key: true, tex: `${c}=${tn(Math.cos(p.t), 2)}` }, p.coord && !p.vel && { key: true, tex: `${n}=${tn(Math.sin(p.t), 2)}` },
       p.vel && !p.acc && { key: true, tex: `(${c})'=-${n}` }, p.vel && !p.acc && { key: true, tex: `(${n})'=${c}` },
       p.acc && { key: true, tex: `(${c})''=-${c}` }, p.acc && { key: true, tex: `(${n})''=-${n}` },
@@ -336,92 +374,86 @@ export default {
     ];
   },
 
-  derivation: p => derivations().filter(d => d.on === p.scene),
+  derivation: p => derivations().filter(d => d.on === p.scene && (d.id !== 'dln' || p.slope)),
 
   autoLesson: true,
+  lesson, theory,
+});
+
+/* ---------------- Prima tappa: senza derivate ---------------- */
+
+export default module({
+  id: 'explog',
+  title: 'Esponenziali, logaritmi e goniometria',
+  subtitle: 'Una lezione: crescere moltiplicando, tornare indietro col logaritmo, avvolgere la retta sul cerchio',
+  start: { mode: 'mult' },
+  xMax: 2.5,
+
   lesson: {
     base: {},
     steps: [
-      { title: 'Crescere moltiplicando', set: { show: 'mult', a: 2 }, sym: 'a',
+      { title: 'Crescere moltiplicando', set: { a: 2 }, sym: 'a',
         say: 'Una retta, a ogni passo, aggiunge sempre lo stesso numero. Qui invece si moltiplica: un passo a destra e l’altezza si moltiplica per $a$. È la funzione $a^x$.',
-        goal: { ask: 'Prova tu: cambia $a$ finché la curva scende.', only: ['a'], test: p => p.a < 0.995,
+        goal: { ask: 'Prova tu: cambia $a$ finché la curva scende.', only: ['a'], test: p => p.a < 0.97,
           ok: 'Se si moltiplica per un numero minore di 1 ci si avvicina a zero, senza mai toccarlo.' } },
-      { title: 'E tra un passo e l’altro?', set: { show: 'mult', a: 2, div: 2 },
+      { title: 'E tra un passo e l’altro?', set: { a: 2, div: 2 },
         say: 'Due mezzi passi devono fare un passo intero, quindi ogni mezzo passo moltiplica per $\\sqrt{a}$. Così si definiscono gli esponenti frazionari, e la completezza di $\\mathbb{R}$ riempie i buchi: anche $2^{\\sqrt{2}}$ è un numero preciso.' },
-      { title: 'Altezza e pendenza', set: { a: 2, x0: 0 },
-        say: 'Più la curva è alta, più sale in fretta. Confrontiamo l’$[vel \\text{altezza}]$ con la $[acc \\text{pendenza}]$, cioè quanto sale la tangente spostandosi di 1.',
-        goal: { ask: 'Prova tu: trascina il punto fino a $x_0 \\ge 1$ e guarda il rapporto.', only: ['x0'], test: p => p.x0 >= 1,
-          ok: 'Cambiano tutte e due, ma il rapporto resta 0,69: la pendenza è proporzionale all’altezza.' } },
-      { title: 'La base perfetta', set: { a: 2, x0: 0.5 }, sym: 'a',
-        say: 'Con $a = 2$ la pendenza è un po’ più piccola dell’altezza, con $a = 4$ è più grande.',
-        goal: { ask: 'Prova tu: trova la base $a$ per cui sono uguali.', only: ['a'], test: p => Math.abs(p.a - E) < 0.025,
-          ok: 'È il numero $e \\approx 2{,}718$. Come $\\sqrt{2}$, è un punto della retta che nessuna frazione raggiunge.' } },
-      { title: 'La funzione uguale alla propria pendenza', set: { a: 2.72, x0: 0.5 }, derive: 'exp',
-        say: 'In ogni punto di $[vel e^x]$ la pendenza è uguale all’altezza. Per questo la tangente tocca l’asse sempre un passo più indietro. Trascina il punto e controlla.' },
-      { title: 'Tornare indietro', set: { scene: 'inv', x0: 0.5 },
-        say: 'Il logaritmo fa la domanda opposta: a quale esponente bisogna elevare $e$ per ottenere $y$? Il grafico di $[acc \\ln x]$ è quello di $[vel e^x]$ riflesso rispetto a $y = x$.',
-        goal: { ask: 'Prova tu: trascina il punto fino a leggere $\\ln 5$.', only: ['x0'], test: p => Math.abs(Math.exp(p.x0) - 5) < 0.2,
-          ok: '$\\ln 5 \\approx 1{,}6$. Il logaritmo esiste solo per i numeri positivi, perché $e^x$ non scende mai a zero.' } },
+      { title: 'Tornare indietro', set: { scene: 'inv', x0: 1 },
+        say: 'Il logaritmo fa la domanda opposta: a quale esponente bisogna elevare 2 per ottenere $y$? Il grafico di $[acc \\log_2 x]$ è quello di $[vel 2^x]$ riflesso rispetto a $y = x$.',
+        goal: { ask: 'Prova tu: trascina il punto finché $y$ vale circa 5.', only: ['x0'], test: p => Math.abs(2 ** p.x0 - 5) < 0.6,
+          ok: '$\\log_2 5 \\approx 2{,}32$. Il logaritmo esiste solo per i numeri positivi, perché $2^x$ non scende mai a zero.' } },
       { title: 'I prodotti diventano somme', set: { scene: 'prod', u: 2, v: 1.5 }, derive: 'logprod',
         say: 'Moltiplicando le potenze si sommano gli esponenti. Sul logaritmo si vede così: l’altezza in $uv$ è quella in $[normal u]$ con sopra quella in $[applied v]$.',
-        goal: { ask: 'Prova tu: scegli $[normal u]$ e $[applied v]$ in modo che il prodotto sia 6.', only: ['u', 'v'], test: p => Math.abs(p.u * p.v - 6) < 0.11,
+        goal: { ask: 'Prova tu: scegli $[normal u]$ e $[applied v]$ in modo che il prodotto sia circa 6.', only: ['u', 'v'], test: p => Math.abs(p.u * p.v - 6) < 0.3,
           ok: 'Le due altezze impilate arrivano sempre alla curva. Per tre secoli le moltiplicazioni difficili si sono fatte così, sommando logaritmi.' } },
       { title: 'Avvolgere la retta', set: { scene: 'circle', t: 1, coord: false },
         say: 'Cambiamo forma alla retta: arrotoliamola su un cerchio di raggio 1. Il numero $[acc t]$ è la lunghezza dell’arco percorso, ed è anche l’angolo in radianti.',
-        goal: { ask: 'Prova tu: trascina il punto fino a mezzo giro.', only: ['t'], test: p => Math.abs(p.t - PI) < 0.06,
+        goal: { ask: 'Prova tu: porta il punto a mezzo giro.', only: ['t'], test: p => Math.abs(p.t - PI) < 0.3,
           ok: 'Mezzo giro è lungo $\\pi$. Il radiante non è una convenzione: è una lunghezza.' } },
-      { title: 'Seno e coseno', set: { scene: 'circle', t: 0.6 },
+      { title: 'Seno e coseno', set: { scene: 'circle', t: PI / 6 },
         say: 'Dove si trova il punto dopo un arco $[acc t]$? La sua ascissa è $[vel \\cos t]$, la sua ordinata $[normal \\sin t]$. A destra le stesse due lunghezze, disegnate in funzione di $[acc t]$.',
-        goal: { ask: 'Prova tu: porta $[normal \\sin t]$ al suo valore più grande.', only: ['t'], test: p => Math.sin(p.t) > 0.998,
-          ok: 'Un quarto di giro: $\\sin \\frac{\\pi}{2} = 1$, mentre il coseno è zero. Per Pitagora $\\cos^2 t + \\sin^2 t = 1$ sempre.' } },
+        goal: { ask: 'Prova tu: porta $[normal \\sin t]$ al suo valore più grande.', only: ['t'], test: p => Math.sin(p.t) > 0.95,
+          ok: 'Un quarto di giro, 90°: $\\sin \\frac{\\pi}{2} = 1$, mentre il coseno è zero. Per Pitagora $\\cos^2 t + \\sin^2 t = 1$ sempre.' } },
+      { title: 'Due punti, stessa altezza', set: { scene: 'circle', t: PI / 6 },
+        say: 'Dopo un arco $\\frac{\\pi}{6}$, cioè 30°, il seno vale 0,5.',
+        goal: { ask: 'Prova tu: trova l’altro punto del cerchio con lo stesso seno.', only: ['t'], test: p => Math.abs(p.t % (2 * PI) - 5 * PI / 6) < 0.3,
+          ok: 'È $\\frac{5\\pi}{6}$, il simmetrico rispetto all’asse verticale. Per questo $\\sin t = 0{,}5$ ha due soluzioni a ogni giro.' } },
       { title: 'Ricominciare', set: { scene: 'circle', t: 5 },
         say: 'La retta è infinita, il cerchio no.',
-        goal: { ask: 'Prova tu: supera il giro completo.', only: ['t'], test: p => p.t > 2 * PI + 0.2,
-          ok: 'Dopo $2\\pi$ si ripassa dagli stessi punti: seno e coseno sono periodici. L’esponenziale non torna mai indietro, loro tornano sempre.' } },
-      { title: 'Un arco piccolissimo', set: { scene: 'sq', tau: 0.9 }, derive: 'sinx',
-        say: 'Per capire quanto è ripido il seno all’inizio, confrontiamo tre lunghezze: $[normal \\sin t] < [acc t] < [applied \\tan t]$.',
-        goal: { ask: 'Prova tu: riduci $[acc t]$ sotto 0,2 e guarda il rapporto.', only: ['tau'], test: p => p.tau <= 0.2,
-          ok: 'Il rapporto $\\frac{\\sin t}{t}$ si avvicina a 1. È un limite notevole, e funziona solo in radianti.' } },
-      { title: 'La velocità sul cerchio', set: { scene: 'circle', t: 0.5, vel: true }, derive: 'dsin',
-        say: 'Se il punto percorre un arco $[acc t]$ nel tempo $[acc t]$, la sua velocità $[acc P\']$ vale 1 ed è perpendicolare al raggio. Le sue componenti sono $-\\sin t$ e $\\cos t$: ecco le derivate di coseno e seno.' },
-      { title: 'L’accelerazione punta al centro', set: { scene: 'circle', t: 0.5, vel: true, acc: true },
-        say: 'Derivando ancora si gira di un altro quarto: $[weight P\'\']$ è il raggio cambiato di segno. Quindi la derivata seconda di $\\sin t$ è $-\\sin t$. È la legge della molla e del pendolo.' },
-      { title: 'Due leggi, due famiglie', set: { a: 2.72, x0: 0.5 },
-        say: 'Chi cresce in proporzione a sé stesso è un esponenziale: $y\' = y$. Chi è richiamato verso il centro oscilla: $y\'\' = -y$. Sono già due equazioni differenziali. Prossima tappa: le successioni, per rendere preciso «si avvicina».' },
+        goal: { ask: 'Prova tu: supera il giro completo.', only: ['t'], test: p => p.t > 2 * PI + 0.1,
+          ok: 'Dopo $2\\pi$ si ripassa dagli stessi punti: seno e coseno sono periodici.' } },
+      { title: 'Due modi di andare avanti', set: { a: 2 },
+        say: 'Passi uguali sulla retta: l’esponenziale li trasforma in moltiplicazioni uguali e non torna mai indietro, il cerchio in rotazioni uguali e torna sempre. Prossima tappa: le successioni, per rendere preciso «si avvicina».' },
     ],
   },
 
   theory: `
 <h2>Esponenziali, logaritmi e goniometria</h2>
-<p>Queste funzioni sembrano argomenti separati, ma ognuna è definita da come <b>cambia</b>: l'esponenziale cresce in proporzione a sé stesso, seno e coseno descrivono un punto che gira.</p>
-
 <h3>Esponenziale</h3>
 <p>Per $a &gt; 0$ la funzione $a^x$ trasforma le somme in prodotti: $a^{x+y} = a^x a^y$. Sugli interi è una moltiplicazione ripetuta, sulle frazioni si usano le radici, sugli irrazionali si prende l'estremo superiore: per $a &gt; 1$, $a^x = \\sup\\{a^q : q \\in \\mathbb{Q},\\ q &lt; x\\}$.</p>
-$$(a^x)' = a^x \\ln a \\qquad (e^x)' = e^x$$
-<p>Il numero $e \\approx 2{,}71828$ è l'unica base per cui la pendenza è uguale all'altezza. È anche il limite di $\\left(1 + \\frac{1}{n}\\right)^n$, che si incontra nelle successioni.</p>
+<p>Cresce se $a &gt; 1$, decresce se $0 &lt; a &lt; 1$ ed è sempre positiva.</p>
 
 <h3>Logaritmo</h3>
-<p>$\\ln x$ è l'inversa di $e^x$ ed è definita per $x &gt; 0$.</p>
-$$\\ln(uv) = \\ln u + \\ln v \\qquad \\ln \\frac{u}{v} = \\ln u - \\ln v \\qquad \\ln u^k = k \\ln u$$
-<p>Ogni esponenziale si scrive in base $e$: $a^x = e^{x \\ln a}$. Il logaritmo in un'altra base è $\\log_a x = \\ln x / \\ln a$.</p>
+<p>$\\log_a x$ è l'esponente a cui elevare $a$ per ottenere $x$: è l'inversa di $a^x$ ed è definito solo per $x &gt; 0$.</p>
+$$\\log_a(uv) = \\log_a u + \\log_a v \\qquad \\log_a \\frac{u}{v} = \\log_a u - \\log_a v \\qquad \\log_a u^k = k \\log_a u$$
+<p>Per cambiare base: $\\log_a x = \\dfrac{\\log_b x}{\\log_b a}$.</p>
 
 <h3>Seno e coseno</h3>
-<p>Il punto che percorre un arco lungo $t$ sul cerchio di raggio 1, partendo da $(1, 0)$ in senso antiorario, ha coordinate $(\\cos t, \\sin t)$. L'arco $t$ è l'angolo in <b>radianti</b>: un giro è $2\\pi$.</p>
+<p>Il punto che percorre un arco lungo $t$ sul cerchio di raggio 1, partendo da $(1, 0)$ in senso antiorario, ha coordinate $(\\cos t, \\sin t)$. L'arco $t$ è l'angolo in <b>radianti</b>: un giro è $2\\pi$, cioè 360°.</p>
 $$\\cos^2 t + \\sin^2 t = 1 \\qquad \\tan t = \\frac{\\sin t}{\\cos t}$$
-$$(\\sin t)' = \\cos t \\qquad (\\cos t)' = -\\sin t$$
-<div class="box"><b>Attenzione:</b> le derivate e il limite di $\\sin t / t$ valgono solo in radianti. In gradi comparirebbe ovunque il fattore $\\pi/180$.</div>
-
-<h3>Verso le equazioni differenziali</h3>
-<ul>
-  <li>$y' = k\\,y$ ha per soluzioni $y = C e^{kx}$: popolazioni, decadimenti, scarica del condensatore.</li>
-  <li>$y'' = -\\omega^2 y$ ha per soluzioni $y = A \\cos \\omega t + B \\sin \\omega t$: molla, pendolo per piccoli angoli.</li>
-</ul>
+<table>
+<tr><th>$t$</th><th>gradi</th><th>$\\cos t$</th><th>$\\sin t$</th></tr>
+<tr><td>$0$</td><td>0°</td><td>$1$</td><td>$0$</td></tr>
+<tr><td>$\\pi/6$</td><td>30°</td><td>$\\sqrt{3}/2$</td><td>$1/2$</td></tr>
+<tr><td>$\\pi/4$</td><td>45°</td><td>$\\sqrt{2}/2$</td><td>$\\sqrt{2}/2$</td></tr>
+<tr><td>$\\pi/3$</td><td>60°</td><td>$1/2$</td><td>$\\sqrt{3}/2$</td></tr>
+<tr><td>$\\pi/2$</td><td>90°</td><td>$0$</td><td>$1$</td></tr>
+</table>
 
 <h3>Esercizi</h3>
-<details><summary>1. Risolvi $3^x = 20$.</summary><p>$x = \\ln 20 / \\ln 3 \\approx 2{,}73$.</p></details>
-<details><summary>2. Una popolazione raddoppia ogni 5 ore. Quanto impiega a decuplicare?</summary><p>$2^{t/5} = 10$, quindi $t = 5 \\ln 10 / \\ln 2 \\approx 16{,}6$ ore.</p></details>
-<details><summary>3. Risolvi $\\ln x + \\ln(x - 3) = \\ln 10$.</summary><p>Serve $x &gt; 3$. $x(x - 3) = 10$ dà $x = 5$ oppure $x = -2$; resta solo $x = 5$.</p></details>
+<details><summary>1. Risolvi $3^x = 20$.</summary><p>$x = \\log_3 20 = \\log_{10} 20 / \\log_{10} 3 \\approx 2{,}73$.</p></details>
+<details><summary>2. Una popolazione raddoppia ogni 5 ore. Quanto impiega a decuplicare?</summary><p>$2^{t/5} = 10$, quindi $t = 5 \\log_2 10 \\approx 16{,}6$ ore.</p></details>
+<details><summary>3. Risolvi $\\log_2 x + \\log_2(x - 3) = \\log_2 10$.</summary><p>Serve $x &gt; 3$. $x(x - 3) = 10$ dà $x = 5$ oppure $x = -2$; resta solo $x = 5$.</p></details>
 <details><summary>4. Risolvi $\\sin t = 1/2$ per $0 \\le t &lt; 2\\pi$.</summary><p>$t = \\pi/6$ e $t = 5\\pi/6$: due punti del cerchio con la stessa altezza.</p></details>
-<details><summary>5. Calcola $\\displaystyle\\lim_{t \\to 0} \\frac{\\sin 3t}{t}$.</summary><p>$\\frac{\\sin 3t}{t} = 3 \\cdot \\frac{\\sin 3t}{3t} \\to 3$.</p></details>
 `,
-};
+});

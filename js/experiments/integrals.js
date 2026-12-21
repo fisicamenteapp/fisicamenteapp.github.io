@@ -2188,6 +2188,7 @@ export default {
         set: { scene: 'ftc', exprF: 'sin(x)', a: 1.57, b: 6.28, xPos: 3.14, dx: 0.28, showStrip: true, showTan: true, showProj: true },
         say: 'Sopra vedi $f(t) = \\sin(t)$ con la strisciolina $[acc dA \\approx f(x)\\,dx]$; sotto vedi l’area accumulata $[normal A(x) = -\\cos(x)]$. La pendenza della tangente ad $A$ in ogni punto è esattamente l’altezza $f(x)$!' },
       { title: 'Dove A(x) cambia pendenza',
+        set: { scene: 'ftc', exprF: 'sin(x)', a: 1.57, b: 6.28, xPos: 2.2, dx: 0.28, showStrip: true, showTan: true, showProj: true },
         say: 'Trascina la maniglia $x$ fino al punto in cui $\\sin(x) = 0$ (vicino a $x = 3{,}14 = \\pi$ oppure $x = 6{,}28$): lì la tangente ad $A(x)$ diventa orizzontale perché la funzione integrale tocca un massimo o minimo.',
         goal: { ask: 'Prova tu: porta $x$ vicino a $\\pi \\approx 3{,}14$ (tra $2{,}95$ e $3{,}35$).', only: ['xPos'],
           test: p => {

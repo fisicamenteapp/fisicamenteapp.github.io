@@ -2073,7 +2073,7 @@ export default {
           test: p => {
             const x = p.x0 ?? 0;
             const d = analyzeDeriv(getCompiledF(p.exprF).fn, x);
-            return d.ok && Math.abs(d.d) < 0.28 && Math.abs(x) > 0.45;
+            return d.ok && Math.abs(d.d) < 0.7 && Math.abs(x) > 0.45;
           },
           ok: 'Esatto! Per il teorema di Fermat, nei massimi e minimi interni derivabili si ha $f\'(c) = 0$.' } },
       { title: 'Al microscopio: il punto angoloso |x|', play: true, derive: 'abs_nondiff',

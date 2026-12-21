@@ -588,7 +588,17 @@ function tuneSim(old) {
   updatePlayBtn();
 }
 
+// Aggancio ai valori notevoli (def.snap: elenco o funzione dei parametri; def.snapR: raggio): su un cursore un pixel vale più di
+// un centesimo, quindi e, π/2 o un estremo superiore non si prenderebbero mai a mano. Durante l'animazione di un cursore non agisce.
+function snapped(def, v) {
+  if (!def.snap || app.sweep || typeof v !== 'number') return v;
+  const list = typeof def.snap === 'function' ? def.snap(app.params) : def.snap, r = def.snapR ?? 0.0075 * (def.max - def.min);
+  const hit = list.reduce((b, q) => (Math.abs(q - v) < Math.abs(b - v) ? q : b), Infinity);
+  return Math.abs(hit - v) <= r ? hit : v;
+}
+
 function setParam(def, value) {
+  value = snapped(def, value);
   const old = { ...app.params };
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
@@ -1731,6 +1741,7 @@ canvas.addEventListener('pointermove', e => {
     // Un esperimento può dichiarare "live" un trascinamento che non cambia il moto (per esempio una sonda).
     if (app.exp.dragTune) commitView();
     const old = { ...app.params }, live = app.exp.drag(gesture.handle, wx, wy, app.params) === 'live';
+    for (const d of app.exp.params) if (d.snap && app.params[d.key] !== old[d.key]) app.params[d.key] = snapped(d, app.params[d.key]);
     guide.hold(app.params);
     keyFormulas.indicate(gesture.handle);
     syncParams();

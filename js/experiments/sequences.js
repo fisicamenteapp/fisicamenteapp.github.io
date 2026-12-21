@@ -1455,7 +1455,7 @@ export default {
           steps: [
             { tex: `a_{n+1} = \\cos(a_n)`, note: 'Il coseno è una funzione continua' },
             { tex: `L = \\cos L`, note: 'Al limite a_{n+1} e a_n coincidono col punto fisso L' },
-            { tex: `|\\sin x| \\le \\sin(1) \\approx 0{,}84 < 1`, note: 'Su [0, 1] la derivata ha modulo < 1: è una contrazione' },
+            { tex: `|\\sin x| \\le \\sin(1) \\approx 0{,}84 < 1`, note: 'Su [0, 1] a ogni passo la distanza dal punto fisso si riduce: è una contrazione' },
             { tex: res, note: 'Unico punto fisso attrattivo (numero di Dottie)' },
             { box: res, note: 'La ragnatela a spirale converge per qualsiasi a₀' },
           ],

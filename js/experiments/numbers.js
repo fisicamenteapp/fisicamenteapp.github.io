@@ -336,7 +336,7 @@ export default {
       { value: 'open', label: '[0, 2)' }, { value: 'closed', label: '[0, 2]' }, { value: 'seq', label: '1 − 1/n, con n ≥ 1' },
       { value: 'q2', label: 'razionali con x² < 2' }, { value: 'nat', label: 'ℕ' },
     ] },
-    { key: 'M', showIf: is('sup'), label: 'Candidato M', short: 'M', unit: '', min: -1, max: 5, step: 0.01, value: 1.5, quick: true },
+    { key: 'M', showIf: is('sup'), label: 'Candidato M', short: 'M', unit: '', min: -1, max: 5, step: 0.01, value: 1.5, quick: true, snap: p => [SETS[p.A].sup], snapR: 0.13 },
   ],
 
   // In lezione la didascalia occupa il basso: la scena scende sotto cursori e formule chiave.
@@ -374,7 +374,7 @@ export default {
     if (id === 'x') p.x = clamp(d1(wx), -6, 6);
     if (id === 'c') p.cc = clamp(d1(wx), -4, 4);
     if (id === 'r') p.r = clamp(d1(wy), 0, 4);
-    if (id === 'M') { const s = SETS[p.A].sup; p.M = Math.abs(wx - s) < 0.05 ? s : clamp(Math.round(wx * 100) / 100, -1, 5); }
+    if (id === 'M') { const s = SETS[p.A].sup; p.M = Math.abs(wx - s) < 0.13 ? s : clamp(Math.round(wx * 100) / 100, -1, 5); }
   },
 
   mount() { stage.reset(); },
@@ -471,7 +471,7 @@ export default {
         say: 'Tra tutti i maggioranti ne interessa uno: quello che non si può più abbassare.',
         goal: { ask: 'Prova tu: abbassa $[acc M]$ il più possibile, senza che compaia il rosso.', only: ['M'], test: p => atSup(p),
           ok: 'È l’estremo superiore: $[normal \\sup A] = 2$. Non sta in $[vel A]$, quindi $[vel A]$ non ha massimo, ma l’estremo superiore ce l’ha.' } },
-      { title: 'Avvicinarsi senza arrivare', set: { scene: 'sup', A: 'seq', M: 0.9 }, derive: 'sup',
+      { title: 'Avvicinarsi senza arrivare', set: { scene: 'sup', A: 'seq', M: 0.8 }, derive: 'sup',
         say: 'I numeri $1 - \\frac{1}{n}$ salgono verso 1 senza toccarlo. Per quanto $[acc M]$ sia vicino a 1, qualcuno lo supera: l’estremo superiore è proprio 1.' },
       { title: 'Il buco, visto da sotto', set: { scene: 'sup', A: 'q2', M: R2 },
         say: 'Ecco le frazioni positive con quadrato minore di 2. Di maggioranti ne hanno tanti, ma il più piccolo è $\\sqrt{2}$, che non è una frazione: dentro $[acc \\mathbb{Q}]$ l’estremo superiore non c’è.' },
