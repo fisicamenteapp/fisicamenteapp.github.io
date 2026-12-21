@@ -53,7 +53,7 @@ const PALETTES = {
     cyan: [88, 196, 221],     // Manim BLUE
     eRamp: ['#236B8E', '#29ABCA', '#58C4DD', '#5CD0B3', '#83C167'].map(hexToRgb),
     surfRamp: ['#1C3E73', '#29ABCA', '#5CD0B3', '#F0C84B', '#E55A4E'].map(hexToRgb),
-    gravRamp: ['#243b5c', '#2d688f', '#58c4dd'].map(hexToRgb),
+    gravRamp: ['#1E4D6B', '#2886A8', '#58C4DD', '#E8B645', '#F4D345'].map(hexToRgb),
     wavePos: [88, 196, 221],
     waveNeg: [244, 211, 69],
     slitWall: [220, 216, 205],
@@ -76,7 +76,7 @@ const PALETTES = {
     cyan: [23, 109, 142],     // Blu inchiostro
     eRamp: ['#7ca4b8', '#4489a8', '#1f6e8e', '#12876c', '#3d7e24'].map(hexToRgb),
     surfRamp: ['#1E427A', '#197D9B', '#1F8A6B', '#C98A12', '#C23B2B'].map(hexToRgb),
-    gravRamp: ['#7f99b0', '#2b6f93', '#154e73'].map(hexToRgb),
+    gravRamp: ['#6B8FA3', '#2A7696', '#176d8e', '#d18e12', '#b87a08'].map(hexToRgb),
     wavePos: [23, 109, 142],  // Blu inchiostro #176d8e
     waveNeg: [194, 94, 18],   // Ocra calda #c25e12
     slitWall: [42, 39, 34],
@@ -945,123 +945,210 @@ function createSurfacePlate() {
 }
 
 /* ============================================================================
- * TAVOLA IV — Campo gravitazionale 3D, sistema a due masse + Fiume di spazio
+ * TAVOLA IV — Campo gravitazionale 3D, reticolo cubico «Fiume di spazio»
  * ============================================================================ */
 
 function createGravityPlate() {
-  // Barycenter esatto in (0, 0) per un'orbita circumbinaria circolare stabile
+  // Baricentro esatto in (0, 0, 0) per orbita circumbinaria circolare stabile (z = 0)
   const masses = [
-    { x: -1.12, y: 0.0, m: 12.0, r: 0.25, label: 'm₁', colorKey: 'neg', deepKey: 'negDeep' },
-    { x: 1.49, y: 0.0, m: 9.0, r: 0.22, label: 'm₂', colorKey: 'pos', deepKey: 'posDeep' },
+    { x: -1.32, y: 0.0, z: 0.0, m: 12.0, r: 0.34, label: 'm₁', colorKey: 'neg', deepKey: 'negDeep' },
+    { x: 1.76, y: 0.0, z: 0.0, m: 9.0, r: 0.29, label: 'm₂', colorKey: 'pos', deepKey: 'posDeep' },
   ];
-  const G = 0.44;
-  const EPS2 = 0.25;
-  const FLOW_LIFE = 0.88;
-  const R_FADE_IN = 2.65;
-  const R_FADE_OUT = 4.65;
+  const M_TOT = masses[0].m + masses[1].m;
+  const EPS_SOFT = 0.08;
+  const SEP = Math.hypot(masses[0].x - masses[1].x, masses[0].y - masses[1].y);
+  const G_SOFT = Math.max(0.06, 0.55 * M_TOT / (SEP * SEP));
 
-  function gAt(x, y) {
+  // Reticolo volumetrico cubico 3D vero (linee lungo x, y, z)
+  const RINGS_XY = 3;
+  const RINGS_Z = 2;
+  const STEP = 1.18;
+  const SUBDIV = 4;
+  const SEG_STEP = STEP / SUBDIV;
+  const R_MAX = RINGS_XY * STEP * 1.08; // ~3.82
+  const CYCLE = 3.2;
+  const V_CHAR = Math.sqrt((2 * M_TOT) / 3.0);
+  const TAU_MAX = Math.min(2.4, (0.95 * STEP) / Math.max(0.25, V_CHAR));
+  const PHI_LO = M_TOT / (R_MAX * 1.18);
+  const PHI_HI = M_TOT / 0.90;
+  const LOG_SPAN = Math.log(PHI_HI / PHI_LO);
+
+  // Parametri orbitali della particella di prova in orbita circolare stabile (z = 0)
+  const G_ORB = 0.44;
+  const EPS2_ORB = 0.25;
+  const ORBIT_R = 2.82;
+  const OMEGA_ORB = Math.sqrt((G_ORB * M_TOT) / (ORBIT_R * ORBIT_R * ORBIT_R));
+  let orbTheta = 0.42;
+  const orb = { x: ORBIT_R * Math.cos(orbTheta), y: ORBIT_R * Math.sin(orbTheta) };
+  const TRAIL_ARC = Math.PI * 0.95; // scia elegante di ~170°
+  const TRAIL_STEPS = 72;
+
+  function gAt2(x, y) {
     let gx = 0, gy = 0;
     for (let i = 0; i < masses.length; i++) {
       const q = masses[i];
       const dx = q.x - x, dy = q.y - y;
-      const r2 = dx * dx + dy * dy + EPS2;
-      const inv = (G * q.m) / (r2 * Math.sqrt(r2));
+      const r2 = dx * dx + dy * dy + EPS2_ORB;
+      const inv = (G_ORB * q.m) / (r2 * Math.sqrt(r2));
       gx += dx * inv;
       gy += dy * inv;
     }
     return [gx, gy];
   }
 
-  // Pozzo gravitazionale smussato per visualizzare la curvatura dello spazio
-  function zWell(x, y) {
+  function stepOrbit(dt) {
+    orbTheta = (orbTheta + OMEGA_ORB * dt) % TAU;
+    orb.x = ORBIT_R * Math.cos(orbTheta);
+    orb.y = ORBIT_R * Math.sin(orbTheta);
+  }
+
+  // Campi di inflow 3D Gullstrand–Painlevé identici a GL_ADVECT_GLSL in manim3d.js
+  function glMinDist(x, y, z) {
+    let dMin = 1e6;
+    for (let i = 0; i < masses.length; i++) {
+      const m = masses[i];
+      const s = Math.max(EPS_SOFT, 0.72 * m.r);
+      const dx = x - m.x, dy = y - m.y, dz = z - m.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz + s * s);
+      if (d < dMin) dMin = d;
+    }
+    return dMin;
+  }
+
+  function glPhi(x, y, z) {
     let phi = 0;
     for (let i = 0; i < masses.length; i++) {
-      const q = masses[i];
-      const r = Math.hypot(x - q.x, y - q.y);
-      phi -= q.m / Math.sqrt(r * r + 1.35);
+      const m = masses[i];
+      const s = Math.max(EPS_SOFT, 0.72 * m.r);
+      const dx = m.x - x, dy = m.y - y, dz = m.z - z;
+      phi -= m.m / Math.sqrt(dx * dx + dy * dy + dz * dz + s * s);
     }
-    return 0.82 + phi * 0.145;
+    return phi;
   }
 
-  // Campo di velocità di inflow Gullstrand–Painlevé: v ~ -Σ c_i r̂ / sqrt(r + ε)
-  function inflowV(x, y) {
-    let vx = 0, vy = 0;
+  function glVel(x, y, z, out) {
+    let phi = 0, gx = 0, gy = 0, gz = 0;
     for (let i = 0; i < masses.length; i++) {
-      const q = masses[i];
-      const dx = q.x - x, dy = q.y - y;
-      const r2 = dx * dx + dy * dy + 0.52;
+      const m = masses[i];
+      const s = Math.max(EPS_SOFT, 0.72 * m.r);
+      const dx = m.x - x, dy = m.y - y, dz = m.z - z;
+      const r2 = dx * dx + dy * dy + dz * dz + s * s;
       const r = Math.sqrt(r2);
-      const speed = 0.24 * Math.sqrt(q.m) / Math.pow(r, 1.35);
-      vx += (dx / r) * speed;
-      vy += (dy / r) * speed;
+      phi -= m.m / r;
+      const inv = m.m / (r2 * r);
+      gx += inv * dx;
+      gy += inv * dy;
+      gz += inv * dz;
     }
-    return [vx, vy];
+    const vMag = Math.sqrt(Math.max(0, -2 * phi));
+    const gMag = Math.sqrt(gx * gx + gy * gy + gz * gz + G_SOFT * G_SOFT);
+    const k = vMag / gMag;
+    out[0] = gx * k;
+    out[1] = gy * k;
+    out[2] = gz * k;
   }
 
-  // Stato della particella di prova in orbita circumbinaria circolare stabile (RK4)
-  const ORBIT_R = 3.12;
-  const vCirc = Math.sqrt(G * (masses[0].m + masses[1].m) / ORBIT_R);
-  const orb = { x: ORBIT_R, y: 0, vx: 0, vy: vCirc };
-  const TRAIL_MAX = 82;
-  const trail = [];
-
-  function stepOrbit(dt) {
-    const h = dt;
-    const f = (x, y, vx, vy) => {
-      const [ax, ay] = gAt(x, y);
-      return [vx, vy, ax, ay];
-    };
-    const k1 = f(orb.x, orb.y, orb.vx, orb.vy);
-    const k2 = f(orb.x + 0.5 * h * k1[0], orb.y + 0.5 * h * k1[1], orb.vx + 0.5 * h * k1[2], orb.vy + 0.5 * h * k1[3]);
-    const k3 = f(orb.x + 0.5 * h * k2[0], orb.y + 0.5 * h * k2[1], orb.vx + 0.5 * h * k2[2], orb.vy + 0.5 * h * k2[3]);
-    const k4 = f(orb.x + h * k3[0], orb.y + h * k3[1], orb.vx + h * k3[2], orb.vy + h * k3[3]);
-    orb.x += (h / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
-    orb.y += (h / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
-    orb.vx += (h / 6) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
-    orb.vy += (h / 6) * (k1[3] + 2 * k2[3] + 2 * k3[3] + k4[3]);
-
-    // Leggerissimo smorzamento radiale contro la deriva numerica su orbite lunghe
-    const r = Math.hypot(orb.x, orb.y);
-    if (r < 2.2 || r > 4.1) {
-      const sc = ORBIT_R / Math.max(0.1, r);
-      orb.x *= sc; orb.y *= sc;
-      const vt = vCirc;
-      orb.vx = -(orb.y / ORBIT_R) * vt;
-      orb.vy = (orb.x / ORBIT_R) * vt;
+  function glInnerFade(x, y, z) {
+    let f = 1;
+    for (let i = 0; i < masses.length; i++) {
+      const m = masses[i];
+      const dist = Math.hypot(x - m.x, y - m.y, z - m.z);
+      f *= smoothstep(1.02 * m.r, 2.05 * m.r, dist);
     }
+    return f;
+  }
 
-    if (!trail.length || Math.hypot(orb.x - trail[trail.length - 1][0], orb.y - trail[trail.length - 1][1]) > 0.085) {
-      trail.push([orb.x, orb.y]);
-      if (trail.length > TRAIL_MAX) trail.shift();
+  const _vTmp = [0, 0, 0];
+  function advect3(x0, y0, z0, tau, out) {
+    if (tau <= 0) {
+      out[0] = x0; out[1] = y0; out[2] = z0;
+      return;
+    }
+    let x = x0, y = y0, z = z0;
+    const h = tau * 0.25;
+    for (let s = 0; s < 4; s++) {
+      const dMin = glMinDist(x, y, z);
+      glVel(x, y, z, _vTmp);
+      const cap1 = Math.max(1e-4, 0.42 * dMin);
+      const dx1 = 0.5 * h * _vTmp[0], dy1 = 0.5 * h * _vTmp[1], dz1 = 0.5 * h * _vTmp[2];
+      const sc1 = cap1 / Math.sqrt(dx1 * dx1 + dy1 * dy1 + dz1 * dz1 + cap1 * cap1);
+      const xm = x + dx1 * sc1, ym = y + dy1 * sc1, zm = z + dz1 * sc1;
+
+      const dMinM = Math.min(dMin, glMinDist(xm, ym, zm));
+      glVel(xm, ym, zm, _vTmp);
+      const cap2 = Math.max(1e-4, 0.42 * dMinM);
+      const dx2 = h * _vTmp[0], dy2 = h * _vTmp[1], dz2 = h * _vTmp[2];
+      const sc2 = cap2 / Math.sqrt(dx2 * dx2 + dy2 * dy2 + dz2 * dz2 + cap2 * cap2);
+      x += dx2 * sc2;
+      y += dy2 * sc2;
+      z += dz2 * sc2;
+    }
+    out[0] = x; out[1] = y; out[2] = z;
+  }
+
+  function colorTFromPhi(phi) {
+    const pAbs = Math.max(0, -phi);
+    if (pAbs <= 1e-5) return 0;
+    return clamp(Math.log(pAbs / PHI_LO) / LOG_SPAN, 0, 1);
+  }
+
+  // Precostruzione linee del reticolo cubico 3D (x, y, z) filtrando i soli angoli completamente esterni
+  const gridLines = [];
+  const lineLimitR = R_MAX + 0.85;
+  for (let axis = 0; axis < 3; axis++) {
+    const bLim = axis === 2 ? RINGS_XY : RINGS_Z;
+    const tLim = axis === 2 ? RINGS_Z : RINGS_XY;
+    const segs = 2 * tLim * SUBDIV;
+    const ds = STEP / SUBDIV;
+    for (let a = -RINGS_XY; a <= RINGS_XY; a++) {
+      for (let b = -bLim; b <= bLim; b++) {
+        // Esclude linee con distanza minima dall'origine oltre il bordo di dissolvenza sferica
+        if (Math.hypot(a * STEP, b * STEP) > lineLimitR) continue;
+        const pts = [];
+        for (let i = 0; i <= segs; i++) {
+          const t = -tLim * STEP + i * ds;
+          const x = axis === 0 ? t : a * STEP;
+          const y = axis === 1 ? t : (axis === 0 ? a * STEP : b * STEP);
+          const z = axis === 2 ? t : b * STEP;
+          pts.push([x, y, z]);
+        }
+        gridLines.push({ isEq: axis !== 2 && b === 0, pts });
+      }
     }
   }
 
-  // Pre-popola la scia per un primo fotogramma già ricchissimo
-  for (let i = 0; i < 190; i++) stepOrbit(0.032);
+  // Nodi cubici alle intersezioni intere (escluse quelle fuori sfera)
+  const gridNodes = [];
+  for (let i = -RINGS_XY; i <= RINGS_XY; i++) {
+    for (let j = -RINGS_XY; j <= RINGS_XY; j++) {
+      for (let k = -RINGS_Z; k <= RINGS_Z; k++) {
+        const x = i * STEP, y = j * STEP, z = k * STEP;
+        if (Math.hypot(x, y, z) > lineLimitR) continue;
+        gridNodes.push({ x, y, z, isEq: k === 0 });
+      }
+    }
+  }
 
-  let yaw = 0.42;
-  let pitch = 0.56;
+  // Buffer riutilizzabili zero-GC per ogni linea
+  const maxPts = 2 * RINGS_XY * SUBDIV + 1;
+  const bufSx = new Float32Array(maxPts);
+  const bufSy = new Float32Array(maxPts);
+  const bufSz = new Float32Array(maxPts);
+  const bufFade = new Float32Array(maxPts);
+  const bufColT = new Float32Array(maxPts);
+  const bufWx = new Float32Array(maxPts);
+  const bufWy = new Float32Array(maxPts);
+  const bufWz = new Float32Array(maxPts);
+  const _pTmp = [0, 0, 0];
+
+  // Segmenti da interlacciare per profondità dietro/davanti alle masse 3D
+  const backSegs = [];
+  const frontSegs = [];
+
+  let yaw = 0.56;
+  let pitch = 0.44;
   let dragging = false;
-  let flowT = 0;
-
-  // Griglia lagrangiana del "Fiume di spazio"
-  const GN = 19;
-  const GRID_R = 4.65;
-
-  function advect(x0, y0, life) {
-    // Integrazione RK2 di inflow per spostare ogni vertice del reticolo
-    let x = x0, y = y0;
-    const steps = 2;
-    const dt = life / steps;
-    for (let s = 0; s < steps; s++) {
-      const [v1x, v1y] = inflowV(x, y);
-      const [v2x, v2y] = inflowV(x + 0.5 * dt * v1x, y + 0.5 * dt * v1y);
-      x += dt * v2x;
-      y += dt * v2y;
-    }
-    return [x, y];
-  }
+  let flowClock = 0.85; // avvio a metà ciclo con curvatura ben visibile
 
   function projZUp(w, h, scale, x, y, z) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -1070,64 +1157,182 @@ function createGravityPlate() {
     const ry0 = x * sy + y * cy;
     const ry = z * cp - ry0 * sp;
     const rz = z * sp + ry0 * cp;
-    const persp = 13.0 / (13.0 - rz * 0.42);
-    return [w * 0.5 + rx * scale * persp, h * 0.47 - ry * scale * persp, rz, persp];
+    const persp = 13.5 / (13.5 - rz * 0.46);
+    return [w * 0.5 + rx * scale * persp, h * 0.5 - ry * scale * persp, rz, persp];
   }
 
-  function drawLatticeLayer(ctx, pr, P, phase) {
-    const wLayer = Math.sin(Math.PI * phase) ** 2; // sin² + cos² ≡ 1 tra i due strati
-    if (wLayer < 0.025) return;
-    const life = phase * FLOW_LIFE;
+  // Meridiani e paralleli 3D leggeri sulla sfera della massa (stile m3.sphere mesh:true)
+  function drawSphereWire3D(ctx, pr, cx, cy, cz, r, colorRgb, alpha) {
+    ctx.save();
+    ctx.strokeStyle = rgba(colorRgb, alpha);
+    ctx.lineWidth = 0.78;
+    const segs = 28;
+    // 4 meridiani
+    for (let m = 0; m < 4; m++) {
+      const ang = (m / 4) * Math.PI;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i <= segs; i++) {
+        const th = (i / segs) * TAU;
+        const dx = r * Math.sin(th) * ca;
+        const dy = r * Math.sin(th) * sa;
+        const dz = r * Math.cos(th);
+        const p = pr(cx + dx, cy + dy, cz + dz);
+        const pc = pr(cx, cy, cz);
+        if (p[2] >= pc[2] - r * 0.08) {
+          if (!pen) { ctx.moveTo(p[0], p[1]); pen = true; }
+          else ctx.lineTo(p[0], p[1]);
+        } else {
+          pen = false;
+        }
+      }
+      ctx.stroke();
+    }
+    // 3 paralleli (-35°, 0°, +35°)
+    for (const lat of [-0.62, 0, 0.62]) {
+      const rr = r * Math.cos(lat);
+      const zz = r * Math.sin(lat);
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * TAU;
+        const p = pr(cx + rr * Math.cos(a), cy + rr * Math.sin(a), cz + zz);
+        const pc = pr(cx, cy, cz);
+        if (p[2] >= pc[2] - r * 0.08) {
+          if (!pen) { ctx.moveTo(p[0], p[1]); pen = true; }
+          else ctx.lineTo(p[0], p[1]);
+        } else {
+          pen = false;
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
-    const pts = new Array(GN * GN);
-    for (let j = 0; j < GN; j++) {
-      const y0 = -GRID_R + (j / (GN - 1)) * 2 * GRID_R;
-      for (let i = 0; i < GN; i++) {
-        const x0 = -GRID_R + (i / (GN - 1)) * 2 * GRID_R;
-        const [x, y] = advect(x0, y0, life);
-        const z = zWell(x, y);
-        const rOut = Math.hypot(x0, y0);
-        const rFade = 1 - smoothstep(R_FADE_IN, R_FADE_OUT, rOut);
-        const minM = Math.min(
-          Math.hypot(x - masses[0].x, y - masses[0].y),
-          Math.hypot(x - masses[1].x, y - masses[1].y)
+  function renderMass(ctx, pr, scale, b, P) {
+    const q = b.q;
+    const sr = q.r * scale * b.p;
+    drawSphere(ctx, b.sx, b.sy, sr, P[q.colorKey], P[q.deepKey], P.dark);
+    drawSphereWire3D(ctx, pr, q.x, q.y, q.z, q.r * 1.01, P.dark ? [232, 238, 245] : [28, 25, 22], P.dark ? 0.24 : 0.16);
+    ctx.save();
+    ctx.font = `italic 13.5px "KaTeX_Math", "KaTeX_Main", Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = P.dark ? 'rgba(11,11,13,0.88)' : 'rgba(246,243,234,0.92)';
+    const ly = b.sy + sr + 14;
+    ctx.strokeText(q.label, b.sx, ly);
+    ctx.fillStyle = rgba(P.dark ? P.ink : P[q.colorKey], 0.96);
+    ctx.fillText(q.label, b.sx, ly);
+    ctx.restore();
+  }
+
+  function collectLayer(pr, P, layerIdx, zSplit, h) {
+    const u = ((flowClock / CYCLE + 0.5 * layerIdx) % 1 + 1) % 1;
+    const sP = Math.sin(Math.PI * u);
+    const layerAlpha = sP * sP;
+    if (layerAlpha < 0.025) return;
+    const tau = u * TAU_MAX;
+    const themeA = P.dark ? 0.70 : 0.65;
+
+    for (let li = 0; li < gridLines.length; li++) {
+      const line = gridLines[li];
+      const pts = line.pts;
+      const n = pts.length;
+      const eqBoost = line.isEq ? 1.44 : 0.70;
+      const lwBase = line.isEq ? 1.42 : 0.94;
+
+      for (let i = 0; i < n; i++) {
+        const pt = pts[i];
+        advect3(pt[0], pt[1], pt[2], tau, _pTmp);
+        const wx = _pTmp[0], wy = _pTmp[1], wz = _pTmp[2];
+        bufWx[i] = wx; bufWy[i] = wy; bufWz[i] = wz;
+        const p = pr(wx, wy, wz);
+        bufSx[i] = p[0]; bufSy[i] = p[1]; bufSz[i] = p[2];
+        const rOut = Math.hypot(wx, wy, wz);
+        const outerFade = 1 - smoothstep(R_MAX * 0.56, R_MAX * 0.96, rOut);
+        const innerFade = glInnerFade(wx, wy, wz);
+        const edgeFade = smoothstep(0.015 * h, 0.14 * h, p[1]) * smoothstep(0.985 * h, 0.86 * h, p[1]);
+        bufFade[i] = outerFade * innerFade * edgeFade;
+        bufColT[i] = colorTFromPhi(glPhi(wx, wy, wz));
+      }
+
+      for (let i = 0; i < n - 1; i++) {
+        const fAvg = 0.5 * (bufFade[i] + bufFade[i + 1]);
+        if (fAvg < 0.025) continue;
+        const segLen = Math.hypot(
+          bufWx[i + 1] - bufWx[i],
+          bufWy[i + 1] - bufWy[i],
+          bufWz[i + 1] - bufWz[i]
         );
-        const coreFade = smoothstep(0.18, 0.55, minM);
-        const p = pr(x, y, z);
-        pts[j * GN + i] = [p[0], p[1], rFade * coreFade, clamp((-z + 0.15) / 1.55, 0, 1)];
+        const stretchFade = 1 - smoothstep(4.2 * SEG_STEP, 7.6 * SEG_STEP, segLen);
+        if (stretchFade < 0.04) continue;
+        const zMid = 0.5 * (bufSz[i] + bufSz[i + 1]);
+        const depthFade = lerp(0.28, 1.0, smoothstep(-3.2, 3.0, zMid));
+        const a = clamp(layerAlpha * themeA * eqBoost * fAvg * stretchFade * depthFade, 0, 1);
+        if (a < 0.02) continue;
+        const colT = 0.5 * (bufColT[i] + bufColT[i + 1]);
+        const target = zMid < zSplit ? backSegs : frontSegs;
+        target.push({
+          kind: 0,
+          ax: bufSx[i], ay: bufSy[i],
+          bx: bufSx[i + 1], by: bufSy[i + 1],
+          t: colT,
+          a,
+          lw: lwBase * (0.85 + 0.44 * colT),
+        });
       }
     }
 
-    ctx.lineCap = 'round';
-    for (let j = 0; j < GN; j++) {
-      for (let i = 0; i < GN; i++) {
-        const a = pts[j * GN + i];
-        if (i < GN - 1) {
-          const b = pts[j * GN + i + 1];
-          const fade = Math.min(a[2], b[2]) * wLayer;
-          if (fade > 0.02) {
-            const rgb = sampleRamp(P.gravRamp, 0.5 * (a[3] + b[3]));
-            ctx.strokeStyle = rgba(rgb, fade * (P.dark ? 0.58 : 0.44));
-            ctx.lineWidth = lerp(0.75, 1.32, 0.5 * (a[3] + b[3]));
-            ctx.beginPath();
-            ctx.moveTo(a[0], a[1]);
-            ctx.lineTo(b[0], b[1]);
-            ctx.stroke();
-          }
-        }
-        if (j < GN - 1) {
-          const b = pts[(j + 1) * GN + i];
-          const fade = Math.min(a[2], b[2]) * wLayer;
-          if (fade > 0.02) {
-            const rgb = sampleRamp(P.gravRamp, 0.5 * (a[3] + b[3]));
-            ctx.strokeStyle = rgba(rgb, fade * (P.dark ? 0.58 : 0.44));
-            ctx.lineWidth = lerp(0.75, 1.32, 0.5 * (a[3] + b[3]));
-            ctx.beginPath();
-            ctx.moveTo(a[0], a[1]);
-            ctx.lineTo(b[0], b[1]);
-            ctx.stroke();
-          }
-        }
+    // Nodi cubici luminosi alle intersezioni del reticolo
+    const nodeBaseA = P.dark ? 0.88 : 0.76;
+    for (let i = 0; i < gridNodes.length; i++) {
+      const nd = gridNodes[i];
+      advect3(nd.x, nd.y, nd.z, tau, _pTmp);
+      const wx = _pTmp[0], wy = _pTmp[1], wz = _pTmp[2];
+      const rOut = Math.hypot(wx, wy, wz);
+      const outerFade = 1 - smoothstep(R_MAX * 0.56, R_MAX * 0.96, rOut);
+      if (outerFade < 0.03) continue;
+      const innerFade = glInnerFade(wx, wy, wz);
+      const p = pr(wx, wy, wz);
+      const edgeFade = smoothstep(0.015 * h, 0.14 * h, p[1]) * smoothstep(0.985 * h, 0.86 * h, p[1]);
+      const f = outerFade * innerFade * edgeFade;
+      if (f < 0.03) continue;
+      const depthFade = lerp(0.26, 1.0, smoothstep(-3.2, 3.0, p[2]));
+      const eqBoost = nd.isEq ? 1.38 : 0.72;
+      const a = clamp(layerAlpha * nodeBaseA * eqBoost * f * depthFade, 0, 1);
+      if (a < 0.03) continue;
+      const colT = colorTFromPhi(glPhi(wx, wy, wz));
+      const target = p[2] < zSplit ? backSegs : frontSegs;
+      target.push({
+        kind: 1,
+        x: p[0], y: p[1],
+        r: (nd.isEq ? 1.98 : 1.32) * p[3] * (0.85 + 0.38 * colT),
+        t: colT,
+        a,
+      });
+    }
+  }
+
+  function flushList(ctx, list, P) {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const rgb = sampleRamp(P.gravRamp, it.t);
+      if (it.kind === 0) {
+        ctx.strokeStyle = rgba(rgb, it.a);
+        ctx.lineWidth = it.lw;
+        ctx.beginPath();
+        ctx.moveTo(it.ax, it.ay);
+        ctx.lineTo(it.bx, it.by);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = rgba(rgb, it.a);
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r, 0, TAU);
+        ctx.fill();
       }
     }
   }
@@ -1136,85 +1341,94 @@ function createGravityPlate() {
     drag(dx, dy) {
       dragging = true;
       yaw += dx * 0.008;
-      pitch = clamp(pitch + dy * 0.006, 0.24, 1.18);
+      pitch = clamp(pitch + dy * 0.006, 0.16, 1.24);
     },
     endDrag() {
       dragging = false;
     },
     step(dt) {
-      flowT += dt * 0.42;
-      stepOrbit(dt * 0.92);
-      if (!dragging) yaw += dt * 0.055;
+      flowClock += dt * 0.85;
+      stepOrbit(dt * 0.90);
+      if (!dragging) yaw += dt * 0.048;
     },
     draw(ctx, w, h, _t, P) {
-      const scale = Math.min(w / 8.2, h / 4.8);
+      const scale = Math.min(w / 8.7, h / 5.35);
       const pr = (x, y, z) => projZUp(w, h, scale, x, y, z);
 
-      // Doppio strato lagrangiano del "Fiume di spazio" (sin² + cos² ≡ 1)
-      drawLatticeLayer(ctx, pr, P, flowT % 1);
-      drawLatticeLayer(ctx, pr, P, (flowT + 0.5) % 1);
+      backSegs.length = 0;
+      frontSegs.length = 0;
+      const pOrigin = pr(0, 0, 0);
+      const zSplit = pOrigin[2];
 
-      // Scia magenta sfumata dell'orbita circumbinaria
-      if (trail.length > 2) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        for (let i = 0; i < trail.length - 1; i++) {
-          const u = i / (trail.length - 1);
-          const a = pr(trail[i][0], trail[i][1], zWell(trail[i][0], trail[i][1]) + 0.12);
-          const b = pr(trail[i + 1][0], trail[i + 1][1], zWell(trail[i + 1][0], trail[i + 1][1]) + 0.12);
-          ctx.strokeStyle = rgba(P.trail, Math.pow(u, 1.55) * (P.dark ? 0.92 : 0.86));
-          ctx.lineWidth = lerp(0.7, 2.55, u);
-          ctx.beginPath();
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-          ctx.stroke();
-        }
-        ctx.restore();
+      // Doppio strato lagrangiano 3D: sin²(πu) + cos²(πu) ≡ 1
+      collectLayer(pr, P, 0, zSplit, h);
+      collectLayer(pr, P, 1, zSplit, h);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      // 1) Semispazio posteriore del reticolo cubico 3D
+      flushList(ctx, backSegs, P);
+
+      // 2) Masse 3D m₁ (blu) e m₂ (corallo) ordinate per profondità
+      const massBodies = masses.map(q => {
+        const p = pr(q.x, q.y, q.z);
+        return { q, sx: p[0], sy: p[1], z: p[2], p: p[3] };
+      }).sort((a, b) => a.z - b.z);
+      for (const b of massBodies) renderMass(ctx, pr, scale, b, P);
+
+      // 3) Semispazio anteriore del reticolo cubico 3D
+      flushList(ctx, frontSegs, P);
+      ctx.restore();
+
+      // 4) Scia magenta Manim perfettamente liscia dell'orbita circolare stabile (piano z = 0)
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < TRAIL_STEPS; i++) {
+        const u0 = i / TRAIL_STEPS;
+        const u1 = (i + 1) / TRAIL_STEPS;
+        const th0 = orbTheta - (1 - u0) * TRAIL_ARC;
+        const th1 = orbTheta - (1 - u1) * TRAIL_ARC;
+        const a = pr(ORBIT_R * Math.cos(th0), ORBIT_R * Math.sin(th0), 0);
+        const b = pr(ORBIT_R * Math.cos(th1), ORBIT_R * Math.sin(th1), 0);
+        ctx.strokeStyle = rgba(P.trail, Math.pow(u1, 1.45) * (P.dark ? 0.94 : 0.88));
+        ctx.lineWidth = lerp(0.75, 2.75, u1);
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
       }
+      ctx.restore();
 
-      // Ordina masse e particella di prova per profondità
-      const bodies = masses.map(q => {
-        const z = zWell(q.x, q.y) + 0.18;
-        const p = pr(q.x, q.y, z);
-        return { kind: 'mass', q, sx: p[0], sy: p[1], z: p[2], p: p[3] };
-      });
-      const zOrb = zWell(orb.x, orb.y) + 0.12;
-      const pOrb = pr(orb.x, orb.y, zOrb);
-      bodies.push({ kind: 'orb', sx: pOrb[0], sy: pOrb[1], z: pOrb[2], p: pOrb[3] });
-      bodies.sort((a, b) => a.z - b.z);
+      // 5) Particella di prova e vettore campo gravitazionale g⃗ rosso con halo
+      const pOrb = pr(orb.x, orb.y, 0);
+      const [gx, gy] = gAt2(orb.x, orb.y);
+      const gm = Math.hypot(gx, gy) || 1;
+      const gLen = clamp(gm * 0.95, 0.72, 1.18);
+      const pG = pr(orb.x + (gx / gm) * gLen, orb.y + (gy / gm) * gLen, 0);
 
-      // Freccia del vettore campo gravitazionale g⃗ alla particella di prova
-      const [gx, gy] = gAt(orb.x, orb.y);
-      const gm = Math.hypot(gx, gy);
-      const gLen = clamp(gm * 0.92, 0.55, 1.05);
-      const pG = pr(orb.x + (gx / gm) * gLen, orb.y + (gy / gm) * gLen, zOrb);
+      drawArrow2D(ctx, pOrb[0], pOrb[1], pG[0], pG[1], rgba(P.vecRed, 0.98), 2.45, 10, 4.4);
+      drawSphere(ctx, pOrb[0], pOrb[1], 5.6 * pOrb[3], P.magenta, P.dark ? [142, 32, 118] : [116, 26, 98], P.dark);
 
-      for (const b of bodies) {
-        if (b.kind === 'mass') {
-          const q = b.q;
-          drawSphere(ctx, b.sx, b.sy, q.r * scale * b.p, P[q.colorKey], P[q.deepKey], P.dark);
-          ctx.save();
-          ctx.fillStyle = rgba(P[q.colorKey], P.dark ? 0.96 : 0.92);
-          ctx.font = `italic 12.5px "KaTeX_Math", "KaTeX_Main", Georgia, serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(q.label, b.sx, b.sy - q.r * scale * b.p - 12);
-          ctx.restore();
-        } else {
-          drawArrow2D(ctx, b.sx, b.sy, pG[0], pG[1], rgba(P.vecRed, 0.96), 2.3, 9.5, 4.2);
-          drawSphere(ctx, b.sx, b.sy, 5.2 * b.p, P.magenta, P.dark ? [142, 32, 118] : [116, 26, 98], P.dark);
-          ctx.save();
-          ctx.fillStyle = rgba(P.vecRed, P.dark ? 0.96 : 0.92);
-          ctx.font = `italic 12.5px "KaTeX_Math", "KaTeX_Main", Georgia, serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          const vx = pG[0] - b.sx, vy = pG[1] - b.sy, vl = Math.hypot(vx, vy) || 1;
-          ctx.fillText('g', pG[0] + (vx / vl) * 10, pG[1] + (vy / vl) * 10);
-          ctx.font = `10px "KaTeX_Main", Georgia, serif`;
-          ctx.fillText('→', pG[0] + (vx / vl) * 10, pG[1] + (vy / vl) * 10 - 8);
-          ctx.restore();
-        }
-      }
+      // Etichetta g⃗ leggibile con halo ad alto contrasto
+      const vx = pG[0] - pOrb[0], vy = pG[1] - pOrb[1];
+      const vl = Math.hypot(vx, vy) || 1;
+      const lx = pG[0] + (vx / vl) * 14;
+      const ly = pG[1] + (vy / vl) * 14;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = P.dark ? 'rgba(11,11,13,0.90)' : 'rgba(246,243,234,0.94)';
+      ctx.font = `italic 14px "KaTeX_Math", "KaTeX_Main", Georgia, serif`;
+      ctx.strokeText('g', lx, ly);
+      ctx.fillStyle = rgba(P.vecRed, 0.98);
+      ctx.fillText('g', lx, ly);
+      ctx.font = `10.5px "KaTeX_Main", Georgia, serif`;
+      ctx.lineWidth = 3.2;
+      ctx.strokeText('→', lx + 0.6, ly - 8.2);
+      ctx.fillText('→', lx + 0.6, ly - 8.2);
+      ctx.restore();
     },
   };
 }
