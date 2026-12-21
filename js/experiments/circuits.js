@@ -952,18 +952,21 @@ function drawEnergyPanel(P, M, st, sol) {
   const lblSize = W < 148 ? 11.5 : 13;
 
   if (sol.scene === 'rc') {
-    const Emax = Math.max(1e-9, sol.Qinf * sol.emf, st.Wgen, sol.UC + st.EJ);
+    // A sinistra l'energia disponibile (quella iniziale di C più il lavoro del generatore), a destra dove è finita.
+    const U0 = st.U0 ?? 0, Emax = Math.max(1e-9, sol.Qinf * sol.emf, U0 + st.Wgen, sol.UC + st.EJ);
+    const hU0 = clamp(U0 / Emax, 0, 1) * barH;
     const hGen = clamp(st.Wgen / Emax, 0, 1) * barH;
     const hUC = clamp(sol.UC / Emax, 0, 1) * barH;
     const hEJ = clamp(st.EJ / Emax, 0, 1) * barH;
-    ctx.fillStyle = M.vec.tension; ctx.globalAlpha = g * 0.82; ctx.fillRect(xBar1, barBot - hGen, bw, hGen);
-    ctx.fillStyle = M.vec.vel; ctx.fillRect(xBar2, barBot - hUC, bw, hUC);
+    ctx.fillStyle = M.vec.tension; ctx.globalAlpha = g * 0.82; ctx.fillRect(xBar1, barBot - hU0 - hGen, bw, hGen);
+    ctx.fillStyle = M.vec.vel; ctx.fillRect(xBar1, barBot - hU0, bw, hU0);
+    ctx.fillRect(xBar2, barBot - hUC, bw, hUC);
     ctx.fillStyle = M.pos; ctx.fillRect(xBar2, barBot - hUC - hEJ, bw, hEJ);
     ctx.globalAlpha = g * 0.6; ctx.strokeStyle = M.muted;
     ctx.beginPath(); ctx.moveTo(sx0 + 10, barBot); ctx.lineTo(sx1 - 10, barBot); ctx.stroke();
     ctx.restore();
     tex(P, (sx0 + sx1) / 2, syTop + 18, '\\text{Bilancio energia}', { size: 13.5, color: M.text, alpha: g });
-    tex(P, xBar1 + bw / 2, barBot + 18, 'W_{\\text{gen}}', { size: lblSize, color: M.vec.tension, alpha: g });
+    tex(P, xBar1 + bw / 2, barBot + 18, U0 > 1e-12 ? 'U_0 + W_{\\text{gen}}' : 'W_{\\text{gen}}', { size: lblSize, color: U0 > 1e-12 ? M.text : M.vec.tension, alpha: g });
     tex(P, xBar2 + bw / 2, barBot + 18, 'U_C + E_J', { size: lblSize, color: M.text, alpha: g });
     if (st.Wgen > 1e-9) {
       const pctC = Math.round((sol.UC / Math.max(1e-12, sol.UC + st.EJ)) * 100);
@@ -1372,6 +1375,7 @@ function hitTest(sx, sy, cam, p, st) {
 
 function toggleRCMode(st, p, next = null) {
   const mode = next ?? (st.rcMode === 'charge' ? 'discharge' : st.rcMode === 'discharge' ? 'open' : 'charge');
+  if (mode !== st.rcMode) st.tMode = st.t;
   st.rcMode = mode;
   p.rcMode = mode;
 }
@@ -1475,6 +1479,7 @@ const CIRCUITS = {
       swMain: true, sw1: true, sw2: true, sw3: true,
       rcMode: p.rcMode ?? 'charge',
       q: q0, Wgen: 0, EJ: 0,
+      U0: isRC(p) && !ac ? q0 * q0 / (2 * C_F) : 0, tMode: 0,   // energia di partenza del condensatore e istante dell'ultimo cambio
       trVin: [[0, ac ? 0 : (p.rcMode === 'discharge' ? 0 : p.rcMode === 'open' ? v0 : p.emf)]],
       trVC: [[0, v0]],
       trI: [],
@@ -1493,8 +1498,14 @@ const CIRCUITS = {
     stepCircuit(st, dt, p);
   },
 
-  retune(st, p) {
-    if (isRC(p)) st.rcMode = p.rcMode ?? st.rcMode;
+  retune(st, p, old) {
+    if (isRC(p)) {
+      const mode = p.rcMode ?? st.rcMode;
+      if (mode !== st.rcMode) st.tMode = st.t;
+      st.rcMode = mode;
+      // Cambiare C a carica fissa richiede lavoro dall'esterno: il bilancio riparte da qui.
+      if (old && p.C !== old.C && !isAC(p)) { st.U0 = st.q * st.q / (2 * p.C * 1e-6); st.Wgen = 0; st.EJ = 0; st.tMode = st.t; }
+    }
     const sol = solveCircuit(p, st);
     syncProbes(st, p, sol);
   },
@@ -1708,12 +1719,13 @@ const CIRCUITS = {
         { key: true, tex: `\\tau = ${sol.ri > 1e-6 && sol.rcMode === 'charge' ? '(R+r_i)C' : 'RC'} = ${uElec(sol.tau, 's', 2)}` },
         { key: true, tex: `${Vc('V_C')} = \\frac{q}{C} = ${tn(sol.VC, 2)}\\ \\mathrm{V}\\quad (${tn(pct, 1)}\\%)` },
         { key: true, tex: `${Ic('I')} = ${uElec(sol.I, 'A', 2)}\\qquad q = ${uElec(sol.q, 'C', 2)}` },
-        { tex: `Q_\\infty = C\\varepsilon = ${uElec(sol.Qinf, 'C', 2)}\\qquad t / \\tau = ${tn(sol.tau > 0 ? st.t / sol.tau : 0, 2)}` },
+        { tex: `Q_\\infty = C\\varepsilon = ${uElec(sol.Qinf, 'C', 2)}\\qquad t / \\tau = ${tn(sol.tau > 0 ? (st.t - (st.tMode ?? 0)) / sol.tau : 0, 2)}${st.tMode > 0 ? '\\ \\text{(dal cambio)}' : ''}` },
         { h: 'Bilancio energetico' },
         { tex: `U_C = \\tfrac{1}{2}CV_C^2 = ${uElec(sol.UC, 'J', 2)}` },
         { tex: `${Pc('E_J')} = ${uElec(st.EJ, 'J', 2)}\\qquad W_{\\text{gen}} = ${uElec(st.Wgen, 'J', 2)}` },
-        { tex: `W_{\\text{gen}} = U_C + E_J\\quad\\text{(in carica: }50\\%\\text{ in }C,\\ 50\\%\\text{ in }R)` },
-      ];
+        { tex: `W_{\\text{gen}} = \\Delta U_C + E_J\\qquad \\Delta U_C = ${uElec(sol.UC - (st.U0 ?? 0), 'J', 2)}` },
+        sol.rcMode === 'charge' && !(st.U0 > 1e-12) && !(st.tMode > 0) && { tex: `\\text{a carica completa: }50\\%\\text{ in }C,\\ 50\\%\\text{ in }R` },
+      ].filter(Boolean);
     }
 
     if (p.scene === 'series') {
@@ -1734,7 +1746,9 @@ const CIRCUITS = {
         { h: 'Resistenze in parallelo' },
         { key: true, tex: `R_{\\text{eq}} = ${isFinite(sol.Req) ? `${tn(sol.Req, 1)}\\ \\Omega` : '\\infty'}` },
         { key: true, tex: `${Ic('I')} = ${Ic('I_1')} + ${Ic('I_2')} = ${uElec(sol.I1, 'A', 1)} + ${uElec(sol.I2, 'A', 1)} = ${uElec(sol.I, 'A', 1)}` },
-        { tex: `${Vc('V_{AB}')} = V_1 = V_2 = ${tn(sol.Vterm, 2)}\\ \\mathrm{V}` },
+        sol.swMain && sol.I1 > 0 && sol.I2 > 0
+          ? { tex: `${Vc('V_{AB}')} = V_1 = V_2 = ${tn(sol.Vterm, 2)}\\ \\mathrm{V}` }
+          : { tex: `${Vc('V_1')} = R_1I_1 = ${tn(sol.V1, 2)}\\ \\mathrm{V}\\qquad ${Vc('V_2')} = R_2I_2 = ${tn(sol.V2, 2)}\\ \\mathrm{V}` },
         { h: 'Potenza' },
         { tex: `P_{\\text{gen}} = ${uElec(sol.Pgen, 'W', 2)}\\qquad P_1 = ${uElec(sol.powers[0].P, 'W', 2)}\\quad P_2 = ${uElec(sol.powers[1].P, 'W', 2)}` },
       ];

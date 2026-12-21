@@ -18,7 +18,7 @@ export const scaleParam = (value = 'solar') => ({
 // Elementi dell'orbita kepleriana relativa (r, v rispetto alla massa centrale, μ = G M).
 export function elements(x, y, vx, vy, mu) {
   const r = Math.hypot(x, y), v2 = vx * vx + vy * vy, h = x * vy - y * vx;
-  const E = v2 / 2 - mu / r;                                       // energia specifica
+  const E0 = v2 / 2 - mu / r, E = Math.abs(E0) < 1e-9 * mu / r ? 0 : E0;   // energia specifica (0 esatto alla velocità di fuga)
   const rv = x * vx + y * vy;
   const ex = ((v2 - mu / r) * x - rv * vx) / mu, ey = ((v2 - mu / r) * y - rv * vy) / mu;
   const e = Math.hypot(ex, ey), p = h * h / mu, a = Math.abs(E) > 1e-12 ? -mu / (2 * E) : Infinity;

@@ -69,7 +69,7 @@ export default {
     EIGHT,
     PRESET('Triangolo di Lagrange', 'simple', LAG),
     PRESET('Stella doppia e pianeta', 'simple', [[10, -1, 0, 0, -1.58], [10, 1, 0, 0, 1.58], [0.01, 0, 8, -1.58, 0]]),
-    PRESET('Problema pitagorico (caos)', 'simple', [[3, 1, 3, 0, 0], [4, -2, -1, 0, 0], [5, 1, -1, 0, 0]]),
+    PRESET('Problema pitagorico (caos)', 'simple', [[3, 1, 3, 0, 0], [4, -2, -1, 0, 0], [5, 1, -1, 0, 0]], { tMax: 80 }),
     PRESET('Sole, Giove e un asteroide troiano', 'solar', [[1, 0, 0, 0, 0], [0.001, 5.2, 0, 0, 2.755], [1e-9, 2.6, 4.503, -2.386, 1.3775]], { tMax: 120 }),
     PRESET('Sole, Terra e Luna (unità semplici)', 'simple', [[100, 0, 0, 0, 0], [1, 5, 0, 0, 4.472], [0.01, 5.35, 0, 0, 6.162]]),
     // Sonda legata al Sole (E < 0) che passa dietro al pianeta in moto e ne esce con E > 0: lascia il sistema.
@@ -153,10 +153,10 @@ export default {
     for (let i = 0; i < 3; i++) {
       K += 0.5 * ms[i] * (st[4 * i + 2] ** 2 + st[4 * i + 3] ** 2);
       L += ms[i] * (st[4 * i] * st[4 * i + 3] - st[4 * i + 1] * st[4 * i + 2]);
-      for (let j = i + 1; j < 3; j++) U -= G * ms[i] * ms[j] / (Math.hypot(st[4 * j] - st[4 * i], st[4 * j + 1] - st[4 * i + 1]) + EPS);
+      for (let j = i + 1; j < 3; j++) U -= G * ms[i] * ms[j] / Math.hypot(st[4 * j] - st[4 * i], st[4 * j + 1] - st[4 * i + 1], EPS);   // coerente con la forza ammorbidita
     }
     // Energia per unità di massa del corpo 3 rispetto al corpo 1 (la sonda e il Sole nella fionda): negativa = legato.
-    const r13 = Math.hypot(st[8] - st[0], st[9] - st[1]) + EPS, E3 = 0.5 * ((st[10] - st[2]) ** 2 + (st[11] - st[3]) ** 2) - G * ms[0] / r13;
+    const r13 = Math.hypot(st[8] - st[0], st[9] - st[1], EPS), E3 = 0.5 * ((st[10] - st[2]) ** 2 + (st[11] - st[3]) ** 2) - G * ms[0] / r13;
     return { t: s.t, K, U, E: K + U, L, E3 };
   },
 

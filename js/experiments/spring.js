@@ -107,7 +107,11 @@ export default {
   },
 
   step(s, dt, p) {
-    const [x, v, t] = rk4([s.x, s.v, s.t], dt, ([x, v, t]) => [v, accel(p, x, v, t), 1]);
+    // Molle rigide con masse piccole: si spezza il passo, altrimenti RK4 dissipa energia che non esiste.
+    const n = Math.max(1, Math.ceil(dt * Math.max(Math.sqrt(kEq(p) / p.m), (p.b ?? 0) / p.m) / 0.1));
+    let q = [s.x, s.v, s.t];
+    for (let i = 0; i < n; i++) q = rk4(q, dt / n, ([x, v, t]) => [v, accel(p, x, v, t), 1]);
+    const [x, v, t] = q;
     Object.assign(s, { x, v, t });
     if (t - s.trace[s.trace.length - 1][0] >= TRACE_DT - 1e-9) s.trace.push([t, x]);
     s.amax = Math.max(s.amax ?? 0, Math.abs(x));

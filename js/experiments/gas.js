@@ -1682,7 +1682,7 @@ export default {
       { title: 'Monoatomico vs biatomico', set: { scene: 'adiabatic', gasType: 'mono', V0: 22, T0: 300, Vtarget: 6 },
         say: 'In una compressione adiabatica (come nel motore Diesel) il gas si scalda moltissimo.',
         goal: { ask: 'Prova tu: cambia il tipo di gas in «Biatomico» e osserva come varia γ.', only: ['gasType'], test: p => p.gasType === 'di',
-          ok: 'Ottimo! Un gas biatomico ha $f=5$ gradi di libertà ($\\gamma = 7/5 = 1{,}4$): si scalda leggermente meno di un monoatomico a parità di compressione.' } },
+          ok: 'Ottimo! Un gas biatomico ha $f=5$ gradi di libertà ($\\gamma = 7/5 = 1{,}4$): si scalda molto meno di un monoatomico a parità di compressione.' } },
     ],
   },
 

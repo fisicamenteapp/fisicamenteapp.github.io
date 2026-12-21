@@ -61,6 +61,12 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - I branch `sleep/…` partono da `main` del loro giorno: non unirli dopo giorni senza guardare `git diff main sleep/…`
   (un branch vecchio, unito, cancellerebbe il lavoro nato dopo, es. `emwave`).
 
+- Fisica ricontrollata il 2026-12-21 su 13 esperimenti (circuiti, gas, cicli, gravitazione, oscillazioni, cinematica, `collision1d`): i riquadri
+  devono dire ciò che fa la simulazione. Con aria, blocco già in moto, interruttori aperti o carrelli che non si toccano la formula ideale non basta.
+- Forza ammorbidita con `EPS` ⇒ energia con lo stesso `Math.hypot(r, EPS)`, altrimenti E ha picchi falsi negli incontri stretti (`threebody`).
+- Pendolo col piolo: dopo un giro completo il filo ritocca il piolo a θ = 2π (non normalizzare θ: v salterebbe in cima).
+- `derivation(p, s)`: il passo `box` incornicia la riga precedente, quindi la formula finale va prima scritta con un passo `tex`.
+
 ## Debiti tecnici
 - Lavagna e Costruttore non ancora al livello Manim del resto.
 - `main.js` (~1800 righe) concentra input, pannelli e ciclo: è il primo candidato a una divisione, da decidere con l'utente.

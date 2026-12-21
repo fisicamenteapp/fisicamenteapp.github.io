@@ -15,7 +15,8 @@ const w0 = p => Math.sqrt(p.g / p.L);
 const bobR = p => Math.max(0.08, 0.07 * p.L);
 
 // Lunghezza effettiva e posizione della pallina: sul lato sinistro (θ < 0) con piolo il filo si piega su (0, -d).
-const wrapped = (p, th) => isPeg(p) && th < 0;
+// Il filo tocca il piolo quando ripassa dalla verticale: da destra (θ < 0) o, dopo un giro completo, da sinistra (θ ≥ 2π).
+const wrapped = (p, th) => isPeg(p) && (th < 0 || th >= TWO_PI);
 const effL = (p, th) => (wrapped(p, th) ? pegL(p) : p.L);
 function bobPos(p, th) {
   if (wrapped(p, th)) {
@@ -109,12 +110,13 @@ export default {
     let [th, w] = integ(s.th, s.w, dt, L1);
 
     // Con il piolo, al passaggio per la verticale (θ = 0) il filo cambia lunghezza conservando la velocità v = L·ω.
-    if (isPeg(p) && ((s.th >= 0 && th < 0) || (s.th < 0 && th >= 0)) && Math.abs(s.th) < Math.PI / 2) {
-      const u = clamp(Math.abs(s.th) / (Math.abs(s.th) + Math.abs(th) + 1e-12), 0, 1);
+    if (isPeg(p) && wrapped(p, s.th) !== wrapped(p, th)) {
+      const thB = Math.abs(th) < Math.PI ? 0 : TWO_PI, inside = wrapped(p, th);   // verticale attraversata
+      const u = clamp(Math.abs(s.th - thB) / (Math.abs(s.th - thB) + Math.abs(th - thB) + 1e-12), 0, 1);
       const [, wm] = integ(s.th, s.w, dt * u, L1);
-      const L2 = th < 0 ? pegL(p) : p.L;
+      const L2 = inside ? pegL(p) : p.L;
       const w2 = wm * (L1 / L2);   // v = L1·wm = L2·w2 → energia esattamente conservata
-      [th, w] = integ(th < 0 ? -1e-9 : 1e-9, w2, dt * (1 - u), L2);
+      [th, w] = integ(thB + Math.sign(th - thB) * 1e-9, w2, dt * (1 - u), L2);
     }
 
     // Periodo misurato: due volte l'intervallo tra due estremi consecutivi (dove ω cambia segno).
@@ -283,7 +285,9 @@ export default {
       peg && { h: 'Pendolo con piolo' },
       peg && { key: true, tex: `L'=L-d=${uq('m', Lp)}\\qquad ${C('vel', 'T_0')}=\\pi\\sqrt{\\dfrac{L}{g}}+\\pi\\sqrt{\\dfrac{L'}{g}}=${uq('s', Tpeg)}` },
       peg && !pegLoop && { tex: `h_0=${uq('m', h0)}\\qquad \\theta'_{\\max}=${tn(pegMaxDeg, 1)}°` },
-      peg && pegLoop && { tex: `h_0 > 2L':\\ \\text{la pallina gira attorno al piolo}`, cls: 'warn' },
+      peg && pegLoop && (h0 >= 2.5 * Lp - 1e-9
+        ? { tex: `h_0=${uq('m', h0)}\\ge \\tfrac52 L':\\ \\text{la pallina gira attorno al piolo}`, cls: 'ok' }
+        : { tex: `2L'\\le h_0=${uq('m', h0)}<\\tfrac52 L':\\ \\text{gira solo con un'asta, un filo si affloscia}`, cls: 'warn' }),
       !peg && { h: 'Piccole oscillazioni' },
       !peg && { key: true, tex: `${C('vel', 'T_0')}=2\\pi\\sqrt{\\dfrac{L}{${C('weight', 'g')}}}=${uq('s', T0)}` },
       !peg && { tex: `\\omega=\\sqrt{\\dfrac{g}{L}}=${uq('rad/s', w)}\\qquad f=${uq('Hz', 1 / T0)}` },

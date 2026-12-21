@@ -28,7 +28,8 @@ const vCirc = p => Math.sqrt(mu(p) / p.r0);
 const init0 = p => { const v = p.k * vCirc(p); return { x: p.r0, y: 0, vx: v * Math.cos(p.phi * deg), vy: v * Math.sin(p.phi * deg) }; };
 // Elementi dell'orbita: dal lancio, oppure dallo stato b in cui una massa è cambiata in corsa.
 const el0 = (p, s) => { const q = (s?.t > 0 && s.b) || init0(p); return elements(q.x, q.y, q.vx, q.vy, mu(p)); };
-const rStar = p => 0.03 * p.r0;          // il "Sole": urto se il pianeta ci finisce dentro
+// Raggio d'urto del "Sole": quello vero nel sistema solare (0,00465 UA), 5 millesimi di r₀ nelle unità semplici.
+const rStar = p => (p.scale === 'solar' ? Math.min(0.03 * p.r0, 0.00465 * Math.cbrt(p.M)) : 0.005 * p.r0);
 // Intervallo uguale per gli spicchi: un dodicesimo di periodo, o un tempo caratteristico per le orbite aperte.
 const dtWedge = (p, s) => { const e = el0(p, s); return e.bound ? e.T / NW : 0.25 * p.r0 / Math.max(p.k * vCirc(p), 1e-6); };
 
@@ -64,7 +65,7 @@ export default {
     { label: 'Mercurio (ellittica)', values: { scale: 'solar', M: 1, mp: 0.055, r0: 0.31, k: 1.095, phi: 90 } },
     { label: 'Una cometa', values: { scale: 'solar', M: 1, mp: 0.001, r0: 0.6, k: 1.38, phi: 90, tMax: 200 } },
     { label: 'Ellisse (unità semplici)', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 0.75, phi: 90 } },
-    { label: 'Parabola: velocità di fuga', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 1.41, phi: 90 } },
+    { label: 'Parabola: velocità di fuga', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: Math.SQRT2, phi: 90 } },
     { label: 'Iperbole', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 1.7, phi: 90 } },
     { label: 'Lancio obliquo', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 0.9, phi: 60 } },
     { label: 'Caduta radiale (da ferma)', values: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 0, phi: 90, showAreas: false } },
@@ -280,17 +281,19 @@ export default {
     const sc = scaleOf(p), m = mu(p), e = el0(p, s), r = Math.hypot(s.x, s.y), v = Math.hypot(s.vx, s.vy), L = sc.L, T = sc.T;
     const vu = `${L}/${T === 'anni' ? 'anno' : T}`;
     const kind = !e.bound ? (Math.abs(e.e - 1) < 0.01 ? 'parabola' : 'iperbole') : e.e < 0.01 ? 'circonferenza' : 'ellisse';
+    // Pianeta non trascurabile: nel moto relativo entra la massa totale.
+    const heavy = mPlanet(p) > 2e-3 * p.M, GM = heavy ? 'G(M+m)' : 'GM';
     const n = s.cuts.length - 1, A = n >= s.cut0 + 1 ? sectorArea(s.path, s.cuts[n - 1], s.cuts[n]) : null;
     return [
       { h: 'Gravitazione universale' },
       { tex: `F=\\dfrac{G M m}{r^2}\\qquad G=${p.scale === 'solar' ? '4\\pi^2\\ \\mathrm{UA^3/(anni^2\\,M_\\odot)}' : '1'}` },
       { h: `Orbita: ${kind}` },
-      !s.b && { tex: `v_0=${tn(p.k, 2)}\\,v_c=${uq(vu, p.k * vCirc(p))}\\qquad v_c=\\sqrt{\\dfrac{GM}{r_0}}\\qquad v_f=\\sqrt2\\,v_c` },
-      { key: true, tex: `${C('friction', 'E')}=\\tfrac12 ${C('vel', 'v')}^2-\\dfrac{GM}{r}=${tn(e.E, 3)}\\ \\Rightarrow\\ \\text{${e.bound ? 'orbita chiusa (E < 0)' : 'orbita aperta (E ≥ 0)'}}` },
+      !s.b && { tex: `v_0=${tn(p.k, 2)}\\,v_c=${uq(vu, p.k * vCirc(p))}\\qquad v_c=\\sqrt{\\dfrac{${GM}}{r_0}}\\qquad v_f=\\sqrt2\\,v_c` },
+      { key: true, tex: `${C('friction', 'E')}=\\tfrac12 ${C('vel', 'v')}^2-\\dfrac{${GM}}{r}=${tn(e.E, 3)}\\ \\Rightarrow\\ \\text{${e.bound ? 'orbita chiusa (E < 0)' : 'orbita aperta (E ≥ 0)'}}` },
       { tex: `e=${tn(e.e, 3)}` + (e.bound ? `\\qquad a=${uq(L, e.a, 3)}` : '') },
       e.bound && { tex: `r_{\\min}=${uq(L, e.a * (1 - e.e), 3)}\\qquad r_{\\max}=${uq(L, e.a * (1 + e.e), 3)}` },
       { h: 'Leggi di Keplero' },
-      e.bound && { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{a^3}{GM}}=${uq(T, e.T, 3)}` + (p.scale === 'solar' && Math.abs(p.M - 1) < 1e-9 ? `\\qquad ${C('vel', 'T')}^2=a^3` : '') },
+      e.bound && { key: true, tex: `${C('vel', 'T')}=2\\pi\\sqrt{\\dfrac{a^3}{${GM}}}=${uq(T, e.T, 3)}` + (p.scale === 'solar' && !heavy && Math.abs(p.M - 1) < 1e-9 ? `\\qquad ${C('vel', 'T')}^2=a^3` : '') },
       { tex: `\\dfrac{\\Delta A}{\\Delta t}=\\dfrac{L}{2m}=${tn(Math.abs(e.h) / 2, 3)}\\ \\ \\text{costante}` },
       A != null && { tex: `\\text{ultimo spicchio: } A=${uq(L + '²', A, 3)}\\ \\ \\text{in } \\Delta t=${uq(T, dtWedge(p, s), 3)}` },
       { h: s.hit ? 'Il pianeta è caduto sul Sole' : 'Istante attuale' },
@@ -317,7 +320,7 @@ $$E = \\tfrac12 m v^2 - \\frac{G M m}{r}$$
 <ol>
   <li>I pianeti descrivono <b>ellissi</b> di cui il Sole occupa uno dei fuochi.</li>
   <li>Il raggio vettore spazza <b>aree uguali in tempi uguali</b>: vicino al Sole il pianeta corre, lontano rallenta. Gli spicchi colorati sono presi a intervalli di tempo uguali e hanno tutti la stessa area.</li>
-  <li>Il quadrato del periodo è proporzionale al cubo del semiasse maggiore: $T^2 = \\dfrac{4\\pi^2}{G M}\\,a^3$. In anni e unità astronomiche, attorno al Sole, $T^2 = a^3$.</li>
+  <li>Il quadrato del periodo è proporzionale al cubo del semiasse maggiore: $T^2 = \\dfrac{4\\pi^2}{G M}\\,a^3$. In anni e unità astronomiche, attorno al Sole, $T^2 = a^3$. Se il pianeta non è molto più leggero della stella, al posto di $M$ va la massa totale $M + m$.</li>
 </ol>
 
 <h3>Perché aree uguali: il momento angolare</h3>

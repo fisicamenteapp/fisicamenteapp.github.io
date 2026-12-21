@@ -193,7 +193,7 @@ export default {
       { h: `Questo colpo: ${kind}` },
       { tex: `v=${uq('km/s', p.v, 2)}=${tn(p.v / vc, 3)}\\,v_c` },
       el.bound && { tex: `T=2\\pi\\sqrt{\\dfrac{a^3}{GM}}=${uq('min', el.T, 1)}` },
-      { h: s.landed ? 'Atterrato' : s.gone ? 'Sfuggito' : 'Istante attuale' },
+      { h: s.landed ? 'Atterrato' : s.gone ? (el.bound ? 'Oltre lo schermo: E < 0, tornerà' : 'Sfuggito') : 'Istante attuale' },
       { tex: `t=${uq('min', s.t, 1)}\\qquad \\text{quota } ${uq('km', r - RE, 0)}` },
     ].filter(Boolean);
   },
@@ -209,7 +209,7 @@ $$\\frac{v_c^2}{R + h} = \\frac{G M}{(R + h)^2} \\quad\\Rightarrow\\quad v_c = \
 
 <h3>Più veloce: ellissi e fuga</h3>
 <ul>
-  <li>$v < v_c$: il proiettile ricade (la sua traiettoria è un pezzo di ellisse con il fuoco nel centro della Terra);</li>
+  <li>$v < v_c$: la traiettoria è un'ellisse con il fuoco nel centro della Terra, che scende sotto la quota di lancio. Se tocca il suolo il proiettile ricade; se $v$ è di poco minore di $v_c$ e il cannone è abbastanza in alto, resta in orbita;</li>
   <li>$v = v_c$: orbita circolare;</li>
   <li>$v_c < v < v_f$: orbita ellittica, con il cannone nel punto più vicino alla Terra;</li>
   <li>$v \\ge v_f = \\sqrt2\\,v_c$: il proiettile sfugge e non torna più.</li>

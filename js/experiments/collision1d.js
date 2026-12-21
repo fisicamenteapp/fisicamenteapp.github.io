@@ -36,6 +36,7 @@ function ideal(p) {
     return { u1: vp, u2: vp, vp, hmax, thMax, loop, v1 };
   }
   const P = p.m1 * p.v1 + p.m2 * p.v2, vr = p.v1 - p.v2;
+  if (vr <= 0) return { u1: p.v1, u2: p.v2, miss: true };   // B non viene mai raggiunto: nessun urto
   return { u1: (P - p.m2 * p.e * vr) / M, u2: (P + p.m1 * p.e * vr) / M };
 }
 
@@ -81,7 +82,7 @@ export default {
     { key: 'v1', showIf: p => !isRecoil(p), label: 'Velocità iniziale v₁', unit: 'm/s', min: -50, max: 50, step: 0.1, value: 2 },
     { key: 'v2', showIf: isCarts, label: 'Velocità iniziale v₂', unit: 'm/s', min: -20, max: 20, step: 0.1, value: 0 },
     { key: 'E0', showIf: isRecoil, label: 'Energia della molla E_el', unit: 'J', min: 1, max: 200, step: 1, value: 12 },
-    { key: 'L', showIf: isBall, label: 'Lunghezza del filo L', unit: 'm', min: 0.6, max: 5, step: 0.1, value: 2.0, refit: true },
+    { key: 'L', showIf: isBall, label: 'Lunghezza della sospensione L', unit: 'm', min: 0.6, max: 5, step: 0.1, value: 2.0, refit: true },
     { key: 'x1', label: 'Posizione del carrello 1', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: -3, hidden: true },
     { key: 'x2', label: 'Posizione del carrello 2', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: 1, hidden: true },
     { key: 'e', showIf: isCarts, label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1, tune: beforeHit },
@@ -397,15 +398,19 @@ export default {
     if (isBall(p)) {
       const K0 = 0.5 * p.m1 * id.v1 ** 2, K1 = 0.5 * (p.m1 + p.m2) * id.vp ** 2;
       return [
+        p.v1 < 0.5 && { tex: `\\text{il proiettile parte sempre verso destra: }v_1=${uq('m/s', id.v1)}`, cls: 'warn' },
         { h: '1. Urto anelastico (si conserva p)' },
         { key: true, tex: `v'=\\dfrac{m_1 v_1}{m_1+m_2}=${uq('m/s', id.vp)}` },
         { tex: `K_{\\text{prima}}=${uq('J', K0)}\\quad K_{\\text{dopo}}=${uq('J', K1)}\\quad (${tn(100 * (K0 - K1) / Math.max(K0, 1e-9), 0)}\\%\\ \\text{persa})`, cls: 'warn' },
         { h: '2. Risalita del pendolo (si conserva E)' },
-        { key: true, tex: `${C('normal', 'h_{\\max}')}=\\dfrac{v'^2}{2g}=${uq('m', id.hmax)}\\qquad \\theta_{\\max}=${tn(id.thMax / deg, 1)}°` },
-        { key: true, tex: `v_1=\\dfrac{m_1+m_2}{m_1}\\sqrt{2 g h_{\\max}}=${uq('m/s', id.v1)}` },
+        id.loop
+          ? { key: true, tex: `\\dfrac{v'^2}{2g}=${uq('m', id.hmax)}\\ge 2L:\\ \\text{giro completo, }${C('normal', 'h_{\\max}')}=2L=${uq('m', 2 * p.L)}` }
+          : { key: true, tex: `${C('normal', 'h_{\\max}')}=\\dfrac{v'^2}{2g}=${uq('m', id.hmax)}\\qquad \\theta_{\\max}=${tn(id.thMax / deg, 1)}°` },
+        id.hmax > p.L && id.vp ** 2 < 5 * G * p.L && { tex: `\\text{qui la sospensione è rigida: un filo si affloscerebbe }(gL<\\tfrac12 v'^2<\\tfrac52 gL)`, cls: 'warn' },
+        !id.loop && { key: true, tex: `v_1=\\dfrac{m_1+m_2}{m_1}\\sqrt{2 g h_{\\max}}=${uq('m/s', id.v1)}` },
         { h: 'Istante attuale' },
         { tex: `t=${uq('s', s.t, 3)}\\qquad \\theta=${tn(s.th / deg, 1)}°\\qquad h=${uq('m', p.L * (1 - Math.cos(s.th)))}` },
-      ];
+      ].filter(Boolean);
     }
 
     const P0 = p.m1 * p.v1 + p.m2 * p.v2, K0 = 0.5 * p.m1 * p.v1 ** 2 + 0.5 * p.m2 * p.v2 ** 2;
@@ -413,13 +418,14 @@ export default {
     const K = 0.5 * p.m1 * s.v1 ** 2 + 0.5 * p.m2 * s.v2 ** 2;
     const kind = p.e >= 0.999 ? 'elastico' : p.e <= 0.001 ? 'perfettamente anelastico' : 'anelastico';
     return [
-      { h: `Urto ${kind}` },
+      { h: id.miss ? 'Nessun urto' : `Urto ${kind}` },
+      id.miss && { key: true, tex: `${A('v_1')}\\le ${B('v_2')}:\\ \\text{i carrelli non si toccano}`, cls: 'warn' },
       { key: true, tex: `${A('m_1v_1')}+${B('m_2v_2')}=${A("m_1v_1'")}+${B("m_2v_2'")}=${uq('kg·m/s', P0)}` },
-      { tex: `e=-\\dfrac{v_2'-v_1'}{v_2-v_1}=${tn(p.e, 2)}` },
-      { h: 'Velocità dopo l\'urto' },
+      !id.miss && { tex: `e=-\\dfrac{v_2'-v_1'}{v_2-v_1}=${tn(p.e, 2)}` },
+      { h: id.miss ? 'Velocità (non cambiano)' : 'Velocità dopo l\'urto' },
       { key: true, tex: `${A("v_1'")}=${uq('m/s', id.u1)}\\qquad ${B("v_2'")}=${uq('m/s', id.u2)}` },
-      p.e >= 0.999 && { tex: `v_1'=\\dfrac{(m_1-m_2)v_1+2m_2v_2}{m_1+m_2}\\qquad v_2'=\\dfrac{(m_2-m_1)v_2+2m_1v_1}{m_1+m_2}` },
-      p.e <= 0.001 && { tex: `v'=\\dfrac{m_1v_1+m_2v_2}{m_1+m_2}` },
+      !id.miss && p.e >= 0.999 && { tex: `v_1'=\\dfrac{(m_1-m_2)v_1+2m_2v_2}{m_1+m_2}\\qquad v_2'=\\dfrac{(m_2-m_1)v_2+2m_1v_1}{m_1+m_2}` },
+      !id.miss && p.e <= 0.001 && { tex: `v'=\\dfrac{m_1v_1+m_2v_2}{m_1+m_2}` },
       { h: 'Energia cinetica' },
       { tex: `K_{\\text{prima}}=${uq('J', K0)}\\qquad K_{\\text{dopo}}=${uq('J', Kf)}` },
       p.e < 0.999 && { tex: `\\Delta K=${uq('J', Kf - K0)}\\ \\ (${tn(100 * (K0 - Kf) / Math.max(K0, 1e-9), 0)}\\%\\ \\text{dissipata})`, cls: 'warn' },

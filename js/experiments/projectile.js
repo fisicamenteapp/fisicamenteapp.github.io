@@ -9,7 +9,7 @@ import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 const stage = new Stage();   // regia: frecce che crescono, parabola che si disegna, graffe, corpi che nascono
 
 const isWall = p => p.scene === 'wall';
-const isComp = p => p.scene === 'comp';
+const isComp = p => p.scene === 'comp' && p.theta > 0;   // sotto l'orizzontale non c'è un angolo complementare
 const compAngle = p => clamp(90 - Math.max(0, p.theta), 0, 90);
 
 // Frecce in scala compressa e in px (vedi arrowPx): leggibili a qualsiasi zoom.
@@ -68,6 +68,29 @@ function wallCheck(p, id) {
   const tW = p.xw / id.vx;
   const yW = p.h0 + id.vy * tW - 0.5 * p.g * tW * tW;
   return { tW, yW, reached: yW >= 0, clears: yW > p.hw, dh: yW - p.hw };
+}
+
+// Passaggio sul muro con l'aria: si integra il volo vero, perché la formula ideale non vale più.
+let airCache = { key: '', wc: null };
+function wallAir(p) {
+  const vx0 = p.v0 * Math.cos(p.theta * deg);
+  if (vx0 < 1e-6) return null;
+  const key = [p.v0, p.theta, p.h0, p.g, p.k, p.xw, p.hw].join('|');
+  if (airCache.key === key) return airCache.wc;
+  const h = 1 / 240, f = ([, , vx, vy]) => { const v = Math.hypot(vx, vy); return [vx, vy, -p.k * v * vx, -p.g - p.k * v * vy]; };
+  let y = [0, p.h0, vx0, p.v0 * Math.sin(p.theta * deg)], t = 0, wc = { reached: false, clears: false, air: true };
+  for (let i = 0; i < 24000; i++) {
+    const n = rk4(y, h, f);
+    if (n[0] >= p.xw) {
+      const u = (p.xw - y[0]) / (n[0] - y[0]), yW = y[1] + (n[1] - y[1]) * u;
+      if (yW >= 0) wc = { tW: t + u * h, yW, reached: true, clears: yW > p.hw, dh: yW - p.hw, air: true };
+      break;
+    }
+    if (n[1] < 0) break;
+    y = n; t += h;
+  }
+  airCache = { key, wc };
+  return wc;
 }
 
 const sceneRight = p => {
@@ -259,7 +282,7 @@ export default {
           { side: -1, gap: 6, grow: S.grow('braceW', 0.7), color: M.muted, alpha: 0.9 });
       }
       const wc = wallCheck(q, id);
-      if (wc && wc.clears && p.showIdeal) {
+      if (wc && wc.clears && p.showIdeal && !(p.k > 0)) {
         P.line([[p.xw, p.hw], [p.xw, wc.yW]], { color: 'normal', width: 1.5, dash: [3, 3], alpha: 0.8 });
         P.circle(p.xw, wc.yW, 3.5, { fill: M.vec.normal });
       }
@@ -364,18 +387,19 @@ export default {
     const b = s.t > 0 ? s.b : null, id = ideal(p, b), id0 = b ? ideal(p) : id, v = Math.hypot(s.vx, s.vy);
     const V = x => C('vel', x), G = C('acc', 'g');
     const sg = val => (val < 0 ? '-' : '+');
-    const wc = isWall(p) ? wallCheck(p, id0) : null;
+    const wc = isWall(p) ? (p.k > 0 ? wallAir(p) : wallCheck(p, id0)) : null;
     const id2 = isComp(p) ? ideal(p, null, compAngle(p)) : null;
 
     return [
       { h: 'Condizioni iniziali' },
       { tex: `${V('v_{0x}')}=${V('v_0')}\\cos\\theta=${uq('m/s', id0.vx)}` },
       { tex: `${V('v_{0y}')}=${V('v_0')}\\sin\\theta=${uq('m/s', id0.vy)}` },
+      p.scene === 'comp' && !isComp(p) && { tex: `\\theta\\le 0:\\ \\text{nessun angolo complementare da confrontare}`, cls: 'warn' },
       isComp(p) && { h: 'Confronto angoli complementari' },
       isComp(p) && { key: true, tex: `\\theta=${p.theta}°:\\ t_{\\text{volo}}=${uq('s', id0.tv)}\\quad h_{\\max}=${uq('m', id0.hmax)}\\quad R=${uq('m', id0.R)}` },
       isComp(p) && { key: true, tex: `\\theta'=${compAngle(p)}°:\\ t_{\\text{volo}}=${uq('s', id2.tv)}\\quad h_{\\max}=${uq('m', id2.hmax)}\\quad R=${uq('m', id2.R)}` },
-      isWall(p) && wc && { h: 'Passaggio sul muro' },
-      isWall(p) && wc && { key: true, tex: `t_M=\\dfrac{x_M}{v_{0x}}=${uq('s', wc.tW)}\\qquad y(x_M)=${uq('m', wc.yW)}` },
+      isWall(p) && wc && { h: wc.air ? 'Passaggio sul muro (con l\'aria)' : 'Passaggio sul muro' },
+      isWall(p) && wc && (!wc.air || wc.reached) && { key: true, tex: `t_M=${wc.air ? '' : '\\dfrac{x_M}{v_{0x}}='}${uq('s', wc.tW)}\\qquad y(x_M)=${uq('m', wc.yW)}` },
       isWall(p) && wc && (wc.clears
         ? { key: true, tex: `y(x_M)>h_M:\\ \\text{supera il muro di } ${uq('m', wc.dh)}`, cls: 'ok' }
         : { key: true, tex: wc.reached ? `y(x_M)\\le h_M:\\ \\text{colpisce il muro!}` : `R<x_M:\\ \\text{cade prima del muro}`, cls: 'warn' }),

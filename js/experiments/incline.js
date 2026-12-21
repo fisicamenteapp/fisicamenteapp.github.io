@@ -173,7 +173,7 @@ const INCLINE = {
   step(st, dt, p) {
     const g = geom(p);
     const dyn = dynamics(st.v, p, g);
-    const vNew = st.v + dyn.a * dt;
+    const vNew = st.v + dyn.a * dt, vOld = st.v, sOld = st.s;
     let ds;
     if (st.v !== 0 && Math.sign(vNew) !== Math.sign(st.v)) {
       const tStop = -st.v / dyn.a;
@@ -194,6 +194,13 @@ const INCLINE = {
       const y2 = g.y20 + (st.s - st.s0);
       if (y2 <= g.y2Min && st.v < 0) { st.s = st.s0 + (g.y2Min - g.y20); st.done = true; }
       if (y2 >= g.y2Max && st.v > 0) { st.s = st.s0 + (g.y2Max - g.y20); st.done = true; }
+    }
+    // Fine corsa a metà passo: velocità, calore e tempo si calcolano nell'istante d'arrivo.
+    if (st.done && Math.abs(ds) > 1e-12) {
+      const r = st.s - sOld, v2 = Math.max(0, vOld * vOld + 2 * dyn.a * r), vEnd = Math.sign(st.v || ds) * Math.sqrt(v2);
+      if (dyn.regime === 'dinamico') st.Q += Math.abs(dyn.f) * (Math.abs(r) - Math.abs(ds));
+      st.t += (Math.abs(vOld + vEnd) > 1e-9 ? 2 * r / (vOld + vEnd) : dt) - dt;
+      st.v = vEnd;
     }
     st.tr?.push([st.t, g.T[0] + g.d[0] * st.s]); st.trY?.push([st.t, g.T[1] + g.d[1] * st.s]);
   },
@@ -438,6 +445,8 @@ const INCLINE = {
   formulas(st, p) {
     const g = geom(p), W = p.m * p.g, N = st.N, tan = Math.tan(g.a);
     const Pc = x => Ccol('weight', x), Fc = x => Ccol('friction', x), Nc = Ccol('normal', 'N'), Ac = Ccol('acc', 'a');
+    const moving = Math.abs(st.v) > 1e-9;   // in moto vale l'attrito dinamico: il confronto con f_s,max non decide più
+    const movTxt = st.a * st.v < 0 ? 'rallenta' : 'accelera';
     const Mtot = isPulley(p) ? p.m + p.m2 : p.m;
     const K = 0.5 * Mtot * st.v * st.v;
     const U = W * (p.L - st.s) * g.sn + (isPulley(p) ? p.m2 * p.g * y2Of(st, g) : 0);
@@ -450,8 +459,9 @@ const INCLINE = {
         { key: true, tex: `${Pc('P_{1\\parallel}')}=m_1 g\\sin\\alpha=${uq('N', W * g.sn)}\\qquad ${Pc('P_2')}=m_2 g=${uq('N', W2)}` },
         { tex: `${Nc}=m_1 g\\cos\\alpha=${uq('N', N)}\\qquad ${Fc('f_{s,\\max}')}=\\mu_s ${Nc}=${uq('N', fsMax)}` },
         { h: 'Equilibrio e dinamica' },
-        { key: true, tex: `|P_{1\\parallel}-P_2|=${uq('N', Math.abs(st.Fdrive))}\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}`, cls: moves ? 'warn' : 'ok' },
-        { tex: moves ? `\\Rightarrow\\ ${dirTxt}` : `\\Rightarrow\\ \\text{sistema fermo}`, cls: moves ? 'warn' : 'ok' },
+        { key: true, tex: `|P_{1\\parallel}-P_2|=${uq('N', Math.abs(st.Fdrive))}` + (moving ? '' : `\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}`), cls: moving || moves ? 'warn' : 'ok' },
+        moving ? { tex: `\\text{in moto, ${movTxt}: agisce }${Fc('f_d')}=\\mu_d ${Nc}`, cls: 'warn' }
+        : { tex: moves ? `\\Rightarrow\\ ${dirTxt}` : `\\Rightarrow\\ \\text{sistema fermo}`, cls: moves ? 'warn' : 'ok' },
         { key: true, tex: `${Ac}=\\dfrac{m_1 g\\sin\\alpha - m_2 g + f}{m_1+m_2}=${uq('m/s²', st.a)}` },
         { key: true, tex: `${Ccol('tension', 'T')}=m_2(g+a)=${uq('N', st.T)}` },
         { h: 'Istante attuale' },
@@ -472,7 +482,7 @@ const INCLINE = {
           ? `${Ccol('applied', 'F_{\\parallel}')}=${Ccol('applied', 'F')}\\cos\\alpha=${uq('N', p.F * g.c)}\\qquad ${Pc('P_{\\parallel}')}=${uq('N', W * g.sn)}`
           : `${Ccol('applied', 'F')}=${uq('N', p.F)}\\qquad ${Pc('P_{\\parallel}')}=mg\\sin\\alpha=${uq('N', W * g.sn)}` },
         { h: 'Equilibrio e moto' },
-        { key: true, tex: `|P_{\\parallel}-F_{\\parallel}|=${uq('N', Math.abs(st.Fdrive))}\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}=${uq('N', fsMax)}`, cls: moves ? 'warn' : 'ok' },
+        { key: true, tex: `|P_{\\parallel}-F_{\\parallel}|=${uq('N', Math.abs(st.Fdrive))}` + (moving ? `\\quad\\text{(in moto, ${movTxt})}` : `\\ ${moves ? '>' : '\\le'}\\ f_{s,\\max}=${uq('N', fsMax)}`), cls: moving || moves ? 'warn' : 'ok' },
         { key: true, tex: `${Ac}=${uq('m/s²', st.a)}\\qquad ${Fc(`f_{${st.regime === 'statico' ? 's' : 'd'}}`)}=${uq('N', st.f)}` },
         st.lift && { tex: `mg\\cos\\alpha + F\\sin\\alpha < 0:\\ \\text{il blocco si staccherebbe dal piano}`, cls: 'warn' },
         { h: 'Istante attuale' },
@@ -506,8 +516,39 @@ const INCLINE = {
     ].filter(Boolean);
   },
 
-  derivation(p) {
-    const g = geom(p);
+  derivation(p, s) {
+    const g = geom(p), at = { anchor: [g.B[0] * 0.5, -0.06 * p.L], side: 'below', rows: 3 };   // formule lunghe: sotto il piano
+    if (isPulley(p) || isForce(p)) {
+      // L'attrito si oppone al moto: + verso il basso, quindi −f in discesa e +f in salita.
+      const dir = Math.sign(s?.v ?? p.v0) || Math.sign(dynamics(0, p, g).Fdrive) || 1;
+      const sg = dir > 0 ? ' - ' : ' + ', way = dir > 0 ? 'scende' : 'sale';
+      const a = CT('acc', 'a'), F = CT('applied', 'F'), fd = CT('friction', 'f_d');
+      if (isPulley(p)) {
+        const P1 = CT('weight', 'm_1 g \\sin\\alpha'), P2 = CT('weight', 'm_2 g'), T = CT('tension', 'T');
+        const fin = a + ' = g\\,\\frac{m_1 \\sin\\alpha - m_2' + sg + '\\mu_d m_1 \\cos\\alpha}{m_1 + m_2}';
+        return { ...at, title: 'Accelerazione con la carrucola', steps: [
+          { tex: P1 + ' - ' + T + sg + fd + ' = m_1 ' + a, note: `Blocco sul piano (+ verso il basso): il blocco ${way}, l’attrito si oppone` },
+          { tex: T + ' - ' + P2 + ' = m_2 ' + a, note: 'Massa appesa: stesso filo, stessa tensione e stessa accelerazione' },
+          { tex: P1 + ' - ' + P2 + sg + fd + ' = (m_1 + m_2) ' + a, note: 'Sommando le due equazioni la tensione si elimina' },
+          { tex: P1 + ' - ' + P2 + sg + CT('friction', '\\mu_d m_1 g \\cos\\alpha') + ' = (m_1 + m_2) ' + a, note: 'Sul piano N = m₁g cos α' },
+          { tex: fin, note: 'Dividiamo per la massa totale' },
+          { box: fin, note: 'Se a è negativa, l’accelerazione punta verso l’alto del piano' },
+        ] };
+      }
+      const horiz = isHorizF(p), W = CT('weight', 'm g \\sin\\alpha');
+      const Fp = horiz ? CT('applied', 'F \\cos\\alpha') : F;
+      const N = horiz ? '(m g \\cos\\alpha + F \\sin\\alpha)' : 'm g \\cos\\alpha';
+      const fin = horiz
+          ? a + ' = g\\sin\\alpha - \\frac{F \\cos\\alpha}{m}' + sg + '\\frac{\\mu_d ' + N + '}{m}'
+          : a + ' = g(\\sin\\alpha' + sg + '\\mu_d \\cos\\alpha) - \\frac{F}{m}';
+      return { ...at, title: horiz ? 'Accelerazione con forza orizzontale' : 'Accelerazione con forza parallela', steps: [
+        { tex: W + ' - ' + Fp + sg + fd + ' = m ' + a, note: `Newton lungo il piano (+ verso il basso): il blocco ${way}, l’attrito si oppone` },
+        { tex: W + ' - ' + Fp + sg + CT('friction', '\\mu_d N') + ' = m ' + a, note: 'Attrito dinamico' },
+        { tex: W + ' - ' + Fp + sg + CT('friction', '\\mu_d ' + N) + ' = m ' + a, note: horiz ? 'La forza orizzontale preme sul piano: N = mg cos α + F sin α' : 'F è parallela al piano: N = mg cos α' },
+        { tex: fin, note: 'Dividiamo per m' },
+        { box: fin, note: 'Con la forza F l’accelerazione dipende dalla massa' },
+      ] };
+    }
     return {
       title: 'Accelerazione lungo il piano inclinato',
       anchor: [g.B[0] * 0.5, g.T[1] * 0.85], side: 'right',

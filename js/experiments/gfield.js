@@ -327,6 +327,7 @@ export default {
 <h2>Campo gravitazionale</h2>
 <p>Una massa $M$ modifica lo spazio attorno a sé: qualunque altra massa $m$ messa in un punto sente una forza $\\vec F = m\\,\\vec g$. Il vettore $\\vec g$ è il <b>campo gravitazionale</b> in quel punto e si misura in N/kg (cioè in m/s²): è l'accelerazione che avrebbe un corpo lasciato libero lì.</p>
 $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
+<p>Vicinissimo al centro di una massa (meno di qualche decimo di unità) la simulazione attenua un po' il campo, per evitare valori infiniti: lì $g$ risulta minore di $GM/r^2$.</p>
 <p>Sulla superficie terrestre $g \\approx 9{,}81$ N/kg.</p>
 
 <h3>Più masse: la sovrapposizione</h3>
