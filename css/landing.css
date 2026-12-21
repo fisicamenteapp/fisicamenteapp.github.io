@@ -10,7 +10,7 @@
   --rule: #d5cfc0;
   --rule-soft: #e3ded1;
   --plate-border: #bfb8a6;
-  --plate-bg: #0b0b0d;
+  --plate-bg: transparent;
   --accent: #1b4b75;
   --accent-rule: rgba(27, 75, 117, 0.36);
   --toast-bg: #171614;
@@ -28,7 +28,7 @@
   --rule: rgba(236, 233, 224, 0.14);
   --rule-soft: rgba(236, 233, 224, 0.08);
   --plate-border: rgba(236, 233, 224, 0.18);
-  --plate-bg: #0b0b0d;
+  --plate-bg: transparent;
   --accent: #58c4dd;
   --accent-rule: rgba(88, 196, 221, 0.42);
   --toast-bg: #ece9e0;
@@ -258,41 +258,35 @@ input:focus-visible {
 
 .plate-fig {
   width: 100%;
-  max-width: 756px;
+  max-width: 790px;
 }
 
 .plate-frame {
   display: block;
-  border: 1px solid var(--plate-border);
-  background: var(--plate-bg);
-  overflow: hidden;
-  transition: border-color 0.2s ease;
+  border: 0;
+  background: transparent;
+  overflow: visible;
 }
 
-.plate-frame:hover {
-  border-color: var(--accent);
-}
-
-.plate-frame img {
+.plate-frame canvas {
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 10;
-  object-fit: cover;
   display: block;
-  transition: opacity 0.18s ease;
+  background: transparent;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.plate-frame img.is-fading {
-  opacity: 0.16;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .plate-frame img {
-    transition: none;
-  }
+.plate-frame canvas:active {
+  cursor: grabbing;
 }
 
 .plate-cap {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 4px;
   display: flex;
   justify-content: space-between;
   align-items: center;

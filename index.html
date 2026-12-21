@@ -69,22 +69,22 @@
 
       <section class="plate" aria-label="Tavola in evidenza">
         <figure class="plate-fig">
-          <a class="plate-frame" id="plateLink" href="app.html?exp=surfaces">
-            <img id="plateImg" src="img/tavole/tavola-1-superfici.jpg" alt="Tavola I — Superfici z = f(x, y), curve di livello e vettore gradiente" width="1280" height="800" decoding="async" fetchpriority="high">
-          </a>
+          <div class="plate-frame" id="plateFrame">
+            <canvas id="plateCanvas" width="760" height="475" role="img" aria-label="Tavola I — Cariche e campo elettrico in 3D, linee RK2 e impulsi di flusso"></canvas>
+          </div>
           <figcaption class="plate-cap">
-            <span class="cap-label" id="plateCaption">Tavola I — <em>Superfici z = f(x, y)</em>, curve di livello e vettore gradiente.</span>
+            <span class="cap-label" id="plateCaption">Tavola I — <em>Cariche e campo elettrico in 3D</em>, linee di campo e flusso luminoso.</span>
             <div class="cap-controls">
               <div class="plate-nav" role="tablist" aria-label="Scegli una tavola">
-                <button type="button" class="plate-btn on" role="tab" aria-selected="true" data-plate="0" aria-label="Tavola I: Superfici">I</button>
+                <button type="button" class="plate-btn on" role="tab" aria-selected="true" data-plate="0" aria-label="Tavola I: Cariche e campo elettrico in 3D">I</button>
                 <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="1" aria-label="Tavola II: Campo gravitazionale">II</button>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="1" aria-label="Tavola II: Interferenza a doppia fenditura">II</button>
                 <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="2" aria-label="Tavola III: Circuiti e condensatore">III</button>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="2" aria-label="Tavola III: Piano tangente a una superficie">III</button>
                 <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="3" aria-label="Tavola IV: Serie e polinomi di Taylor">IV</button>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="3" aria-label="Tavola IV: Campo gravitazionale 3D, due masse">IV</button>
               </div>
-              <a class="cap-open" id="plateOpen" href="app.html?exp=surfaces">Apri la tavola →</a>
+              <a class="cap-open" id="plateOpen" href="app.html?exp=charges">Apri la tavola →</a>
             </div>
           </figcaption>
         </figure>

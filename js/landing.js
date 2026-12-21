@@ -1,10 +1,11 @@
 // Home Page di Fisicamente — Atlante Scientifico Editoriale.
 // 1) Tema Carta (#f6f3ea) / Scuro (#0B0B0D) sincronizzato con app.html via fs.theme
-// 2) Selettore delle 4 tavole reali in img/tavole/ (I · II · III · IV)
+// 2) Stage animato live a 60 fps delle 4 tavole (js/landing-plates.js)
 // 3) Indice dei capitoli generato dinamicamente da js/experiments/registry.js
 // 4) Riga editoriale «Riprendi l'ultima tavola» da fs.lastExp
 // 5) Supporto offline PWA (js/core/pwa.js)
 import { mathHTML } from './core/mathlabel.js';
+import { createPlateStage } from './landing-plates.js';
 import './core/pwa.js';
 
 const THEME_KEY = 'fs.theme';
@@ -13,31 +14,27 @@ const LAST_EXP_KEY = 'fs.lastExp';
 const PLATES = [
   {
     roman: 'I',
-    exp: 'surfaces',
-    src: 'img/tavole/tavola-1-superfici.jpg',
-    alt: 'Tavola I — Superfici z = f(x, y), curve di livello e vettore gradiente',
-    body: 'Superfici $z = f(x, y)$, curve di livello e vettore gradiente.',
+    href: 'app.html?exp=charges',
+    alt: 'Tavola I — Cariche e campo elettrico in 3D, linee RK2 e flusso luminoso',
+    body: 'Cariche e campo elettrico in 3D, linee di campo e flusso luminoso.',
   },
   {
     roman: 'II',
-    exp: 'gfield',
-    src: 'img/tavole/tavola-2-gravitazione.jpg',
-    alt: 'Tavola II — Campo gravitazionale in 3D, reticolo deformato e potenziale φ',
-    body: 'Campo gravitazionale in 3D, reticolo deformato e potenziale $\\varphi$.',
+    href: 'app.html?exp=slit2',
+    alt: 'Tavola II — Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità I(y)',
+    body: 'Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità $I(y)$.',
   },
   {
     roman: 'III',
-    exp: 'circuits',
-    src: 'img/tavole/tavola-3-circuiti.jpg',
-    alt: 'Tavola III — Circuiti e condensatore, carica RC e bilancio energetico',
-    body: 'Circuiti e condensatore, carica RC e bilancio energetico.',
+    href: 'app.html?exp=surfaces&scenario=tangent',
+    alt: 'Tavola III — Piano tangente a una superficie z = f(x, y), curve di sezione e curva di livello',
+    body: 'Piano tangente a una superficie $z = f(x, y)$, sezioni parziali e curva di livello.',
   },
   {
     roman: 'IV',
-    exp: 'taylor',
-    src: 'img/tavole/tavola-4-taylor.jpg',
-    alt: 'Tavola IV — Serie e polinomi di Taylor, approssimazione di sin(x) e resto',
-    body: 'Serie e polinomi di Taylor, approssimazione di $\\sin(x)$ e resto $R_n$.',
+    href: 'app.html?exp=gfield&scenario=two_masses',
+    alt: 'Tavola IV — Campo gravitazionale 3D, sistema a due masse con Fiume di spazio e orbita circolare',
+    body: 'Campo gravitazionale 3D, sistema a due masse con orbita circolare e vettore $\\vec{g}$.',
   },
 ];
 
@@ -64,10 +61,13 @@ function syncThemeMeta() {
   }
 }
 
+let plateStage = null;
+
 function setTheme(next) {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem(THEME_KEY, JSON.stringify(next)); } catch {}
   syncThemeMeta();
+  plateStage?.setTheme(next);
 }
 
 function toggleTheme() {
@@ -78,14 +78,20 @@ document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
 document.getElementById('footerThemeBtn')?.addEventListener('click', toggleTheme);
 syncThemeMeta();
 
-/* ---------------- Selettore delle 4 tavole reali ---------------- */
+/* ---------------- Selettore delle 4 tavole animate live ---------------- */
 
-const plateImgEl = document.getElementById('plateImg');
-const plateLinkEl = document.getElementById('plateLink');
+const plateCanvasEl = document.getElementById('plateCanvas');
 const plateOpenEl = document.getElementById('plateOpen');
 const plateCapEl = document.getElementById('plateCaption');
 const plateBtns = [...document.querySelectorAll('.plate-btn')];
 let currentPlate = 0;
+
+if (plateCanvasEl) {
+  plateStage = createPlateStage(plateCanvasEl, {
+    initialPlate: 0,
+    theme: getTheme(),
+  });
+}
 
 function renderPlateCaption() {
   const p = PLATES[currentPlate];
@@ -97,7 +103,6 @@ function selectPlate(index) {
   const next = PLATES[index];
   if (!next || index === currentPlate) return;
   currentPlate = index;
-  const href = `app.html?exp=${encodeURIComponent(next.exp)}`;
 
   plateBtns.forEach((b, i) => {
     const on = i === index;
@@ -105,27 +110,10 @@ function selectPlate(index) {
     b.setAttribute('aria-selected', String(on));
   });
 
-  if (plateLinkEl) plateLinkEl.href = href;
-  if (plateOpenEl) plateOpenEl.href = href;
+  if (plateOpenEl) plateOpenEl.href = next.href;
+  if (plateCanvasEl) plateCanvasEl.setAttribute('aria-label', next.alt);
   renderPlateCaption();
-
-  if (!plateImgEl) return;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const applySrc = () => {
-    plateImgEl.src = next.src;
-    plateImgEl.alt = next.alt;
-    plateImgEl.classList.remove('is-fading');
-  };
-  if (reduced) {
-    applySrc();
-    return;
-  }
-  plateImgEl.classList.add('is-fading');
-  const pre = new Image();
-  pre.onload = pre.onerror = () => {
-    if (currentPlate === index) applySrc();
-  };
-  pre.src = next.src;
+  plateStage?.setPlate(index);
 }
 
 plateBtns.forEach(btn => {
@@ -135,17 +123,7 @@ plateBtns.forEach(btn => {
   });
 });
 
-// Precarica le altre tavole in secondo piano per rendere istantaneo il cambio offline
-function preloadPlates() {
-  for (let i = 1; i < PLATES.length; i++) {
-    const img = new Image();
-    img.src = PLATES[i].src;
-  }
-}
-
 renderPlateCaption();
-if ('requestIdleCallback' in window) requestIdleCallback(preloadPlates);
-else setTimeout(preloadPlates, 400);
 
 /* ---------------- Riprendi l'ultima tavola (fs.lastExp) ---------------- */
 

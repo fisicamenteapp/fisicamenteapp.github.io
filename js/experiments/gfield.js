@@ -185,7 +185,7 @@ export default {
       const ringsXY = Math.max(5, Math.min(8, Math.ceil(halfReq / step)));
       const ringsZ = 2;
       const halfExtent = ringsXY * step;
-      const subdiv = ringsXY <= 5 ? 10 : (ringsXY <= 7 ? 8 : 6);
+      const subdiv = ringsXY <= 5 ? 12 : (ringsXY <= 7 ? 10 : 8);
 
       const masses3 = ms.map(q => ({ x: q.x, y: q.y, z: 0, GM: G * q.m, r: rad(q.m) }));
       m3.gravLattice(masses3, {
