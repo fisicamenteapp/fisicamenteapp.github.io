@@ -303,7 +303,7 @@ function parseList(src) {
       else if (cmd === 'mathrm' || cmd === 'text') {
         // Testo in tondo: le parole restano intere (con i loro spazi); se contiene apici o pedici (m/s^2, h₀) conserva gli spazi.
         const g = group();
-        if (/[\^_\\]/.test(g)) out.push(...roman(parseList(g.replace(/ /g, '\\ '))));
+        if (/[\^_\\]/.test(g)) out.push(...roman(parseList(g.replace(/\\ | /g, '\\ '))));
         else out.push({ t: 'ch', s: g, font: 'main' });
       }
       else if (cmd === 'left' || cmd === 'right' || NOOP.has(cmd)) { /* \left( \right): basta la parentesi */ }
