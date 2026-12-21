@@ -864,13 +864,14 @@ function drawTaylor(P, M, st, p, ui = {}) {
   const bnd = cam.bounds();
   const cf = getCompiledF(p.exprF);
   const fn = cf.ok ? cf.fn : (() => NaN);
-  const showGrid = isGrid2d() && p.grid !== false;
+  const clean = typeof document !== 'undefined' && document.body.classList.contains('clean-capture');
+  const showGrid = !clean && isGrid2d() && p.grid !== false;
   const showRem = p.showRem !== false;
   const showRadius = p.showRadius !== false;
-  const showProj = p.showProj !== false;
+  const showProj = !clean && p.showProj !== false;
 
   if (showGrid) drawPlaneGrid(ctx, cam, M);
-  drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
+  if (!clean) drawPlaneAxes(P, M, { unit: '', xLabel: 'x', yLabel: 'y' });
 
   const key = exprKey(p.exprF);
   const x0 = clamp(p.x0 ?? 0, -4.5, 4.5);
@@ -1019,85 +1020,104 @@ function drawTaylor(P, M, st, p, ui = {}) {
   const pyT1 = Number.isFinite(tx1) ? P.S(x1, tx1)[1] : pyAxis1;
   HIT.x1 = { x: px1, y: clamp(pyF1, 78, cam.h - 80), px: clamp(pyAxis1 + 22, 92, cam.h - 26) };
 
-  if (showProj) {
-    ctx.save();
-    ctx.strokeStyle = M.muted;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(px1, clamp(pyAxis1, 0, cam.h));
-    ctx.lineTo(px1, clamp(Math.abs(pyF1 - pyAxis1) > Math.abs(pyT1 - pyAxis1) ? pyF1 : pyT1, 0, cam.h));
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Segmento verticale evidenziato del resto |R_n(x1)|
-  if (Number.isFinite(remVal) && Math.abs(pyF1 - pyT1) >= 1) {
-    const loS = clamp(Math.min(pyF1, pyT1), 62, cam.h - 40);
-    const hiS = clamp(Math.max(pyF1, pyT1), 62, cam.h - 40);
-    ctx.save();
-    ctx.strokeStyle = M.pos;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(px1, loS);
-    ctx.lineTo(px1, hiS);
-    ctx.stroke();
-    ctx.restore();
-    if (hiS - loS >= 20) {
-      const side = px1 > cam.w - 380 ? -10 : 10;
-      tex(P, px1 + side, (loS + hiS) * 0.5, `|R_{${effDeg}}| = ${remVal < 0.001 && remVal > 0 ? remVal.toExponential(1) : tn(remVal, 3)}`,
-        { size: 10.6, color: M.pos, align: side < 0 ? 'right' : 'left', halo: M.bg });
+  if (!clean) {
+    if (showProj) {
+      ctx.save();
+      ctx.strokeStyle = M.muted;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px1, clamp(pyAxis1, 0, cam.h));
+      ctx.lineTo(px1, clamp(Math.abs(pyF1 - pyAxis1) > Math.abs(pyT1 - pyAxis1) ? pyF1 : pyT1, 0, cam.h));
+      ctx.stroke();
+      ctx.restore();
     }
+
+    // Segmento verticale evidenziato del resto |R_n(x1)|
+    if (Number.isFinite(remVal) && Math.abs(pyF1 - pyT1) >= 1) {
+      const loS = clamp(Math.min(pyF1, pyT1), 62, cam.h - 40);
+      const hiS = clamp(Math.max(pyF1, pyT1), 62, cam.h - 40);
+      ctx.save();
+      ctx.strokeStyle = M.pos;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(px1, loS);
+      ctx.lineTo(px1, hiS);
+      ctx.stroke();
+      ctx.restore();
+      if (hiS - loS >= 20) {
+        const side = px1 > cam.w - 380 ? -10 : 10;
+        tex(P, px1 + side, (loS + hiS) * 0.5, `|R_{${effDeg}}| = ${remVal < 0.001 && remVal > 0 ? remVal.toExponential(1) : tn(remVal, 3)}`,
+          { size: 10.6, color: M.pos, align: side < 0 ? 'right' : 'left', halo: M.bg });
+      }
+    }
+
+    const x1Act = hoverKind === 'x1' || dragKind === 'x1';
+    if (Number.isFinite(tx1) && pyT1 >= 40 && pyT1 <= cam.h - 20) drawDotS(ctx, M, px1, pyT1, M.vec.acc, 4.8, { active: x1Act });
+    if (Number.isFinite(fx1) && pyF1 >= 40 && pyF1 <= cam.h - 20) drawDotS(ctx, M, px1, pyF1, M.pos, 5.4, { active: x1Act, halo: true });
+    drawPill(P, M, px1, clamp(pyAxis1 + 24, 92, cam.h - 28), `x_1`, M.pos, '#fff', x1Act);
+
+    // Centro x0 trascinabile direttamente sulla curva (x0, f(x0))
+    const fx0 = cf.ok ? fn(x0) : NaN;
+    const [px0, pyAxis0] = P.S(x0, 0);
+    const py0 = Number.isFinite(fx0) ? P.S(x0, fx0)[1] : pyAxis0;
+    HIT.x0 = { x: px0, y: clamp(py0, 72, cam.h - 70), px: clamp(pyAxis0 + 22, 92, cam.h - 26) };
+    const x0Act = hoverKind === 'x0' || dragKind === 'x0';
+
+    if (showProj && Number.isFinite(fx0)) {
+      ctx.save();
+      ctx.strokeStyle = M.fy;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px0, clamp(pyAxis0, 0, cam.h));
+      ctx.lineTo(px0, clamp(py0, 0, cam.h));
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (Number.isFinite(fx0)) drawDotS(ctx, M, px0, py0, M.fy, 7.0, { active: x0Act, halo: true });
+    const x0PillY = Math.abs(px0 - px1) < 52 ? clamp(pyAxis0 + 48, 114, cam.h - 24) : clamp(pyAxis0 + 24, 92, cam.h - 28);
+    drawPill(P, M, px0, x0PillY, `x_0`, M.fy, M.dark ? '#111' : '#fff', x0Act);
+
+    // Badge superiore live
+    let badgeTex, badgeCol;
+    if (!cf.ok) {
+      badgeTex = `✗\\ \\text{Errore in } f(x)`;
+      badgeCol = M.pos;
+    } else if (td?.err) {
+      badgeTex = `✗\\ ${td.err}`;
+      badgeCol = M.pos;
+    } else {
+      const rTxt = Number.isFinite(remVal) ? (remVal < 1e-4 && remVal > 0 ? remVal.toExponential(1) : tn(remVal, 4)) : '—';
+      const radTxt = Number.isFinite(td.radius) ? `\\quad|\\quad R = ${tn(td.radius, 2)}` : '';
+      const capTxt = !td.exact && reqDeg > td.maxOrder ? `\\ (\\text{num. max } ${td.maxOrder})` : '';
+      badgeCol = Number.isFinite(remVal) && remVal < 0.02 ? M.fy : M.vec.acc;
+      badgeTex = `T_{${effDeg}}(x),\\; x_0 = ${tn(x0, 2)}\\quad|\\quad |R_{${effDeg}}(${tn(x1, 2)})| = ${rTxt}${radTxt}${capTxt}`;
+    }
+    drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+
+    // Pillola di regia termine-per-termine + formula compatta T_n(x) + badge del termine appena aggiunto
+    drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui);
+  } else if (td && !td.err) {
+    // In clean-capture: solo il centro x0 discreto + formula simbolica pulita del polinomio in basso
+    const fx0 = cf.ok ? fn(x0) : NaN;
+    if (Number.isFinite(fx0)) {
+      const [px0, py0] = P.S(x0, fx0);
+      drawDotS(ctx, M, px0, py0, M.fy, 6.2, { halo: true });
+    }
+    const nz = nonZeroTerms(td).filter(k => k <= effDeg);
+    let polyStr = '0';
+    if (nz.length <= 4) {
+      polyStr = nz.map((k, idx) => formatTermTex(key, td.coeffs, k, x0, idx > 0)).join(' ');
+    } else {
+      const head = nz.slice(0, 2).map((k, idx) => formatTermTex(key, td.coeffs, k, x0, idx > 0)).join(' ');
+      const last = formatTermTex(key, td.coeffs, nz[nz.length - 1], x0, true);
+      polyStr = `${head} + \\cdots ${last}`;
+    }
+    tex(P, cam.w * 0.5, cam.h - 44, `T_{${effDeg}}(x) = ${polyStr}`, { size: 17, color: M.vec.acc, align: 'center', halo: M.bg });
   }
-
-  const x1Act = hoverKind === 'x1' || dragKind === 'x1';
-  if (Number.isFinite(tx1) && pyT1 >= 40 && pyT1 <= cam.h - 20) drawDotS(ctx, M, px1, pyT1, M.vec.acc, 4.8, { active: x1Act });
-  if (Number.isFinite(fx1) && pyF1 >= 40 && pyF1 <= cam.h - 20) drawDotS(ctx, M, px1, pyF1, M.pos, 5.4, { active: x1Act, halo: true });
-  drawPill(P, M, px1, clamp(pyAxis1 + 24, 92, cam.h - 28), `x_1`, M.pos, '#fff', x1Act);
-
-  // Centro x0 trascinabile direttamente sulla curva (x0, f(x0))
-  const fx0 = cf.ok ? fn(x0) : NaN;
-  const [px0, pyAxis0] = P.S(x0, 0);
-  const py0 = Number.isFinite(fx0) ? P.S(x0, fx0)[1] : pyAxis0;
-  HIT.x0 = { x: px0, y: clamp(py0, 72, cam.h - 70), px: clamp(pyAxis0 + 22, 92, cam.h - 26) };
-  const x0Act = hoverKind === 'x0' || dragKind === 'x0';
-
-  if (showProj && Number.isFinite(fx0)) {
-    ctx.save();
-    ctx.strokeStyle = M.fy;
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(px0, clamp(pyAxis0, 0, cam.h));
-    ctx.lineTo(px0, clamp(py0, 0, cam.h));
-    ctx.stroke();
-    ctx.restore();
-  }
-  if (Number.isFinite(fx0)) drawDotS(ctx, M, px0, py0, M.fy, 7.0, { active: x0Act, halo: true });
-  const x0PillY = Math.abs(px0 - px1) < 52 ? clamp(pyAxis0 + 48, 114, cam.h - 24) : clamp(pyAxis0 + 24, 92, cam.h - 28);
-  drawPill(P, M, px0, x0PillY, `x_0`, M.fy, M.dark ? '#111' : '#fff', x0Act);
-
-  // Badge superiore live
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (td?.err) {
-    badgeTex = `✗\\ ${td.err}`;
-    badgeCol = M.pos;
-  } else {
-    const rTxt = Number.isFinite(remVal) ? (remVal < 1e-4 && remVal > 0 ? remVal.toExponential(1) : tn(remVal, 4)) : '—';
-    const radTxt = Number.isFinite(td.radius) ? `\\quad|\\quad R = ${tn(td.radius, 2)}` : '';
-    const capTxt = !td.exact && reqDeg > td.maxOrder ? `\\ (\\text{num. max } ${td.maxOrder})` : '';
-    badgeCol = Number.isFinite(remVal) && remVal < 0.02 ? M.fy : M.vec.acc;
-    badgeTex = `T_{${effDeg}}(x),\\; x_0 = ${tn(x0, 2)}\\quad|\\quad |R_{${effDeg}}(${tn(x1, 2)})| = ${rTxt}${radTxt}${capTxt}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
-
-  // Pillola di regia termine-per-termine + formula compatta T_n(x) + badge del termine appena aggiunto
-  drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui);
 }
 
 /* ================= Scenario 2: Serie geometrica Σ q^k ================= */

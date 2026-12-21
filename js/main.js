@@ -41,7 +41,16 @@ const cam = new Camera();
 // Margini dell'inquadratura: barra in alto, ispettore a destra (se occupa spazio), moviola in basso.
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
 const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
+const isClean = new URLSearchParams(location.search).has('clean');
+if (isClean) {
+  document.body.classList.add('clean-capture');
+  setGrid2d(false);
+  setAxesShown(false);
+  setLattice3d(false);
+}
+
 cam.padFn = () => {
+  if (isClean) return { top: 16, right: 16, bottom: 16, left: 16 };
   const b = document.body.classList;
   const mobileSheet = innerWidth <= 680 && b.contains('insp-open') && !b.contains('lesson');
   const right = 24 + (mobileSheet ? 0 : (insp?.reserved || deriveKeyRes()));
@@ -365,7 +374,7 @@ function buildParams() {
         btn3d.setAttribute('aria-pressed', String(on));
         btn3d.title = on ? 'Torna alla vista 2D' : (d3.label || 'Passa alla vista 3D');
       };
-      btn3d.onclick = () => { tset(d3, !tget(d3)); syncParams(); };
+      btn3d.onclick = () => { tset(d3, !tget(d3)); syncParams(); syncUrl(); };
       sync3d();
       app.syncs.push(sync3d);
     } else {
@@ -458,8 +467,28 @@ function syncUrl() {
     const isDefault = !sceneDef || curVal == null || String(curVal) === String(sceneDef.value);
     if (isDefault) u.searchParams.delete('scenario');
     else u.searchParams.set('scenario', String(curVal));
+    const btn3d = $('btn3d');
+    if (btn3d && !btn3d.hidden && btn3d.classList.contains('on')) u.searchParams.set('view', '3d');
+    else u.searchParams.delete('view');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   } catch {}
+}
+
+function applyViewFromUrl(v) {
+  if (String(v ?? '').trim().toLowerCase() !== '3d' || !app.exp) return false;
+  const pDef = (app.exp.params ?? []).find(d => d.key === 'show3d');
+  const tList = app.exp.toggles ? app.exp.toggles(api) : [];
+  const tDef = tList.find(d => d.key === 'show3d');
+  if (tDef?.set) {
+    tDef.set(true);
+    syncParams();
+    return true;
+  }
+  if (pDef) {
+    setParam(pDef, true);
+    return true;
+  }
+  return false;
 }
 
 function applyScenarioFromUrl(sc) {
@@ -1119,7 +1148,7 @@ function render() {
     drawGrid(ctx, cam, colors, lab ?? !app.exp.axes);
   }
   const P = new Painter(ctx, cam, colors);
-  P.handleAlpha = handleVisibility;
+  P.handleAlpha = isClean ? () => 0 : handleVisibility;
   app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel });
   end3dFrame();
   const sel = app.mode === 'lesson' ? null : selectedResizable();
@@ -1143,7 +1172,7 @@ function render() {
   }
   drawParticles(P);
   // Formule chiave su canvas (in alto a destra anche con pannello destro chiuso, con Write / TransformMatchingTex / Indicate).
-  if (keyFormulas.lines.length && !(innerWidth <= 680 && !insp.lesson && (insp.open || document.body.classList.contains('kp-open')))) {
+  if (!isClean && keyFormulas.lines.length && !(innerWidth <= 680 && !insp.lesson && (insp.open || document.body.classList.contains('kp-open')))) {
     const r = insp.keyBody.getBoundingClientRect();
     const box = r.width > 40 ? { left: r.left, top: r.top, width: r.width } : { left: cam.w - 316, top: 72, width: 288 };
     const h = keyFormulas.draw(P, box, P.M);
@@ -2106,14 +2135,20 @@ resize();
 const startParams = new URLSearchParams(location.search);
 const urlExp = startParams.get('exp');
 const urlScenario = startParams.get('scenario');
+const urlView = startParams.get('view');
 const savedLast = store.get('lastExp', null);
 const initialExp = hasExperimentId(urlExp) ? urlExp : (hasExperimentId(savedLast) ? savedLast : 'charges');
 loadExperiment(initialExp);
 if (urlScenario) {
   applyScenarioFromUrl(urlScenario);
+}
+if (urlView) {
+  applyViewFromUrl(urlView);
+}
+if (urlScenario || urlView) {
   syncUrl();
 }
-tour.maybeAutoOpen();
+if (!isClean) tour.maybeAutoOpen();
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);

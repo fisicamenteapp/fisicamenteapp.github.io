@@ -1,11 +1,10 @@
 // Home Page di Fisicamente — Atlante Scientifico Editoriale.
 // 1) Tema Carta (#f6f3ea) / Scuro (#0B0B0D) sincronizzato con app.html via fs.theme
-// 2) Stage animato live a 60 fps delle 5 tavole (js/landing-plates.js)
+// 2) Riproduzione MP4 reale delle 5 tavole (tema carta / scuro, registrate dal vero motore)
 // 3) Indice dei capitoli generato dinamicamente da js/experiments/registry.js
 // 4) Riga editoriale «Riprendi l'ultima tavola» da fs.lastExp
 // 5) Supporto offline PWA (js/core/pwa.js)
 import { mathHTML } from './core/mathlabel.js';
-import { createPlateStage } from './landing-plates.js';
 import './core/pwa.js';
 
 const THEME_KEY = 'fs.theme';
@@ -13,30 +12,35 @@ const LAST_EXP_KEY = 'fs.lastExp';
 
 const PLATES = [
   {
+    slug: 'tavola-1-charges',
     roman: 'I',
-    href: 'app.html?exp=charges',
+    href: 'app.html?exp=charges&view=3d',
     alt: 'Tavola I — Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche',
     body: 'Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche.',
   },
   {
+    slug: 'tavola-2-slit2',
     roman: 'II',
     href: 'app.html?exp=slit2',
     alt: 'Tavola II — Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità I(y)',
     body: 'Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità $I(y)$.',
   },
   {
+    slug: 'tavola-3-surfaces',
     roman: 'III',
     href: 'app.html?exp=surfaces&scenario=tangent',
     alt: 'Tavola III — Piano tangente a una superficie z = f(x, y), curve di sezione e curva di livello',
     body: 'Piano tangente a una superficie $z = f(x, y)$, sezioni parziali e curva di livello.',
   },
   {
+    slug: 'tavola-4-gfield',
     roman: 'IV',
-    href: 'app.html?exp=gfield&scenario=two_masses',
+    href: 'app.html?exp=gfield&scenario=two_masses&view=3d',
     alt: 'Tavola IV — Campo gravitazionale 3D, sistema a due masse con Fiume di spazio e orbita circolare',
     body: 'Campo gravitazionale 3D, sistema a due masse con orbita circolare e vettore $\\vec{g}$.',
   },
   {
+    slug: 'tavola-5-taylor',
     roman: 'V',
     href: 'app.html?exp=taylor',
     alt: 'Tavola V — Polinomi di Taylor T_n(x) di sin(x) fino al grado 15',
@@ -51,7 +55,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
 /* ---------------- Tema sincronizzato con app.html ---------------- */
 
 function getTheme() {
-  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
 function syncThemeMeta() {
@@ -67,13 +71,30 @@ function syncThemeMeta() {
   }
 }
 
-let plateStage = null;
+const reducedMotionMQ = matchMedia('(prefers-reduced-motion: reduce)');
+let plateInView = true;
+
+function syncPlateVideo() {
+  const video = document.getElementById('plateVideo');
+  const p = PLATES[currentPlate];
+  if (!video || !p) return;
+  const nextSrc = `media/tavole/${p.slug}-${getTheme()}.mp4`;
+  if (video.getAttribute('src') !== nextSrc) {
+    video.setAttribute('src', nextSrc);
+    video.load();
+  }
+  if (reducedMotionMQ.matches || !plateInView) {
+    video.pause();
+  } else {
+    video.play().catch(() => {});
+  }
+}
 
 function setTheme(next) {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem(THEME_KEY, JSON.stringify(next)); } catch {}
   syncThemeMeta();
-  plateStage?.setTheme(next);
+  syncPlateVideo();
 }
 
 function toggleTheme() {
@@ -84,9 +105,9 @@ document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
 document.getElementById('footerThemeBtn')?.addEventListener('click', toggleTheme);
 syncThemeMeta();
 
-/* ---------------- Selettore delle 5 tavole animate live ---------------- */
+/* ---------------- Selettore delle 5 tavole video reali ---------------- */
 
-const plateCanvasEl = document.getElementById('plateCanvas');
+const plateVideoEl = document.getElementById('plateVideo');
 const plateOpenEl = document.getElementById('plateOpen');
 const plateCapEl = document.getElementById('plateCaption');
 const plateBtns = [...document.querySelectorAll('.plate-btn')];
@@ -102,30 +123,26 @@ function syncOpenLinks(href) {
   for (const link of openLinks) link.href = href;
 }
 
-if (plateCanvasEl) {
-  plateStage = createPlateStage(plateCanvasEl, {
-    initialPlate: 0,
-    theme: getTheme(),
+if (plateVideoEl) {
+  plateVideoEl.addEventListener('click', () => {
+    const target = PLATES[currentPlate]?.href;
+    if (target) location.assign(target);
   });
 
-  // Un tap breve sulla tavola animata apre esattamente quell'esperimento; il drag continua a ruotare/interagire.
-  let tapInfo = null;
-  plateCanvasEl.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    tapInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
-  });
-  plateCanvasEl.addEventListener('pointerup', e => {
-    if (!tapInfo || e.pointerId !== tapInfo.id) return;
-    const dist = Math.hypot(e.clientX - tapInfo.x, e.clientY - tapInfo.y);
-    const dur = performance.now() - tapInfo.t;
-    tapInfo = null;
-    if (dist < 8 && dur < 350) {
-      const target = PLATES[currentPlate]?.href;
-      if (target) location.assign(target);
-    }
-  });
-  plateCanvasEl.addEventListener('pointercancel', e => {
-    if (tapInfo && e.pointerId === tapInfo.id) tapInfo = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        plateInView = entry.isIntersecting;
+        if (!plateInView || reducedMotionMQ.matches) plateVideoEl.pause();
+        else plateVideoEl.play().catch(() => {});
+      }
+    }, { threshold: 0.08 });
+    io.observe(plateVideoEl);
+  }
+
+  reducedMotionMQ.addEventListener?.('change', () => {
+    if (reducedMotionMQ.matches) plateVideoEl.pause();
+    else if (plateInView) plateVideoEl.play().catch(() => {});
   });
 }
 
@@ -147,9 +164,9 @@ function selectPlate(index) {
   });
 
   syncOpenLinks(next.href);
-  if (plateCanvasEl) plateCanvasEl.setAttribute('aria-label', next.alt);
+  if (plateVideoEl) plateVideoEl.setAttribute('aria-label', next.alt);
   renderPlateCaption();
-  plateStage?.setPlate(index);
+  syncPlateVideo();
 }
 
 plateBtns.forEach(btn => {
@@ -161,6 +178,7 @@ plateBtns.forEach(btn => {
 
 syncOpenLinks(PLATES[currentPlate].href);
 renderPlateCaption();
+syncPlateVideo();
 
 /* ---------------- Riprendi l'ultima tavola (fs.lastExp) ---------------- */
 

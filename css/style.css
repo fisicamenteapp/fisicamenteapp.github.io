@@ -2348,3 +2348,19 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
   body.insp-open #inspector:not(.lesson),
   body.insp-open.insp-overlay #inspector:not(.lesson) { animation: none; }
 }
+
+/* Modalità cattura pulita (?clean=1) per registrare le tavole della Home Page senza UI */
+body.clean-capture .topbar,
+body.clean-capture #inspector,
+body.clean-capture #keyParams,
+body.clean-capture #pins,
+body.clean-capture #inkDock,
+body.clean-capture #quickbar,
+body.clean-capture #timeline,
+body.clean-capture #rail,
+body.clean-capture #debug,
+body.clean-capture .tour-card,
+body.clean-capture .toast,
+body.clean-capture #guide,
+body.clean-capture #ctxbar,
+body.clean-capture #selbar { display: none !important; }

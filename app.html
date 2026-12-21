@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Fisicamente">
-  <meta name="theme-color" content="#f6f3ea">
+  <meta name="theme-color" content="#0b0b0d">
   <link rel="manifest" href="manifest.webmanifest">
   <title>Fisicamente</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -19,9 +19,9 @@
   <script>
     try {
       const t = localStorage.getItem('fs.theme');
-      document.documentElement.dataset.theme = t ? JSON.parse(t)
-        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    } catch { document.documentElement.dataset.theme = 'light'; }
+      const saved = t ? JSON.parse(t) : null;
+      document.documentElement.dataset.theme = (saved === 'dark' || saved === 'light') ? saved : 'dark';
+    } catch { document.documentElement.dataset.theme = 'dark'; }
     // Fondo della pagina e barra di stato già nel colore giusto prima che si carichi lo stile: niente lampo chiaro.
     const dark = document.documentElement.dataset.theme === 'dark';
     document.documentElement.style.background = dark ? '#0b0b0d' : '#f6f3ea';

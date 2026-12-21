@@ -12,6 +12,7 @@ export function setLattice3d(v) {
 }
 
 export function space3d(P, V, { origin = [0, 0, 0], up = 'y', step = 1, n = 24, alpha = 1 } = {}) {
+  if (typeof document !== 'undefined' && document.body.classList.contains('clean-capture')) return;
   const k = V.tilt(0.1) * alpha;
   if (k <= 0.001) return;
   if (is3dActive()) {

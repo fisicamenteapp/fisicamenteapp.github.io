@@ -268,20 +268,27 @@ input:focus-visible {
   overflow: visible;
 }
 
-.plate-frame canvas {
+.plate-frame .plate-video {
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 10;
   display: block;
   background: transparent;
-  cursor: grab;
-  touch-action: pan-y;
+  cursor: pointer;
+  border: 0;
+  object-fit: cover;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.plate-frame canvas:active {
-  cursor: grabbing;
+/* Compensa il micro-scarto di gamma H.264/YUV rispetto al fondo pagina: zero bordi visibili. */
+:root[data-theme="dark"] .plate-frame .plate-video {
+  mix-blend-mode: lighten;
+}
+
+:root[data-theme="light"] .plate-frame .plate-video {
+  mix-blend-mode: multiply;
+  filter: contrast(1.06) brightness(1.05);
 }
 
 .plate-cap {

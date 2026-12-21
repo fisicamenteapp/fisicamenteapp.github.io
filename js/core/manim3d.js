@@ -1095,6 +1095,7 @@ export function plane(pts, { color = 'muted', alpha = 0.22, borderColor = null, 
 // solo all'orizzonte, portano tacche regolari ogni step, e piazzano la punta e il nome dentro l'inquadratura.
 export function axes({ origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null, alpha = 1 } = {}) {
   if (!st.active || !isAxesShown()) return null;
+  if (typeof document !== 'undefined' && document.body.classList.contains('clean-capture')) return null;
   const k = st.V.tilt() * alpha;
   if (k < 0.02) return null;
 

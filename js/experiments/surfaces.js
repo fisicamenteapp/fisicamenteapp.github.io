@@ -204,6 +204,7 @@ function draw3D(P, V, p, ui) {
   const dark = !!M.dark;
   const gl = m3.is3dActive() && !ui?.snapshot;
   const still = !!ui?.snapshot;
+  const clean = typeof document !== 'undefined' && document.body.classList.contains('clean-capture');
   const R = clamp(Number(p.range) || 3.5, 2, 6);
   const grid = getGrid(p);
   const cf = getCompiled(p.expr);
@@ -230,21 +231,23 @@ function draw3D(P, V, p, ui) {
       borderColor: M.plane,
       borderAlpha: dark ? 0.55 : 0.45,
     });
-    // Sottili linee di riferimento sul piano base
-    const bStep = niceStep(R / 2);
-    for (let v = Math.ceil(-R / bStep) * bStep; v <= R + 1e-6; v += bStep) {
-      if (Math.abs(v) >= R - 0.05) continue;
-      const isAxis = Math.abs(v) < 1e-6;
-      m3.line([[v, -R, zBase + 0.003], [v, R, zBase + 0.003]], {
-        color: isAxis ? M.axis : M.plane,
-        width: isAxis ? 1.15 : 0.85,
-        alpha: isAxis ? 0.35 : 0.18,
-      });
-      m3.line([[-R, v, zBase + 0.003], [R, v, zBase + 0.003]], {
-        color: isAxis ? M.axis : M.plane,
-        width: isAxis ? 1.15 : 0.85,
-        alpha: isAxis ? 0.35 : 0.18,
-      });
+    // Sottili linee di riferimento sul piano base (nascoste in clean-capture)
+    if (!clean) {
+      const bStep = niceStep(R / 2);
+      for (let v = Math.ceil(-R / bStep) * bStep; v <= R + 1e-6; v += bStep) {
+        if (Math.abs(v) >= R - 0.05) continue;
+        const isAxis = Math.abs(v) < 1e-6;
+        m3.line([[v, -R, zBase + 0.003], [v, R, zBase + 0.003]], {
+          color: isAxis ? M.axis : M.plane,
+          width: isAxis ? 1.15 : 0.85,
+          alpha: isAxis ? 0.35 : 0.18,
+        });
+        m3.line([[-R, v, zBase + 0.003], [R, v, zBase + 0.003]], {
+          color: isAxis ? M.axis : M.plane,
+          width: isAxis ? 1.15 : 0.85,
+          alpha: isAxis ? 0.35 : 0.18,
+        });
+      }
     }
   } else {
     V.poly(P, baseCorners, { fill: dark ? '#162130' : '#e8e2d2', stroke: M.plane, alpha: 0.3 });
@@ -466,8 +469,10 @@ function draw3D(P, V, p, ui) {
   }
 
   // 7) Assi 3D x, y, z puliti con etichette Computer Modern
-  const lz = Math.max(2.6, grid.valid ? grid.zHi + 0.55 : 2.6);
-  axes3d(P, V, { origin: [0, 0, 0], lx: R * 1.12, ly: R * 1.12, lz, size: 17, snap: still });
+  if (!clean) {
+    const lz = Math.max(2.6, grid.valid ? grid.zHi + 0.55 : 2.6);
+    axes3d(P, V, { origin: [0, 0, 0], lx: R * 1.12, ly: R * 1.12, lz, size: 17, snap: still });
+  }
 }
 
 /* ---------------- Disegno 2D (mappa a curve di livello) ---------------- */
@@ -536,6 +541,7 @@ function draw2D(P, p, ui) {
   const ctx = P.ctx;
   const dark = !!M.dark;
   const still = !!ui?.snapshot;
+  const clean = typeof document !== 'undefined' && document.body.classList.contains('clean-capture');
   const R = clamp(Number(p.range) || 3.5, 2, 6);
   const grid = getGrid(p);
   const cf = getCompiled(p.expr);
@@ -613,7 +619,7 @@ function draw2D(P, p, ui) {
   }
 
   // Assi cartesiani adimensionali sopra la mappa
-  if (!still) drawPlaneAxes(P, M, { unit: '' });
+  if (!still && !clean) drawPlaneAxes(P, M, { unit: '' });
 
   // 4) Punto P(x0, y0) trascinabile + curva di livello per P + gradiente ∇f perpendicolare
   const ptInfo = cf.ok ? partials(fn, x0, y0) : { ok: false, z0: NaN, fx: NaN, fy: NaN, gradNorm: NaN };
@@ -676,7 +682,7 @@ function draw2D(P, p, ui) {
   ctx.stroke();
   ctx.restore();
 
-  if (!still) {
+  if (!still && !clean) {
     tex(P, px - 14, py - 14, 'P', { size: 15, color: M.text, halo: M.bg, align: 'right' });
     if (grid.valid) drawColorbar(P, M, grid, cLevel);
   }

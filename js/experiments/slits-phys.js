@@ -261,12 +261,15 @@ export function makeSlits(n) {
       }
 
       // Sonda.
-      const [qa, qb] = P.S(p.px, p.py);
-      if (p.showTrace) {
-        const H = probeH(p);
-        scopeTrace(P, qa, qb, tt => valueAt(H, p, p.px, p.py, tt) * gain, t, { win: 3 / f, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+      const clean = typeof document !== 'undefined' && document.body.classList.contains('clean-capture');
+      if (!clean || p.showTrace) {
+        const [qa, qb] = P.S(p.px, p.py);
+        if (p.showTrace) {
+          const H = probeH(p);
+          scopeTrace(P, qa, qb, tt => valueAt(H, p, p.px, p.py, tt) * gain, t, { win: 3 / f, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+        }
+        P.circle(p.px, p.py, 5, { fill: 'weight' });
       }
-      P.circle(p.px, p.py, 5, { fill: 'weight' });
       P.handle(p.px, p.py, ui.active === 'probe');
       if (p.showScreen) P.handle(p.L, VIEW.ymin + 0.9, ui.active === 'screen');
       P.handle(0, two ? p.d / 2 : p.a / 2, ui.active === 'slit');
