@@ -50,6 +50,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Kit dei raggi** (2026-12-21): `js/core/optics.js` (puro: Snell, Fresnel, Cauchy, `refract`/`reflect` vettoriali, `traceInside`
   nei poligoni convessi) e `js/core/rays.js` (`ray` con opacità da intensità, `medium`, `rayAngle`, `miniPlot`, `spectral`): da usare per «Lenti».
 - **Figura della Deriva**: `draw` riceve `ui.deriving = { id, step }` (null se chiusa), così la scena può seguire i passi. Modello: `refraction`.
+- **Condizione sulla scena**: `regime(s, p)` restituisce `{ key, title, why, color }` o null; `js/core/regime.js` lo disegna in basso a sinistra e fa la dissolvenza quando cambia `key` (i numeri vanno in `why`). Titoli brevi: quelli lunghi coprono la scena. Presente in 13 esperimenti; `refraction` ha i suoi avvisi accanto al raggio.
 
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`

@@ -181,6 +181,18 @@ export default {
     }
   },
 
+  // Condizione mostrata sulla scena: la velocità di sparo contro quella circolare e quella di fuga.
+  regime(s, p) {
+    const vc = vCirc(p), vf = Math.SQRT2 * vc, el = elements(0, r0(p), p.v * 60, 0, GM);
+    const v = `v=${tn(p.v, 2)}`, c = `v_c=${uq('km/s', vc, 2)}`, f = `v_f=${uq('km/s', vf, 2)}`;
+    if (!el.bound) return { key: 'esc', color: 'applied', title: '\\text{Sfugge alla Terra}', why: `${v}\\ge ${f}` };
+    if (Math.abs(p.v - vc) / vc < 0.005) return { key: 'circ', color: 'acc', title: '\\text{Orbita circolare}', why: `${v}\\approx ${c}` };
+    if (p.v > vc) return { key: 'ell', color: 'acc', title: '\\text{Orbita ellittica}', why: `${tn(vc, 2)}<${v}<${f}` };
+    return el.a * (1 - el.e) < RE
+      ? { key: 'fall', color: 'weight', title: '\\text{Ricade a terra}', why: `${v}<${c}` }
+      : { key: 'low', color: 'acc', title: '\\text{Orbita ellittica, più bassa dall’altro lato}', why: `${v}<${c}` };
+  },
+
   formulas(s, p) {
     const vc = vCirc(p), vf = Math.sqrt(2) * vc, el = elements(0, r0(p), p.v * 60, 0, GM);
     const kind = p.v < vc * 0.999 && el.a * (1 - el.e) < RE ? 'ricade a terra' : el.bound ? (Math.abs(p.v - vc) / vc < 0.005 ? 'orbita circolare' : 'orbita ellittica') : 'sfugge alla Terra';

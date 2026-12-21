@@ -268,6 +268,21 @@ export default {
     if (fresh) P.handle(bx, by, ui.active === 'bob');
   },
 
+  // Condizione mostrata sulla scena: la decide la quota massima h₀ che l'energia iniziale permette.
+  regime(s, p) {
+    const { h0, thMax } = maxReach(p), peg = isPeg(p), l = peg ? pegL(p) : p.L, L = peg ? "L'" : 'L', h = `h_0=${uq('m', h0)}`;
+    if (h0 < 1e-9) return null;
+    if (p.gam > 0) return { key: 'damp', color: 'friction', title: '\\text{Oscillazioni smorzate}', why: '\\text{l’energia cala a ogni oscillazione}' };
+    if (h0 >= 2.5 * l - 1e-9) return { key: 'loop', color: 'vel', title: peg ? '\\text{Giro completo attorno al piolo}' : '\\text{Giro completo}', why: `${h}\\ge\\frac{5}{2}${L}` };
+    if (h0 >= 2 * l - 1e-9) return { key: 'rod', color: 'tension', title: '\\text{Gira solo con un’asta rigida}', why: `2${L}\\le ${h}<\\frac{5}{2}${L}` };
+    if (h0 > l + 1e-9) return { key: 'slack', color: 'tension', title: '\\text{Un filo si affloscerebbe}', why: `${L}<${h}<\\frac{5}{2}${L}` };
+    if (peg) return { key: 'same', color: 'vel', title: '\\text{Risale alla stessa quota}', why: `${h}\\le ${L}` };
+    const th = `\\theta_{max}=${tn(thMax / deg, 1)}°`;
+    return thMax <= 15 * deg + 1e-9
+      ? { key: 'small', color: 'vel', title: '\\text{Piccole oscillazioni: moto armonico}', why: `${th}:\\ \\sin\\theta\\approx\\theta` }
+      : { key: 'big', color: 'acc', title: '\\text{Grandi oscillazioni: il periodo si allunga}', why: `${th}:\\ \\sin\\theta<\\theta` };
+  },
+
   formulas(s, p) {
     const w = w0(p), T0 = TWO_PI / w, th0 = Math.abs(p.th0) * deg, peg = isPeg(p);
     const d = pegD(p), Lp = pegL(p), Tpeg = Math.PI * (Math.sqrt(p.L / p.g) + Math.sqrt(Lp / p.g));

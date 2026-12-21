@@ -275,6 +275,17 @@ export function makeSlits(n) {
       P.handle(0, two ? p.d / 2 : p.a / 2, ui.active === 'slit');
     },
 
+    // Condizione mostrata sulla scena: larghezza della fenditura contro lunghezza d'onda, ordini spenti.
+    regime(s, p) {
+      const a = `a=${uq('m', p.a)}`, l = `\\lambda=${uq('m', p.lam)}`, k = p.d / p.a;
+      if (two && p.d < p.lam) return { key: 'one', color: 'weight', title: '\\text{Solo il massimo centrale}', why: `d=${uq('m', p.d)}<${l}` };
+      if (two && Math.abs(k - Math.round(k)) < 0.02) return { key: 'miss' + Math.round(k), color: 'applied', title: `\\text{Manca l’ordine }m=\\pm${Math.round(k)}`, why: `d=${Math.round(k)}\\,a` };
+      if (two) return { key: 'many', color: 'normal', title: '\\text{Più massimi di interferenza}', why: `d=${uq('m', p.d)}\\ge ${l}` };
+      return p.a <= p.lam
+        ? { key: 'open', color: 'normal', title: '\\text{Nessun minimo di diffrazione}', why: `${a}\\le ${l}` }
+        : { key: 'beam', color: 'applied', title: '\\text{Compaiono i minimi}', why: `${a}>${l}` };
+    },
+
     formulas(s, p) {
       const lam = p.lam, A = t => C('normal', t), Th = t => C('applied', t);
       const s1 = lam / (two ? p.d : p.a), th1 = s1 < 1 ? Math.asin(s1) * DEG : null;

@@ -15,6 +15,7 @@ import './core/pwa.js';
 import { Lasso } from './core/lasso.js';
 import { drawFBD, drawVel, drawTrail, fbdFormulas } from './core/fbd.js';
 import { buildQuickbar } from './core/quickbar.js';
+import { RegimeNote } from './core/regime.js';
 import { KeyFormulas, extractKeyLines } from './core/keyformulas.js';
 import { DerivationOverlay } from './core/derive.js';
 import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
@@ -66,6 +67,8 @@ cam.padFn = () => {
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
+const regimeNote = new RegimeNote();
+let regimeExp = null;
 let colors = readColors();
 const $ = id => document.getElementById(id);
 
@@ -1179,6 +1182,9 @@ function render() {
     const h = keyFormulas.draw(P, box, P.M);
     if (h && Math.abs(h - lastKeyH) > 1) { lastKeyH = h; insp.keyBody.style.minHeight = h + 'px'; }
   }
+  // Condizione attuale (exp.regime): nascosta durante una derivazione, che usa lo stesso spazio.
+  if (regimeExp !== app.exp) { regimeNote.reset(); regimeExp = app.exp; }
+  if (!isClean) regimeNote.draw(P, derive.active ? null : app.exp.regime?.(viewSim(), app.params) ?? null);
   derive.draw(P, P.M);
   ink.draw(ctx, cam, colors);
   lasso.draw(P, app.exp, app.activeHandle === 'lassoScale');

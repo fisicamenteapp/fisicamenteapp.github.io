@@ -442,6 +442,24 @@ const INCLINE = {
     if (ui.active === 'block') P.handle(C[0], C[1], true);
   },
 
+  // Condizione mostrata sulla scena: chi vince tra spinta lungo il piano e attrito.
+  regime(st, p) {
+    const lim = p.mus * st.N, F = Math.abs(st.Fdrive), free = !isForce(p) && !isPulley(p), tan = Math.tan(p.alpha * deg);
+    const drive = free ? 'P_{\\parallel}' : isPulley(p) ? '|P_{1\\parallel}-P_2|' : '|P_{\\parallel}-F_{\\parallel}|';
+    if (st.lift) return { key: 'lift', color: 'normal', title: '\\text{Il blocco si stacca dal piano}', why: 'N=0' };
+    if (Math.abs(st.v) > 1e-9) {
+      const fd = `f_d=${uq('N', p.muk * st.N)}`, dir = st.v > 0 ? 'scende' : 'sale';
+      if (Math.abs(st.a) < 1e-6) return { key: 'const', color: 'vel', title: '\\text{Velocità costante}', why: `${drive}=${fd}` };
+      return st.a * st.v > 0
+        ? { key: 'acc' + dir, color: 'acc', title: `\\text{Il blocco ${dir} e accelera}`, why: `${drive}=${uq('N', F)}>${fd}` }
+        : { key: 'dec' + dir, color: 'friction', title: `\\text{Il blocco ${dir} e rallenta}`, why: `a=${uq('m/s²', st.a)}` };
+    }
+    if (st.regime === 'statico') return F <= lim
+      ? { key: 'rest', color: 'friction', title: '\\text{L’attrito statico tiene: resta fermo}', why: free ? `\\tan\\alpha=${tn(tan, 2)}\\le\\mu_s=${tn(p.mus, 2)}` : `${drive}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` }
+      : { key: 'stick', color: 'friction', title: '\\text{Si riferma subito}', why: `\\mu_d=${tn(p.muk, 2)}>\\mu_s=${tn(p.mus, 2)}` };
+    return { key: st.Fdrive > 0 ? 'down' : 'up', color: 'acc', title: `\\text{L’attrito non basta: ${st.Fdrive > 0 ? 'scivola giù' : 'sale'}}`, why: free ? `\\tan\\alpha=${tn(tan, 2)}>\\mu_s=${tn(p.mus, 2)}` : `${drive}=${uq('N', F)}>f_{s,max}=${uq('N', lim)}` };
+  },
+
   formulas(st, p) {
     const g = geom(p), W = p.m * p.g, N = st.N, tan = Math.tan(g.a);
     const Pc = x => Ccol('weight', x), Fc = x => Ccol('friction', x), Nc = Ccol('normal', 'N'), Ac = Ccol('acc', 'a');

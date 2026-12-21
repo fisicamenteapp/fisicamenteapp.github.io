@@ -378,6 +378,30 @@ export default {
     if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
+  // Condizione mostrata sulla scena: l'esito dell'urto previsto dalle leggi di conservazione.
+  regime(s, p) {
+    const id = ideal(p), m1 = `m_1=${tn(p.m1, 2)}`, m2 = `m_2=${uq('kg', p.m2)}`;
+    if (isRecoil(p)) return Math.abs(p.m1 - p.m2) < 1e-9
+      ? { key: 'recEq', color: 'vel', title: '\\text{Velocità uguali e opposte}', why: 'm_1=m_2' }
+      : { key: p.m1 < p.m2 ? 'rec1' : 'rec2', color: p.m1 < p.m2 ? 'vel' : 'weight', title: `\\text{Il carrello ${p.m1 < p.m2 ? 1 : 2}, più leggero, è più veloce}`, why: `${m1},\\ ${m2}` };
+    if (isBall(p)) {
+      const h = `\\frac{v'^2}{2g}=${uq('m', id.hmax)}`;
+      if (id.hmax >= 2.5 * p.L) return { key: 'loop', color: 'normal', title: '\\text{Giro completo}', why: `${h}\\ge\\frac{5}{2}L` };
+      if (id.loop) return { key: 'rod', color: 'tension', title: '\\text{Gira solo con una sospensione rigida}', why: `2L\\le ${h}<\\frac{5}{2}L` };
+      if (id.hmax > p.L) return { key: 'over', color: 'tension', title: '\\text{Supera l’orizzontale: un filo si affloscerebbe}', why: `${h}>L` };
+      return { key: 'swing', color: 'normal', title: '\\text{Risale e torna indietro}', why: `${h}\\le L` };
+    }
+    if (id.miss) return { key: 'miss', color: 'weight', title: '\\text{I carrelli non si toccano}', why: `v_1=${uq('m/s', p.v1)}\\le v_2=${uq('m/s', p.v2)}` };
+    if (p.e === 0) return { key: 'stick', color: 'friction', title: '\\text{Restano attaccati}', why: `e=0:\\ v_1'=v_2'=${uq('m/s', id.u1)}` };
+    if (p.e === 1 && Math.abs(p.m1 - p.m2) < 1e-9) return { key: 'swap', color: 'acc', title: '\\text{Si scambiano le velocità}', why: 'm_1=m_2,\\ e=1' };
+    const u = `v_1'=${uq('m/s', id.u1)}`;
+    if (Math.abs(p.v1) < 1e-9) return null;
+    if (Math.abs(id.u1) < 5e-3) return { key: 'stop', color: 'vel', title: '\\text{Il carrello 1 si ferma}', why: "v_1'\\approx 0" };
+    return id.u1 * p.v1 < 0
+      ? { key: 'back', color: 'weight', title: '\\text{Il carrello 1 torna indietro}', why: u }
+      : { key: 'on', color: 'vel', title: '\\text{Il carrello 1 prosegue}', why: u };
+  },
+
   formulas(s, p) {
     const id = ideal(p), A = t => C('vel', t), B = t => C('weight', t);
 

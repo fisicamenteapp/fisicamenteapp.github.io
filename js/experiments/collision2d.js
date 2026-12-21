@@ -251,6 +251,18 @@ export default {
     if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
+  // Condizione mostrata sulla scena: la decide il parametro d'urto b rispetto alla somma dei raggi.
+  regime(s, p) {
+    const [ux, uy, wx2, wy2] = vel0(p), wx = ux - wx2, wy = uy - wy2, wv = Math.hypot(wx, wy), R = radius(p.m1) + radius(p.m2);
+    if (wv < 1e-9) return { key: 'miss', color: 'weight', title: '\\text{I dischi non si toccano}', why: '\\vec v_1=\\vec v_2' };
+    const rx = p.x2 - p.x1, ry = p.y2 - p.y1, b = Math.abs(rx * wy - ry * wx) / wv, B = `b=${uq('m', b)}`, S = `r_1+r_2=${uq('m', R)}`;
+    if (rx * wx + ry * wy <= 0) return { key: 'away', color: 'weight', title: '\\text{I dischi si allontanano}', why: '\\text{nessun urto}' };
+    if (b >= R) return { key: 'miss', color: 'weight', title: '\\text{I dischi si mancano}', why: `${B}\\ge ${S}` };
+    if (b < 1e-3) return { key: 'head', color: 'acc', title: '\\text{Urto centrale}', why: 'b=0' };
+    if (p.e >= 0.999 && Math.abs(p.m1 - p.m2) < 1e-9 && p.v2 === 0) return { key: 'right', color: 'acc', title: '\\text{Si separano ad angolo retto}', why: `m_1=m_2,\\ e=1,\\ ${B}` };
+    return { key: 'obl', color: 'vel', title: '\\text{Urto obliquo}', why: `${B}<${S}` };
+  },
+
   formulas(s, p) {
     const [u1x, u1y, u2x, u2y] = vel0(p);
     const P0x = p.m1 * u1x + p.m2 * u2x, P0y = p.m1 * u1y + p.m2 * u2y, px = p.m1 * s.vx1 + p.m2 * s.vx2, py = p.m1 * s.vy1 + p.m2 * s.vy2;

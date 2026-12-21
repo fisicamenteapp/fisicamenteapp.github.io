@@ -476,6 +476,27 @@ export default {
     }
   },
 
+  // Condizione mostrata sulla scena: dove arriva la barca, o dove ricade la pallina.
+  regime(s, p) {
+    if (s.tuned) return null;   // moto cambiato in corsa: le previsioni dall'inizio non valgono più
+    const m = model(p);
+    if (p.scene === 'river') {
+      if (m.vpy <= 1e-9) return { key: 'never', color: 'weight', title: '\\text{Non raggiunge l’altra riva}', why: "v'_y\\le 0" };
+      if (p.A !== 0) return null;
+      const u = m.vpx + p.V;
+      if (Math.abs(u) < 0.02) return { key: 'straight', color: 'normal', title: '\\text{Arriva dritta di fronte}', why: "v'_x+V\\approx 0" };
+      if (p.V === 0) return null;
+      const strong = p.vp <= Math.abs(p.V), up = u * p.V < 0;
+      if (strong) return { key: 'strong', color: 'friction', title: '\\text{Corrente troppo forte}', why: `v'=${uq('m/s', p.vp)}\\le|V|=${uq('m/s', Math.abs(p.V))}` };
+      return { key: up ? 'up' : 'dn', color: 'vel', title: `\\text{Arriva più a ${up ? 'monte' : 'valle'}}`, why: `v'_x+V=${uq('m/s', u)}` };
+    }
+    if (m.vpy <= 1e-9) return null;
+    const x = m.vpx * m.tEnd - 0.5 * p.A * m.tEnd ** 2, X = `x'=${uq('m', x)}`;
+    if (Math.abs(x) > CAR) return { key: 'out', color: 'weight', title: '\\text{Cade fuori dal carro}', why: `|x'|>${uq('m', CAR, 0)}` };
+    if (Math.abs(x) < 0.02) return { key: 'hand', color: 'normal', title: '\\text{Ricade nel punto di lancio}', why: "x'\\approx 0" };
+    return { key: x < 0 ? 'back' : 'front', color: 'applied', title: `\\text{Ricade più ${x < 0 ? 'indietro' : 'avanti'} sul carro}`, why: X };
+  },
+
   formulas(s, p) {
     const m = model(p), river = p.scene === 'river', u = x => `\\ \\mathrm{${x}}`;
     const sgn = x => (x < 0 ? '-' : '+'), abs = Math.abs;

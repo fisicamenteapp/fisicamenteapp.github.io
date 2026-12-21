@@ -383,6 +383,33 @@ export default {
     P.handle(tipx, tipy, ui.active === 'v0');
   },
 
+  // Condizione mostrata sulla scena: muro superato o no, oppure angolo rispetto a quello di gittata massima.
+  regime(s, p) {
+    if (s.t > 0 && s.b) return null;   // lancio cambiato in volo: le soglie del lancio non valgono più
+    if (isWall(p)) {
+      const wc = p.k > 0 ? wallAir(p) : wallCheck(p, ideal(p));
+      if (!wc) return null;
+      if (wc.clears) return { key: 'over', color: 'normal', title: '\\text{Supera il muro}', why: `y(x_M)=${uq('m', wc.yW)}>h_M=${uq('m', p.hw)}` };
+      return wc.reached
+        ? { key: 'wall', color: 'weight', title: '\\text{Colpisce il muro}', why: `y(x_M)=${uq('m', wc.yW)}\\le h_M=${uq('m', p.hw)}` }
+        : { key: 'short', color: 'weight', title: '\\text{Cade prima del muro}', why: `R<x_M=${uq('m', p.xw)}` };
+    }
+    if (p.k > 0) return { key: 'air', color: 'friction', title: '\\text{Con l’aria non è più una parabola}', why: `k=${tn(p.k, 3)}` };
+    if (isComp(p)) return p.h0 > 0
+      ? { key: 'compNo', color: 'weight', title: '\\text{Gittate diverse}', why: `h_0=${uq('m', p.h0)}>0` }
+      : { key: 'comp', color: 'vel', title: '\\text{Stessa gittata}', why: "\\theta+\\theta'=90°" };
+    if (p.theta === 90) return { key: 'vert', color: 'vel', title: '\\text{Lancio verticale}', why: 'v_{0x}=0' };
+    if (p.theta <= 0) return p.h0 <= 0 ? null : p.theta === 0
+      ? { key: 'horiz', color: 'vel', title: '\\text{Lancio orizzontale}', why: 'v_{0y}=0' }
+      : { key: 'down', color: 'weight', title: '\\text{Lancio verso il basso}', why: 'v_{0y}<0' };
+    // Angolo di gittata massima da quota h₀: tan θ* = v₀ / √(v₀² + 2 g h₀), cioè 45° da terra.
+    const best = Math.atan(p.v0 / Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0)) / deg, B = `${tn(best, 1)}°`;
+    if (Math.abs(p.theta - best) <= 0.5) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: `\\theta\\approx ${B}` };
+    return p.theta < best
+      ? { key: 'flat', color: 'vel', title: '\\text{Tiro teso: alzando }\\theta\\text{ va più lontano}', why: `\\theta=${p.theta}°<${B}` }
+      : { key: 'high', color: 'vel', title: '\\text{Tiro alto: alzando }\\theta\\text{ cade più vicino}', why: `\\theta=${p.theta}°>${B}` };
+  },
+
   formulas(s, p) {
     const b = s.t > 0 ? s.b : null, id = ideal(p, b), id0 = b ? ideal(p) : id, v = Math.hypot(s.vx, s.vy);
     const V = x => C('vel', x), G = C('acc', 'g');

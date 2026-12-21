@@ -350,6 +350,24 @@ export default {
     if (fresh) P.handle(p.x0, BH / 2, ui.active === 'x0');
   },
 
+  // Condizione mostrata sulla scena: smorzamento (γ contro ω) oppure forzante (f_F contro f₀).
+  regime(s, p) {
+    if (s.hit) return { key: 'hit', color: 'weight', title: '\\text{Limite della molla superato}', why: '\\text{la legge di Hooke non vale più}' };
+    const w = w0(p), g = p.b / (2 * p.m), f0 = w / TWO_PI, G = `\\gamma=${uq('1/s', g)}`, W = `\\omega=${uq('rad/s', w)}`;
+    if (p.F0 > 0) {
+      const F = `f_F=${uq('Hz', p.ff)}`, f = `f_0=${uq('Hz', f0)}`;
+      if (Math.abs(p.ff - f0) / f0 < 0.08) return { key: 'res', color: 'applied', title: '\\text{Risonanza}', why: `${F}\\approx ${f}` };
+      return p.ff < f0
+        ? { key: 'below', color: 'vel', title: '\\text{Sotto la risonanza}', why: `${F}<${f}` }
+        : { key: 'above', color: 'vel', title: '\\text{Sopra la risonanza}', why: `${F}>${f}` };
+    }
+    if (p.b === 0) return { key: 'free', color: 'vel', title: '\\text{Moto armonico: l’ampiezza non cambia}', why: `\\gamma=0,\\ ${W}` };
+    if (Math.abs(g / w - 1) < 0.005) return { key: 'crit', color: 'acc', title: '\\text{Smorzamento critico: il ritorno più rapido}', why: `${G}\\approx ${W}` };
+    return g < w
+      ? { key: 'under', color: 'friction', title: '\\text{Sottosmorzato: oscilla e si spegne}', why: `${G}<${W}` }
+      : { key: 'over', color: 'friction', title: '\\text{Sovrasmorzato: torna senza oscillare}', why: `${G}>${W}` };
+  },
+
   formulas(s, p) {
     const keq = kEq(p), w = w0(p), T = TWO_PI / w, f = 1 / T;
     const K = 0.5 * p.m * s.v * s.v, U = 0.5 * keq * s.x * s.x;

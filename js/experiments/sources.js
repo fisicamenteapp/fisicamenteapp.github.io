@@ -263,6 +263,25 @@ export default {
     }
   },
 
+  // Condizione mostrata sulla scena: interferenza nella sonda, battimenti oppure Doppler.
+  regime(s, p) {
+    if (moving(p)) {
+      const i = uOf(p, 1) >= uOf(p, 2) ? 1 : 2, raw = i === 1 ? p.vs : p.vs2 ?? 0, V = `v_${i}=${uq('m/s', raw)}`, v = `v=${uq('m/s', p.v)}`;
+      return raw >= p.v
+        ? { key: 'shock', color: 'applied', title: '\\text{La sorgente raggiunge le sue onde: onda d’urto}', why: `${V}\\ge ${v}` }
+        : { key: 'dop', color: 'vel', title: '\\text{Doppler: fronti fitti davanti, radi dietro}', why: `${V}<${v}` };
+    }
+    if (!p.on2) return null;
+    const df = Math.abs(p.f1 - p.f2);
+    if (df > 1e-9) return { key: 'beat', color: 'acc', title: '\\text{Frequenze diverse: battimenti}', why: `f_b=|f_1-f_2|=${uq('Hz', df)}` };
+    const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2), lam = p.v / p.f1;
+    const q = (Math.hypot(p.px - x1, p.py - y1) - Math.hypot(p.px - x2, p.py - y2)) / lam + p.phi / 360, fr = ((q % 1) + 1) % 1;
+    const why = `\\frac{\\Delta\\varphi}{2\\pi}=${tn(q, 2)}`;
+    if (fr < 0.12 || fr > 0.88) return { key: 'con', color: 'normal', title: '\\text{Nella sonda: interferenza costruttiva}', why };
+    if (Math.abs(fr - 0.5) < 0.12) return { key: 'des', color: 'weight', title: '\\text{Nella sonda: interferenza distruttiva}', why };
+    return { key: 'mid', title: '\\text{Nella sonda: caso intermedio}', why };
+  },
+
   formulas(s, p) {
     const lam1 = p.v / p.f1, lam2 = p.v / p.f2, mov = moving(p);
     const [x1, y1] = base(p, 1), [x2, y2] = base(p, 2);
@@ -276,9 +295,9 @@ export default {
       const tau = emitted(p, i, p.px, p.py, s.t), [ex, ey] = srcPos(p, i, tau), [ux, uy] = uVec(p, i);
       const rr = Math.hypot(p.px - ex, p.py - ey) || 1, un = (ux * (p.px - ex) + uy * (p.py - ey)) / rr;
       dop.push({ h: `Effetto Doppler (sorgente ${i} in moto)` },
-        { key: true, tex: `f_{\text{davanti}}=f_${i}\,\dfrac{v}{v-v_${i}}=${uq('Hz', f * p.v / (p.v - u))}\qquad f_{\text{dietro}}=f_${i}\,\dfrac{v}{v+v_${i}}=${uq('Hz', f * p.v / (p.v + u))}` },
-        tau >= 0 && { tex: `\text{nella sonda: } f'=f_${i}\,\dfrac{v}{v-v_${i}\cos\alpha}=${uq('Hz', f * p.v / (p.v - un))}` },
-        raw >= 0.95 * p.v && { tex: `v_${i}\ge v:\ \text{onda d'urto (limitata a } 0{,}95\,v)`, cls: 'warn' });
+        { key: true, tex: `f_{\\text{davanti}}=f_${i}\\,\\dfrac{v}{v-v_${i}}=${uq('Hz', f * p.v / (p.v - u))}\\qquad f_{\\text{dietro}}=f_${i}\\,\\dfrac{v}{v+v_${i}}=${uq('Hz', f * p.v / (p.v + u))}` },
+        tau >= 0 && { tex: `\\text{nella sonda: } f'=f_${i}\\,\\dfrac{v}{v-v_${i}\\cos\\alpha}=${uq('Hz', f * p.v / (p.v - un))}` },
+        raw >= 0.95 * p.v && { tex: `v_${i}\\ge v:\\ \\text{onda d'urto (limitata a } 0{,}95\\,v)`, cls: 'warn' });
     }
     const q = (r1 - r2) / lam1 + p.phi / 360;   // differenza di fase in giri
     const frac = ((q % 1) + 1) % 1, kind = frac < 0.12 || frac > 0.88 ? 'costruttiva' : Math.abs(frac - 0.5) < 0.12 ? 'distruttiva' : 'intermedia';

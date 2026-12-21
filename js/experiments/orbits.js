@@ -277,6 +277,19 @@ export default {
     void ctx;
   },
 
+  // Condizione mostrata sulla scena: la forma dell'orbita, decisa dall'energia.
+  regime(s, p) {
+    const e = el0(p, s), rm = e.h * e.h / mu(p) / (1 + e.e), E = `E=${tn(e.E, 2)}`, ec = `e=${tn(e.e, 2)}`;
+    const q = (s.t > 0 && s.b) || init0(p), inward = q.x * q.vx + q.y * q.vy < 0;
+    if (s.hit || (rm < rStar(p) && (e.bound || inward))) return { key: 'fall', color: 'weight', title: '\\text{Precipita sulla stella}', why: `r_{min}<R` };
+    if (!e.bound) return Math.abs(e.E) < 1e-6 * mu(p) / p.r0
+      ? { key: 'par', color: 'friction', title: '\\text{Parabola: velocità di fuga}', why: 'E=0' }
+      : { key: 'hyp', color: 'applied', title: '\\text{Iperbole: se ne va per sempre}', why: `${E}>0` };
+    return e.e < 0.01
+      ? { key: 'circ', color: 'vel', title: '\\text{Orbita circolare}', why: `${ec},\\ ${E}<0` }
+      : { key: 'ell', color: 'vel', title: '\\text{Ellisse: orbita legata}', why: `${ec},\\ ${E}<0` };
+  },
+
   formulas(s, p) {
     const sc = scaleOf(p), m = mu(p), e = el0(p, s), r = Math.hypot(s.x, s.y), v = Math.hypot(s.vx, s.vy), L = sc.L, T = sc.T;
     const vu = `${L}/${T === 'anni' ? 'anno' : T}`;

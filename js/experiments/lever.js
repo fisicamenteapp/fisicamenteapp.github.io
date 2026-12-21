@@ -239,6 +239,16 @@ export default {
     axes3d(P, W, { origin: [-3, 0, 0], lx: 6.4, ly: 3.4, lz: 2.6 });
   },
 
+  // Condizione mostrata sulla scena: il segno del momento totale.
+  regime(s, p) {
+    const net = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0), T = `\\sum\\tau=${uq('N·m', net, 2)}`;
+    if (s.ground) return { key: 'ground', color: 'normal', title: '\\text{L’asta è appoggiata a terra}', why: T };
+    if (Math.abs(net) < 0.05) return { key: 'eq', color: 'normal', title: '\\text{Equilibrio}', why: '\\sum\\tau=0' };
+    return net > 0
+      ? { key: 'ccw', color: 'vel', title: '\\text{Ruota in verso antiorario}', why: `${T}>0` }
+      : { key: 'cw', color: 'weight', title: '\\text{Ruota in verso orario}', why: `${T}<0` };
+  },
+
   formulas(s, p) {
     const fs = forces(p), th = s.th, I = inertia(p);
     const rows = fs.map(f => {

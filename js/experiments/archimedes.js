@@ -491,6 +491,16 @@ const ARCHIMEDES = {
     }
   },
 
+  // Condizione mostrata sulla scena: la decide il confronto tra le densità.
+  regime(s, p) {
+    const c = `\\rho_c=${tn(p.rhoc, 0)}`, f = `\\rho_f=${tn(p.rhof, 0)}\\ \\mathrm{kg/m^3}`;
+    if (p.rhoc === p.rhof) return { key: 'neutral', color: 'normal', title: '\\text{Equilibrio indifferente}', why: `${c}=${f}` };
+    if (p.rhoc > p.rhof) return { key: 'sink', color: 'weight', title: '\\text{Affonda}', why: `${c}>${f}` };
+    return evalForces(s.t === 0 ? p.y0 : s.y, s.t === 0 ? 0 : s.vy, p).N > 1e-4
+      ? { key: 'shallow', color: 'tension', title: '\\text{Tocca il fondo}', why: '\\text{qui la spinta è minore del peso}' }
+      : { key: 'float', color: 'normal', title: '\\text{Galleggia}', why: `${c}<${f}` };
+  },
+
   formulas(s, p) {
     const fresh = s.t === 0;
     const y = fresh ? p.y0 : s.y;
