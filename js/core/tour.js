@@ -330,7 +330,7 @@ export class Tour {
 
   close() {
     if (!this.isOpen) return;
-    store.set('tour.seen', true);
+    store.set('tour.v2.seen', true);
     this.card.classList.add('hidden');
     this.spot.classList.add('hidden');
     document.body.classList.remove('tour-open');
@@ -345,11 +345,7 @@ export class Tour {
     try {
       const qs = new URLSearchParams(location.search);
       if (qs.has('debug') || qs.has('notour')) return;
-      const already = store.get('tour.seen', false)
-        || store.get('tour.completed', false)
-        || store.get('tour.dismissed', false)
-        || localStorage.getItem('fs.tourDone');
-      if (already) return;
+      if (store.get('tour.v2.seen', false) || localStorage.getItem('fs.tourDone')) return;
     } catch { return; }
     this._autoScheduled = true;
     setTimeout(() => {
