@@ -40,6 +40,7 @@ import limits from './limits.js';
 import derivatives from './derivatives.js';
 import integrals from './integrals.js';
 import taylor from './taylor.js';
+import explog from './explog.js';
 import sequences from './sequences.js';
 import surfaces from './surfaces.js';
 
@@ -55,7 +56,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, sequences, limits, derivatives, integrals, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, integrals, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -63,6 +64,7 @@ export const AREAS = [
 const STEPS = {
   numbers: ['Numeri', 'i punti della retta'],
   functions: ['Funzioni', 'a ogni x una sola y'],
+  explog: ['Esponenziali', 'crescere, girare'],
   sequences: ['Successioni', 'avvicinarsi a passi'],
   limits: ['Limiti', 'avvicinarsi senza salti'],
   derivatives: ['Derivate', 'il limite delle pendenze'],
