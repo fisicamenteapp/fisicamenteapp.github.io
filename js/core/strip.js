@@ -45,3 +45,28 @@ export function stripLines(P, S, Z, rows, y = Z.top + 4) {
 }
 // Indicazione su un parametro: simbolo nel suo colore, poi l'effetto in parole.
 export const hint = (P, sym, color, text) => ({ tex: `\\color{${color}}{${sym}}\\text{: ${text}}`, size: 13, color: P.M.text, key: 'h:' + sym });
+
+// In alto al centro, tra cursori e formule: condizione attuale, numeri e che cosa cambia ogni parametro.
+// Su schermi stretti la fascia non c'è: le righe vanno sotto i pannelli e restano solo le prime due.
+// wipe: cancella con sfumatura ciò che passa sotto (assi e curve), senza riquadro.
+export function sceneStrip(P, S, rows, hints = [], wipe = null) {
+  let Z = stripOf(P, S.snap);
+  // Grafico sul piano: se c'è posto le scritte stanno di lato all'asse y, altrimenti si cancella l'asse sotto di loro.
+  const ax = P.S(0, 0)[0];
+  if (P.M && wipe != null && !Z.narrow && ax > Z.x0 && ax < Z.x1) {
+    const l = ax - 26 - Z.x0, r = Z.x1 - ax - 26;
+    if (Math.max(l, r) >= 260) { Z = r >= l ? { ...Z, x0: ax + 26 } : { ...Z, x1: ax - 26 }; wipe = false; }
+  }
+  if (wipe && !Z.narrow) {
+    const { ctx } = P, h = 24 * (rows.length + hints.length) + 6;
+    ctx.save(); ctx.fillStyle = P.M.bg; ctx.shadowColor = P.M.bg; ctx.shadowBlur = 18; ctx.globalAlpha = 0.9;
+    ctx.fillRect(Z.x0 + 24, 0, Z.x1 - Z.x0 - 48, Z.top + h); ctx.restore();
+  }
+  stripLines(P, S, Z, Z.narrow ? rows : [...rows, ...hints], Z.narrow ? Z.clear : Z.top + 2);
+}
+export function stripOf(P, snap = false) {
+  const Z = freeStrip(P.cam, snap);
+  if (Z.x1 - Z.x0 >= 300) return Z;
+  const pad = P.cam.padFn?.() ?? { left: 16, right: 16 };
+  return { ...Z, x0: pad.left, x1: P.cam.w - pad.right, narrow: true };
+}

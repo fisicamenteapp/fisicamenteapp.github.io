@@ -10,6 +10,8 @@ import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWid
 import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { compileExpr, exprToTex, sampleCurve } from './functions-math.js';
 
+import { sceneStrip, stripOf, hint } from '../core/strip.js';
+
 const stage = new Stage();
 let curParams = null;
 let curState = null;
@@ -652,20 +654,6 @@ function drawHollowDotS(ctx, M, sx, sy, color, r = 5.8, lw = 2.2) {
   ctx.restore();
 }
 
-function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = M.dark ? '#141418' : '#faf7f0';
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.45;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 8);
-  else ctx.rect(cx - w / 2, cy - h / 2, w, h);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
-
 function isMobileSheet() {
   return typeof document !== 'undefined'
     && document.body.classList.contains('insp-open')
@@ -689,33 +677,9 @@ function mobileTopClear(cam, fallback = 76) {
   return y;
 }
 
-function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
-  const { ctx, cam } = P;
-  const pad = cam.padFn?.() ?? { top: 76, left: 20, right: 20 };
-  if (cam.w <= 680) {
-    const maxW = cam.w - 20;
-    const cx = cam.w * 0.5;
-    const cy = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
-    let size = 10.4;
-    let tw = texWidth(P, textTex, size);
-    if (tw > maxW - 22) {
-      size = Math.max(8.2, size * (maxW - 22) / tw);
-      tw = texWidth(P, textTex, size);
-    }
-    const w = clamp(tw + 22, 120, maxW);
-    drawBadge(ctx, M, cx, cy, w, 28, borderCol, 0.95);
-    tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
-    return;
-  }
-  const freeW = cam.w - pad.left - pad.right;
-  const cx = pad.left + freeW * 0.5;
-  // Abbassato di 14 px per evitare che il badge venga tagliato sotto la topbar / safe-area
-  const cy = pad.top + 32;
-  const size = freeW < 560 ? 11.0 : 12.0;
-  const w = clamp(texWidth(P, textTex, size) + 28, 170, Math.max(180, freeW - 18));
-  drawBadge(ctx, M, cx, cy, w, 32, borderCol, 0.94);
-  tex(P, cx, cy + 1, textTex, { size, color, halo: null });
-}
+const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, hints, wipe);
+const T = t => `\\text{${t}}`;
+const ERR = M => [{ tex: '\\text{Errore in } f(x)', size: 16, color: M.pos }];
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
   const { ctx } = P;
@@ -763,13 +727,19 @@ const HIT = {
 let hoverKind = null;
 let dragKind = null;
 
-function computeDualLayout(cam) {
+// I grafici cominciano sotto cursori, formule chiave e fascia: niente li copre.
+function topOf(P) {
+  const Z = stripOf(P, stage.snap);
+  return Z.narrow ? Z.clear + 58 : Math.max(Z.clear, Z.top + 112);
+}
+function computeDualLayout(P) {
+  const { cam } = P;
   const pad = cam.padFn?.() ?? { top: 76, right: 20, bottom: 72, left: 20 };
   if (cam.w <= 680) {
     const sheetOpen = isMobileSheet();
     const x = 10;
     const w = cam.w - 20;
-    const y0 = (sheetOpen ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 36;
+    const y0 = (sheetOpen ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 58;
     const availH = Math.max(180, cam.h - y0 - pad.bottom - 6);
     const gap = sheetOpen ? 10 : 12;
     const topH = Math.round(availH * (sheetOpen ? 0.56 : 0.60));
@@ -779,11 +749,10 @@ function computeDualLayout(cam) {
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);
-  const badgeH = 56;
-  const y0 = pad.top + badgeH;
-  const availH = Math.max(260, cam.h - y0 - pad.bottom - 8);
+  const y0 = topOf(P);
+  const availH = Math.max(230, cam.h - y0 - pad.bottom - 8);
   const topH = Math.round(availH * 0.62);
-  const gap = Math.max(14, Math.round(availH * 0.04));
+  const gap = 14;
   const botH = Math.max(96, availH - topH - gap);
   return { x, w, topY: y0, topH, botY: y0 + topH + gap, botH };
 }
@@ -846,7 +815,7 @@ function drawTangent(P, M, st, p) {
   const cf = getCompiledF(p.exprF);
   const fn = cf.ok ? cf.fn : (() => NaN);
   const topB = getTopBounds(p.exprF, fn);
-  const lay = computeDualLayout(cam);
+  const lay = computeDualLayout(P);
   const showGrid = isGrid2d() && p.grid !== false;
   const showTri = p.showTri !== false;
   const showZeros = p.showZeros !== false;
@@ -905,20 +874,6 @@ function drawTangent(P, M, st, p) {
     ctx.stroke();
     ctx.restore();
 
-    // Guide verticali sugli zeri di f'(x)
-    for (const z of zeros) {
-      const sz = topPane.toX(z);
-      ctx.save();
-      ctx.strokeStyle = M.field;
-      ctx.globalAlpha = 0.25;
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([3, 5]);
-      ctx.beginPath();
-      ctx.moveTo(sz, topPane.y + 6);
-      ctx.lineTo(sz, botPane.y + botPane.h - 6);
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
   // === PIANO SUPERIORE: f(x), triangolo incrementale, secante, tangente ===
@@ -934,9 +889,9 @@ function drawTangent(P, M, st, p) {
       if (!Number.isFinite(yz)) continue;
       const sx = topPane.toX(z), sy = topPane.toY(yz);
       ctx.save();
-      ctx.strokeStyle = M.field;
-      ctx.lineWidth = 1.8;
-      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = M.fy;
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
       ctx.moveTo(sx - 18, sy);
       ctx.lineTo(sx + 18, sy);
@@ -992,28 +947,22 @@ function drawTangent(P, M, st, p) {
       ctx.restore();
 
       if (Math.abs(cx - ax) > 36) {
-        tex(P, (ax + cx) * 0.5, ay + (y1 >= y0 ? 15 : -15), `h = ${tn(effH, 2)}`, { size: 10.6, color: M.vec.acc, halo: M.bg });
+        tex(P, (ax + cx) * 0.5, ay + (y1 >= y0 ? 15 : -15), 'h', { size: 13, color: M.vec.acc, halo: M.bg });
       }
       if (Math.abs(by - cy) > 26) {
-        const dyTex = `\\Delta y = ${tn(y1 - y0, 2)}`;
-        const estW = 62;
+        const dyTex = '\\Delta y';
+        const estW = 26;
         let dyAlign = effH >= 0 ? 'left' : 'right';
         if (dyAlign === 'left' && cx + 8 + estW > topPane.x + topPane.w - 6) dyAlign = 'right';
         else if (dyAlign === 'right' && cx - 8 - estW < topPane.x + 6) dyAlign = 'left';
         const dyX = dyAlign === 'left' ? cx + 8 : cx - 8;
-        tex(P, dyX, (cy + by) * 0.5, dyTex, { size: 10.6, color: M.fy, align: dyAlign, halo: M.bg });
+        tex(P, dyX, (cy + by) * 0.5, dyTex, { size: 13, color: M.fy, align: dyAlign, halo: M.bg });
       }
     }
 
     // Retta secante tratteggiata oro
     if (Number.isFinite(mSec) && Math.abs(effH) > 0.012) {
       drawPaneLine(ctx, topPane, x0, y0, mSec, M.field, { width: 2.0, alpha: 0.90, dash: [7, 5] });
-    }
-
-    // Pallini sugli estremi relativi
-    for (const z of zeros) {
-      const yz = fn(z);
-      if (Number.isFinite(yz)) drawDotS(ctx, M, topPane.toX(z), topPane.toY(yz), M.field, 4.6, { halo: true });
     }
 
     // Maniglie x0 e x0 + h sulla curva
@@ -1063,21 +1012,13 @@ function drawTangent(P, M, st, p) {
 
     // Zeri di f'(x) evidenziati in oro
     for (const z of zeros) {
-      drawDotS(ctx, M, botPane.toX(z), botPane.toY(0), M.field, 5.2, { halo: true });
+      drawDotS(ctx, M, botPane.toX(z), botPane.toY(0), M.fy, 4);
     }
 
     // Punto live (x0, f'(x0)) oppure due pallini vuoti per derivate laterali!
     if (d0.ok && Number.isFinite(d0.d)) {
       const [dx, dy] = botPane.toS(x0, d0.d);
       drawDotS(ctx, M, dx, dy, M.fy, 6.0, { halo: true });
-      const nearRight = dx > botPane.x + botPane.w - 135;
-      const lblY = clamp(dy + (Math.abs(dy - botPane.toY(0)) < 24 ? 18 : -16), botPane.y + 18, botPane.y + botPane.h - 16);
-      const lblX = nearRight ? dx - 14 : dx + 14;
-      const lbl = `f'(${tn(x0, 2)}) = ${tn(d0.d, 2)}`;
-      const lw = texWidth(P, lbl, 10.8) + 12;
-      const lcx = nearRight ? lblX - lw * 0.5 + 4 : lblX + lw * 0.5 - 4;
-      drawBadge(ctx, M, lcx, lblY, lw, 21, M.fy, 0.88);
-      tex(P, lcx, lblY + 0.5, lbl, { size: 10.8, color: M.fy, halo: null });
     } else if (d0.kind === 'corner') {
       if (Number.isFinite(d0.dL)) drawHollowDotS(ctx, M, botPane.toX(x0), botPane.toY(d0.dL), M.field, 5.6, 2.3);
       if (Number.isFinite(d0.dR)) drawHollowDotS(ctx, M, botPane.toX(x0), botPane.toY(d0.dR), M.pos, 5.6, 2.3);
@@ -1097,41 +1038,21 @@ function drawTangent(P, M, st, p) {
     if (HIT.x0h) HIT.x0h.axY = hPillY;
   }
 
-  // Etichetta rapida funzione nel piano superiore
-  const fTex = cf.ok ? `f(x) = ${exprToTex(p.exprF)}` : '\\text{Espressione non valida}';
-  tex(P, topPane.x + topPane.w - 14, topPane.y + 18, fTex, { size: 11.8, color: cf.ok ? M.neg : M.pos, align: 'right', halo: M.bg });
-
-  // Badge superiore live
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (d0.ok) {
-    const close = Math.abs(effH) <= 0.16;
-    badgeCol = close ? M.fy : M.field;
-    badgeTex = cam.w <= 680
-      ? `m_{\\text{sec}}=${tn(mSec, 2)}\\ \\to\\ f'(${tn(x0, 1)})=${tn(d0.d, 2)}`
-      : `m_{\\text{sec}} = ${tn(mSec, 3)}\\quad \\to \\quad f'(${tn(x0, 2)}) = ${tn(d0.d, 3)}`;
-  } else if (d0.kind === 'corner') {
-    badgeCol = M.pos;
-    badgeTex = cam.w <= 680
-      ? `\\text{Angoloso: } f'_-=${tn(d0.dL, 1)} \\neq ${tn(d0.dR, 1)}=f'_+`
-      : `\\text{Punto angoloso: } f'_- = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+`;
-  } else if (d0.kind === 'cusp') {
-    badgeCol = M.pos;
-    badgeTex = cam.w <= 680
-      ? `\\text{Cuspide in } x_0=${tn(x0, 2)}`
-      : `\\text{Cuspide in } x_0 = ${tn(x0, 2)} :\\ \\text{non derivabile}`;
-  } else if (d0.kind === 'vert') {
-    badgeCol = M.pos;
-    badgeTex = cam.w <= 680
-      ? `\\text{Tang. verticale in } x_0=${tn(x0, 2)}`
-      : `\\text{Tangente verticale in } x_0 = ${tn(x0, 2)}`;
-  } else {
-    badgeCol = M.muted;
-    badgeTex = `\\text{Punto fuori dal dominio di } f`;
+  // Condizione attuale: dalla secante alla tangente, oppure perché la tangente non c'è.
+  const X0 = `x_0 = ${tn(x0, 2)}`;
+  let rows = ERR(M);
+  if (cf.ok && d0.ok) {
+    const close = Math.abs(effH) <= 0.16, flat = Math.abs(d0.d) < 0.03;
+    rows = [
+      { tex: close ? (flat ? T('Tangente orizzontale') : T('La secante è diventata la tangente')) : T('Secante: pendenza media tra i due punti'), size: 17, color: close ? M.fy : M.field },
+      { tex: `\\color{${M.field}}{\\text{secante } ${tn(mSec, 2)}}\\quad\\color{${M.fy}}{\\text{tangente } ${tn(d0.d, 2)}}`, size: 14, key: 'why' },
+    ];
+  } else if (cf.ok) {
+    const [t, w] = d0.kind === 'corner' ? ['Punto angoloso: due pendenze diverse', `f'_- = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+`]
+      : d0.kind === 'cusp' ? ['Cuspide: non derivabile', X0] : d0.kind === 'vert' ? ['Tangente verticale: non derivabile', X0] : ['Punto fuori dal dominio', X0];
+    rows = [{ tex: T(t), size: 17, color: M.pos }, { tex: w, size: 14, key: 'why' }];
   }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  drawStrip(P, rows, [hint(P, 'x_0', M.vec.acc, 'dove si calcola la derivata'), hint(P, 'h', M.vec.acc, 'distanza del secondo punto')]);
 }
 
 /* ================= Scenario 2: Microscopio 1× → 40× ================= */
@@ -1146,7 +1067,6 @@ function drawMicroscope(P, M, st, p) {
 
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
   const freeW = cam.w - pad.left - pad.right;
-  const freeH = cam.h - pad.top - pad.bottom;
 
   const x0 = clamp(p.x0 ?? 0, topB.xmin + 0.05, topB.xmax - 0.05);
   const d0 = analyzeDeriv(fn, x0);
@@ -1158,9 +1078,9 @@ function drawMicroscope(P, M, st, p) {
   const halfBaseX = 1.85;
   const halfX = halfBaseX / zoom;
   const mainX = isMob ? 10 : pad.left + 14;
-  const mainY = isMob ? ((isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 36) : pad.top + 56;
+  const mainY = isMob ? ((isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 58) : topOf(P);
   const mainW = isMob ? cam.w - 20 : Math.max(240, freeW - 28);
-  const mainH = isMob ? Math.max(150, cam.h - mainY - pad.bottom - 6) : Math.max(240, freeH - 64);
+  const mainH = isMob ? Math.max(150, cam.h - mainY - pad.bottom - 6) : Math.max(230, cam.h - mainY - pad.bottom - 8);
   // Mantiene proporzione 1:1 tra x e y nel microscopio per percepire la vera pendenza!
   const halfY = halfX * (mainH / mainW);
 
@@ -1175,34 +1095,8 @@ function drawMicroscope(P, M, st, p) {
   drawPaneAxes(P, M, microPane, { xLabel: 'x', yLabel: 'y', showXLabels: true });
 
   microPane.clip(ctx, () => {
-    // Cerchio/mirino della lente (atmosfera *Essence of Calculus*)
     const cx = microPane.toX(x0);
     const cy = microPane.toY(y0);
-    const lensR = Math.min(mainW, mainH) * 0.44;
-    ctx.save();
-    const g = ctx.createRadialGradient(cx, cy, lensR * 0.55, cx, cy, lensR * 1.12);
-    g.addColorStop(0, M.dark ? 'rgba(92,208,179,0.03)' : 'rgba(18,135,108,0.03)');
-    g.addColorStop(1, M.dark ? 'rgba(11,11,13,0.42)' : 'rgba(246,243,234,0.38)');
-    ctx.fillStyle = g;
-    ctx.fillRect(mainX, mainY, mainW, mainH);
-
-    // Anello della lente centrato su (x0, f(x0))
-    ctx.strokeStyle = d0.ok ? M.fy : M.pos;
-    ctx.globalAlpha = 0.28;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.arc(cx, cy, lensR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Croce tenue al centro
-    ctx.globalAlpha = 0.18;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(cx - lensR, cy); ctx.lineTo(cx + lensR, cy);
-    ctx.moveTo(cx, cy - lensR); ctx.lineTo(cx, cy + lensR);
-    ctx.stroke();
-    ctx.restore();
 
     // Retta tangente o semirette laterali per confronto
     if (showTan && cf.ok && Number.isFinite(d0.y)) {
@@ -1228,11 +1122,11 @@ function drawMicroscope(P, M, st, p) {
     }
   });
 
-  // Mini-mappa di contesto 1× nell'angolo in alto a sinistra
+  // Panoramica 1× in basso a destra, con il riquadro di ciò che si sta ingrandendo
   const miniW = isMob ? (mainH < 240 ? 86 : 108) : (freeW < 620 ? 136 : 168);
   const miniH = Math.round(miniW * 0.68);
-  const miniX = mainX + 12;
-  const miniY = mainY + 12;
+  const miniX = mainX + mainW - miniW - 12;
+  const miniY = mainY + mainH - miniH - 12;
   const miniPane = makePane(miniX, miniY, miniW, miniH, topB.xmin, topB.xmax, topB.ymin, topB.ymax);
   LAYOUT.mini = miniPane;
   HIT.micro = { x: miniX, y: miniY, w: miniW, h: miniH };
@@ -1280,70 +1174,19 @@ function drawMicroscope(P, M, st, p) {
     ctx.restore();
     drawDotS(ctx, M, miniPane.toX(x0), miniPane.toY(y0), d0.ok ? M.vec.acc : M.pos, 3.8);
   });
-  tex(P, miniX + miniW * 0.5, miniY + miniH + 12, '\\text{Panoramica } 1\\times', { size: 9.8, color: M.muted, halo: M.bg });
+  tex(P, miniX + miniW * 0.5, miniY - 10, '\\text{vista intera}', { size: 11, color: M.muted, halo: M.bg });
 
-  // Badge zoom nell'angolo in alto a destra del microscopio
-  const zTex = `\\text{Zoom } ${tn(zoom, zoom >= 10 ? 0 : 1)}\\times`;
-  drawBadge(ctx, M, mainX + mainW - 64, mainY + 22, 108, 28, d0.ok ? M.fy : M.pos, 0.92);
-  tex(P, mainX + mainW - 64, mainY + 22.5, zTex, { size: 11.6, color: d0.ok ? M.fy : M.pos, halo: null });
-
-  // Etichetta esito linearità locale in basso a destra
-  let footTex = '';
-  let footCol = M.fy;
-  if (d0.ok) {
-    footTex = `\\text{Linearità locale: } f(x) \\approx f(x_0) + ${tn(d0.d, 2)}(x - x_0)`;
-  } else if (d0.kind === 'corner') {
-    footCol = M.pos;
-    footTex = `f'_-(${tn(x0, 2)}) = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+(${tn(x0, 2)})`;
-  } else if (d0.kind === 'cusp') {
-    footCol = M.pos;
-    footTex = `\\text{Cuspide: pendenze } \\mp\\infty \\text{ opposte}`;
-  } else if (d0.kind === 'vert') {
-    footCol = M.pos;
-    footTex = `\\text{Tangente verticale: } |f'| \\to +\\infty`;
+  const zx = `${tn(zoom, zoom >= 10 ? 0 : 1)}\\times`;
+  let rows = ERR(M);
+  if (cf.ok && d0.ok) {
+    rows = [{ tex: T(zoom >= 8 ? 'Da vicino la curva è una retta' : 'Ingrandisci: la curva si raddrizza'), size: 17, color: M.fy },
+      { tex: `${zx}\\quad\\text{pendenza } f'(x_0) = ${tn(d0.d, 2)}`, size: 14, key: 'why' }];
+  } else if (cf.ok) {
+    const [t, w] = d0.kind === 'corner' ? ['Punto angoloso: lo spigolo non si raddrizza', `${zx}\\quad f'_- = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+`]
+      : d0.kind === 'cusp' ? ['Cuspide: la punta resta', zx] : d0.kind === 'vert' ? ['Tangente verticale', `${zx}\\quad |f'| \\to +\\infty`] : ['Non derivabile', zx];
+    rows = [{ tex: T(t), size: 17, color: M.pos }, { tex: w, size: 14, key: 'why' }];
   }
-  if (footTex) {
-    let fSize = isMob ? 10.0 : 11.4;
-    let ftw = texWidth(P, footTex, fSize);
-    const maxFW = mainW - 24;
-    if (isMob && ftw > maxFW - 14) {
-      fSize = Math.max(8.4, fSize * (maxFW - 14) / ftw);
-      ftw = texWidth(P, footTex, fSize);
-    }
-    const fw = clamp(ftw + 16, 80, maxFW);
-    const fcx = clamp(mainX + mainW - 12 - fw * 0.5, mainX + 8 + fw * 0.5, mainX + mainW - 8 - fw * 0.5);
-    const fcy = mainY + mainH - 22;
-    drawBadge(ctx, M, fcx, fcy, fw, 24, footCol, 0.90);
-    tex(P, fcx, fcy + 0.5, footTex, { size: fSize, color: footCol, halo: null });
-  }
-
-  // Badge superiore
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (d0.ok) {
-    badgeCol = M.fy;
-    badgeTex = isMob
-      ? (zoom >= 8 ? `✓\\ \\text{Lineare! } f'=${tn(d0.d, 2)}` : `\\text{Zoom } ${tn(zoom, 1)}\\times\\ \\text{(linearità)}`)
-      : (zoom >= 8
-        ? `✓\\ \\text{La curva si raddrizza nella tangente! (} f' = ${tn(d0.d, 3)} \\text{)}`
-        : `\\text{Ingrandisci } (${tn(zoom, 1)}\\times) \\text{ per verificare la linearità locale}`);
-  } else if (d0.kind === 'corner') {
-    badgeCol = M.pos;
-    badgeTex = isMob
-      ? `✗\\ \\text{Angoloso: non liscio a } 40\\times`
-      : `✗\\ \\text{Punto angoloso: lo spigolo resta spezzato anche a } 40\\times!`;
-  } else if (d0.kind === 'cusp') {
-    badgeCol = M.pos;
-    badgeTex = isMob
-      ? `✗\\ \\text{Cuspide: non derivabile}`
-      : `✗\\ \\text{Cuspide: non derivabile a nessun ingrandimento!}`;
-  } else {
-    badgeCol = M.pos;
-    badgeTex = `✗\\ \\text{Non derivabile in } x_0 = ${tn(x0, 2)}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  drawStrip(P, rows, [hint(P, 'x_0', M.vec.acc, 'il punto che si guarda'), hint(P, '\\mathrm{zoom}', M.fy, 'quanto ci si avvicina')]);
 }
 
 /* ================= Scenario 3: Rolle e Lagrange ================= */
@@ -1371,8 +1214,9 @@ function drawLagrange(P, M, st, p) {
   const [sxB, syBot] = P.S(bEnd, b.y0);
   ctx.save();
   ctx.fillStyle = res.valid ? M.vec.acc : M.pos;
-  ctx.globalAlpha = M.dark ? 0.08 : 0.07;
-  ctx.fillRect(sxA, syTop, sxB - sxA, syBot - syTop);
+  ctx.globalAlpha = M.dark ? 0.045 : 0.05;
+  const yBand = Math.max(syTop, stripOf(P, stage.snap).clear);
+  ctx.fillRect(sxA, yBand, sxB - sxA, syBot - yBand);
   ctx.restore();
 
   const drawDashedW = (x0, y0, x1, y1, col, al = 0.65, dash = [5, 5], w = 1.4) => {
@@ -1387,8 +1231,8 @@ function drawLagrange(P, M, st, p) {
   };
 
   if (showProj) {
-    drawDashedW(a, b.y0, a, b.y1, M.vec.acc, 0.35, [4, 5], 1.2);
-    drawDashedW(bEnd, b.y0, bEnd, b.y1, M.vec.acc, 0.35, [4, 5], 1.2);
+    if (Number.isFinite(res.fa)) drawDashedW(a, 0, a, res.fa, M.vec.acc, 0.6, [4, 5], 1.2);
+    if (Number.isFinite(res.fb)) drawDashedW(bEnd, 0, bEnd, res.fb, M.vec.acc, 0.6, [4, 5], 1.2);
   }
 
   // Curva esterna attenuata e curva su [a, b] luminosa
@@ -1424,7 +1268,8 @@ function drawLagrange(P, M, st, p) {
   // Corda secante AB (oro)
   if (Number.isFinite(res.fa) && Number.isFinite(res.fb)) {
     const drawLineW = (x0, y0, m, col, lw, al, dash = null) => {
-      const xa = b.x0 - 1, xb = b.x1 + 1;
+      // Tangenti corte, attorno al punto: rette intere riempirebbero la scena.
+      const half = Math.max(0.8, 0.38 * (bEnd - a)), xa = x0 - half, xb = x0 + half;
       const [p0, q0] = P.S(xa, y0 + m * (xa - x0));
       const [p1, q1] = P.S(xb, y0 + m * (xb - x0));
       ctx.save();
@@ -1436,8 +1281,6 @@ function drawLagrange(P, M, st, p) {
       ctx.restore();
     };
 
-    // Linea estesa tratteggiata + segmento AB pieno
-    drawLineW(a, res.fa, res.mAB, M.field, 1.5, 0.42, [6, 5]);
     const [axS, ayS] = P.S(a, res.fa);
     const [bxS, byS] = P.S(bEnd, res.fb);
     ctx.save();
@@ -1466,9 +1309,9 @@ function drawLagrange(P, M, st, p) {
         if (showProj) drawDashedW(c, 0, c, yc, M.fy, 0.65, [4, 4], 1.4);
         const [cxS, cyS] = P.S(c, yc);
         drawDotS(ctx, M, cxS, cyS, M.fy, 6.4, { halo: true });
-        drawDotS(ctx, M, cxS, P.S(c, 0)[1], M.fy, 4.8);
+        drawDotS(ctx, M, cxS, P.S(c, 0)[1], M.fy, 4);
         const lab = res.cs.length > 1 ? `c_{${i + 1}}=${tn(c, 2)}` : `c=${tn(c, 2)}`;
-        tex(P, cxS, cyS + (yc >= res.fa + res.mAB * (c - a) ? -18 : 20), lab, { size: 11.4, color: M.fy, halo: M.bg });
+        tex(P, cxS, cyS + (yc >= res.fa + res.mAB * (c - a) ? -18 : 20), lab, { size: 13, color: M.fy, halo: M.bg });
       }
     }
 
@@ -1478,7 +1321,7 @@ function drawLagrange(P, M, st, p) {
       if (Number.isFinite(by)) {
         const [kx, ky] = P.S(res.badX, by);
         drawHollowDotS(ctx, M, kx, ky, M.pos, 8.2, 2.6);
-        tex(P, kx, ky - 20, '\\text{ipotesi violata!}', { size: 11.0, color: M.pos, halo: M.bg });
+        tex(P, kx, ky - 20, '\\text{ipotesi violata!}', { size: 13, color: M.pos, halo: M.bg });
       }
     }
 
@@ -1504,32 +1347,13 @@ function drawLagrange(P, M, st, p) {
   drawPill(P, M, clamp(haX, 24, cam.w - 24), clamp(haY + 24, pMinY, Math.max(pMinY, pMaxY)), 'a', M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawPill(P, M, clamp(hbX, 24, cam.w - 24), clamp(hbY + 24, pMinY, Math.max(pMinY, pMaxY)), 'b', M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
-  // Badge superiore: distingue Rolle vs Lagrange vs ipotesi violata
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (!res.valid) {
-    badgeCol = M.pos;
-    badgeTex = cam.w <= 680
-      ? (res.reason === 'discont' ? `✗\\ \\text{Discontinuità in } (${tn(a, 1)},${tn(bEnd, 1)})` : `✗\\ \\text{Non deriv. in } x\\approx${tn(res.badX, 2)}`)
-      : (res.reason === 'discont'
-        ? `✗\\ \\text{Discontinuità in } (${tn(a, 1)}, ${tn(bEnd, 1)}): \\text{ il teorema non si applica}`
-        : `✗\\ \\text{Non derivabile in } x \\approx ${tn(res.badX, 2)} : \\text{ ipotesi violata}`);
-  } else if (res.isRolle) {
-    badgeCol = M.fy;
-    badgeTex = cam.w <= 680
-      ? `✓\\ \\text{Rolle: } f(a)=f(b),\\ f'(c)=0`
-      : `✓\\ \\text{Teorema di Rolle: } f(a) = f(b) \\text{ e } f'(c) = 0`;
-  } else {
-    badgeCol = M.fy;
-    const cList = res.cs.slice(0, 2).map(c => tn(c, 2)).join(',\\, ');
-    badgeTex = `✓\\ \\text{Lagrange: } f'(${cList || 'c'}) = m_{AB} = ${tn(res.mAB, 3)}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
-
-  const pad = cam.padFn?.() ?? { right: 20, bottom: 72 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 14, cf.ok ? `f(x) = ${exprToTex(p.exprF)}` : '', { size: 12.2, color: M.neg, align: 'right', halo: M.bg });
+  // Condizione: Rolle, Lagrange oppure quale ipotesi manca
+  let rows = ERR(M);
+  if (cf.ok && !res.valid) rows = [{ tex: T(res.reason === 'discont' ? 'Funzione discontinua: il teorema non vale' : 'Non derivabile: il teorema non vale'), size: 17, color: M.pos },
+    ...(res.badX != null ? [{ tex: `x \\approx ${tn(res.badX, 2)}`, size: 14, key: 'why' }] : [])];
+  else if (cf.ok) rows = [{ tex: T(res.isRolle ? 'Rolle: in c la tangente è orizzontale' : 'Lagrange: in c la tangente è parallela ad AB'), size: 17, color: M.fy },
+    { tex: res.isRolle ? "f(a) = f(b)\\ \\Rightarrow\\ f'(c) = 0" : `f'(c) = m_{AB} = ${tn(res.mAB, 2)}`, size: 14, key: 'why' }];
+  drawStrip(P, rows, [{ ...hint(P, 'a,\\ b', M.vec.acc, 'gli estremi, cioè la corda AB') }], true);
 }
 
 /* ================= Scenario 4: Derivata seconda f'', concavità e flessi ================= */
@@ -1539,7 +1363,7 @@ function drawConcavity(P, M, st, p) {
   const cf = getCompiledF(p.exprF);
   const fn = cf.ok ? cf.fn : (() => NaN);
   const topB = getTopBounds(p.exprF, fn);
-  const lay = computeDualLayout(cam);
+  const lay = computeDualLayout(P);
   const showGrid = isGrid2d() && p.grid !== false;
   const showTan = p.showTan !== false;
   const showZeros = p.showZeros !== false;
@@ -1567,7 +1391,7 @@ function drawConcavity(P, M, st, p) {
   drawPaneFrame(ctx, M, topPane, showGrid);
   drawPaneFrame(ctx, M, botPane, showGrid);
   drawPaneAxes(P, M, topPane, { xLabel: 'x', yLabel: 'f(x)', yColor: M.text, showXLabels: true });
-  drawPaneAxes(P, M, botPane, { xLabel: 'x', yLabel: "f'(x),\\, f''(x)", yColor: M.vec.acc, showXLabels: true });
+  drawPaneAxes(P, M, botPane, { xLabel: 'x', yLabel: '', showXLabels: true });
 
   // Guide verticali sincronizzate
   if (showProj) {
@@ -1579,16 +1403,6 @@ function drawConcavity(P, M, st, p) {
     ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(sx0, topPane.y + 4); ctx.lineTo(sx0, botPane.y + botPane.h - 4); ctx.stroke();
     ctx.restore();
-    for (const xf of infls) {
-      const sxf = topPane.toX(xf);
-      ctx.save();
-      ctx.strokeStyle = M.field;
-      ctx.globalAlpha = 0.30;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 5]);
-      ctx.beginPath(); ctx.moveTo(sxf, topPane.y + 4); ctx.lineTo(sxf, botPane.y + botPane.h - 4); ctx.stroke();
-      ctx.restore();
-    }
   }
 
   // === PIANO SUPERIORE: f(x) colorata a tratti per concavità (verde = convessa f''>0, rosso = concava f''<0) ===
@@ -1676,37 +1490,19 @@ function drawConcavity(P, M, st, p) {
   });
 
   // Mini legenda colori f' / f''
-  tex(P, botPane.x + botPane.w - 14, botPane.y + 15, "f''(x)", { size: 11.2, color: M.vec.acc, align: 'right', halo: M.bg });
-  tex(P, botPane.x + botPane.w - 64, botPane.y + 15, "f'(x)", { size: 10.6, color: M.neg, align: 'right', halo: M.bg });
+  tex(P, botPane.x + 58, botPane.y + 16, "f''(x)", { size: 13, color: M.vec.acc, align: 'left', halo: M.bg });
+  tex(P, botPane.x + 12, botPane.y + 16, "f'(x)", { size: 13, color: M.neg, align: 'left', halo: M.bg });
 
-  // Badge superiore
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (!Number.isFinite(d20)) {
-    badgeTex = `\\text{Derivata seconda non definita in } x_0 = ${tn(x0, 2)}`;
-    badgeCol = M.muted;
-  } else if (d20 > 0.04) {
-    badgeCol = M.fy;
-    badgeTex = cam.w <= 680
-      ? `f''(${tn(x0, 1)})=${tn(d20, 2)}>0\\ \\text{convessa}`
-      : `f''(${tn(x0, 2)}) = ${tn(d20, 2)} > 0\\quad \\text{convessa (tangente sotto)}`;
-  } else if (d20 < -0.04) {
-    badgeCol = M.pos;
-    badgeTex = cam.w <= 680
-      ? `f''(${tn(x0, 1)})=${tn(d20, 2)}<0\\ \\text{concava}`
-      : `f''(${tn(x0, 2)}) = ${tn(d20, 2)} < 0\\quad \\text{concava (tangente sopra)}`;
-  } else {
-    badgeCol = M.vec.acc;
-    badgeTex = cam.w <= 680
-      ? `f''(${tn(x0, 1)})\\approx 0\\ \\text{flesso}`
-      : `f''(${tn(x0, 2)}) \\approx 0\\quad \\text{possibile punto di flesso}`;
+  let rows = ERR(M);
+  if (cf.ok) {
+    const [t, w, c] = !Number.isFinite(d20) ? ['Derivata seconda non definita', `x_0 = ${tn(x0, 2)}`, M.muted]
+      : d20 > 0.04 ? ['Convessa: la tangente sta sotto', `f''(x_0) = ${tn(d20, 2)} > 0`, M.fy]
+        : d20 < -0.04 ? ['Concava: la tangente sta sopra', `f''(x_0) = ${tn(d20, 2)} < 0`, M.pos]
+          : infls.some(x => Math.abs(x - x0) < 0.06) ? ['Flesso: la concavità cambia', "f''(x_0) = 0", M.vec.acc] : ['Curvatura nulla', "f''(x_0) \\approx 0", M.vec.acc];
+    rows = [{ tex: T(t), size: 17, color: c }, { tex: w, size: 14, key: 'why' }];
   }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
-
-  // Legenda convessa/concava in basso a sinistra nel piano superiore (libera da formule chiave e dock)
-  tex(P, topPane.x + 14, topPane.y + topPane.h - 14, '\\text{verde } f\'\'>0\\quad \\text{rosso } f\'\'<0', { size: 10.4, color: M.muted, align: 'left', halo: M.bg });
+  drawStrip(P, rows, [hint(P, 'x_0', M.vec.acc, 'il punto di tangenza'),
+    { tex: `\\color{${M.fy}}{\\text{verde: }f''>0}\\quad\\color{${M.pos}}{\\text{rosso: }f''<0}`, size: 13, key: 'h:col' }]);
 }
 
 /* ================= Hit testing ================= */
@@ -1808,6 +1604,7 @@ export default {
     { label: 'Punto angoloso (|x| in 0)', values: { scene: 'microscope', exprF: '|x|', x0: 0.0, zoom: 1 } },
     { label: 'Lagrange su x³ − 3x', values: { scene: 'lagrange', exprF: 'x^3 - 3x', a: -1.5, b: 1.8 } },
     { label: 'Rolle su x² − 2 ([−2, 2])', values: { scene: 'lagrange', exprF: 'x^2 - 2', a: -2.0, b: 2.0 } },
+    { label: 'Concavità e flesso di x³ − 3x', values: { scene: 'concavity', exprF: 'x^3 - 3x', x0: -1.2 } },
   ],
 
   buildPanel(body, api) {
@@ -1949,7 +1746,9 @@ export default {
   },
 
   view(p) {
-    return getBaseDomain(p.exprF);
+    const v = getBaseDomain(p.exprF);
+    // Rolle e Lagrange usano tutto il piano: spazio in alto per cursori e formule chiave.
+    return p.scene === 'lagrange' ? { ...v, ymax: v.ymax + 0.25 * (v.ymax - v.ymin) } : v;
   },
 
   drawBackground(ctx, cam, colors) {
@@ -2155,7 +1954,7 @@ export default {
       const res = cf.ok ? analyzeLagrange(fn, a, b) : { valid: false, fa: NaN, fb: NaN, mAB: NaN, cs: [], isRolle: false };
       return [
         { h: res.isRolle ? 'Teorema di Rolle' : 'Teorema di Lagrange (valor medio)' },
-        { key: true, tex: fTex },
+        { tex: fTex },
         { key: true, tex: `m_{AB} = \\frac{f(b) - f(a)}{b - a} = ${Ccol('friction', Number.isFinite(res.mAB) ? tn(res.mAB, 3) : '—')}` },
         { tex: `[a,\\, b] = [${tn(a, 2)},\\, ${tn(b, 2)}],\\quad f(a) = ${Number.isFinite(res.fa) ? tn(res.fa, 2) : '—'},\\quad f(b) = ${Number.isFinite(res.fb) ? tn(res.fb, 2) : '—'}` },
         { tex: res.valid
@@ -2171,10 +1970,10 @@ export default {
       const zoom = activeZoom(st, p);
       return [
         { h: 'Linearità locale e derivabilità' },
-        { key: true, tex: fTex },
-        { key: true, tex: `\\text{Zoom } = ${Ccol('acc', tn(zoom, 1) + '\\times')},\\quad x_0 = ${tn(x0, 2)}` },
-        { tex: d0.ok
-          ? `f'(${tn(x0, 2)}) = ${Ccol('normal', tn(d0.d, 3))}\\quad \\text{(curva liscia)}`
+        { tex: fTex },
+        { tex: `\\text{Zoom } = ${Ccol('acc', tn(zoom, 1) + '\\times')},\\quad x_0 = ${tn(x0, 2)}` },
+        { key: true, tex: d0.ok
+          ? `f'(${tn(x0, 2)}) = ${Ccol('normal', tn(d0.d, 3))}`
           : d0.kind === 'corner'
             ? Ccol('weight', `\\text{Angoloso: } f'_- = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+`)
             : Ccol('weight', d0.kind === 'cusp' ? '\\text{Cuspide (non derivabile)}' : '\\text{Tangente verticale / non derivabile}') },
@@ -2188,7 +1987,7 @@ export default {
       const col = d20 > 0.04 ? 'normal' : d20 < -0.04 ? 'weight' : 'acc';
       return [
         { h: "Derivata seconda f''(x) e concavità" },
-        { key: true, tex: fTex },
+        { tex: fTex },
         { key: true, tex: `f''(${tn(x0, 2)}) = ${Ccol(col, Number.isFinite(d20) ? tn(d20, 3) : '—')}` },
         { tex: `f'(${tn(x0, 2)}) = ${Ccol('vel', d0.ok ? tn(d0.d, 3) : '—')}` },
         { tex: `\\text{Comportamento locale: } ${Ccol(col, state)}` },
@@ -2201,7 +2000,7 @@ export default {
     const mSec = Number.isFinite(d0.y) && Number.isFinite(y1) && Math.abs(h) > 1e-6 ? (y1 - d0.y) / h : NaN;
     return [
       { h: 'Rapporto incrementale e derivata' },
-      { key: true, tex: fTex },
+      { tex: fTex },
       { key: true, tex: `\\frac{f(x_0 + h) - f(x_0)}{h} = ${Ccol('friction', Number.isFinite(mSec) ? tn(mSec, 3) : '—')}` },
       { key: true, tex: d0.ok
         ? `f'(${tn(x0, 2)}) = ${Ccol('normal', tn(d0.d, 3))}`

@@ -9,7 +9,7 @@ import { clamp, niceStep, tn } from '../core/math.js';
 import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, texBox, reducedMotion } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
-import { freeStrip, stripLines, hint } from '../core/strip.js';
+import { freeStrip, sceneStrip, stripOf, hint } from '../core/strip.js';
 import { compileExpr, exprToTex, sampleCurve } from './functions-math.js';
 
 const stage = new Stage();
@@ -605,30 +605,7 @@ function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
   ctx.restore();
 }
 
-// In alto al centro, tra cursori e formule: condizione attuale, numeri e che cosa cambia ogni parametro.
-// Su schermi stretti la fascia non c'è: le righe vanno sotto i pannelli e restano solo le prime due.
-// wipe: cancella con sfumatura ciò che passa sotto (assi e curve), senza riquadro.
-function drawStrip(P, rows, hints, wipe = null) {
-  let Z = stripOf(P);
-  // Grafico sul piano: se c'è posto le scritte stanno di lato all'asse y, altrimenti si cancella l'asse sotto di loro.
-  const ax = P.S(0, 0)[0];
-  if (P.M && wipe != null && !Z.narrow && ax > Z.x0 && ax < Z.x1) {
-    const l = ax - 26 - Z.x0, r = Z.x1 - ax - 26;
-    if (Math.max(l, r) >= 260) { Z = r >= l ? { ...Z, x0: ax + 26 } : { ...Z, x1: ax - 26 }; wipe = false; }
-  }
-  if (wipe && !Z.narrow) {
-    const { ctx } = P, h = 24 * (rows.length + hints.length) + 6;
-    ctx.save(); ctx.fillStyle = P.M.bg; ctx.shadowColor = P.M.bg; ctx.shadowBlur = 18; ctx.globalAlpha = 0.9;
-    ctx.fillRect(Z.x0 + 24, 0, Z.x1 - Z.x0 - 48, Z.top + h); ctx.restore();
-  }
-  stripLines(P, stage, Z, Z.narrow ? rows : [...rows, ...hints], Z.narrow ? Z.clear : Z.top + 2);
-}
-function stripOf(P) {
-  const Z = freeStrip(P.cam, stage.snap);
-  if (Z.x1 - Z.x0 >= 300) return Z;
-  const pad = P.cam.padFn?.() ?? { left: 16, right: 16 };
-  return { ...Z, x0: pad.left, x1: P.cam.w - pad.right, narrow: true };
-}
+const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, hints, wipe);
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
   const { ctx } = P;
@@ -657,7 +634,7 @@ function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
 
 // I due grafici cominciano sotto cursori, formule chiave e fascia: niente li copre.
 function computeDualLayout(P, topFrac = 0.46) {
-  const { cam } = P, Z = stripOf(P), pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
+  const { cam } = P, Z = stripOf(P, stage.snap), pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);

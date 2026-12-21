@@ -51,8 +51,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   nei poligoni convessi) e `js/core/rays.js` (`ray` con opacità da intensità, `medium`, `rayAngle`, `miniPlot`, `spectral`): da usare per «Lenti».
 - **Figura della Deriva**: `draw` riceve `ui.deriving = { id, step }` (null se chiusa), così la scena può seguire i passi. Modello: `refraction`.
 - **Fascia in alto al centro** (2026-12-21, `js/core/strip.js`): `freeStrip(cam)` misura lo spazio tra cursori e formule chiave (`clear` = quota
-  da cui la scena è libera a tutta larghezza), `stripLines` ci scrive condizione e `hint` («q: ogni barra è q volte la precedente»). In `taylor` e
-  `sequences`; i pannelli doppi devono partire da `clear`. Da estendere a `derivatives` (e al TFC di `integrals`), dove le formule coprono ancora il grafico in alto.
+  da cui la scena è libera a tutta larghezza), `stripLines` ci scrive condizione e `hint` («q: ogni barra è q volte la precedente»). In `taylor`,
+  `sequences` e `derivatives` (`sceneStrip`, `stripOf`); i pannelli doppi devono partire da `clear`. Ogni dato si scrive una volta sola: niente riquadri che ripetono
+  le formule chiave o f(x), che è già nel campo in alto a sinistra. Da estendere al TFC di `integrals`, dove le formule coprono ancora il grafico in alto.
 - **Condizione sulla scena**: `regime(s, p)` restituisce `{ key, title, why, color }` o null; `js/core/regime.js` lo disegna in basso a sinistra e fa la dissolvenza quando cambia `key` (i numeri vanno in `why`). Titoli brevi: quelli lunghi coprono la scena. Presente in 17 esperimenti (`up` in px la alza se in basso passa un asse); `refraction` ha i suoi avvisi accanto al raggio.
 
 ## Trappole note (gotchas)
