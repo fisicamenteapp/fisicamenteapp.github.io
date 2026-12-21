@@ -8,6 +8,7 @@ import bfield from './bfield.js';
 import lorentz from './lorentz.js';
 import emwave from './emwave.js';
 import circuits from './circuits.js';
+import refraction from './refraction.js';
 import circular from './circular.js';
 import relative from './relative.js';
 import spring from './spring.js';
@@ -50,7 +51,7 @@ export const AREAS = [
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave, circuits], soon: ['Potenziale ed equipotenziali'] },
-  { id: 'ottica', title: 'Ottica geometrica', experiments: [], soon: ['Riflessione e rifrazione', 'Lenti'] },
+  { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction], soon: ['Lenti'] },
   { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, limits, derivatives, integrals, taylor, sequences], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];

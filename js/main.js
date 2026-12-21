@@ -1149,7 +1149,8 @@ function render() {
   }
   const P = new Painter(ctx, cam, colors);
   P.handleAlpha = isClean ? () => 0 : handleVisibility;
-  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel });
+  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel,
+    deriving: derive.active ? { id: derive.id, step: derive.steps.i } : null });
   end3dFrame();
   const sel = app.mode === 'lesson' ? null : selectedResizable();
   if (sel) {
