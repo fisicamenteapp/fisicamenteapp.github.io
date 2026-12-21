@@ -1,4 +1,5 @@
-// Modulo «Numeri e retta reale» (Matematica, prima tappa del percorso). Quattro situazioni:
+// Modulo «Numeri e retta reale» (Matematica, prima tappa del percorso): un'unica lezione guidata (lesson), che si apre da sola
+// (autoLesson) e va dal contare alla completezza di ℝ. Le scene che usa, nell'ordine:
 //   sets — ℕ, ℤ, ℚ, ℝ: ogni insieme nasce perché a quello prima manca la soluzione di un'equazione
 //   dec  — zoom decimale: ogni cifra stringe x in un intervallo dieci volte più piccolo
 //   abs  — valore assoluto come distanza, |x − c| < r e l'intorno di c (serve per ε–δ)
@@ -14,6 +15,7 @@ const T = s => `\\text{${s}}`;
 const NN = ['\\mathbb{N}', '\\mathbb{Z}', '\\mathbb{Q}', '\\mathbb{R}'];
 const KN = ['vel', 'normal', 'acc', 'applied'];          // un colore per insieme
 const K = { x: 'vel', r: 'acc', ok: 'normal', no: 'weight', M: 'acc', A: 'vel' };
+const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 const is = sc => p => p.scene === sc;
 
 /* ---------------- Calcoli ---------------- */
@@ -67,6 +69,8 @@ const SETS = {
 };
 const atSup = p => { const A = SETS[p.A]; return Math.abs(p.M - A.sup) < (p.A === 'q2' ? 0.003 : 0.005); };
 
+// La lezione tiene coperta la risposta: reveal 2 sempre visibile, 1 da quando M è un maggiorante, 0 solo quando M è l'estremo superiore.
+const supSeen = p => p.reveal === 2 || atSup(p) || (p.reveal === 1 && p.M > SETS[p.A].sup);
 const hit = p => { const d = Math.abs(p.x - p.cc), e = 1e-6; return Math.abs(d - p.r) < e ? 'edge' : (d < p.r) === (p.rel[0] === 'l') ? 'in' : 'out'; };
 const strict = p => p.rel.length === 2 && p.rel[1] === 't';
 const REL = { lt: '<', le: '\\le', gt: '>', ge: '\\ge' };
@@ -116,7 +120,7 @@ function drawSets(P, S, p, ui) {
 
 function drawDec(P, S, p) {
   const M = P.M, N = NUM[p.num] ?? NUM.r2, n = Math.round(p.n), [L] = S.smooth('lo:' + p.num, [Math.max(0, n - 3)], 0.14);
-  const Y = k => 1.75 - 1.4 * (k - L), cx = M.vec[K.x], cd = M.vec.acc;
+  const Y = k => 1.75 - (guided() ? 1.12 : 1.4) * (k - L), cx = M.vec[K.x], cd = M.vec.acc;
   for (let k = Math.max(0, Math.floor(L)); k <= n; k++) {
     const y = Y(k), g = S.grow('lev' + p.num + k, 0.55), a = clamp(1 - (L - k), 0, 1) * g, d = +N.d[k];
     if (a <= 0.01) continue;
@@ -169,7 +173,7 @@ function drawAbs(P, S, p, ui) {
     lab(P, (c + x) / 2, -off, '|x-c|', cx, 0, 20, { size: 15 });
     P.circle(x, dd, 4, { fill: cx });
   }
-  P.handle(-5.6, r, ui.active === 'r');
+  P.handle(5.8, r, ui.active === 'r');
   P.handle(c, 0, ui.active === 'c');
   P.circle(x, 0, 7, { fill: cx, stroke: M.bg, width: 1.5 });
   lab(P, x, 0, 'x', cx, x >= c ? 15 : -15, -15, { size: 18 });
@@ -195,7 +199,7 @@ function drawSup(P, S, p, ui) {
   lab(P, p.A === 'nat' ? 0.5 : A.sup / 2, 0, 'A', ca, 0, -22, { size: 19, alpha: g });
   // I maggioranti: una semiretta che comincia proprio dall'estremo superiore.
   const y = 0.95;
-  if (Number.isFinite(A.sup)) {
+  if (Number.isFinite(A.sup) && supSeen(p)) {
     const gu = S.grow('up' + p.A, 0.8, 0.4);
     P.line([[A.sup, 0], [A.sup, y]], { color: up, width: 1.3, dash: [4, 5], alpha: 0.8 * gu });
     P.line([[A.sup, y], [A.sup + (W1 - A.sup) * gu, y]], { color: up, width: 5, alpha: 0.9 });
@@ -297,21 +301,18 @@ const OWN = { sets: ['r2'], dec: ['r2', 'nines'], abs: ['abs'], sup: ['sup', 'r2
 
 /* ---------------- Esperimento ---------------- */
 
-const pr = (label, scene, values) => ({ label, values: { scene, ...values } });
 const ab = (key, showIf, name, min, max, value) => ({ key, showIf, label: `Numero ${name}`, short: name, unit: '', min, max, step: 1, value, quick: true });
 
 export default {
   id: 'numbers',
   title: 'Numeri e retta reale',
-  subtitle: 'Da ℕ a ℝ, zoom decimale, valore assoluto ed estremo superiore',
+  subtitle: 'Una lezione: dal contare ai buchi di ℚ, fino alla retta completa',
   noSim: true,
   keepPanels: ['formulas'],
 
   params: [
-    { key: 'scene', type: 'select', label: 'Situazione', value: 'sets', refit: true, options: [
-      { value: 'sets', label: 'Da ℕ a ℝ' }, { value: 'dec', label: 'Zoom decimale' },
-      { value: 'abs', label: 'Valore assoluto' }, { value: 'sup', label: 'Estremo superiore' },
-    ] },
+    { key: 'scene', hidden: true, value: 'sets' },   // la sceglie il passo della lezione: niente situazioni sparse nei menu
+    { key: 'reveal', hidden: true, value: 2 },
     { key: 'eq', showIf: is('sets'), type: 'select', label: 'Equazione', value: 'add', quick: true, options: [
       { value: 'add', label: 'x + a = b' }, { value: 'mul', label: 'a · x = b' }, { value: 'sq', label: 'x² = a, con x ≥ 0' },
     ] },
@@ -338,22 +339,13 @@ export default {
     { key: 'M', showIf: is('sup'), label: 'Candidato M', short: 'M', unit: '', min: -1, max: 5, step: 0.01, value: 1.5, quick: true },
   ],
 
-  presets: [
-    pr('Sottrazione: nascono i negativi', 'sets', { eq: 'add', a: 5, b: 3 }),
-    pr('Divisione: nascono le frazioni', 'sets', { eq: 'mul', m: 2, c: 3 }),
-    pr('Diagonale del quadrato: √2', 'sets', { eq: 'sq', s: 2 }),
-    pr('Quadrato negativo', 'sets', { eq: 'sq', s: -1 }),
-    pr('Zoom su √2', 'dec', { num: 'r2', n: 3 }),
-    pr('1/3: lo zoom si ripete', 'dec', { num: 'per3', n: 3 }),
-    pr('0,999… = 1', 'dec', { num: 'nines', n: 3 }),
-    pr('Intorno di c', 'abs', { rel: 'lt', cc: 1, r: 2, x: 2.2 }),
-    pr('Disequazione con ≥', 'abs', { rel: 'ge', cc: -1, r: 1.5, x: 2 }),
-    pr('Intervallo aperto: niente massimo', 'sup', { A: 'open', M: 2 }),
-    pr('1 − 1/n', 'sup', { A: 'seq', M: 0.8 }),
-    pr('Il buco di ℚ in √2', 'sup', { A: 'q2', M: R2 }),
-  ],
-
-  view: p => ({
+  // In lezione la didascalia occupa il basso: la scena scende sotto cursori e formule chiave.
+  view: p => (guided() ? {
+    sets: { xmin: -7.3, xmax: 7, ymin: -3.9, ymax: 5.1 },
+    dec: { xmin: -2.3, xmax: 12.3, ymin: -4.3, ymax: 4.5 },
+    abs: { xmin: -7.2, xmax: 7.2, ymin: -3.5, ymax: 5.5 },
+    sup: { xmin: -1.6, xmax: 5.7, ymin: -2, ymax: 2.6 },
+  } : {
     sets: { xmin: -7.3, xmax: 7, ymin: -5.2, ymax: 4.4 },
     dec: { xmin: -2.3, xmax: 12.3, ymin: -5.4, ymax: 4.4 },
     abs: { xmin: -7.2, xmax: 7.2, ymin: -3.7, ymax: 5.7 },
@@ -372,7 +364,7 @@ export default {
   },
 
   handles(s, p) {
-    if (p.scene === 'abs') return [{ id: 'x', x: p.x, y: 0, r: 26 }, { id: 'c', x: p.cc, y: 0, r: 22 }, { id: 'r', x: -5.6, y: p.r, r: 26 }];
+    if (p.scene === 'abs') return [{ id: 'x', x: p.x, y: 0, r: 26 }, { id: 'c', x: p.cc, y: 0, r: 22 }, { id: 'r', x: 5.8, y: p.r, r: 26 }];
     if (p.scene === 'sup') return [{ id: 'M', x: p.M, y: -0.75, r: 30 }];
     return [];
   },
@@ -390,10 +382,10 @@ export default {
   draw(P, s, p, ui = {}) {
     const S = stage.begin(P, ui);
     (DRAW[p.scene] ?? drawSets)(P, S, p, ui);
-    if (!ui.deriving) sceneStrip(P, S, [], HINTS[p.scene](P, p));
+    if (!ui.deriving && !guided()) sceneStrip(P, S, [], HINTS[p.scene](P, p));
   },
 
-  regime: (s, p) => ({ up: 82, ...NOTE[p.scene](p) }),   // sopra «Annota»: qui non ci sono interruttori che alzano il margine
+  regime: (s, p) => ({ up: guided() ? 0 : 82, ...NOTE[p.scene](p) }),   // sopra «Annota»: qui non ci sono interruttori che alzano il margine
 
   formulas(s, p) {
     if (p.scene === 'sets') {
@@ -424,6 +416,7 @@ export default {
       ];
     }
     const A = SETS[p.A], fin = Number.isFinite(A.sup);
+    if (!supSeen(p)) return [{ h: 'Insieme' }, { key: true, tex: A.t }];
     return [
       { h: 'Insieme' }, { key: true, tex: A.t },
       { h: 'Estremo superiore' }, { key: true, tex: `${C(K.ok, '\\sup A')}=${fin ? A.st : '+\\infty'}` },
@@ -433,6 +426,59 @@ export default {
   },
 
   derivation: p => derivations().filter(d => OWN[p.scene].includes(d.id)),
+
+  autoLesson: true,
+  lesson: {
+    base: { scene: 'sets' },
+    steps: [
+      { title: 'Si comincia contando', set: { eq: 'add', a: 2, b: 5 },
+        say: 'I naturali $[vel \\mathbb{N}]$ bastano per contare e per sommare. La soluzione di $x + 2 = 5$ è uno di loro: il cerchio su $[vel \\mathbb{N}]$ è pieno.',
+        goal: { ask: 'Prova tu: abbassa $b$ finché $[vel \\mathbb{N}]$ non basta più.', only: ['b'], test: p => p.b < p.a,
+          ok: 'Il cerchio su $[vel \\mathbb{N}]$ si è svuotato: per togliere più di quanto si ha servono i negativi, e nasce $[normal \\mathbb{Z}]$.' } },
+      { title: 'Dividere in parti uguali', set: { eq: 'mul', m: 2, c: 6 },
+        say: 'Con gli interi si somma e si sottrae sempre. Dividere invece non riesce sempre: $2x = 6$ va bene.',
+        goal: { ask: 'Prova tu: cambia $b$ finché la soluzione non è più intera.', only: ['c'], test: p => p.c % p.m !== 0,
+          ok: 'Servono le frazioni: è $[acc \\mathbb{Q}]$. Ogni volta un’equazione senza soluzione ha fatto nascere un insieme più grande.' } },
+      { title: 'Le frazioni sembrano riempire tutto', set: { eq: 'mul', m: 8, c: 5 },
+        say: 'Tra due frazioni ce n’è sempre un’altra: la loro media. Qui si vedono solo quelle con denominatore fino a 8, ma sono fitte quanto si vuole. Resta posto per altri numeri?' },
+      { title: 'Il buco', set: { eq: 'sq', s: 2 }, derive: 'r2',
+        say: 'La diagonale di un quadrato di lato 1 è lunga $\\sqrt{2}$. È un punto preciso della retta, eppure nessuna frazione ci cade sopra: su $[acc \\mathbb{Q}]$ il cerchio è vuoto.' },
+      { title: 'Quanti buchi?', set: { eq: 'sq', s: 2 }, derive: 'r2',
+        say: '$\\sqrt{2}$ non è un caso isolato: $\\sqrt{3}$, $\\sqrt{5}$, $\\sqrt{6}$… mancano tutti.',
+        goal: { ask: 'Prova tu: cambia $a$ e trova un quadrato con il lato intero.', only: ['s'], test: p => p.s > 0 && isSq(p.s),
+          ok: 'La radice di un naturale o è un naturale o è un buco di $[acc \\mathbb{Q}]$: non capita mai una frazione.' } },
+      { title: 'Dare un nome al buco', set: { scene: 'dec', num: 'r2', n: 0 },
+        say: 'Come si indica un punto che non è una frazione? Lo si stringe. $\\sqrt{2}$ sta tra 1 e 2: dividiamo in dieci parti e teniamo quella giusta.',
+        goal: { ask: 'Prova tu: aumenta $[acc n]$ almeno fino a 4.', only: ['n'], test: p => p.n >= 4,
+          ok: 'Ogni cifra è uno zoom di dieci volte. Gli intervalli stanno uno dentro l’altro e diventano corti quanto si vuole: in comune resta un solo punto, $\\sqrt{2}$.' } },
+      { title: 'Riconoscere una frazione dalle cifre', set: { scene: 'dec', num: 'per7', n: 6 },
+        say: 'Con $1/7$ dopo sei zoom si torna alla figura di partenza, e le cifre ricominciano: 142857. Le frazioni hanno cifre che finiscono o si ripetono; quelle di $\\sqrt{2}$ non lo fanno mai.' },
+      { title: 'Infiniti 9', set: { scene: 'dec', num: 'nines', n: 3 }, derive: 'nines',
+        say: 'Quale punto si trova scegliendo sempre 9? La distanza da 1 è più piccola di ogni $10^{-n}$, quindi è zero: $0{,}999\\ldots$ e 1 sono lo stesso punto.' },
+      { title: 'Vicino vuol dire distanza', set: { scene: 'abs', rel: 'lt', cc: 1, r: 2, x: 4.5 }, sym: 'x', derive: 'abs',
+        say: 'Finora «vicino» era solo una parola. La distanza tra $[vel x]$ e $c$ vale $|[vel x] - c|$ e i punti che distano da $c$ meno di $[acc r]$ formano un intervallo: l’intorno di $c$.',
+        goal: { ask: 'Prova tu: trascina $[vel x]$ dentro l’intorno.', only: ['x'], test: p => Math.abs(p.x - p.cc) < p.r - 1e-6,
+          ok: 'Ora $|[vel x] - c| < [acc r]$. I pallini vuoti ricordano che i due estremi non sono compresi.' } },
+      { title: 'Separare due punti', set: { scene: 'abs', rel: 'lt', cc: 1, r: 2, x: 1.8 }, sym: 'r',
+        say: 'Qui $[vel x]$ è vicino a $c$, ma non coincide con lui.',
+        goal: { ask: 'Prova tu: restringi $[acc r]$ finché $[vel x]$ resta fuori.', only: ['r'], test: p => p.r > 0 && p.r <= Math.abs(p.x - p.cc) + 1e-6,
+          ok: 'Ci si riesce sempre: due punti diversi si separano con un raggio abbastanza piccolo. Su questa idea si costruiranno i limiti.' } },
+      { title: 'Un tetto per un insieme', set: { scene: 'sup', A: 'open', M: 1.2, reveal: 1 }, sym: 'M',
+        say: 'Torniamo ai buchi, ora con un insieme intero: $[vel A] = [0, 2)$. Gli elementi in rosso superano $[acc M]$.',
+        goal: { ask: 'Prova tu: sposta $[acc M]$ finché nessun elemento di $[vel A]$ lo supera.', only: ['M'], test: p => p.M > 2 - 0.005,
+          ok: '$[acc M]$ è un maggiorante di $[vel A]$. Ce ne sono infiniti: tutta la semiretta verde.' } },
+      { title: 'Il più piccolo dei tetti', set: { scene: 'sup', A: 'open', M: 3.5, reveal: 0 }, sym: 'M',
+        say: 'Tra tutti i maggioranti ne interessa uno: quello che non si può più abbassare.',
+        goal: { ask: 'Prova tu: abbassa $[acc M]$ il più possibile, senza che compaia il rosso.', only: ['M'], test: p => atSup(p),
+          ok: 'È l’estremo superiore: $[normal \\sup A] = 2$. Non sta in $[vel A]$, quindi $[vel A]$ non ha massimo, ma l’estremo superiore ce l’ha.' } },
+      { title: 'Avvicinarsi senza arrivare', set: { scene: 'sup', A: 'seq', M: 0.9 }, derive: 'sup',
+        say: 'I numeri $1 - \\frac{1}{n}$ salgono verso 1 senza toccarlo. Per quanto $[acc M]$ sia vicino a 1, qualcuno lo supera: l’estremo superiore è proprio 1.' },
+      { title: 'Il buco, visto da sotto', set: { scene: 'sup', A: 'q2', M: R2 },
+        say: 'Ecco le frazioni positive con quadrato minore di 2. Di maggioranti ne hanno tanti, ma il più piccolo è $\\sqrt{2}$, che non è una frazione: dentro $[acc \\mathbb{Q}]$ l’estremo superiore non c’è.' },
+      { title: 'La retta è piena', set: { eq: 'sq', s: 2 },
+        say: '$[applied \\mathbb{R}]$ è l’insieme senza buchi: lì ogni insieme non vuoto con un maggiorante ha un estremo superiore. È la completezza. Su questa retta vivono le $x$ delle funzioni, la prossima tappa.' },
+    ],
+  },
 
   theory: `
 <h2>Numeri e retta reale</h2>
@@ -467,14 +513,6 @@ $$|x - c| &lt; r \\iff c - r &lt; x &lt; c + r$$
 <h3>Estremo superiore</h3>
 <p>$M$ è un <b>maggiorante</b> di $A$ se nessun elemento di $A$ lo supera. L'<b>estremo superiore</b> $\\sup A$ è il più piccolo dei maggioranti. Se appartiene ad $A$ è anche il <b>massimo</b>; altrimenti il massimo non esiste.</p>
 <div class="box"><b>Completezza:</b> in $\\mathbb{R}$ ogni insieme non vuoto che ha un maggiorante ha anche un estremo superiore. In $\\mathbb{Q}$ non è vero: i razionali con $x^2 &lt; 2$ hanno maggioranti razionali, ma nessuno è il più piccolo. È la differenza tra una retta con i buchi e una retta piena.</div>
-
-<h3>Prova sulla scena</h3>
-<ol>
-  <li>In «Da ℕ a ℝ» fai scendere $b$ sotto $a$: il cerchio su ℕ si svuota e serve ℤ.</li>
-  <li>Nello zoom confronta $1/3$ e $\\sqrt{2}$ aumentando i decimali.</li>
-  <li>Trascina $x$ fino al bordo dell'intorno e cambia $&lt;$ in $\\le$.</li>
-  <li>Trascina $M$ verso sinistra finché un elemento di $A$ diventa rosso.</li>
-</ol>
 
 <h3>Esercizi</h3>
 <details><summary>1. Risolvi $|x - 3| &lt; 2$.</summary><p>Distanza da 3 minore di 2: $1 &lt; x &lt; 5$.</p></details>

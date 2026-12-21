@@ -918,6 +918,11 @@ function loadExperiment(id) {
   cam.fitted = false;
   fitView();
   syncUrl();
+  // Un esperimento che è tutto una lezione (exp.autoLesson) si apre su di essa, dal passo a cui si era arrivati.
+  if (exp.autoLesson && !isClean) {
+    const at = store.get('guide.' + exp.id, 0);
+    guide.open(exp.id, exp.lesson, at < exp.lesson.steps.length ? at : 0);
+  }
 }
 
 // Durante una lezione i parametri sono quelli del passo: i valori salvati dell'utente non si toccano.
@@ -2156,7 +2161,7 @@ if (urlView) {
 if (urlScenario || urlView) {
   syncUrl();
 }
-if (!isClean) tour.maybeAutoOpen();
+if (!isClean && !guide.active) tour.maybeAutoOpen();
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);

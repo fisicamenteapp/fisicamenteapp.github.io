@@ -1953,7 +1953,7 @@ body.tour-open .quickbar {
 
 /* ---------- Lezione guidata: didascalia in basso, come i sottotitoli di un video ---------- */
 body.guided .quickbar, body.guided #timeline, body.guided .kp-preset-wrap, body.guided .tour-nudge,
-body.guided:not(.deriving) #deriveBtn { opacity: 0 !important; visibility: hidden; pointer-events: none !important; }
+body.guided #lessonBtn, body.guided:not(.deriving) #deriveBtn { opacity: 0 !important; visibility: hidden; pointer-events: none !important; }
 body.guided:not(.deriving) .kp-pill,
 body.guided:not(.deriving) .kp-dock { opacity: 1 !important; }
 #guide {
