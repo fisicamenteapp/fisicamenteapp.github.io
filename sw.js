@@ -5,7 +5,7 @@
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
 // scarica i file aggiornati in sottofondo e aspetta che l'utente tocchi «Aggiorna».
 
-const VERSION = '817d7dd6ea';
+const VERSION = '465ae076c7';
 const FILES = [
   "./",
   "app.html",
@@ -15,6 +15,10 @@ const FILES = [
   "icons/icon-512.png",
   "icons/icon-full.svg",
   "icons/icon.svg",
+  "img/tavole/tavola-1-superfici.jpg",
+  "img/tavole/tavola-2-gravitazione.jpg",
+  "img/tavole/tavola-3-circuiti.jpg",
+  "img/tavole/tavola-4-taylor.jpg",
   "index.html",
   "js/core/anim.js",
   "js/core/annot-charges.js",

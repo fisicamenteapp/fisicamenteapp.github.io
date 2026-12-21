@@ -10,7 +10,7 @@ import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INCLUDE = ['index.html', 'app.html', 'manifest.webmanifest', 'css', 'js', 'vendor', 'icons']
+INCLUDE = ['index.html', 'app.html', 'manifest.webmanifest', 'css', 'js', 'vendor', 'icons', 'img']
 SKIP = {'.DS_Store'}
 
 

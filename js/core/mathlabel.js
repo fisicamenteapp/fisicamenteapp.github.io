@@ -337,8 +337,8 @@ function convertPlainSegment(seg) {
     String.raw`((?:∫|∮|Σ)\s*(?:[A-Za-z0-9${G}${SUB}${SUP}_^\/()+\-−·|]+(?:\s+d[xyztV])?))`,
     // 6. Chiamate di funzione o composizioni matematiche: SOLO funzioni note (sin, cos, ln...) o SINGOLA lettera + "(" (inclusi f'(x), f''(x))
     String.raw`(\b(?:${FNS}|[A-Za-z][${SUB}${SUP}′″']*)\((?:[^()]|\([^()]*\))+\)(?:\s*[+\-−·×/]\s*(?:[0-9]+(?:,[0-9]+)?|[A-Za-z0-9${G}${SUB}${SUP}′″'^_]+|\([^()]+\)))*)`,
-    // 7. Relazioni inline esplicite con operatore binario: ΔU = Q − W, T = cost, f = f_c, R₁ + R₂ ∥ R₃, E ⊥ B, x ≥ 0, q > 1, dA = f(x)dx, T² ∝ a³, L = Iω
-    String.raw`((?<![A-Za-zà-ùÀ-Ù])[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*\s*(?:=|≈|≠|≤|≥|≪|≫|∝|⊥|⟂|∥|↔|→)\s*(?:cost(?![a-zà-ù])|√(?:\([^)]+\)|[A-Za-z0-9${G}${SUB}${SUP}]+)|[+\-−]?(?:[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*)(?:\s+(?:sin|cos|tan)\s+[${G}A-Za-z]|\s*[+\-−·×∥]\s*[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*)*))`,
+    // 7. Relazioni inline esplicite con operatore binario: ΔU = Q − W, T = cost, f = f_c, z = f(x, y), R₁ + R₂ ∥ R₃, E ⊥ B, x ≥ 0, q > 1, dA = f(x)dx, T² ∝ a³, L = Iω
+    String.raw`((?<![A-Za-zà-ùÀ-Ù])[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*\s*(?:=|≈|≠|≤|≥|≪|≫|∝|⊥|⟂|∥|↔|→)\s*(?:cost(?![a-zà-ù])|√(?:\([^)]+\)|[A-Za-z0-9${G}${SUB}${SUP}]+)|[+\-−]?(?:(?:${FNS}|[A-Za-z][${SUB}${SUP}′″']*)\([A-Za-z0-9${G}${SUB}${SUP}′″_+\-−·×\/.,\s]{1,24}\)|[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*)(?:\s+(?:sin|cos|tan)\s+[${G}A-Za-z]|\s*[+\-−·×∥]\s*[${G}A-Za-z0-9][${G}A-Za-z0-9${SUB}${SUP}′″_^\(\)\/]*)*))`,
     // 8. Pattern fisici/analitici compatti: p-V, ε–δ, ε–N(ε), K+U+Q−W, H − h, Q / W, V_in / V_out, q₀ / Q∞, g∘f
     String.raw`(\bp-V\b|\b[A-Za-z]∘[A-Za-z]\b|[${G}]–(?:[${G}]|[A-Za-z]\([${G}A-Za-z]\))|\bK\+U\+Q(?:−W)?\b|\bH\s*−\s*h\b|\bQ\s*\/\s*W\b|\bV_in\s*\/\s*V_out\b|\bq₀\s*\/\s*Q∞\b)`,
     // 9. Espressioni algebriche e polinomi: x³ − x − 1, x³ − 3x, x³/4 − x + 1, x²/2, ½ρv², ρgh, √5gL, √x, eˣ, 1/n², 1/nᵖ, 1/n, π/4, x/2, 0,3x³, r·x(1−x), a·f(b(x−c))+d

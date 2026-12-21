@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Fisicamente — Laboratorio interattivo di fisica classica e analisi</title>
-  <meta name="description" content="Una lavagna interattiva di fisica classica, analisi 1 e analisi 2 per liceo e università. 40 simulazioni animate stile Manim, dimostrazioni passo-passo e supporto nativo Apple Pencil, 100% offline su iPad e Mac.">
-  <meta property="og:title" content="Fisicamente — Fisica e analisi, vive sotto le dita">
-  <meta property="og:description" content="40 simulazioni interattive di fisica classica e analisi matematica. Offline su iPad e Mac, con Apple Pencil e dimostrazioni guidate.">
+  <title>Fisicamente — Atlante di fisica classica e analisi</title>
+  <meta name="description" content="Quaranta tavole interattive di fisica classica, analisi 1 e analisi 2 per liceo e università, con formule sincronizzate al disegno. Offline su iPad con Apple Pencil e Mac.">
+  <meta property="og:title" content="Fisicamente — Simulazioni di fisica classica e analisi">
+  <meta property="og:description" content="Quaranta tavole interattive per liceo e università, con formule sincronizzate al disegno.">
   <meta property="og:type" content="website">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Fisicamente">
-  <meta name="theme-color" content="#0b0b0d">
+  <meta name="theme-color" content="#f6f3ea">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -21,323 +21,105 @@
   <script defer src="vendor/katex/katex.min.js"></script>
   <script>
     try {
-      const t = localStorage.getItem('fs.theme');
-      document.documentElement.dataset.theme = t ? JSON.parse(t)
-        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    } catch { document.documentElement.dataset.theme = 'light'; }
-    const dark = document.documentElement.dataset.theme === 'dark';
-    document.documentElement.style.background = dark ? '#0b0b0d' : '#f6f3ea';
-    document.querySelector('meta[name=theme-color]').content = dark ? '#0b0b0d' : '#f6f3ea';
+      const raw = localStorage.getItem('fs.theme');
+      const saved = raw ? JSON.parse(raw) : null;
+      document.documentElement.dataset.theme = (saved === 'dark' || saved === 'light') ? saved : 'light';
+    } catch {
+      document.documentElement.dataset.theme = 'light';
+    }
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    const bg = isDark ? '#0b0b0d' : '#f6f3ea';
+    document.documentElement.style.background = bg;
+    document.querySelector('meta[name=theme-color]').content = bg;
   </script>
 </head>
 <body id="top">
-
-  <!-- Navbar sticky minimale (56px) -->
-  <header class="nav">
-    <div class="nav-inner">
-      <a class="brand" href="#top" aria-label="Fisicamente, torna in cima">
-        <img src="icons/icon.svg" alt="" width="28" height="28">
-        <span>Fisicamente</span>
-      </a>
-      <nav class="nav-links" aria-label="Sezioni">
-        <a href="#esperimenti">Esperimenti</a>
-        <a href="#come-funziona">Come funziona</a>
-        <a href="#ipad">iPad &amp; Offline</a>
-      </nav>
-      <div class="nav-actions">
-        <button class="theme-btn" id="themeToggle" type="button" aria-label="Cambia tema" title="Cambia tema chiaro/scuro">
-          <svg class="ic-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <div class="page">
+    <header class="site-head">
+      <a class="wordmark" href="#top">Fisicamente</a>
+      <nav class="site-nav" aria-label="Navigazione principale">
+        <a href="#indice" data-jump-subj="fisica">Fisica</a>
+        <a href="#indice" data-jump-subj="matematica">Matematica</a>
+        <a class="open-link" href="app.html">Apri laboratorio</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambia tema" title="Passa tra carta calda e tema scuro">
+          <svg class="ic-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            <path d="M12 2.5v2M12 19.5v2M5.28 5.28l1.42 1.42M17.3 17.3l1.42 1.42M2.5 12h2M19.5 12h2M5.28 18.72l1.42-1.42M17.3 6.7l1.42-1.42"/>
           </svg>
-          <svg class="ic-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          <svg class="ic-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 13.1A8.5 8.5 0 1 1 10.9 3.5a6.6 6.6 0 0 0 9.6 9.6z"/>
           </svg>
         </button>
-        <a class="nav-cta" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
-      </div>
-    </div>
-  </header>
-
-  <main>
-    <!-- Hero con Stage Manim interattivo live -->
-    <section class="hero">
-      <div class="hero-grid-bg" aria-hidden="true"></div>
-      <div class="wrap hero-inner">
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="eyebrow-dot" aria-hidden="true"></span>
-            <span>Fisica classica · Analisi 1 e 2 · Offline su iPad e Mac</span>
-          </div>
-          <h1>
-            Fisica e analisi,<br>
-            <span class="hero-accent">vive sotto le dita.</span>
-          </h1>
-          <p class="hero-sub">
-            Una lavagna interattiva di <span data-stat="exp">40</span> simulazioni per liceo e università.
-            Muovi le variabili in tempo reale, segui le dimostrazioni passo-passo e annota con Apple Pencil — anche senza connessione.
-          </p>
-
-          <div class="hero-ctas">
-            <a class="btn-primary" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
-            <a class="btn-ghost" href="#esperimenti">Esplora gli esperimenti <span aria-hidden="true">↓</span></a>
-          </div>
-
-          <!-- Pillola discreta «Riprendi» (mostrata solo se fs.lastExp esiste ed è valido in registry.js) -->
-          <div class="resume-wrap">
-            <a id="resumePill" class="resume-pill hidden" href="app.html">
-              <span class="resume-dot" aria-hidden="true"></span>
-              <span class="resume-lbl">Riprendi:</span>
-              <span class="resume-title" id="resumeTitle"></span>
-              <span class="resume-arrow" aria-hidden="true">→</span>
-            </a>
-          </div>
-
-          <dl class="hero-stats" aria-label="Numeri del laboratorio">
-            <div><dt data-stat="exp">40</dt><dd>simulazioni</dd></div>
-            <div><dt data-stat="3d">14</dt><dd>viste 3D</dd></div>
-            <div><dt data-stat="derive">19</dt><dd>dimostrazioni</dd></div>
-            <div><dt>100%</dt><dd>offline PWA</dd></div>
-          </dl>
-        </div>
-
-        <!-- Stage Manim interattivo live (Canvas 2D Retina, zero WebGL) -->
-        <div class="hero-stage" id="heroStage">
-          <div class="stage-bar">
-            <div class="stage-tabs" role="tablist" aria-label="Mini-scene interattive">
-              <button type="button" class="stage-tab on" role="tab" aria-selected="true" data-scene="surfaces">Superficie 3D</button>
-              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-scene="taylor">Serie di Taylor</button>
-              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-scene="gfield">Campo &amp; Orbita</button>
-            </div>
-          </div>
-
-          <div class="stage-viewport">
-            <canvas id="heroCanvas" aria-label="Anteprima interattiva della simulazione"></canvas>
-            <div class="stage-formula" aria-live="off">
-              <div class="stage-tex" id="stageTex"></div>
-              <div class="stage-readout" id="stageReadout"></div>
-            </div>
-          </div>
-
-          <div class="stage-foot">
-            <span class="stage-hint" id="stageHint">Trascina per ruotare · muovi il puntatore per il taglio z = c</span>
-            <a class="stage-open" id="stageOpen" href="app.html?exp=surfaces">Apri questa simulazione <span aria-hidden="true">→</span></a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Bento Grid «Pensata per capire e spiegare» -->
-    <section class="section" id="come-funziona">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="sec-kicker">Come funziona</p>
-          <h2>Un solo strumento, dalla lavagna alla dimostrazione.</h2>
-        </div>
-
-        <div class="bento">
-          <!-- Card 1 (span 7): Stile 3Blue1Brown & Manim -->
-          <article class="bento-card bento-7">
-            <div class="bento-body">
-              <h3>Ogni grandezza ha il suo colore.</h3>
-              <p>Velocità, accelerazione, peso, campo ed energia mantengono lo stesso codice cromatico sulla scena, nei grafici e nelle formule. Disponibile su sfondo nero Manim o carta calda per proiettori e stampa.</p>
-            </div>
-            <div class="bento-visual visual-manim">
-              <div class="vec-chips" aria-label="Codice cromatico delle grandezze">
-                <span class="v-chip v-vel" data-tex="\vec{v}">v</span>
-                <span class="v-chip v-acc" data-tex="\vec{a}">a</span>
-                <span class="v-chip v-red" data-tex="\vec{P}">P</span>
-                <span class="v-chip v-grn" data-tex="\vec{N}">N</span>
-                <span class="v-chip v-pur" data-tex="\vec{T}">T</span>
-                <span class="v-chip v-teal" data-tex="\vec{F}_e">Fe</span>
-              </div>
-              <div class="manim-row">
-                <div class="formula-box" id="bentoFormulaBox"></div>
-                <div class="theme-pill" role="group" aria-label="Anteprima tema">
-                  <button type="button" data-set-theme="dark">Scuro #0B0B0D</button>
-                  <button type="button" data-set-theme="light">Carta #F6F3EA</button>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 2 (span 5): iPad & Apple Pencil nativi -->
-          <article class="bento-card bento-5" id="ipad">
-            <div class="bento-body">
-              <h3>La Pencil scrive. Le dita muovono.</h3>
-              <p>Esclusione del palmo integrata, barra annotazioni flottante stile Freeform e modalità Spiega per nascondere i pannelli durante la lezione.</p>
-            </div>
-            <div class="bento-visual visual-ipad">
-              <div class="mock-mode" role="group" aria-label="Anteprima modalità Esplora o Spiega">
-                <button type="button" class="on" data-demo-mode>Esplora</button>
-                <button type="button" data-demo-mode>Spiega</button>
-              </div>
-              <div class="mock-inkbar" aria-label="Anteprima barra annotazioni">
-                <div class="mock-tools">
-                  <button type="button" class="mock-tool" data-demo-tool aria-label="Mano">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></svg>
-                  </button>
-                  <button type="button" class="mock-tool on" data-demo-tool aria-label="Penna">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-                  </button>
-                  <button type="button" class="mock-tool" data-demo-tool aria-label="Gomma">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21l-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="M5 11l9 9"/></svg>
-                  </button>
-                  <button type="button" class="mock-tool" data-demo-tool aria-label="Lazo">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8c-1.1 0-2.2-.1-3.2-.4"/><circle cx="5" cy="16" r="2"/></svg>
-                  </button>
-                </div>
-                <span class="mock-sep" aria-hidden="true"></span>
-                <div class="mock-dots" aria-label="Colori inchiostro">
-                  <button type="button" class="mock-dot on" data-demo-dot style="--d:var(--text)" aria-label="Inchiostro"></button>
-                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-red)" aria-label="Rosso"></button>
-                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-blue)" aria-label="Blu"></button>
-                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-green)" aria-label="Verde"></button>
-                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-yellow)" aria-label="Giallo"></button>
-                </div>
-              </div>
-              <span class="mock-caption">Rilevamento automatico di stilo, dito e palmo</span>
-            </div>
-          </article>
-
-          <!-- Card 3 (span 5): Dimostrazioni & Lezioni guidate -->
-          <article class="bento-card bento-5">
-            <div class="bento-body">
-              <h3>Dal fenomeno alla formula, un passo alla volta.</h3>
-              <p><span data-stat="derive">19</span> dimostrazioni animate in cui i termini si trasformano davanti agli occhi e <span data-stat="lesson">10</span> lezioni guidate pronte per accompagnare la spiegazione.</p>
-            </div>
-            <div class="bento-visual visual-morph">
-              <div class="morph-stack" id="morphStack">
-                <div class="morph-step" data-tex="F = m a"></div>
-                <div class="morph-arrow" aria-hidden="true">↓</div>
-                <div class="morph-step" data-tex="F = m \dfrac{dv}{dt}"></div>
-                <div class="morph-arrow" aria-hidden="true">↓</div>
-                <div class="morph-step is-highlight" data-tex="\Delta K = W"></div>
-              </div>
-              <div class="morph-pills">
-                <a class="cap-pill pill-derive" href="app.html?exp=taylor">✦ Dimostra</a>
-                <a class="cap-pill pill-lesson" href="app.html?exp=projectile">▶ Lezione</a>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 4 (span 7): 100% Offline, zero distrazioni -->
-          <article class="bento-card bento-7">
-            <div class="bento-body">
-              <h3>Pronta in classe, anche senza Wi-Fi.</h3>
-              <p>Nessun account, nessuna pubblicità, nessun caricamento esterno. Installala sulla schermata Home di iPad o Mac come PWA e usala ovunque.</p>
-            </div>
-            <div class="bento-visual visual-offline">
-              <ul class="cap-grid">
-                <li><span class="cap-dot" aria-hidden="true"></span>Moviola frame-by-frame</li>
-                <li><span class="cap-dot" aria-hidden="true"></span>Vista 2D / 3D interattiva</li>
-                <li><span class="cap-dot" aria-hidden="true"></span>Costruttore fisico Planck.js</li>
-                <li><span class="cap-dot" aria-hidden="true"></span>Lavagna infinita</li>
-                <li><span class="cap-dot" aria-hidden="true"></span>Unità SI configurabili</li>
-                <li><span class="cap-dot" aria-hidden="true"></span>Grafici sincronizzati</li>
-              </ul>
-              <div class="pwa-tip">
-                <span class="pwa-badge">iPad PWA</span>
-                <span>Safari → <strong>Condividi</strong> → <strong>Aggiungi alla schermata Home</strong></span>
-              </div>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Catalogo completo dinamico da registry.js -->
-    <section class="section" id="esperimenti">
-      <div class="wrap">
-        <div class="sec-head catalog-head">
-          <div>
-            <p class="sec-kicker">Catalogo completo</p>
-            <h2>Esplora il catalogo</h2>
-            <p class="sec-sub">
-              <span data-stat="exp">40</span> moduli pronti in <span data-stat="areas">12</span> aree · clicca per aprire direttamente la simulazione.
-            </p>
-          </div>
-        </div>
-
-        <div class="catalog-toolbar" role="region" aria-label="Filtri catalogo">
-          <div class="subj-seg" role="tablist" aria-label="Materia">
-            <button type="button" class="subj-btn on" role="tab" aria-selected="true" data-subj="all">
-              Tutte <span class="cnt" data-stat="exp">40</span>
-            </button>
-            <button type="button" class="subj-btn" role="tab" aria-selected="false" data-subj="fisica">
-              Fisica <span class="cnt" data-stat="fisica">33</span>
-            </button>
-            <button type="button" class="subj-btn" role="tab" aria-selected="false" data-subj="matematica">
-              Matematica <span class="cnt" data-stat="matematica">7</span>
-            </button>
-          </div>
-
-          <div class="filter-chips" role="group" aria-label="Filtra per capacità">
-            <button type="button" class="f-chip f-3d" data-filter="3d" aria-pressed="false">
-              3D <span class="cnt" data-stat="3d">14</span>
-            </button>
-            <button type="button" class="f-chip f-derive" data-filter="derive" aria-pressed="false">
-              Dimostra <span class="cnt" data-stat="derive">19</span>
-            </button>
-            <button type="button" class="f-chip f-lesson" data-filter="lesson" aria-pressed="false">
-              Lezione <span class="cnt" data-stat="lesson">10</span>
-            </button>
-          </div>
-
-          <div class="search-wrap">
-            <svg class="search-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
-            </svg>
-            <input type="search" id="catSearch" placeholder="Cerca: pendolo, Taylor, 3D…" aria-label="Cerca nel catalogo" autocomplete="off" spellcheck="false">
-            <button type="button" id="catSearchClear" class="search-clear hidden" aria-label="Pulisci ricerca" title="Pulisci ricerca">×</button>
-          </div>
-        </div>
-
-        <div id="catalogGrid" class="catalog-grid" aria-live="polite">
-          <div class="catalog-loading">Caricamento moduli dal laboratorio…</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Banner di chiusura -->
-    <section class="section cta-section">
-      <div class="wrap">
-        <div class="cta-banner">
-          <h2>Apri la lavagna e inizia subito.</h2>
-          <p>Gratuita, senza registrazione, subito pronta su browser o installata su iPad.</p>
-          <div class="cta-actions">
-            <a class="btn-primary" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
-            <a class="btn-ghost" href="app.html?exp=board">Apri la Lavagna libera</a>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Footer compatto -->
-  <footer class="footer">
-    <div class="wrap footer-inner">
-      <div class="footer-brand">
-        <img src="icons/icon.svg" alt="" width="22" height="22">
-        <div>
-          <strong>Fisicamente</strong>
-          <span>Sandbox interattiva di fisica classica e analisi matematica.</span>
-        </div>
-      </div>
-
-      <nav class="footer-links" aria-label="Accesso rapido">
-        <a href="app.html">Laboratorio</a>
-        <a href="app.html?exp=builder">Costruttore libero</a>
-        <a href="app.html?exp=functions">Analisi 1</a>
-        <a href="app.html?exp=surfaces">Superfici 3D</a>
       </nav>
+    </header>
 
-      <div class="footer-meta">
-        <button type="button" class="footer-theme-btn" id="footerThemeBtn">Scuro / Chiaro</button>
-        <span class="footer-pwa">Funziona offline (PWA)</span>
+    <main>
+      <section class="hero" aria-labelledby="heroTitle">
+        <div class="hero-copy">
+          <h1 id="heroTitle">Simulazioni di fisica classica e analisi.</h1>
+          <p class="hero-sub">Quaranta tavole interattive per liceo e università, con formule sincronizzate al disegno.</p>
+          <a id="resumeLine" class="resume-line hidden" href="app.html">
+            <em>Riprendi l'ultima tavola:</em>
+            <strong id="resumeTitle"></strong>
+            <span class="arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+        <a class="hero-action" href="app.html">Apri il laboratorio →</a>
+      </section>
+
+      <section class="plate" aria-label="Tavola in evidenza">
+        <figure class="plate-fig">
+          <a class="plate-frame" id="plateLink" href="app.html?exp=surfaces">
+            <img id="plateImg" src="img/tavole/tavola-1-superfici.jpg" alt="Tavola I — Superfici z = f(x, y), curve di livello e vettore gradiente" width="1280" height="800" decoding="async" fetchpriority="high">
+          </a>
+          <figcaption class="plate-cap">
+            <span class="cap-label" id="plateCaption">Tavola I — <em>Superfici z = f(x, y)</em>, curve di livello e vettore gradiente.</span>
+            <div class="cap-controls">
+              <div class="plate-nav" role="tablist" aria-label="Scegli una tavola">
+                <button type="button" class="plate-btn on" role="tab" aria-selected="true" data-plate="0" aria-label="Tavola I: Superfici">I</button>
+                <span class="plate-sep" aria-hidden="true">·</span>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="1" aria-label="Tavola II: Campo gravitazionale">II</button>
+                <span class="plate-sep" aria-hidden="true">·</span>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="2" aria-label="Tavola III: Circuiti e condensatore">III</button>
+                <span class="plate-sep" aria-hidden="true">·</span>
+                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="3" aria-label="Tavola IV: Serie e polinomi di Taylor">IV</button>
+              </div>
+              <a class="cap-open" id="plateOpen" href="app.html?exp=surfaces">Apri la tavola →</a>
+            </div>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="toc" id="indice" aria-labelledby="tocTitle">
+        <div class="toc-head">
+          <h2 id="tocTitle">Indice dei capitoli</h2>
+          <div class="toc-tools">
+            <div class="toc-filters" role="tablist" aria-label="Filtra per disciplina">
+              <button type="button" class="toc-filter on" role="tab" aria-selected="true" data-subj="all">Tutti</button>
+              <button type="button" class="toc-filter" role="tab" aria-selected="false" data-subj="fisica">Fisica</button>
+              <button type="button" class="toc-filter" role="tab" aria-selected="false" data-subj="matematica">Matematica</button>
+            </div>
+            <div class="toc-search-wrap">
+              <input type="search" id="tocSearch" class="toc-search" placeholder="Cerca un argomento…" aria-label="Cerca un argomento nell'indice" autocomplete="off" spellcheck="false">
+              <button type="button" id="tocSearchClear" class="toc-search-clear hidden" aria-label="Pulisci ricerca" title="Pulisci ricerca">×</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toc-grid" id="tocGrid" aria-live="polite">
+          <p class="toc-loading">Caricamento dell'indice…</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="colophon">
+      <p>Fisicamente · Pensata per iPad con Apple Pencil e Mac · Funziona offline (Aggiungi a Home).</p>
+      <div class="colophon-links">
+        <a href="app.html">Apri il laboratorio</a>
+        <button type="button" id="footerThemeBtn" class="colophon-btn">Cambia tema</button>
       </div>
-    </div>
-  </footer>
+    </footer>
+  </div>
 
   <script type="module" src="js/landing.js"></script>
 </body>
