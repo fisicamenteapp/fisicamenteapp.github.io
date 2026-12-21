@@ -2245,7 +2245,6 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
     max-width: calc(100vw - 20px);
   }
   body.no-sim .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 14px); }
-  body.has-rail:not(.lesson):not(.present) .ink-dock { left: calc(env(safe-area-inset-left) + 84px); }
   .ink-dock:not(.open) .ink-toggle-lbl { display: none; }
   .ink-dock:not(.open) .ink-toggle-btn {
     width: 44px;
@@ -2265,26 +2264,29 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
   }
   .ink-dock.open { z-index: 18; }
 
-  .quickbar {
+  .quickbar,
+  body.has-rail:not(.lesson):not(.present) .quickbar {
     left: calc(env(safe-area-inset-left) + 64px);
-    right: auto;
+    right: 10px;
     bottom: calc(env(safe-area-inset-bottom) + 56px);
     max-width: calc(100vw - 74px);
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
     scrollbar-width: none;
-    padding: 0;
+    padding: 0 8px 0 0;
   }
   .quickbar::-webkit-scrollbar { display: none; }
-  body.has-rail:not(.lesson):not(.present) .quickbar {
-    left: calc(env(safe-area-inset-left) + 136px);
-    max-width: calc(100vw - 146px);
+  .quickbar > button, .quickbar .qb-more-wrap, .quickbar .qb-more {
+    flex: 0 0 auto;
+    touch-action: pan-x;
   }
   .quickbar > button, .quickbar .qb-more {
-    padding: 0 11px;
-    font-size: 12.5px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 5px;
   }
   .qb-more-pop {
     position: fixed;

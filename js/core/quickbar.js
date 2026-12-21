@@ -155,8 +155,11 @@ export function buildQuickbar(el, defs, get, set, isVisible = null, extra = null
   }
   items.push(...baseDefs);
 
-  const inline = items.length > MAX_INLINE ? items.slice(0, MAX_INLINE - 1) : items;
-  const overflow = items.length > MAX_INLINE ? items.slice(MAX_INLINE - 1) : [];
+  const narrow = typeof innerWidth === 'number' && innerWidth <= 560;
+  const hasRail = typeof document !== 'undefined' && document.body?.classList?.contains('has-rail');
+  const maxInline = narrow ? (hasRail ? 2 : 3) : MAX_INLINE;
+  const inline = items.length > maxInline ? items.slice(0, maxInline - 1) : items;
+  const overflow = items.length > maxInline ? items.slice(maxInline - 1) : [];
 
   for (const def of inline) {
     const b = document.createElement('button');
