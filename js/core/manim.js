@@ -263,7 +263,7 @@ const SYMB = { sum: ['∑', 1.5], prod: ['∏', 1.5], int: ['∫', 1.5], oint: [
   le: ['≤', 3.5], ge: ['≥', 3.5], ne: ['≠', 3.5], circ: ['°', 0], prime: ['′', 0], dots: ['…', 1], odot: ['⊙', 0], otimes: ['⊗', 0],
   neq: ['≠', 3.5], leq: ['≤', 3.5], geq: ['≥', 3.5], propto: ['∝', 3.5], equiv: ['≡', 3.5], sim: ['∼', 3.5], mp: ['∓', 3], ll: ['≪', 3.5], gg: ['≫', 3.5],
   Longrightarrow: ['⟹', 3.5], Leftrightarrow: ['⇔', 3.5], rightarrow: ['→', 3.5], leftarrow: ['←', 3.5], cdots: ['⋯', 1], ldots: ['…', 1],
-  lfloor: ['⌊', 0], rfloor: ['⌋', 0] };
+  in: ['∈', 3.5], notin: ['∉', 3.5], subset: ['⊂', 3.5], cup: ['∪', 3], setminus: ['∖', 3], varnothing: ['∅', 0], forall: ['∀', 0], exists: ['∃', 0], lfloor: ['⌊', 0], rfloor: ['⌋', 0] };
 // Operatori grandi (∫ ∮ ∑ …): glifi alti del font KaTeX_Size2, come nelle formule in display di KaTeX.
 const BIGOP = new Set(['sum', 'prod', 'int', 'oint', 'iint']);
 export const BIG = { k: 0.8, dy: -0.1, gap: 0.2 };
@@ -307,6 +307,7 @@ function parseList(src) {
         if (/[\^_\\]/.test(g)) out.push(...roman(parseList(g.replace(/\\ | /g, '\\ '))));
         else out.push({ t: 'ch', s: g, font: 'main' });
       }
+      else if (cmd === 'mathbb') out.push({ t: 'ch', s: group(), font: 'bb' });   // ℕ ℤ ℚ ℝ
       else if (cmd === 'left' || cmd === 'right' || NOOP.has(cmd)) { /* \left( \right): basta la parentesi */ }
       else if (cmd === 'hat' || cmd === 'bar' || cmd === 'dot' || cmd === 'tilde') {
         // Accento sopra la lettera con il carattere combinante Unicode (x̂, x̄, ẋ, x̃).
@@ -353,7 +354,7 @@ function roman(nodes) {
 function box(ctx, nodes, size) {
   const ops = [];
   let x = 0, top = -size * 0.5, bot = size * 0.5, lastBase = null;
-  const fontOf = (font, sz) => font === 'big' ? `${sz * BIG.k}px KaTeX_Size2, KaTeX_Main, "Times New Roman", serif`
+  const fontOf = (font, sz) => font === 'bb' ? `${sz}px KaTeX_AMS, KaTeX_Main, serif` : font === 'big' ? `${sz * BIG.k}px KaTeX_Size2, KaTeX_Main, "Times New Roman", serif`
     : `${font === 'math' ? 'italic ' : ''}${sz}px ${font === 'math' ? 'KaTeX_Math' : 'KaTeX_Main'}, "Times New Roman", serif`;
   const place = (B, dx, dy) => { for (const o of B.ops) ops.push({ ...o, x: o.x + dx, y: o.y + dy, ...(o.x2 != null ? { x2: o.x2 + dx, y2: o.y2 + dy } : {}), ...(o.pts ? { pts: o.pts.map(([a, b]) => [a + dx, b + dy]) } : {}) }); top = Math.min(top, B.top + dy); bot = Math.max(bot, B.bot + dy); };
   for (let k = 0; k < nodes.length; k++) {
@@ -486,7 +487,7 @@ export function sciTeX(v, d = 2) {
 
 // I font di KaTeX vanno caricati prima di disegnare sul canvas (altrimenti si vede il serif di sistema).
 export const fontsReady = (document.fonts?.load
-  ? Promise.all([document.fonts.load('italic 16px KaTeX_Math'), document.fonts.load('16px KaTeX_Main'), document.fonts.load('16px KaTeX_Size2')]).catch(() => {})
+  ? Promise.all([document.fonts.load('italic 16px KaTeX_Math'), document.fonts.load('16px KaTeX_Main'), document.fonts.load('16px KaTeX_Size2'), document.fonts.load('16px KaTeX_AMS')]).catch(() => {})
   : Promise.resolve());
 
 fontsReady.then(() => cache.clear());   // le misure prese col font di riserva non valgono più

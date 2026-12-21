@@ -34,6 +34,7 @@ import archimedes from './archimedes.js';
 import bernoulli from './bernoulli.js';
 import gas from './gas.js';
 import cycles from './cycles.js';
+import numbers from './numbers.js';
 import functions from './functions.js';
 import limits from './limits.js';
 import derivatives from './derivatives.js';
@@ -54,7 +55,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, sequences, limits, derivatives, integrals, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, sequences, limits, derivatives, integrals, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
