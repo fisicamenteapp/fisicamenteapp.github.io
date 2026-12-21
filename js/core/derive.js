@@ -61,6 +61,7 @@ export class DerivationOverlay {
 
   open(spec) {
     if (!spec?.steps?.length) return;
+    this.id = spec.id ?? null;          // l'esperimento può accompagnare la derivazione con una figura (ui.deriving)
     this.title = spec.title || '';
     this.anchor = spec.anchor ?? null;
     this.side = spec.side ?? 'right';   // un lato o un elenco di lati in ordine di preferenza
