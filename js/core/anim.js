@@ -21,6 +21,7 @@ export const rate = {
   rushFrom: t => 2 * rate.smooth(t / 2 + 0.5) - 1,     // parte veloce e frena
   thereAndBack: t => rate.smooth(t < 0.5 ? 2 * t : 2 * (1 - t)),
   doubleSmooth: t => (t < 0.5 ? 0.5 * rate.smooth(2 * t) : 0.5 * (1 + rate.smooth(2 * t - 1))),
+  easeOutCubic: t => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3,   // parte veloce, frena piano
   // Leggero rimbalzo all'arrivo: utile per le cariche che "compaiono".
   backOut: t => { const c = 1.70158; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
 };

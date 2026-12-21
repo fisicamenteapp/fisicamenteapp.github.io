@@ -962,7 +962,7 @@ function commitView() {
   app.view = null; app.viewCache = null;
 }
 
-function isDone() { return app.exp.done?.(app.sim) || app.sim.t >= MAX_T; }
+function isDone() { return app.exp.done?.(app.sim, app.params) || app.sim.t >= MAX_T; }
 
 function advance(simTime) {
   const h = app.exp.dt ?? H;
