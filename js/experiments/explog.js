@@ -1,4 +1,4 @@
-// Esponenziali, logaritmi, seno e coseno: scene condivise da due tappe del percorso di matematica, ciascuna una lezione unica (autoLesson).
+// Esponenziali, logaritmi, seno e coseno: scene condivise da due tappe del percorso di matematica, ciascuna con situazioni, casi notevoli e lezione guidata.
 //   explog   (questo file, dopo Funzioni)  — aˣ, logaritmo, cerchio, seno e coseno: nessuna derivata
 //   expderiv (expderiv.js, dopo Derivata)  — le derivate di eˣ, ln x, sin t e cos t
 // Scene:
@@ -16,7 +16,7 @@ const stage = new Stage();
 const T = s => `\\text{${s}}`;
 const E = Math.E, PI = Math.PI;
 const K = { y: 'vel', m: 'acc', cos: 'vel', sin: 'normal', t: 'acc', u: 'normal', v: 'applied', tan: 'applied', f2: 'weight' };
-const guided = () => document.body.classList.contains('guided');
+export const guided = () => document.body.classList.contains('guided');
 const base = p => (Math.abs(p.a - E) < 0.005 ? E : p.a);          // 2,72 sul cursore vale e
 const isE = p => base(p) === E;
 const aT = p => (isE(p) ? 'e' : Number.isInteger(p.a) ? String(p.a) : tn(p.a, 2));
@@ -35,9 +35,9 @@ const TOP = 4.9;                                                  // quota a cui
 
 /* ---------------- Pezzi di scena ---------------- */
 
-const lab = (P, x, y, s, color, dx = 0, dy = 0, o = {}) => { const [a, b] = P.S(x, y); tex(P, a + dx, b + dy, s, { size: 16, color, halo: P.M.bg, ...o }); };
+export const lab = (P, x, y, s, color, dx = 0, dy = 0, o = {}) => { const [a, b] = P.S(x, y); tex(P, a + dx, b + dy, s, { size: 16, color, halo: P.M.bg, ...o }); };
 
-function axes(P, x0, x1, y0, y1, { xn = true, yn = true, xl = 'x', yl = 'y' } = {}) {
+export function axes(P, x0, x1, y0, y1, { xn = true, yn = true, xl = 'x', yl = 'y' } = {}) {
   const M = P.M, o = { color: M.text, width: 1.3, alpha: 0.65 }, k = 5 / P.cam.scale;
   P.line([[x0, 0], [x1, 0]], o); P.line([[0, y0], [0, y1]], o);
   for (let x = Math.ceil(x0); x < x1 - 0.2; x++) if (x) { P.line([[x, -k], [x, k]], o); if (xn) lab(P, x, 0, String(x), M.muted, 0, 17, { size: 12 }); }
@@ -270,14 +270,13 @@ const V = {
 };
 
 // Un modulo su queste scene: cambiano titolo, scena di partenza (start), lezione e teoria.
-export const module = ({ id, title, subtitle, start = {}, xMax, lesson, theory }) => ({
+export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax, lesson, theory }) => ({
   id, title, subtitle,
   noSim: true,
   keepPanels: ['formulas'],
 
-  // La scena la sceglie il passo della lezione: niente situazioni sparse nei menu.
   params: withStart(start, [
-    { key: 'scene', hidden: true, value: 'grow' },
+    { key: 'scene', type: 'select', label: 'Situazione', value: 'grow', refit: true, options: scenes },
     { key: 'mode', hidden: true, value: 'tan' },
     { key: 'div', hidden: true, value: 1 },
     { key: 'coord', hidden: true, value: true },
@@ -296,7 +295,12 @@ export const module = ({ id, title, subtitle, start = {}, xMax, lesson, theory }
   // Fuori dalla lezione in basso non c'è la didascalia: si lascia più aria sotto, per la condizione.
   view: p => { const v = V[p.scene]; return guided() ? v : { ...v, ymin: v.ymin - (v.ymax - v.ymin) * 0.12 }; },
 
-  init: () => ({ t: 0 }),
+  // Fuori dalla lezione il tipo di vista è quello del modulo (start); div e acc li cambiano i casi notevoli.
+  init(p) {
+    if (!guided()) Object.assign(p, { mode: 'tan', coord: true, vel: false, lb: 2, slope: false }, start);
+    return { t: 0 };
+  },
+  presets,
   step() {},
   sample: () => ({ t: 0 }),
   graphs: [],
@@ -376,7 +380,6 @@ export const module = ({ id, title, subtitle, start = {}, xMax, lesson, theory }
 
   derivation: p => derivations().filter(d => d.on === p.scene && (d.id !== 'dln' || p.slope)),
 
-  autoLesson: true,
   lesson, theory,
 });
 
@@ -387,6 +390,23 @@ export default module({
   title: 'Esponenziali, logaritmi e goniometria',
   subtitle: 'Una lezione: crescere moltiplicando, tornare indietro col logaritmo, avvolgere la retta sul cerchio',
   start: { mode: 'mult' },
+  scenes: [
+    { value: 'grow', label: 'Esponenziale aˣ' }, { value: 'inv', label: 'Logaritmo' },
+    { value: 'prod', label: 'Prodotti e somme' }, { value: 'circle', label: 'Seno e coseno' },
+  ],
+  presets: [
+    { label: 'Raddoppiare a ogni passo', values: { scene: 'grow', a: 2, div: 1 } },
+    { label: 'Dimezzare a ogni passo', values: { scene: 'grow', a: 0.5, div: 1 } },
+    { label: 'Mezzi passi: la radice di a', values: { scene: 'grow', a: 2, div: 2 } },
+    { label: 'Logaritmo di 4', values: { scene: 'inv', x0: 2 } },
+    { label: 'Logaritmo negativo: y minore di 1', values: { scene: 'inv', x0: -1 } },
+    { label: 'Logaritmo di 2 · 3', values: { scene: 'prod', u: 2, v: 3 } },
+    { label: 'Angolo di 30°', values: { scene: 'circle', t: PI / 6 } },
+    { label: 'Angolo di 45°: seno e coseno uguali', values: { scene: 'circle', t: PI / 4 } },
+    { label: 'Angolo di 90°', values: { scene: 'circle', t: PI / 2 } },
+    { label: 'Angolo di 210°: seno e coseno negativi', values: { scene: 'circle', t: 7 * PI / 6 } },
+    { label: 'Oltre un giro', values: { scene: 'circle', t: 2.5 * PI } },
+  ],
   xMax: 2.5,
 
   lesson: {

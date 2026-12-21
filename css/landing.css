@@ -761,6 +761,13 @@ input:focus-visible {
 }
 
 /* ── Responsive ── */
+/* iPad in orizzontale: undici tappe su due righe */
+@media (max-width: 1140px) {
+  .path ol {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
   .path ol {
     grid-template-columns: repeat(4, minmax(0, 1fr));

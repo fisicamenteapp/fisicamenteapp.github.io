@@ -1,4 +1,4 @@
-// Modulo «Derivate di eˣ, ln x, sin x» (Matematica, tappa dopo «Derivata e teoremi»): lezione unica sulle scene di explog.js.
+// Modulo «Derivate di eˣ, ln x, sin x» (Matematica, tappa dopo «Derivata e teoremi»): situazioni, casi notevoli e lezione sulle scene di explog.js.
 import { module } from './explog.js';
 
 const E = Math.E;
@@ -7,7 +7,22 @@ export default module({
   id: 'expderiv',
   title: 'Derivate di eˣ, ln x e sin x',
   subtitle: 'Una lezione: la funzione uguale alla propria derivata, la sua inversa e il moto sul cerchio',
-  start: { mode: 'tan', lb: E },
+  start: { mode: 'tan', lb: E, slope: true, vel: true },
+  scenes: [
+    { value: 'grow', label: 'Pendenza di aˣ' }, { value: 'inv', label: 'eˣ e ln x' },
+    { value: 'sq', label: 'Limite di sin t / t' }, { value: 'circle', label: 'Derivate di seno e coseno' },
+  ],
+  presets: [
+    { label: 'Base 2: pendenza minore dell’altezza', values: { scene: 'grow', a: 2, x0: 0.5 } },
+    { label: 'Base e: pendenza uguale all’altezza', values: { scene: 'grow', a: E, x0: 0.5 } },
+    { label: 'Base 0,5: pendenza negativa', values: { scene: 'grow', a: 0.5, x0: -1 } },
+    { label: 'Tangenti in (0, 1) e (1, 0)', values: { scene: 'inv', x0: 0 } },
+    { label: 'Pendenze reciproche: 2 e 1/2', values: { scene: 'inv', x0: 0.7 } },
+    { label: 'Arco grande: sin t e tan t lontani', values: { scene: 'sq', tau: 0.9 } },
+    { label: 'Arco piccolo: quasi coincidono', values: { scene: 'sq', tau: 0.15 } },
+    { label: 'Velocità: la derivata prima', values: { scene: 'circle', t: Math.PI / 6, acc: false } },
+    { label: 'Accelerazione: la derivata seconda', values: { scene: 'circle', t: Math.PI / 6, acc: true } },
+  ],
   xMax: 1.65,
 
   lesson: {

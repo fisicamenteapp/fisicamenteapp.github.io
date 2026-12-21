@@ -39,6 +39,7 @@ import functions from './functions.js';
 import limits from './limits.js';
 import derivatives from './derivatives.js';
 import integrals from './integrals.js';
+import odes from './odes.js';
 import taylor from './taylor.js';
 import explog from './explog.js';
 import expderiv from './expderiv.js';
@@ -57,7 +58,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, expderiv, integrals, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, expderiv, integrals, odes, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -71,6 +72,7 @@ const STEPS = {
   derivatives: ['Derivate', 'il limite delle pendenze'],
   expderiv: ['eˣ e seno', 'le loro derivate'],
   integrals: ['Integrali', 'il limite delle somme'],
+  odes: ['Differenziali', 'leggi del cambiamento'],
   taylor: ['Serie', 'somme senza fine'],
   surfaces: ['Superfici', 'da una a due variabili'],
 };
