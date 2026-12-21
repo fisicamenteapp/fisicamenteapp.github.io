@@ -34,7 +34,12 @@ self.addEventListener('fetch', e => {
     try {
       return await fetch(req);
     } catch {
-      return (req.mode === 'navigate' && await cache.match('./')) || Response.error();
+      if (req.mode === 'navigate') {
+        const isApp = new URL(req.url).pathname.endsWith('/app.html');
+        const fallback = await cache.match(isApp ? 'app.html' : './');
+        if (fallback) return fallback;
+      }
+      return Response.error();
     }
   })());
 });

@@ -714,9 +714,12 @@ body.lesson .pin-val { font-size: 18px; }
 .vm-action {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px;
   border: 0; border-radius: 10px; background: transparent; color: var(--c-text);
-  font: 500 14px var(--ui-font); text-align: left; cursor: pointer;
+  font: 500 14px var(--ui-font); text-align: left; cursor: pointer; text-decoration: none;
+  box-sizing: border-box;
 }
 .vm-action:hover { background: var(--ui-hover); color: var(--accent); }
+.vm-action.vm-home { color: var(--c-muted); }
+.vm-action.vm-home:hover { color: var(--accent); }
 .vm-action .vm-ic svg { width: 19px; height: 19px; display: block; }
 .vm-kbd {
   margin-left: auto; min-width: 22px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center;
@@ -1455,6 +1458,22 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 .nav-area-btn.on .nav-area-count { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 .nav-cat-main, .nav-main { overflow-y: auto; touch-action: pan-y; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.nav-cat-foot {
+  flex: 0 0 auto; margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--panel-border);
+  display: flex; align-items: center; justify-content: flex-start;
+}
+.nav-home-link {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 12px; border-radius: 10px;
+  color: var(--c-muted); text-decoration: none;
+  font: 500 13.5px var(--ui-font);
+  transition: background .16s var(--ease), color .16s var(--ease);
+}
+.nav-home-link:hover, .nav-home-link:focus-visible {
+  background: var(--ui-hover); color: var(--accent); outline: none;
+}
+.nav-home-ic svg { width: 17px; height: 17px; display: block; }
 .nav-main-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
   padding: 2px 2px 6px; border-bottom: 1px solid var(--panel-border);
@@ -1547,7 +1566,7 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 .kp-preset-pop button:hover { background: var(--ui-hover); color: var(--accent); }
 .kp-preset-pop button.reset { color: var(--c-muted); border-top: 1px solid var(--panel-border); border-radius: 0 0 10px 10px; margin-top: 2px; }
 
-/* ---------- Mini-tour interattivo e Guida rapida ---------- */
+/* ---------- Tutorial in-app e Guida rapida (Studio Manim) ---------- */
 :root, :root[data-theme="light"] { --tour-ok: #4b8a2a; }
 :root[data-theme="dark"] { --tour-ok: #83C167; }
 
@@ -1555,131 +1574,368 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 #helpBtn.on { color: var(--accent); background: transparent; box-shadow: none; }
 #drawer .drawer-tour { display: flex; align-items: center; gap: 10px; color: var(--c-muted); font-size: 14px; }
 
-/* Banner galleggiante disabilitato di default per non sporcare la scena (guida in Vista ▾ o tasto ?). */
-.tour-nudge {
-  display: none !important;
-  position: fixed; z-index: 22; right: calc(var(--insp-w) + 16px); bottom: calc(env(safe-area-inset-bottom) + 108px);
-  align-items: center; gap: 2px; padding: 0 4px 0 6px; border-radius: 999px;
-  background: var(--panel-bg); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: var(--panel-shadow); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  pointer-events: auto;
-  transition: opacity .22s var(--ease), transform .22s var(--ease), border-color .2s var(--ease), visibility .22s;
+/* Quando il tour è aperto gli elementi reali dell'UI restano nitidi (niente attenuazione chrome-idle). */
+body.tour-open .topbar,
+body.tour-open .kp-dock,
+body.tour-open #inkDock,
+body.tour-open #teachRow,
+body.tour-open #timeline,
+body.tour-open .quickbar {
+  opacity: 1 !important;
 }
-body.no-sim .tour-nudge { bottom: calc(env(safe-area-inset-bottom) + 66px); }
-.tour-nudge.hidden, body.lesson .tour-nudge, body.deriving .tour-nudge, body.ink-open .tour-nudge {
-  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(8px);
+
+/* Spotlight ring luminoso ciano Manim (non blocca i tocchi sulla scena/controlli). */
+.tour-spotlight {
+  position: fixed;
+  z-index: 33;
+  pointer-events: none;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 0 22px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  transition:
+    left .26s var(--ease),
+    top .26s var(--ease),
+    width .26s var(--ease),
+    height .26s var(--ease),
+    border-radius .26s var(--ease);
+  animation: tour-spot-pulse 2.2s ease-in-out infinite;
 }
-.tour-nudge-go {
-  min-height: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent;
-  color: var(--accent); font: 500 14px var(--ui-font); cursor: pointer; white-space: nowrap;
+.tour-spotlight.hidden { display: none; }
+@keyframes tour-spot-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent),
+      0 0 18px color-mix(in srgb, var(--accent) 30%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--accent) 26%, transparent),
+      0 0 28px color-mix(in srgb, var(--accent) 44%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  }
 }
-.tour-nudge-go:hover { background: var(--ui-hover); }
-.tour-nudge-close {
-  min-width: 44px; min-height: 44px; border: 0; border-radius: 999px; background: transparent;
-  color: var(--c-muted); display: grid; place-items: center; cursor: pointer;
-}
-.tour-nudge-close:hover { background: var(--ui-hover); color: var(--c-text); }
-.tour-nudge-close svg { width: 16px; height: 16px; }
+
+.tour-spotlight.no-trans, .tour-card.no-trans { transition: none !important; }
 
 .tour-card {
-  position: fixed; z-index: 34; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 74px);
-  width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - var(--bar-h) - 96px); max-height: calc(100dvh - var(--bar-h) - 96px); overflow-y: auto;
-  touch-action: pan-y; -webkit-overflow-scrolling: touch; pointer-events: auto;
-  background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow);
-  border-radius: 16px; padding: 12px 14px;
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  transition: opacity .2s var(--ease), transform .2s var(--ease);
+  position: fixed;
+  z-index: 34;
+  width: min(396px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  pointer-events: auto;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  border-radius: 16px;
+  padding: 10px 14px 12px;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  transition: left .24s var(--ease), top .24s var(--ease);
 }
+.tour-card.is-gestures { width: min(424px, calc(100vw - 28px)); }
 .tour-card.hidden { display: none; }
 
-.tour-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-.tour-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tour-title { font-size: 16px; font-weight: 600; color: var(--c-text); }
-.tour-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 36px; height: 24px; padding: 0 8px; border-radius: 999px;
-  font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums;
-  background: var(--ui-active); color: var(--accent);
-  transition: background .25s var(--ease), color .25s var(--ease);
+/* Header con schede (segmented) e chiusura >= 44px */
+.tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hair-subtle);
 }
-.tour-badge.done {
-  background: color-mix(in srgb, var(--tour-ok) 18%, transparent);
-  color: var(--tour-ok);
+.tour-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 11px;
+  background: var(--pill-bg);
+  border: 1px solid var(--hair-subtle);
+  min-width: 0;
+  flex: 1;
 }
+.tour-tab {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--c-muted);
+  font: 500 12.6px/1.15 var(--ui-font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.tour-tab:hover { color: var(--c-text); background: var(--ui-hover); }
+.tour-tab.on {
+  color: var(--c-text);
+  background: var(--panel-solid);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .14), 0 0 0 1px var(--panel-border);
+}
+:root[data-theme="dark"] .tour-tab.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel-solid));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
 .tour-close {
-  min-width: 44px; min-height: 44px; margin: -6px -6px -6px 0;
-  border: 0; border-radius: 12px; background: transparent; color: var(--c-muted);
-  display: grid; place-items: center; cursor: pointer; flex: none;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--c-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background .18s var(--ease), color .18s var(--ease);
 }
 .tour-close:hover { background: var(--ui-hover); color: var(--c-text); }
 .tour-close svg { width: 18px; height: 18px; }
 
-.tour-steps { display: flex; flex-direction: column; gap: 8px; }
-.tour-step {
-  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 12px;
-  background: color-mix(in srgb, var(--c-text) 3.5%, transparent);
-  border: 1px solid transparent;
-  transition: background .22s var(--ease), border-color .22s var(--ease);
-}
-.tour-step.partial { border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
-.tour-step.done {
-  background: color-mix(in srgb, var(--tour-ok) 9%, transparent);
-  border-color: color-mix(in srgb, var(--tour-ok) 30%, transparent);
-}
-.tour-check {
-  width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; flex: none;
-  display: grid; place-items: center;
-  border: 1.5px solid color-mix(in srgb, var(--c-muted) 55%, transparent);
-  color: transparent;
-  transition: background .22s var(--ease), border-color .22s var(--ease), color .22s var(--ease), transform .22s var(--ease);
-}
-.tour-check svg { width: 14px; height: 14px; stroke-width: 2.5; }
-.tour-step.done .tour-check {
-  background: var(--tour-ok); border-color: var(--tour-ok); color: #ffffff; transform: scale(1.06);
-}
-:root[data-theme="dark"] .tour-step.done .tour-check { color: #0b0b0d; }
+.tour-pane.hidden { display: none; }
 
-.tour-step-body { min-width: 0; flex: 1; }
-.tour-step-body strong { display: block; font-size: 14px; font-weight: 600; color: var(--c-text); line-height: 1.3; }
-.tour-step.done .tour-step-body strong { color: var(--tour-ok); }
-.tour-step-body p { margin: 2px 0 0; font-size: 12.8px; color: var(--c-muted); line-height: 1.38; }
-.tour-hint {
-  display: block; margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--accent);
+/* Corpo passo */
+.tour-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 4px;
 }
-.tour-hint.hidden { display: none; }
+.tour-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.tour-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--tour-ok);
+  background: color-mix(in srgb, var(--tour-ok) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tour-ok) 35%, transparent);
+}
+.tour-live-badge svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.tour-live-badge.hidden { display: none; }
 
-.tour-done {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin-top: 10px; padding: 8px 10px; border-radius: 12px;
-  background: color-mix(in srgb, var(--tour-ok) 12%, transparent);
+.tour-step-title {
+  margin: 0;
+  font-family: var(--serif-font);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.24;
+  color: var(--c-text);
+  letter-spacing: -.01em;
 }
-.tour-done.hidden { display: none; }
-.tour-done-msg { margin: 0; font-size: 13px; color: var(--tour-ok); font-weight: 500; line-height: 1.3; }
-.tour-reset {
-  min-height: 44px; padding: 0 10px; border-radius: 10px; flex: none;
-  border: 1px solid color-mix(in srgb, var(--c-text) 16%, transparent);
-  background: transparent; color: var(--c-text); font: 400 13px var(--ui-font); cursor: pointer;
+.tour-step-desc {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: color-mix(in srgb, var(--c-text) 78%, var(--c-muted));
 }
-.tour-reset:hover { background: var(--ui-hover); }
+.tour-step-try {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12.2px;
+  font-weight: 500;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tour-step-try.hidden { display: none; }
 
-.tour-guide {
-  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--panel-border);
-  touch-action: pan-y;
+/* Footer: contatore, pallini e pulsanti >= 44px */
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair-subtle);
 }
-.tour-guide summary {
-  list-style: none; display: flex; align-items: center; justify-content: space-between;
-  min-height: 44px; padding: 0 6px; border-radius: 10px; cursor: pointer;
-  font-size: 13.5px; font-weight: 500; color: var(--accent);
+.tour-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-.tour-guide summary::-webkit-details-marker { display: none; }
-.tour-guide summary::after { content: '▾'; font-size: 14px; transition: transform .2s var(--ease); }
-.tour-guide[open] summary::after { transform: rotate(180deg); }
-.tour-guide summary:hover { background: var(--ui-hover); }
-.tour-guide-list {
-  margin: 6px 0 2px; padding-left: 16px; display: flex; flex-direction: column; gap: 7px;
-  font-size: 12.8px; line-height: 1.4; color: var(--c-muted);
+.tour-counter {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-muted);
+  white-space: nowrap;
 }
-.tour-guide-list strong { color: var(--c-text); font-weight: 600; }
+.tour-dots {
+  display: inline-flex;
+  align-items: center;
+}
+.tour-dot {
+  position: relative;
+  min-width: 24px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.tour-dot-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c-muted) 42%, transparent);
+  transition: width .2s var(--ease), background .2s var(--ease), transform .2s var(--ease);
+}
+.tour-dot.done .tour-dot-pip { background: var(--tour-ok); }
+.tour-dot.on .tour-dot-pip {
+  width: 16px;
+  background: var(--accent);
+}
+.tour-dot:hover .tour-dot-pip { transform: scale(1.18); }
+
+.tour-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.tour-btn {
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font: 500 13.2px var(--ui-font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease), opacity .18s var(--ease);
+}
+.tour-btn.ghost {
+  background: transparent;
+  border: 1px solid var(--pill-border);
+  color: var(--c-text);
+}
+.tour-btn.ghost:hover:not(:disabled) { background: var(--ui-hover); }
+.tour-btn.ghost:disabled { opacity: .35; cursor: default; }
+.tour-btn.primary {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.tour-btn.primary:hover { filter: brightness(1.06); }
+.tour-btn.primary.is-finish {
+  background: var(--tour-ok);
+  border-color: var(--tour-ok);
+  color: #ffffff;
+}
+:root[data-theme="dark"] .tour-btn.primary.is-finish { color: #0b0b0d; }
+
+/* Scheda 2: Gesti iPad & Scorciatoie */
+.tour-sec + .tour-sec {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair-subtle);
+}
+.tour-sec-title {
+  margin: 0 0 8px;
+  font-family: var(--serif-font);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--c-text);
+}
+.tour-g-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tour-g-row {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12.8px;
+  line-height: 1.38;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--pill-bg);
+}
+.tour-g-row strong {
+  color: var(--c-text);
+  font-weight: 600;
+}
+.tour-g-row span { color: color-mix(in srgb, var(--c-text) 78%, var(--c-muted)); }
+
+.tour-k-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tour-k-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--pill-bg);
+  font-size: 12.2px;
+}
+.tour-k-row:nth-child(3) { grid-column: 1 / -1; }
+.tour-k-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.tour-k-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font: 600 11.2px/1 var(--ui-font);
+  color: var(--c-text);
+  background: var(--panel-solid);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 1px 0 var(--hair-subtle);
+}
+.tour-k-desc {
+  color: color-mix(in srgb, var(--c-text) 78%, var(--c-muted));
+  text-align: right;
+  line-height: 1.25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight, .tour-card, .tour-dot-pip, .tour-tab, .tour-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 
 /* ---------- Menu «Deriva»: più formule da dimostrare nello stesso esperimento ---------- */
 .derive-pop { min-width: 250px; max-width: 330px; padding: 6px; display: flex; flex-direction: column; gap: 2px; }

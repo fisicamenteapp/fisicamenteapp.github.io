@@ -5,9 +5,11 @@
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
 // scarica i file aggiornati in sottofondo e aspetta che l'utente tocchi «Aggiorna».
 
-const VERSION = 'ffc8c45a83';
+const VERSION = '817d7dd6ea';
 const FILES = [
   "./",
+  "app.html",
+  "css/landing.css",
   "css/style.css",
   "icons/apple-touch-icon.png",
   "icons/icon-512.png",
@@ -105,6 +107,7 @@ const FILES = [
   "js/experiments/taylor.js",
   "js/experiments/threebody.js",
   "js/experiments/uniform.js",
+  "js/landing.js",
   "js/main.js",
   "manifest.webmanifest",
   "vendor/katex/contrib/auto-render.min.js",
@@ -160,7 +163,12 @@ self.addEventListener('fetch', e => {
     try {
       return await fetch(req);
     } catch {
-      return (req.mode === 'navigate' && await cache.match('./')) || Response.error();
+      if (req.mode === 'navigate') {
+        const isApp = new URL(req.url).pathname.endsWith('/app.html');
+        const fallback = await cache.match(isApp ? 'app.html' : './');
+        if (fallback) return fallback;
+      }
+      return Response.error();
     }
   })());
 });

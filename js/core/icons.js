@@ -51,6 +51,7 @@ export const icons = {
   cube: svg('<path d="M12 2.5l8.5 4.5v10L12 21.5 3.5 17V7z"/><path d="M3.5 7L12 11.5 20.5 7M12 11.5v10"/>'),
   grid: svg('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 9.2h17M3.5 14.8h17M9.2 3.5v17M14.8 3.5v17" stroke-opacity=".6"/>'),
   axesNum: svg('<path d="M5 19h16M5 19V3"/><path d="M18 16l3 3-3 3M2 6l3-3 3 3" stroke-width="1.6"/><path d="M10 17.5v3M15 17.5v3M3.5 14h3M3.5 9h3" stroke-width="1.6"/>'),
+  home: svg('<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>'),
 };
 
 export function applyIcons(root = document) {

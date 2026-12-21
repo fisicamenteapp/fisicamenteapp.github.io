@@ -99,23 +99,29 @@ export class ViewMenu {
     }
     this.pop.appendChild(unitsSec);
 
-    // 3. Guida rapida (?) in fondo al menu
-    if (this.onHelp) {
-      const sep2 = document.createElement('div');
-      sep2.className = 'vm-sep';
-      this.pop.appendChild(sep2);
+    // 3. Ritorno alla Home e Guida rapida (?) in fondo al menu
+    const sep2 = document.createElement('div');
+    sep2.className = 'vm-sep';
+    this.pop.appendChild(sep2);
 
-      const foot = document.createElement('div');
-      foot.className = 'vm-footer';
+    const foot = document.createElement('div');
+    foot.className = 'vm-footer';
+    if (this.onHelp) {
       const helpBtn = document.createElement('button');
       helpBtn.type = 'button';
       helpBtn.className = 'vm-action';
       helpBtn.id = 'viewHelpBtn';
-      helpBtn.innerHTML = `<span class="vm-ic">${icons.help}</span><span class="vm-lab">Guida rapida</span><kbd class="vm-kbd">?</kbd>`;
+      helpBtn.innerHTML = `<span class="vm-ic">${icons.help}</span><span class="vm-lab">Guida e tour</span><kbd class="vm-kbd">?</kbd>`;
       helpBtn.onclick = () => { this.toggle(false); this.onHelp?.(); };
       foot.appendChild(helpBtn);
-      this.pop.appendChild(foot);
     }
+    const homeLink = document.createElement('a');
+    homeLink.className = 'vm-action vm-home';
+    homeLink.id = 'viewHomeLink';
+    homeLink.href = './';
+    homeLink.innerHTML = `<span class="vm-ic">${icons.home}</span><span class="vm-lab">← Schermata Home</span>`;
+    foot.appendChild(homeLink);
+    this.pop.appendChild(foot);
 
     this.sync();
   }

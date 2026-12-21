@@ -2,154 +2,343 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fisicamente — Laboratorio interattivo di fisica classica e analisi</title>
+  <meta name="description" content="Una lavagna interattiva di fisica classica, analisi 1 e analisi 2 per liceo e università. 40 simulazioni animate stile Manim, dimostrazioni passo-passo e supporto nativo Apple Pencil, 100% offline su iPad e Mac.">
+  <meta property="og:title" content="Fisicamente — Fisica e analisi, vive sotto le dita">
+  <meta property="og:description" content="40 simulazioni interattive di fisica classica e analisi matematica. Offline su iPad e Mac, con Apple Pencil e dimostrazioni guidate.">
+  <meta property="og:type" content="website">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Fisicamente">
-  <meta name="theme-color" content="#f6f3ea">
+  <meta name="theme-color" content="#0b0b0d">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Fisicamente</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/landing.css">
   <script defer src="vendor/katex/katex.min.js"></script>
-  <script defer src="vendor/katex/contrib/auto-render.min.js"></script>
   <script>
     try {
       const t = localStorage.getItem('fs.theme');
       document.documentElement.dataset.theme = t ? JSON.parse(t)
         : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     } catch { document.documentElement.dataset.theme = 'light'; }
-    // Fondo della pagina e barra di stato già nel colore giusto prima che si carichi lo stile: niente lampo chiaro.
     const dark = document.documentElement.dataset.theme === 'dark';
     document.documentElement.style.background = dark ? '#0b0b0d' : '#f6f3ea';
     document.querySelector('meta[name=theme-color]').content = dark ? '#0b0b0d' : '#f6f3ea';
   </script>
 </head>
-<body>
-  <canvas id="stage3d"></canvas>
-  <canvas id="stage"></canvas>
+<body id="top">
 
-  <header class="topbar" id="topbar">
-    <div class="group nav">
-      <button id="menuBtn" type="button" hidden aria-hidden="true" tabindex="-1"></button>
-      <button class="crumb" id="crumbBtn" type="button" title="Scegli un esperimento">
-        <span class="crumb-ic" data-icon="menu" aria-hidden="true"></span>
-        <span id="crumbArea"></span>
-        <span class="sep">›</span>
-        <strong id="crumbExp"></strong>
-        <span class="crumb-chev" data-icon="chevron" aria-hidden="true"></span>
-      </button>
-    </div>
-
-    <div class="group sim">
-      <button class="icon-btn" id="resetBtn" type="button" data-icon="reset" title="Ricomincia (R)"></button>
-      <button class="icon-btn primary" id="playBtn" type="button" data-icon="play" title="Avvia / pausa (spazio)"></button>
-      <button class="icon-btn" id="stepBtn" type="button" data-icon="step" title="Avanza di un fotogramma" hidden aria-hidden="true" tabindex="-1"></button>
-      <button class="speed-btn" id="speedBtn" type="button" title="Velocità della simulazione">1×</button>
-      <span class="clock" id="clock">t = 0,00 s</span>
-      <button class="pill-btn scenario-btn" id="scenarioBtn" type="button" hidden aria-haspopup="true" aria-expanded="false" title="Scegli uno scenario dell'esperimento">
-        <span class="tb-lbl sc-label">Scenari</span>
-        <span class="pill-chev" data-icon="chevron" aria-hidden="true"></span>
-      </button>
-    </div>
-
-    <div class="group view">
-      <button class="pill-btn btn-3d" id="btn3d" type="button" hidden aria-pressed="false" title="Passa alla vista 3D">
-        <span class="pill-ic" data-icon="cube" aria-hidden="true"></span>
-        <span class="pill-txt">3D</span>
-      </button>
-      <div class="seg mode" id="modeSeg">
-        <button type="button" data-mode="explore" title="Esplora: controlli, formule e grafici">Esplora</button>
-        <button type="button" data-mode="lesson" title="Spiega: solo la scena e gli appunti">Spiega</button>
+  <!-- Navbar sticky minimale (56px) -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Fisicamente, torna in cima">
+        <img src="icons/icon.svg" alt="" width="28" height="28">
+        <span>Fisicamente</span>
+      </a>
+      <nav class="nav-links" aria-label="Sezioni">
+        <a href="#esperimenti">Esperimenti</a>
+        <a href="#come-funziona">Come funziona</a>
+        <a href="#ipad">iPad &amp; Offline</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="Cambia tema" title="Cambia tema chiaro/scuro">
+          <svg class="ic-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="ic-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="nav-cta" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
       </div>
-      <button class="icon-btn labeled" id="viewBtn" type="button" title="Vista" aria-label="Vista">
-        <span class="tb-ic" data-icon="eye" aria-hidden="true"></span>
-        <span class="tb-lbl">Vista</span>
-        <span class="pill-chev" data-icon="chevron" aria-hidden="true"></span>
-      </button>
-      <button class="icon-btn" id="fitBtn" type="button" data-icon="target" title="Inquadra la scena" aria-label="Inquadra la scena" hidden aria-hidden="true" tabindex="-1"></button>
-      <button class="icon-btn" id="helpBtn" type="button" data-icon="help" title="Prova in 60 secondi · Guida (?)" aria-label="Guida" hidden aria-hidden="true" tabindex="-1"></button>
-      <button class="icon-btn labeled" id="inspBtn" type="button" title="Mostra / nascondi il pannello" aria-label="Pannello">
-        <span class="tb-ic" data-icon="sidebar" aria-hidden="true"></span>
-        <span class="tb-lbl">Pannello</span>
-      </button>
     </div>
   </header>
 
-  <nav id="rail" class="hidden" aria-label="Strumenti"></nav>
-  <div id="keyParams" class="key-params hidden" aria-label="Parametri principali"></div>
-  <div id="pins" class="hidden"></div>
+  <main>
+    <!-- Hero con Stage Manim interattivo live -->
+    <section class="hero">
+      <div class="hero-grid-bg" aria-hidden="true"></div>
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>Fisica classica · Analisi 1 e 2 · Offline su iPad e Mac</span>
+          </div>
+          <h1>
+            Fisica e analisi,<br>
+            <span class="hero-accent">vive sotto le dita.</span>
+          </h1>
+          <p class="hero-sub">
+            Una lavagna interattiva di <span data-stat="exp">40</span> simulazioni per liceo e università.
+            Muovi le variabili in tempo reale, segui le dimostrazioni passo-passo e annota con Apple Pencil — anche senza connessione.
+          </p>
 
-  <!-- Pillola flottante stile Apple Freeform per l'inchiostro (gestita da js/core/inkbar.js) -->
-  <div class="ink-dock" id="inkDock" aria-label="Annotazioni">
-    <button class="ink-toggle-btn" id="inkToggleBtn" type="button" aria-expanded="false" aria-label="Annota sulla scena" title="Annota con penna o Apple Pencil">
-      <span class="ink-toggle-ic" data-icon="pen" aria-hidden="true"></span>
-      <span class="ink-toggle-lbl">Annota</span>
-      <span class="ink-toggle-dot" id="inkToggleDot" aria-hidden="true"></span>
-    </button>
-    <div class="ink-tray" id="inkTray" role="toolbar" aria-label="Strumenti di annotazione" aria-hidden="true">
-      <div class="seg" id="toolSeg">
-        <button id="toolHand" type="button" data-tool="hand" data-icon="hand" title="Mano: sposta e manipola (H)" aria-label="Mano"></button>
-        <button id="toolPen" type="button" data-tool="pen" data-icon="pen" title="Penna (P)" aria-label="Penna"></button>
-        <button id="toolEraser" type="button" data-tool="eraser" data-icon="eraser" title="Gomma (E)" aria-label="Gomma"></button>
-        <button id="toolLasso" type="button" data-tool="lasso" data-icon="lasso" title="Lazo: seleziona, sposta, ingrandisci (L)" aria-label="Lazo"></button>
+          <div class="hero-ctas">
+            <a class="btn-primary" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
+            <a class="btn-ghost" href="#esperimenti">Esplora gli esperimenti <span aria-hidden="true">↓</span></a>
+          </div>
+
+          <!-- Pillola discreta «Riprendi» (mostrata solo se fs.lastExp esiste ed è valido in registry.js) -->
+          <div class="resume-wrap">
+            <a id="resumePill" class="resume-pill hidden" href="app.html">
+              <span class="resume-dot" aria-hidden="true"></span>
+              <span class="resume-lbl">Riprendi:</span>
+              <span class="resume-title" id="resumeTitle"></span>
+              <span class="resume-arrow" aria-hidden="true">→</span>
+            </a>
+          </div>
+
+          <dl class="hero-stats" aria-label="Numeri del laboratorio">
+            <div><dt data-stat="exp">40</dt><dd>simulazioni</dd></div>
+            <div><dt data-stat="3d">14</dt><dd>viste 3D</dd></div>
+            <div><dt data-stat="derive">19</dt><dd>dimostrazioni</dd></div>
+            <div><dt>100%</dt><dd>offline PWA</dd></div>
+          </dl>
+        </div>
+
+        <!-- Stage Manim interattivo live (Canvas 2D Retina, zero WebGL) -->
+        <div class="hero-stage" id="heroStage">
+          <div class="stage-bar">
+            <div class="stage-tabs" role="tablist" aria-label="Mini-scene interattive">
+              <button type="button" class="stage-tab on" role="tab" aria-selected="true" data-scene="surfaces">Superficie 3D</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-scene="taylor">Serie di Taylor</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-scene="gfield">Campo &amp; Orbita</button>
+            </div>
+          </div>
+
+          <div class="stage-viewport">
+            <canvas id="heroCanvas" aria-label="Anteprima interattiva della simulazione"></canvas>
+            <div class="stage-formula" aria-live="off">
+              <div class="stage-tex" id="stageTex"></div>
+              <div class="stage-readout" id="stageReadout"></div>
+            </div>
+          </div>
+
+          <div class="stage-foot">
+            <span class="stage-hint" id="stageHint">Trascina per ruotare · muovi il puntatore per il taglio z = c</span>
+            <a class="stage-open" id="stageOpen" href="app.html?exp=surfaces">Apri questa simulazione <span aria-hidden="true">→</span></a>
+          </div>
+        </div>
       </div>
-      <span class="ink-sep" aria-hidden="true"></span>
-      <button class="ink-dot-btn" id="inkDotBtn" type="button" title="Colore, spessore e gomma" aria-label="Colore e impostazioni penna"><span></span></button>
-      <span class="ink-sep" aria-hidden="true"></span>
-      <button class="icon-btn" id="undoBtn" type="button" data-icon="undo" title="Annulla (⌘Z)" aria-label="Annulla"></button>
-      <button class="icon-btn" id="redoBtn" type="button" data-icon="redo" title="Ripeti (⇧⌘Z)" aria-label="Ripeti"></button>
-      <button class="icon-btn" id="clearBtn" type="button" data-icon="trash" title="Cancella tutti gli appunti a penna (non la scena)" aria-label="Cancella appunti"></button>
-      <span class="ink-sep" aria-hidden="true"></span>
-      <button class="icon-btn ink-close-btn" id="inkCloseBtn" type="button" data-icon="close" title="Chiudi barra annotazioni" aria-label="Chiudi barra annotazioni"></button>
+    </section>
+
+    <!-- Bento Grid «Pensata per capire e spiegare» -->
+    <section class="section" id="come-funziona">
+      <div class="wrap">
+        <div class="sec-head">
+          <p class="sec-kicker">Come funziona</p>
+          <h2>Un solo strumento, dalla lavagna alla dimostrazione.</h2>
+        </div>
+
+        <div class="bento">
+          <!-- Card 1 (span 7): Stile 3Blue1Brown & Manim -->
+          <article class="bento-card bento-7">
+            <div class="bento-body">
+              <h3>Ogni grandezza ha il suo colore.</h3>
+              <p>Velocità, accelerazione, peso, campo ed energia mantengono lo stesso codice cromatico sulla scena, nei grafici e nelle formule. Disponibile su sfondo nero Manim o carta calda per proiettori e stampa.</p>
+            </div>
+            <div class="bento-visual visual-manim">
+              <div class="vec-chips" aria-label="Codice cromatico delle grandezze">
+                <span class="v-chip v-vel" data-tex="\vec{v}">v</span>
+                <span class="v-chip v-acc" data-tex="\vec{a}">a</span>
+                <span class="v-chip v-red" data-tex="\vec{P}">P</span>
+                <span class="v-chip v-grn" data-tex="\vec{N}">N</span>
+                <span class="v-chip v-pur" data-tex="\vec{T}">T</span>
+                <span class="v-chip v-teal" data-tex="\vec{F}_e">Fe</span>
+              </div>
+              <div class="manim-row">
+                <div class="formula-box" id="bentoFormulaBox"></div>
+                <div class="theme-pill" role="group" aria-label="Anteprima tema">
+                  <button type="button" data-set-theme="dark">Scuro #0B0B0D</button>
+                  <button type="button" data-set-theme="light">Carta #F6F3EA</button>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 2 (span 5): iPad & Apple Pencil nativi -->
+          <article class="bento-card bento-5" id="ipad">
+            <div class="bento-body">
+              <h3>La Pencil scrive. Le dita muovono.</h3>
+              <p>Esclusione del palmo integrata, barra annotazioni flottante stile Freeform e modalità Spiega per nascondere i pannelli durante la lezione.</p>
+            </div>
+            <div class="bento-visual visual-ipad">
+              <div class="mock-mode" role="group" aria-label="Anteprima modalità Esplora o Spiega">
+                <button type="button" class="on" data-demo-mode>Esplora</button>
+                <button type="button" data-demo-mode>Spiega</button>
+              </div>
+              <div class="mock-inkbar" aria-label="Anteprima barra annotazioni">
+                <div class="mock-tools">
+                  <button type="button" class="mock-tool" data-demo-tool aria-label="Mano">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></svg>
+                  </button>
+                  <button type="button" class="mock-tool on" data-demo-tool aria-label="Penna">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                  </button>
+                  <button type="button" class="mock-tool" data-demo-tool aria-label="Gomma">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21l-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="M5 11l9 9"/></svg>
+                  </button>
+                  <button type="button" class="mock-tool" data-demo-tool aria-label="Lazo">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8c-1.1 0-2.2-.1-3.2-.4"/><circle cx="5" cy="16" r="2"/></svg>
+                  </button>
+                </div>
+                <span class="mock-sep" aria-hidden="true"></span>
+                <div class="mock-dots" aria-label="Colori inchiostro">
+                  <button type="button" class="mock-dot on" data-demo-dot style="--d:var(--text)" aria-label="Inchiostro"></button>
+                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-red)" aria-label="Rosso"></button>
+                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-blue)" aria-label="Blu"></button>
+                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-green)" aria-label="Verde"></button>
+                  <button type="button" class="mock-dot" data-demo-dot style="--d:var(--m-yellow)" aria-label="Giallo"></button>
+                </div>
+              </div>
+              <span class="mock-caption">Rilevamento automatico di stilo, dito e palmo</span>
+            </div>
+          </article>
+
+          <!-- Card 3 (span 5): Dimostrazioni & Lezioni guidate -->
+          <article class="bento-card bento-5">
+            <div class="bento-body">
+              <h3>Dal fenomeno alla formula, un passo alla volta.</h3>
+              <p><span data-stat="derive">19</span> dimostrazioni animate in cui i termini si trasformano davanti agli occhi e <span data-stat="lesson">10</span> lezioni guidate pronte per accompagnare la spiegazione.</p>
+            </div>
+            <div class="bento-visual visual-morph">
+              <div class="morph-stack" id="morphStack">
+                <div class="morph-step" data-tex="F = m a"></div>
+                <div class="morph-arrow" aria-hidden="true">↓</div>
+                <div class="morph-step" data-tex="F = m \dfrac{dv}{dt}"></div>
+                <div class="morph-arrow" aria-hidden="true">↓</div>
+                <div class="morph-step is-highlight" data-tex="\Delta K = W"></div>
+              </div>
+              <div class="morph-pills">
+                <a class="cap-pill pill-derive" href="app.html?exp=taylor">✦ Dimostra</a>
+                <a class="cap-pill pill-lesson" href="app.html?exp=projectile">▶ Lezione</a>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 4 (span 7): 100% Offline, zero distrazioni -->
+          <article class="bento-card bento-7">
+            <div class="bento-body">
+              <h3>Pronta in classe, anche senza Wi-Fi.</h3>
+              <p>Nessun account, nessuna pubblicità, nessun caricamento esterno. Installala sulla schermata Home di iPad o Mac come PWA e usala ovunque.</p>
+            </div>
+            <div class="bento-visual visual-offline">
+              <ul class="cap-grid">
+                <li><span class="cap-dot" aria-hidden="true"></span>Moviola frame-by-frame</li>
+                <li><span class="cap-dot" aria-hidden="true"></span>Vista 2D / 3D interattiva</li>
+                <li><span class="cap-dot" aria-hidden="true"></span>Costruttore fisico Planck.js</li>
+                <li><span class="cap-dot" aria-hidden="true"></span>Lavagna infinita</li>
+                <li><span class="cap-dot" aria-hidden="true"></span>Unità SI configurabili</li>
+                <li><span class="cap-dot" aria-hidden="true"></span>Grafici sincronizzati</li>
+              </ul>
+              <div class="pwa-tip">
+                <span class="pwa-badge">iPad PWA</span>
+                <span>Safari → <strong>Condividi</strong> → <strong>Aggiungi alla schermata Home</strong></span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Catalogo completo dinamico da registry.js -->
+    <section class="section" id="esperimenti">
+      <div class="wrap">
+        <div class="sec-head catalog-head">
+          <div>
+            <p class="sec-kicker">Catalogo completo</p>
+            <h2>Esplora il catalogo</h2>
+            <p class="sec-sub">
+              <span data-stat="exp">40</span> moduli pronti in <span data-stat="areas">12</span> aree · clicca per aprire direttamente la simulazione.
+            </p>
+          </div>
+        </div>
+
+        <div class="catalog-toolbar" role="region" aria-label="Filtri catalogo">
+          <div class="subj-seg" role="tablist" aria-label="Materia">
+            <button type="button" class="subj-btn on" role="tab" aria-selected="true" data-subj="all">
+              Tutte <span class="cnt" data-stat="exp">40</span>
+            </button>
+            <button type="button" class="subj-btn" role="tab" aria-selected="false" data-subj="fisica">
+              Fisica <span class="cnt" data-stat="fisica">33</span>
+            </button>
+            <button type="button" class="subj-btn" role="tab" aria-selected="false" data-subj="matematica">
+              Matematica <span class="cnt" data-stat="matematica">7</span>
+            </button>
+          </div>
+
+          <div class="filter-chips" role="group" aria-label="Filtra per capacità">
+            <button type="button" class="f-chip f-3d" data-filter="3d" aria-pressed="false">
+              3D <span class="cnt" data-stat="3d">14</span>
+            </button>
+            <button type="button" class="f-chip f-derive" data-filter="derive" aria-pressed="false">
+              Dimostra <span class="cnt" data-stat="derive">19</span>
+            </button>
+            <button type="button" class="f-chip f-lesson" data-filter="lesson" aria-pressed="false">
+              Lezione <span class="cnt" data-stat="lesson">10</span>
+            </button>
+          </div>
+
+          <div class="search-wrap">
+            <svg class="search-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input type="search" id="catSearch" placeholder="Cerca: pendolo, Taylor, 3D…" aria-label="Cerca nel catalogo" autocomplete="off" spellcheck="false">
+            <button type="button" id="catSearchClear" class="search-clear hidden" aria-label="Pulisci ricerca" title="Pulisci ricerca">×</button>
+          </div>
+        </div>
+
+        <div id="catalogGrid" class="catalog-grid" aria-live="polite">
+          <div class="catalog-loading">Caricamento moduli dal laboratorio…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Banner di chiusura -->
+    <section class="section cta-section">
+      <div class="wrap">
+        <div class="cta-banner">
+          <h2>Apri la lavagna e inizia subito.</h2>
+          <p>Gratuita, senza registrazione, subito pronta su browser o installata su iPad.</p>
+          <div class="cta-actions">
+            <a class="btn-primary" href="app.html">Apri il laboratorio <span aria-hidden="true">→</span></a>
+            <a class="btn-ghost" href="app.html?exp=board">Apri la Lavagna libera</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer compatto -->
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="icons/icon.svg" alt="" width="22" height="22">
+        <div>
+          <strong>Fisicamente</strong>
+          <span>Sandbox interattiva di fisica classica e analisi matematica.</span>
+        </div>
+      </div>
+
+      <nav class="footer-links" aria-label="Accesso rapido">
+        <a href="app.html">Laboratorio</a>
+        <a href="app.html?exp=builder">Costruttore libero</a>
+        <a href="app.html?exp=functions">Analisi 1</a>
+        <a href="app.html?exp=surfaces">Superfici 3D</a>
+      </nav>
+
+      <div class="footer-meta">
+        <button type="button" class="footer-theme-btn" id="footerThemeBtn">Scuro / Chiaro</button>
+        <span class="footer-pwa">Funziona offline (PWA)</span>
+      </div>
     </div>
-  </div>
+  </footer>
 
-  <div class="quickbar hidden" id="quickbar" aria-label="Interruttori della scena"></div>
-  <div class="timeline" id="timeline">
-    <button class="icon-btn" id="tlStart" type="button" data-icon="skipBack" title="Torna all'inizio"></button>
-    <input type="range" id="tlRange" min="0" max="1" step="1" value="0" aria-label="Moviola">
-    <button class="icon-btn" id="tlEnd" type="button" data-icon="skipFwd" title="Torna all'istante attuale"></button>
-    <span class="tl-label" id="tlLabel">0,00 s</span>
-  </div>
-
-  <div class="popover scenario-pop hidden" id="scenarioPop" role="menu" aria-label="Scenari"></div>
-  <div class="popover view-pop hidden" id="viewPop" role="menu" aria-label="Vista"></div>
-  <div class="popover hidden" id="penPop">
-    <div class="seg wide"><button type="button" data-type="pen">Penna</button><button type="button" data-type="brush">Pennello</button></div>
-    <div class="sub">Colore</div>
-    <div class="swatches" id="swatches">
-      <button type="button" data-color="ink" title="Inchiostro"></button>
-      <button type="button" data-color="inkRed" title="Rosso"></button>
-      <button type="button" data-color="inkBlue" title="Blu"></button>
-      <button type="button" data-color="inkGreen" title="Verde"></button>
-      <button type="button" data-color="inkYellow" title="Giallo"></button>
-    </div>
-    <div class="sub">Spessore <span id="penSizeLabel"></span></div>
-    <div class="pen-presets" id="penPresets"></div>
-    <input type="range" id="penSizeRange" step="0.1" aria-label="Spessore della penna">
-    <canvas id="penPreview" class="pen-preview"></canvas>
-    <div class="sub">Gomma</div>
-    <div class="seg wide" id="eraserModeSeg">
-      <button type="button" data-eraser="stroke">Tratti interi</button>
-      <button type="button" data-eraser="part">Precisa</button>
-    </div>
-  </div>
-
-  <div class="ctxbar hidden" id="ctxbar"></div>
-
-  <div class="selbar hidden" id="selbar">
-    <button type="button" id="selCopy">Copia</button>
-    <button type="button" id="selDelete" class="danger">Elimina</button>
-  </div>
-
-  <div id="scrim"></div>
-  <nav id="drawer" aria-label="Esperimenti"></nav>
-  <div id="panels"></div>
-
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/landing.js"></script>
 </body>
 </html>

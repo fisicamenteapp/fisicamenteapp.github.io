@@ -59,6 +59,12 @@ export class QuickNav {
           <div class="nav-areas" role="tablist" aria-label="Aree"></div>
         </div>
         <div class="nav-cat-main"></div>
+      </div>
+      <div class="nav-cat-foot">
+        <a class="nav-home-link" href="./">
+          <span class="nav-home-ic" aria-hidden="true">${icons.home}</span>
+          <span>← Schermata Home</span>
+        </a>
       </div>`;
     document.body.appendChild(el);
 

@@ -433,14 +433,61 @@ function buildParams() {
   buildPins();
 }
 
+function hasExperimentId(id) {
+  return !!id && AREAS.some(a => a.experiments.some(e => e.id === id));
+}
+
+function findSceneDef(exp) {
+  return (exp?.params ?? []).find(p => p.key === 'scene' && p.type === 'select' && p.options?.length) ?? null;
+}
+
+// Aggiorna la barra degli indirizzi senza ricaricare la pagina, preservando flag come ?debug o ?sw.
+// Omette &scenario= quando lo scenario coincide con quello di default dell'esperimento.
+function syncUrl() {
+  if (!app.exp) return;
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('exp', app.exp.id);
+    const sceneDef = findSceneDef(app.exp);
+    const curVal = sceneDef ? app.params[sceneDef.key] : null;
+    const isDefault = !sceneDef || curVal == null || String(curVal) === String(sceneDef.value);
+    if (isDefault) u.searchParams.delete('scenario');
+    else u.searchParams.set('scenario', String(curVal));
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  } catch {}
+}
+
+function applyScenarioFromUrl(sc) {
+  const raw = String(sc ?? '').trim();
+  if (!raw || !app.exp) return false;
+  const sceneDef = findSceneDef(app.exp);
+  if (sceneDef) {
+    const opt = sceneDef.options.find(o => String(o.value) === raw);
+    if (opt) { setParam(sceneDef, opt.value); return true; }
+  }
+  const presets = app.exp.presets ?? [];
+  if (presets.length) {
+    const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const target = norm(raw);
+    const pr = presets.find((p, i) =>
+      String(p.id ?? '') === raw ||
+      (/^\d+$/.test(raw) && Number(raw) === i) ||
+      (target && norm(p.label) === target)
+    );
+    if (pr) { applyPreset(pr); return true; }
+  }
+  return false;
+}
+
 // Situazione tipica (o i valori iniziali, se pr è null) dell'esperimento aperto.
 function applyPreset(pr) {
   stopSweep();
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
-  if (pr?.apply) { pr.apply(api); syncParams(); return; }
+  if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
   if (pr) Object.assign(app.params, pr.values); else app.params = defaults(app.exp);
   syncParams(); resetSim({ autoFit: false }); fitView();
   if (typeof app.exp.graphs === 'function') buildGraphTabs();
+  syncUrl();
 }
 
 function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [p.key, p.value])); }
@@ -511,6 +558,7 @@ function setParam(def, value) {
   if (typeof app.exp.graphs === 'function') buildGraphTabs();
   keyFormulas.indicate(def.key);
   app.formulasDirty = true;
+  if (def.key === 'scene') syncUrl();
   tour.notify('param');
 }
 
@@ -631,7 +679,7 @@ function buildDrawer() {
   dr.innerHTML = '<h1>Fisicamente</h1>';
   const tourBtn = document.createElement('button');
   tourBtn.className = 'drawer-tour';
-  tourBtn.innerHTML = `${icons.help}<span>Prova in 60 secondi · Guida</span>`;
+  tourBtn.innerHTML = `${icons.help}<span>Guida e tour</span>`;
   tourBtn.onclick = () => { toggleDrawer(false); tour.open(); };
   dr.appendChild(tourBtn);
   dr.appendChild(unitsSection());
@@ -797,6 +845,7 @@ function loadExperiment(id) {
   app.sizeSel = null; app.bodyVel = new Set(); app.bodyTrail = new Set();
   app.graphIdx = 0;
   store.set('lastExp', exp.id);
+  document.title = `${exp.title} — Fisicamente`;
   $('crumbArea').textContent = area.title;
   $('crumbExp').textContent = exp.title;
   quickNav.setCurrent(area, exp);
@@ -825,6 +874,7 @@ function loadExperiment(id) {
   app.formulasDirty = false;
   cam.fitted = false;
   fitView();
+  syncUrl();
 }
 
 // Durante una lezione i parametri sono quelli del passo: i valori salvati dell'utente non si toccano.
@@ -2005,7 +2055,15 @@ setTool(app.tool, true);
 syncPenPop();
 setInkColor(app.inkColor);
 resize();
-loadExperiment(store.get('lastExp', 'projectile'));
+const startParams = new URLSearchParams(location.search);
+const urlExp = startParams.get('exp');
+const urlScenario = startParams.get('scenario');
+const initialExp = hasExperimentId(urlExp) ? urlExp : store.get('lastExp', 'projectile');
+loadExperiment(initialExp);
+if (urlScenario) {
+  applyScenarioFromUrl(urlScenario);
+  syncUrl();
+}
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);
