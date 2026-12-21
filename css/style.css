@@ -475,7 +475,8 @@ input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--ac
 .toast button { border: 0; border-radius: 9px; padding: 7px 14px; background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; }
 
 /* Lavagna: niente comandi della simulazione */
-body.no-sim .topbar .group.sim, body.no-sim #timeline { display: none; }
+/* Senza simulazione spariscono i comandi di avvio, ma il pulsante dei casi resta in alto come negli altri esperimenti. */
+body.no-sim .topbar .group.sim > :not(#scenarioBtn), body.no-sim #timeline { display: none; }
 body.no-sim .topbar .group.tools { margin-left: auto; }
 
 /* Barretta della selezione del lazo */

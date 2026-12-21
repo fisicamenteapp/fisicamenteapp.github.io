@@ -432,9 +432,10 @@ function buildParams() {
     rb.onclick = () => applyPreset(null);
     footer.push(rb);
   }
-  const entries = [];
+  const entries = [], sceneDef = findSceneDef(exp);
   for (const def of exp.params) {
-    if (def.hidden || def.type === 'toggle') continue;
+    // La situazione si sceglie solo in alto (#scenarioBtn), non nel pannello.
+    if (def.hidden || def.type === 'toggle' || def === sceneDef) continue;
     const row = control(def, () => app.params[def.key], v => setParam(def, v));
     const isVisible = def.showIf ? () => !!def.showIf(app.params) : null;
     if (isVisible) {
@@ -446,7 +447,7 @@ function buildParams() {
   }
   app.syncs.push(insp.setParams(entries, { footer }));
 
-  // Le situazioni tipiche stanno in ScenarioMenu (#scenarioBtn) e nel cassetto ☰.
+  // Le situazioni tipiche stanno in ScenarioMenu (#scenarioBtn), nella barra in alto.
   buildPins();
 }
 

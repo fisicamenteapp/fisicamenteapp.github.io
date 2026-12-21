@@ -58,6 +58,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   Taylor, superfici); nome breve e filo del discorso in `STEPS` di `registry.js`, `mathPath()` li dà alla Home (`#percorso`, `renderPath` in
   `landing.js`). Scelta dell'utente: la sequenza si vede **solo nella Home**, dentro l'app niente «prima / dopo». Un modulo nuovo va aggiunto anche a
   `STEPS`. L'utente vuole **2 moduli nuovi**: il primo è `numbers`, il secondo è ancora da scegliere con l'utente.
+- **Casi in alto** (2026-12-21, chiesto dall'utente): situazioni (`scene`) e «Casi notevoli» (`presets`) stanno nel menu `#scenarioBtn` della barra in alto,
+  anche negli esperimenti `noSim`; il pannello a destra non li ripete (`buildParams` salta `scene`). Resta la riga «Scenario» nei pannelli
+  propri (`buildPanel`) di Analisi e Superfici.
 - **Condizione sulla scena**: `regime(s, p)` restituisce `{ key, title, why, color }` o null; `js/core/regime.js` lo disegna in basso a sinistra e fa la dissolvenza quando cambia `key` (i numeri vanno in `why`). Titoli brevi: quelli lunghi coprono la scena. Presente in 17 esperimenti (`up` in px la alza se in basso passa un asse; negli esperimenti `noSim` senza interruttori serve `up: 82`, altrimenti finisce sotto «Annota»); `refraction` ha i suoi avvisi accanto al raggio.
 
 ## Trappole note (gotchas)
