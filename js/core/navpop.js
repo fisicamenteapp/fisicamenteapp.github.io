@@ -383,7 +383,7 @@ export class ScenarioMenu {
   place(anchor = this.btn) {
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
-    const w = Math.min(340, innerWidth - 16);
+    const w = Math.min(this.el.classList.contains('two') && innerWidth > 680 ? 480 : 340, innerWidth - 16);
     this.el.style.width = w + 'px';
     this.el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
     this.el.style.top = r.bottom + 8 + 'px';
@@ -412,20 +412,25 @@ export class ScenarioMenu {
     this.btn?.setAttribute('aria-expanded', 'false');
   }
 
+  // Con più situazioni il menu ha due colonne: a sinistra le situazioni, a destra solo i casi di quella attiva.
+  // Toccare una situazione la apre sulla scena e lascia il menu aperto, così si sceglie subito il caso.
   render() {
-    const el = this.el;
+    const el = this.el, exp = this.exp, def = this.sceneDef;
     el.innerHTML = '';
-    const exp = this.exp;
     if (!exp) return;
-
-    // 1. Situazione (parametro select `scene`), pillole dirette
-    if (this.sceneDef) {
+    const presets = exp.presets ?? [], two = !!def && presets.length > 0;
+    el.classList.toggle('two', two);
+    const section = (title, cls) => {
       const sec = document.createElement('div');
-      sec.className = 'sc-section';
-      sec.innerHTML = `<div class="sc-title">Situazione</div><div class="sc-pills"></div>`;
-      const pills = sec.querySelector('.sc-pills');
-      const cur = String(this.params?.[this.sceneDef.key] ?? '');
-      for (const opt of this.sceneDef.options) {
+      sec.className = 'sc-section ' + cls;
+      sec.innerHTML = `<div class="sc-title">${title}</div><div class="${cls}"></div>`;
+      el.appendChild(sec);
+      return sec.lastElementChild;
+    };
+
+    if (def) {
+      const box = section('Situazione', two ? 'sc-scenes' : 'sc-pills'), cur = String(this.params?.[def.key] ?? '');
+      for (const opt of def.options) {
         const b = document.createElement('button');
         b.type = 'button';
         const on = String(opt.value) === cur;
@@ -434,21 +439,20 @@ export class ScenarioMenu {
         b.setAttribute('aria-pressed', String(on));
         setMathText(b, opt.label);
         b.onclick = () => {
-          this.onPickScene?.(this.sceneDef, opt.value);
-          this.close();
+          this.onPickScene?.(def, opt.value);
+          if (!two) { this.close(); return; }
+          this.render(); this.place();
+          el.querySelector('.sc-pill.on')?.focus?.({ preventScroll: true });
         };
-        pills.appendChild(b);
+        box.appendChild(b);
       }
-      el.appendChild(sec);
     }
 
-    // 2. Casi notevoli (`exp.presets`) + Valori iniziali
-    if (exp.presets?.length) {
-      const sec = document.createElement('div');
-      sec.className = 'sc-section';
-      sec.innerHTML = `<div class="sc-title">Casi notevoli</div><div class="sc-list"></div>`;
-      const list = sec.querySelector('.sc-list');
-      for (const pr of [...exp.presets, ...(exp.params?.length ? [null] : [])]) {
+    if (presets.length) {
+      const list = section('Casi notevoli', 'sc-list'), cur = def && String(this.params?.[def.key] ?? def.value);
+      // Un caso senza situazione dichiarata vale per quella di partenza; quelli costruiti con apply() valgono sempre.
+      const here = pr => !def || pr.apply || String(pr.values?.[def.key] ?? def.value) === cur;
+      for (const pr of [...presets.filter(here), ...(exp.params?.length ? [null] : [])]) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'sc-preset' + (pr ? '' : ' reset');
@@ -459,10 +463,8 @@ export class ScenarioMenu {
         };
         list.appendChild(b);
       }
-      el.appendChild(sec);
     }
   }
 }
 
-// Retrocompatibilità: i casi notevoli sono ora in ScenarioMenu (#scenarioBtn).
 export function appendPresetPill() {}

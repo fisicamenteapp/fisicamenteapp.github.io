@@ -1,13 +1,14 @@
-// Modulo «Equazioni differenziali» (Matematica, dopo gli integrali): situazioni, casi notevoli e lezione guidata.
+// Modulo «Equazioni del primo ordine» (Matematica, dopo gli integrali): situazioni, casi notevoli e lezione guidata.
 // Scene:
 //   field — campo di direzioni di y' = f(x, y) e soluzione che parte dal punto P (kind: quale equazione)
-//   euler — poligonale di Eulero per y' = y, da x = 0 a x = 1
-//   phase — y'' = −2γy' − y: piano delle fasi (y, v) e y(t)
+//   euler — lo stesso campo, percorso a passi dritti (metodo di Eulero) da P fino a LEN più a destra
+// Il secondo ordine è in odes2.js.
 // Le soluzioni sono tutte esatte (nessuna integrazione numerica), tranne la poligonale che è il suo stesso argomento.
 
 import { clamp, tn } from '../core/math.js';
 import { palette, mixHex, drawPlaneGrid } from '../core/manim.js';
 import { Stage, C, CT } from '../core/annot.js';
+import { sceneStrip, hint } from '../core/strip.js';
 import { lab, axes, guided } from './explog.js';
 
 const stage = new Stage();
@@ -78,57 +79,37 @@ function drawField(P, S, p, ui) {
   lab(P, a, b, 'P', cp, -15, -13, { size: 17 });
 }
 
-const EB = { x0: -0.3, x1: 1.45, y0: -0.05, y1: 3.2 };
-function drawEuler(P, S, p) {
-  const M = P.M, n = Math.round(p.n), h = 1 / n, ce = M.vec[K.eul], cp = M.vec[K.P], g = S.grow('eu', 0.9);
-  slopes(P, (x, y) => y, p, { ...EB, y0: 0.2 }, 0.2, g);
-  axes(P, EB.x0, EB.x1, 0, EB.y1 + 0.05);
-  P.line(trace(Math.exp, 0, EB), { color: cp, width: 3, alpha: g });
-  const pts = Array.from({ length: n + 1 }, (_, i) => [i * h, (1 + h) ** i]), t = S.replay('poly', n, 0.6), m = Math.max(1, Math.round(n * t));
-  P.line(pts.slice(0, m + 1), { color: ce, width: 3 });
-  for (const [x, y] of pts.slice(0, m + 1)) P.circle(x, y, n > 14 ? 3 : 4.5, { fill: ce });
-  if (t < 0.95) return;
-  const yN = pts[n][1];
-  P.line([[1, yN], [1, Math.E]], { color: M.vec[K.down], width: 4 });
-  lab(P, 1, Math.E, 'e', cp, 12, -4, { size: 18, align: 'left' });
-  if (Math.E - yN > 0.3) lab(P, 1, (yN + Math.E) / 2, T('errore'), M.vec[K.down], 12, 6, { size: 14, align: 'left' });
+// Poligonale di Eulero: da P, n passi lunghi h, ognuno con la pendenza letta all'inizio del passo.
+const LEN = 2;
+function walk(p) {
+  const n = Math.round(p.n), h = LEN / n, f = ODE[p.kind].f, pts = [[p.x0, p.y0]];
+  for (let i = 0; i < n; i++) { const [x, y] = pts[i], m = f(x, y, p); if (!Number.isFinite(m)) break; pts.push([x + h, y + h * m]); }
+  return pts;
 }
-
-// Soluzione esatta di y'' = −2γy' − y con y(0), v(0): restituisce [y, v].
-function osc(y0, v0, g) {
-  const B = v0 + g * y0, d = 1 - g * g, w = Math.sqrt(Math.abs(d));
-  return t => {
-    const e = Math.exp(-g * t);
-    if (w < 1e-3) return [e * (y0 + B * t), e * (B - g * (y0 + B * t))];
-    const c = d > 0 ? Math.cos(w * t) : Math.cosh(w * t), s = d > 0 ? Math.sin(w * t) : Math.sinh(w * t), y = y0 * c + B / w * s;
-    return [e * y, e * ((d > 0 ? -1 : 1) * w * y0 * s + B * c - g * y)];
-  };
-}
-const GX = 1.95, GK = 0.29, TM = 14;
-function drawPhase(P, S, p, ui) {
-  const M = P.M, [y0, v0, ga] = S.smooth('ph', [p.yi, p.vi, p.g], 0.08, !!ui.active), f = osc(y0, v0, ga), cp = M.vec[K.P], cv = M.vec[K.v];
-  const g = S.grow('ph', 0.9), t = S.grow('traj', 1.2, 0.4), o = { color: M.text, width: 1.2, alpha: 0.55 }, B = 1.35;
-  for (let x = -1.25; x <= 1.26; x += 0.25) for (let y = -1.25; y <= 1.26; y += 0.25) {
-    const a = y, b = -x - 2 * ga * y, q = Math.hypot(a, b);
-    if (q > 1e-6) P.line([[x - a / q * 0.075 * g, y - b / q * 0.075 * g], [x + a / q * 0.075 * g, y + b / q * 0.075 * g]], { color: M.muted, width: 1.6, alpha: 0.5 });
+function drawEuler(P, S, p, ui) {
+  const M = P.M, O = ODE[p.kind], n = Math.round(p.n), ce = M.vec[K.eul], cp = M.vec[K.P], g = S.grow('f:' + p.kind, 0.9), f = O.sol(p.x0, p.y0, p);
+  slopes(P, O.f, p, R, 0.4, g);
+  axes(P, R.x0, R.x1 + 0.1, R.y0, R.y1 + 0.1);
+  P.line(trace(f, p.x0), { color: cp, width: 2.4, alpha: 0.75 * g });
+  // I passi si fanno uno alla volta: si legge il trattino, si va dritti, si rilegge.
+  const pts = walk(p), k = pts.length - 1, sig = [p.kind, n, p.x0, p.y0, p.k].join(), t = S.replay('walk', sig, ui.active ? 0.01 : Math.min(2.6, 0.5 + 0.35 * n)) * k;
+  const m = Math.floor(t + 1e-9), q = t - m, way = pts.slice(0, m + 1);
+  if (m < k) way.push([pts[m][0] + (pts[m + 1][0] - pts[m][0]) * q, pts[m][1] + (pts[m + 1][1] - pts[m][1]) * q]);
+  const inside = way.filter(([, y]) => y <= R.y1 + 0.3 && y >= R.y0 - 0.3);
+  P.line(inside, { color: ce, width: 3.4 });
+  inside.forEach(([x, y], i) => { if (i <= m) P.circle(x, y, n > 14 ? 3 : 4.6, { fill: ce }); });
+  if (m >= k) {
+    const [x, y] = pts[k], e = f(x);
+    if (Math.abs(y) < 4 && Math.abs(e) < 4) {
+      P.line([[x, y], [x, e]], { color: M.vec[K.down], width: 4 });
+      if (Math.abs(e - y) > 0.3) lab(P, x, (y + e) / 2, T('errore'), M.vec[K.down], 11, 0, { size: 14, align: 'left' });
+    }
   }
-  P.line([[-B, 0], [B, 0]], o); P.line([[0, -B], [0, B]], o);
-  lab(P, B, 0, 'y', cp, 11, 0); lab(P, 0, B, 'v', cv, 12, 0);
-  const pts = Array.from({ length: 421 }, (_, i) => f(i / 420 * TM)), m = Math.max(2, Math.round(421 * t));
-  P.line(pts.slice(0, m), { color: M.text, width: 2.6, alpha: 0.9 });
-  const sp = Math.hypot(v0, -y0 - 2 * ga * v0);
-  if (sp > 0.05) P.arrow(y0, v0, y0 + v0 / sp * 0.45, v0 + (-y0 - 2 * ga * v0) / sp * 0.45, { color: 'normal', width: 3, key: 'dir' });
-  // Accanto, la sola posizione in funzione del tempo.
-  const X = q => GX + q * GK;
-  P.line([[GX, 0], [X(TM) + 0.1, 0]], o); P.line([[GX, -B], [GX, B]], o);
-  lab(P, X(TM) + 0.1, 0, 't', M.text, 11, 0); lab(P, GX, B, 'y', cp, 12, 0);
-  P.line(pts.slice(0, m).map((q, i) => [X(i / 420 * TM), q[0]]), { color: cp, width: 3.2 });
-  P.line([[y0, v0], [y0, 0]], { color: cv, width: 1.6, dash: [4, 4] });
-  P.circle(GX, y0, 5, { fill: cp });
-  P.handle(y0, v0, ui.active === 'state');
+  P.handle(p.x0, p.y0, ui.active === 'P');
+  lab(P, p.x0, p.y0, 'P', cp, -15, -13, { size: 17 });
 }
 
-const DRAW = { field: drawField, euler: drawEuler, phase: drawPhase };
+const DRAW = { field: drawField, euler: drawEuler };
 
 /* ---------------- Condizione sulla scena ---------------- */
 
@@ -147,15 +128,12 @@ const NOTE = {
   root: p => ({ key: 'root', color: 'weight', title: T('Infinite soluzioni dallo stesso punto'), why: `c=${tn(p.c, 2)}` }),
   blow: p => (Math.abs(p.y0) < 1e-6 ? { key: '0', color: 'acc', title: T('Soluzione costante'), why: 'y=0' }
     : p.y0 > 0 ? { key: '+', color: 'weight', title: T('Va all’infinito in un punto finito'), why: `x=${tn(p.x0 + 1 / p.y0, 2)}` } : { key: '-', color: 'normal', title: T('Sale verso zero'), why: `y_0=${tn(p.y0, 2)}<0` }),
-  phase: p => (p.g < 1e-6 ? { key: 'free', color: 'normal', title: T('Oscilla per sempre'), why: '\\gamma=0' }
-    : Math.abs(p.g - 1) < 1e-6 ? { key: 'crit', color: 'acc', title: T('Smorzamento critico'), why: '\\gamma=1' }
-      : p.g < 1 ? { key: 'under', color: 'vel', title: T('Oscillazioni smorzate'), why: `0<\\gamma=${tn(p.g, 2)}<1` } : { key: 'over', color: 'applied', title: T('Torna senza oscillare'), why: `\\gamma=${tn(p.g, 2)}>1` }),
 };
 
 /* ---------------- Dimostrazioni ---------------- */
 
 function derivations() {
-  const y = CT(K.P, 'y'), h = CT(K.eul, 'h'), l = CT('acc', '\\lambda'), g = CT('applied', '\\gamma');
+  const y = CT(K.P, 'y'), h = CT(K.eul, 'h');
   return [
     { id: 'sep', on: 'grow', title: 'Separare le variabili', result: 'y=C\\,e^x', steps: [
       { tex: `\\frac{${y}'}{${y}}=1`, note: 'Per y ≠ 0 dividiamo per y: tutto ciò che contiene y sta a sinistra' },
@@ -188,39 +166,31 @@ function derivations() {
       { tex: 'C=x_0+\\frac{1}{y_0}', note: 'Imponiamo il passaggio per P' },
       { box: `${y}=\\frac{1}{C-x}`, note: 'In x = C il denominatore si annulla: la soluzione finisce lì' },
     ] },
-    { id: 'char', on: 'phase', title: 'L’equazione caratteristica', result: '\\lambda=-\\gamma\\pm\\sqrt{\\gamma^2-1}', steps: [
-      { tex: `y=e^{${l}t}`, note: 'Cerchiamo soluzioni esponenziali: ogni derivata moltiplica per λ' },
-      { tex: `${l}^2e^{${l}t}+2${g}${l}e^{${l}t}+e^{${l}t}=0`, note: 'Sostituiamo in y″ + 2γy′ + y = 0' },
-      { tex: `${l}^2+2${g}${l}+1=0`, note: 'L’esponenziale non è mai zero: si può semplificare' },
-      { tex: `${l}=-${g}\\pm\\sqrt{${g}^2-1}`, note: 'Un’equazione di secondo grado al posto di una differenziale' },
-      { box: `${l}=-${g}\\pm\\sqrt{${g}^2-1}`, note: 'Per γ > 1 due esponenziali che si spengono. Per γ < 1 nessuna soluzione reale: compaiono seno e coseno' },
-    ] },
   ];
 }
-const topic = p => (p.scene === 'field' ? p.kind : p.scene);
+const topic = p => p.kind;
 
 /* ---------------- Esperimento ---------------- */
 
 const V = {
   field: { xmin: -6.4, xmax: 7.4, ymin: -4.2, ymax: 3.8 },
-  euler: { xmin: -2.6, xmax: 3.9, ymin: -0.95, ymax: 3.35 },
-  phase: { xmin: -1.6, xmax: 6.3, ymin: -2.35, ymax: 2.15 },
+  euler: { xmin: -6.4, xmax: 7.4, ymin: -4.2, ymax: 3.8 },
 };
-const kinds = (...l) => p => p.scene === 'field' && l.includes(p.kind);
+const kinds = (...l) => p => l.includes(p.kind);
 const SNAP = { grow: [0], cool: [TA], logi: [0, CAP], blow: [0] };
 
 export default {
   id: 'odes',
-  title: 'Equazioni differenziali',
-  subtitle: 'Una lezione: campo di direzioni, unicità, Eulero, equilibri e piano delle fasi',
+  title: 'Equazioni del primo ordine',
+  subtitle: 'Una pendenza in ogni punto: campo di direzioni, unicità, equilibri e metodo di Eulero',
   noSim: true,
   keepPanels: ['formulas'],
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'field', refit: true, options: [
-      { value: 'field', label: 'Campo di direzioni' }, { value: 'euler', label: 'Metodo di Eulero' }, { value: 'phase', label: 'Piano delle fasi' },
+      { value: 'field', label: 'Seguire la pendenza' }, { value: 'euler', label: 'A piccoli passi (Eulero)' },
     ] },
-    { key: 'kind', showIf: p => p.scene === 'field', type: 'select', label: 'Equazione', value: 'grow', quick: true, options: [
+    { key: 'kind', type: 'select', label: 'Equazione', value: 'grow', quick: true, options: [
       { value: 'prim', label: "y' = cos x" }, { value: 'grow', label: "y' = y" }, { value: 'cool', label: "y' = −k(y − 1)" },
       { value: 'logi', label: "y' = y(1 − y/3)" }, { value: 'root', label: "y' = 2√y" }, { value: 'blow', label: "y' = y²" },
     ] },
@@ -229,9 +199,6 @@ export default {
     { key: 'k', showIf: kinds('cool'), label: 'Rapidità k', short: 'k', unit: '', min: 0.2, max: 2, step: 0.05, value: 0.8, quick: true },
     { key: 'c', showIf: kinds('root'), label: 'Punto di partenza c', short: 'c', unit: '', min: -3, max: 2.5, step: 0.05, value: -1, quick: true },
     { key: 'n', showIf: p => p.scene === 'euler', label: 'Numero di passi n', short: 'n', unit: '', min: 1, max: 30, step: 1, value: 2, quick: true },
-    { key: 'g', showIf: p => p.scene === 'phase', label: 'Attrito γ', short: 'γ', unit: '', min: 0, max: 2, step: 0.01, value: 0, quick: true, snap: [0, 1], snapR: 0.05 },
-    { key: 'yi', showIf: p => p.scene === 'phase', label: 'Posizione iniziale y₀', short: 'y₀', unit: '', min: -1.2, max: 1.2, step: 0.05, value: 1, snap: [0], snapR: 0.12 },
-    { key: 'vi', showIf: p => p.scene === 'phase', label: 'Velocità iniziale v₀', short: 'v₀', unit: '', min: -1.2, max: 1.2, step: 0.05, value: 0, snap: [0], snapR: 0.12 },
     { key: 'fam', showIf: p => p.scene === 'field' && p.kind !== 'root', type: 'toggle', label: 'Altre soluzioni', icon: 'trace', value: false, live: true },
     { key: 'consts', showIf: p => p.scene === 'field' && p.kind !== 'prim', type: 'toggle', label: 'Equilibri', icon: 'wedge', value: true, live: true },
   ],
@@ -243,13 +210,11 @@ export default {
     { label: 'Raffreddamento', values: { scene: 'field', kind: 'cool', fam: false, x0: -2.5, y0: 3, k: 0.8 } },
     { label: 'Popolazione con un tetto', values: { scene: 'field', kind: 'logi', fam: false, x0: -2.5, y0: 0.25 } },
     { label: 'Unicità che manca', values: { scene: 'field', kind: 'root', fam: false, c: -1 } },
+    { label: 'Due passi lunghi', values: { scene: 'euler', kind: 'grow', x0: -1, y0: 0.45, n: 2 } },
+    { label: 'Venti passi corti', values: { scene: 'euler', kind: 'grow', x0: -1, y0: 0.45, n: 20 } },
+    { label: 'Passi troppo lunghi: oscilla per errore', values: { scene: 'euler', kind: 'cool', x0: -1, y0: 3, k: 2, n: 2 } },
+    { label: 'Inseguire un coseno', values: { scene: 'euler', kind: 'prim', x0: -1.5, y0: 0, n: 4 } },
     { label: 'Esplosione in un punto finito', values: { scene: 'field', kind: 'blow', fam: false, x0: -2, y0: 0.4 } },
-    { label: 'Eulero con 2 passi', values: { scene: 'euler', n: 2 } },
-    { label: 'Eulero con 20 passi', values: { scene: 'euler', n: 20 } },
-    { label: 'Molla senza attrito', values: { scene: 'phase', g: 0, yi: 1, vi: 0 } },
-    { label: 'Oscillazioni smorzate', values: { scene: 'phase', g: 0.15, yi: 1, vi: 0 } },
-    { label: 'Smorzamento critico', values: { scene: 'phase', g: 1, yi: 1, vi: 0 } },
-    { label: 'Attrito forte', values: { scene: 'phase', g: 1.8, yi: 1, vi: 0 } },
   ],
 
   view: p => { const v = V[p.scene]; return guided() ? v : { ...v, ymin: v.ymin - (v.ymax - v.ymin) * 0.12 }; },
@@ -266,38 +231,39 @@ export default {
   },
 
   handles(s, p) {
-    if (p.scene === 'phase') return [{ id: 'state', x: p.yi, y: p.vi, r: 34 }];
-    if (p.scene !== 'field') return [];
-    return p.kind === 'root' ? [{ id: 'c', x: p.c, y: 0, r: 34 }] : [{ id: 'P', x: p.x0, y: p.y0, r: 34 }];
+    return p.kind === 'root' && p.scene === 'field' ? [{ id: 'c', x: p.c, y: 0, r: 34 }] : [{ id: 'P', x: p.x0, y: p.y0, r: 34 }];
   },
 
   drag(id, wx, wy, p) {
     const r = v => Math.round(v * 20) / 20;
     if (id === 'P') { p.x0 = clamp(r(wx), -3, 3); p.y0 = clamp(r(wy), -2, 3.5); }
     if (id === 'c') p.c = clamp(r(wx), -3, 2.5);
-    if (id === 'state') { p.yi = clamp(r(wx), -1.2, 1.2); p.vi = clamp(r(wy), -1.2, 1.2); }
   },
 
   mount() { stage.reset(); },
 
-  draw(P, s, p, ui = {}) { (DRAW[p.scene] ?? drawField)(P, stage.begin(P, ui), p, ui); },
+  // Con y' = 2√y da P = (−3, 0) Eulero resta fermo: è una delle soluzioni, quindi a passi si parte da un altro punto.
+  draw(P, s, p, ui = {}) {
+    const S = stage.begin(P, ui);
+    (DRAW[p.scene] ?? drawField)(P, S, p, ui);
+    if (!ui.deriving && !guided()) sceneStrip(P, S, [], p.scene === 'euler'
+      ? [hint(P, 'n', P.M.vec[K.eul], 'si legge il trattino, si fa un passo dritto, si rilegge')]
+      : [hint(P, p.kind === 'root' ? 'c' : 'P', P.M.vec[K.P], p.kind === 'root' ? 'da qui si può partire quando si vuole' : 'la curva parte da qui e segue i trattini')]);
+  },
 
-  regime(s, p) { const n = NOTE[topic(p)]?.(p); return n && { ...n, key: topic(p) + n.key }; },
+  regime(s, p) {
+    if (p.scene === 'euler') { const n = Math.round(p.n); return { key: n < 5 ? 'long' : n < 12 ? 'mid' : 'short', color: n < 5 ? 'weight' : n < 12 ? 'acc' : 'normal', title: T(n < 5 ? 'Passi lunghi: si taglia la curva' : n < 12 ? 'Passi medi: si resta vicini' : 'Passi corti: quasi la curva vera'), why: `n=${n}` }; }
+    const n = NOTE[topic(p)]?.(p); return n && { ...n, key: topic(p) + n.key }; },
 
   formulas(s, p) {
     if (p.scene === 'euler') {
-      const n = Math.round(p.n), y = (1 + 1 / n) ** n;
+      const pts = walk(p), [x, y] = pts[pts.length - 1], e = ODE[p.kind].sol(p.x0, p.y0, p)(x), ok = Number.isFinite(e) && Math.abs(e) < 1e3 && Math.abs(y) < 1e3;
       return [
-        { h: 'Un passo' }, { key: true, tex: `y_{k+1}=y_k+${C(K.eul, 'h')}\\,y_k\\qquad ${C(K.eul, 'h')}=\\tfrac{1}{${n}}` },
-        { h: 'Arrivo in x = 1' }, { key: true, tex: `\\left(1+\\tfrac{1}{${n}}\\right)^{${n}}=${tn(y, 4)}` },
-        { key: true, tex: `e-y_n=${tn(Math.E - y, 4)}` },
-      ];
+        { h: 'Equazione' }, { key: true, tex: ODE[p.kind].tex },
+        { h: 'Un passo dritto' }, { key: true, tex: `y_{k+1}=y_k+${C(K.eul, 'h')}\\,y'_k\\qquad ${C(K.eul, 'h')}=${tn(LEN / Math.round(p.n), 2)}` },
+        ok && { h: 'Errore all’arrivo' }, ok && { key: true, tex: `|y(${tn(x, 2)})-y_n|=${tn(Math.abs(e - y), 3)}` },
+      ].filter(Boolean);
     }
-    if (p.scene === 'phase') return [
-      { h: 'Equazione' }, { key: true, tex: p.g < 1e-6 ? "y''=-y" : `y''=-2\\gamma\\,y'-y` },
-      { h: 'Stato iniziale' }, { key: true, tex: `${C(K.P, 'y_0')}=${tn(p.yi, 2)}\\qquad ${C(K.v, 'v_0')}=${tn(p.vi, 2)}` },
-      { h: 'Come sistema del primo ordine' }, { tex: "y'=v\\qquad v'=-2\\gamma v-y" },
-    ];
     const O = ODE[p.kind];
     return [
       { h: 'Equazione' }, { key: true, tex: O.tex },
@@ -306,7 +272,11 @@ export default {
     ].filter(Boolean);
   },
 
-  derivation: p => derivations().filter(d => d.on === topic(p)),
+  // Se l'equazione aperta non ha una sua dimostrazione, il menu le propone tutte.
+  derivation(p) {
+    const all = derivations(), own = all.filter(d => (d.on === 'euler' ? p.scene === 'euler' && p.kind === 'grow' : d.on === p.kind));
+    return own.length ? own : all;
+  },
 
   lesson: {
     base: {},
@@ -323,10 +293,10 @@ export default {
         say: 'Le soluzioni sono infinite, ma da ogni punto ne passa una sola: non si incrociano mai. La condizione iniziale $[vel P]$ sceglie quale. È il problema di Cauchy.',
         goal: { ask: 'Prova tu: trova la soluzione che non sale e non scende.', only: ['y0', 'x0'], test: p => Math.abs(p.y0) < 0.13,
           ok: 'È $y = 0$, una soluzione costante. Le altre le si avvicinano a sinistra, ma non la toccano mai.' } },
-      { title: 'Camminare seguendo i trattini', set: { scene: 'euler', n: 2 }, derive: 'euler', sym: 'n',
-        say: 'Quasi mai c’è una formula per la soluzione. L’idea di Eulero: fare un passo dritto con la pendenza che si legge, fermarsi, rileggere, ripartire.',
+      { title: 'Camminare seguendo i trattini', set: { scene: 'euler', kind: 'grow', x0: -1, y0: 0.45, n: 2 }, derive: 'euler', sym: 'n',
+        say: 'Finora la curva l’ha disegnata una formula. Quasi mai però la formula esiste. Allora si cammina: si legge il trattino sotto i piedi, si fa un passo dritto, si rilegge. È il metodo di Eulero.',
         goal: { ask: 'Prova tu: fai almeno 10 passi più corti.', only: ['n'], test: p => p.n >= 10,
-          ok: 'L’errore diminuisce insieme al passo. Il punto d’arrivo è $(1 + \\frac{1}{n})^n$, la successione che tende a $e$. I computer risolvono così, con passi più furbi.' } },
+          ok: 'L’errore diminuisce insieme al passo. Con $y\' = y$ ogni passo moltiplica per $1 + h$: è da qui che nasce $(1 + \\frac{1}{n})^n \\to e$. I computer fanno lo stesso, con passi più furbi.' } },
       { title: 'Tornare all’equilibrio', set: { kind: 'cool', x0: -2.5, y0: 3 }, derive: 'cool',
         say: 'Una tazza di tè si raffredda tanto più in fretta quanto più è lontana dalla temperatura della stanza, qui 1. La linea tratteggiata è l’$[acc \\text{equilibrio}]$: lì la pendenza è zero.',
         goal: { ask: 'Prova tu: fai partire $[vel P]$ sotto l’equilibrio.', only: ['y0', 'x0'], test: p => p.y0 <= 0.8,
@@ -343,21 +313,13 @@ export default {
         say: 'In $y\' = y^2$ la crescita è così rapida che la curva va all’infinito in un punto preciso, la linea rossa.',
         goal: { ask: 'Prova tu: alza $[vel P]$ sopra 1 e guarda dove si sposta la linea.', only: ['y0', 'x0'], test: p => p.y0 >= 1,
           ok: 'Più si parte in alto, prima si esplode: a distanza $1/y_0$. Per questo il teorema garantisce la soluzione solo vicino al punto di partenza.' } },
-      { title: 'Due derivate, due condizioni', set: { scene: 'phase', g: 0, yi: 0.6, vi: 0.8 },
-        say: 'La molla obbedisce a $y\'\' = -y$. La posizione da sola non basta: serve anche la velocità. Lo stato è un punto $([vel y], [acc v])$, e il campo di direzioni lo fa girare su un cerchio, quello di seno e coseno.',
-        goal: { ask: 'Prova tu: trascina lo stato in modo da partire da fermo.', only: ['yi', 'vi'], test: p => Math.abs(p.vi) < 0.13 && Math.abs(p.yi) > 0.2,
-          ok: 'Con $[acc v_0] = 0$ la soluzione è $y = y_0 \\cos t$. Partendo dal centro con una spinta sarebbe un seno.' } },
-      { title: 'L’attrito cambia la forma', set: { scene: 'phase', g: 0.15, yi: 1, vi: 0 }, sym: 'g', derive: 'char',
-        say: 'Un attrito proporzionale alla velocità trasforma il cerchio in una spirale: a ogni giro si perde un po’ di energia.',
-        goal: { ask: 'Prova tu: aumenta $\\gamma$ finché non oscilla più.', only: ['g'], test: p => p.g >= 0.99,
-          ok: 'A $\\gamma = 1$ c’è lo smorzamento critico: il ritorno più rapido senza oscillare. È quello che si cerca negli ammortizzatori.' } },
-      { title: 'La lingua della fisica', set: { scene: 'phase', g: 0.15, yi: 1, vi: 0 },
-        say: 'Una legge fisica quasi sempre non dice dove sarà un corpo: dice come cambia adesso. Molla, pendolo, circuiti e pianeti sono equazioni differenziali. Prossima tappa: le serie, per scrivere le funzioni come somme senza fine.' },
+      { title: 'Il destino si legge dal segno', set: { kind: 'logi', x0: -2.5, y0: 0.25, fam: true },
+        say: 'Una legge del primo ordine dice, in ogni punto, come si cambia adesso. Da lì si leggono equilibri, crescita e rischi anche senza formule. Per una molla però la posizione non basta: serve il secondo ordine, la prossima tappa.' },
     ],
   },
 
   theory: `
-<h2>Equazioni differenziali</h2>
+<h2>Equazioni del primo ordine</h2>
 <p>In un'equazione differenziale l'incognita è una <b>funzione</b>, e l'equazione lega la funzione alle sue derivate. L'ordine è quello della derivata più alta.</p>
 
 <h3>Problema di Cauchy</h3>
@@ -380,21 +342,10 @@ $$y = e^{-A(x)} \\left( C + \\int e^{A(x)}\\, b(x)\\,dx \\right)$$
 $$y_{k+1} = y_k + h\\,f(x_k, y_k)$$
 <p>L'errore dopo un tratto fissato è circa proporzionale al passo $h$.</p>
 
-<h3>Secondo ordine a coefficienti costanti</h3>
-<p>Per $y'' + 2\\gamma y' + y = 0$, con $\\gamma \\ge 0$, si cerca $y = e^{\\lambda t}$ e si ottiene $\\lambda^2 + 2\\gamma\\lambda + 1 = 0$.</p>
-<table>
-<tr><th>Attrito</th><th>Soluzione</th></tr>
-<tr><td>$\\gamma &lt; 1$</td><td>$e^{-\\gamma t}(A \\cos \\omega t + B \\sin \\omega t)$, $\\omega = \\sqrt{1 - \\gamma^2}$</td></tr>
-<tr><td>$\\gamma = 1$</td><td>$(A + Bt)\\,e^{-t}$</td></tr>
-<tr><td>$\\gamma &gt; 1$</td><td>$A e^{\\lambda_1 t} + B e^{\\lambda_2 t}$</td></tr>
-</table>
-<p>Un'equazione del secondo ordine equivale a un sistema di due del primo nel <b>piano delle fasi</b>: $y' = v$, $v' = -2\\gamma v - y$.</p>
-
 <h3>Esercizi</h3>
 <details><summary>1. Risolvi $y' = 2xy$ con $y(0) = 3$.</summary><p>$y'/y = 2x$, quindi $\\ln|y| = x^2 + c$ e $y = 3e^{x^2}$.</p></details>
 <details><summary>2. Un tè a 80 °C in una stanza a 20 °C dopo 10 minuti è a 50 °C. Quando arriva a 35 °C?</summary><p>La distanza dalla stanza passa da 60 a 30 in 10 minuti: si dimezza. Per arrivare a 15 servono altri 10 minuti, quindi 20 in tutto.</p></details>
 <details><summary>3. Risolvi $y' + y = x$ con $y(0) = 0$.</summary><p>$(e^x y)' = x e^x$, quindi $e^x y = (x - 1)e^x + C$. Con $C = 1$: $y = x - 1 + e^{-x}$.</p></details>
-<details><summary>4. Risolvi $y'' + 4y = 0$ con $y(0) = 1$, $y'(0) = 2$.</summary><p>$y = \\cos 2t + \\sin 2t$.</p></details>
-<details><summary>5. Trova gli equilibri di $y' = y^2 - 1$ e la loro stabilità.</summary><p>$y = \\pm 1$. Tra $-1$ e $1$ si scende, fuori si sale: $-1$ è stabile, $1$ è instabile.</p></details>
+<details><summary>4. Trova gli equilibri di $y' = y^2 - 1$ e la loro stabilità.</summary><p>$y = \\pm 1$. Tra $-1$ e $1$ si scende, fuori si sale: $-1$ è stabile, $1$ è instabile.</p></details>
 `,
 };

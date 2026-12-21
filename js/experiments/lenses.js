@@ -306,8 +306,8 @@ const pr = (label, scene, values) => ({ label, values: { scene, forScene: scene,
 
 export default {
   id: 'lenses',
-  title: 'Lenti e specchi',
-  subtitle: 'Lente sottile, costruttore di lenti, strumenti ottici e specchi sferici',
+  title: 'Lenti',
+  subtitle: 'Lente sottile, costruttore di lenti e strumenti ottici',
   noSim: true,
   keepPanels: ['formulas'],
   gridLabels: false,
@@ -315,7 +315,7 @@ export default {
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'thin', refit: true, options: [
       { value: 'thin', label: 'Lente sottile' }, { value: 'maker', label: 'Costruttore' },
-      { value: 'two', label: 'Due lenti' }, { value: 'mirror', label: 'Specchio sferico' },
+      { value: 'two', label: 'Due lenti' },   // gli specchi sono in mirrors.js, sulle stesse scene
     ] },
     { key: 'forScene', hidden: true, value: 'thin' },   // situazione a cui si riferiscono i valori
     { key: 'kind', showIf: isT, type: 'select', label: 'Lente', value: 'conv', options: kinds },
@@ -351,9 +351,6 @@ export default {
     pr('Oggetto nel fuoco', 'thin', { so: 10 }),
     pr('Dentro il fuoco: lente d’ingrandimento', 'thin', { so: 6, h: 3 }),
     pr('Lente divergente', 'thin', { kind: 'div', so: 20 }),
-    pr('Specchio concavo: oggetto oltre C', 'mirror', { so: 30 }),
-    pr('Specchio concavo: oggetto dentro il fuoco', 'mirror', { so: 5, h: 2 }),
-    pr('Specchio convesso', 'mirror', { mk: 'convex', so: 20 }),
     pr('Due lenti in serie', 'two', {}),
     pr('Microscopio', 'two', { f1: 4, f2: 8, d: 28, s1: 5, h1: 1 }),
     pr('Cannocchiale di Keplero', 'two', { far: 'far', f1: 30, f2: 6, d: 36 }),
@@ -462,7 +459,7 @@ export default {
   derivation: () => derivations(K, CT),
 
   theory: `
-<h2>Lenti e specchi</h2>
+<h2>Lenti</h2>
 <p>Una lente <b>sottile</b> piega i raggi in un solo piano, quello tratteggiato. I raggi paralleli all'asse si incontrano nel <b>fuoco</b> (lente convergente, $f &gt; 0$) oppure escono come se venissero dal fuoco (lente divergente, $f &lt; 0$).</p>
 $$\\frac{1}{p} + \\frac{1}{q} = \\frac{1}{f} \\qquad G = \\frac{h'}{h} = -\\frac{q}{p}$$
 <p>$p$ è la distanza dell'oggetto, $q$ quella dell'immagine. Se $q &gt; 0$ l'immagine è <b>reale</b>: i raggi ci passano davvero e si può raccogliere su uno schermo. Se $q &lt; 0$ è <b>virtuale</b>: si incontrano solo i prolungamenti. $G &lt; 0$ vuol dire capovolta.</p>
@@ -476,14 +473,14 @@ $$\\frac{1}{p} + \\frac{1}{q} = \\frac{1}{f} \\qquad G = \\frac{h'}{h} = -\\frac
 
 <h3>Dove sta l'oggetto</h3>
 <table>
-<tr><th>Oggetto</th><th>Immagine (lente convergente o specchio concavo)</th></tr>
+<tr><th>Oggetto</th><th>Immagine (lente convergente)</th></tr>
 <tr><td>$p &gt; 2f$</td><td>reale, capovolta, rimpicciolita</td></tr>
 <tr><td>$p = 2f$</td><td>reale, capovolta, grande uguale</td></tr>
 <tr><td>$f &lt; p &lt; 2f$</td><td>reale, capovolta, ingrandita</td></tr>
 <tr><td>$p = f$</td><td>all'infinito</td></tr>
 <tr><td>$p &lt; f$</td><td>virtuale, diritta, ingrandita (lente d'ingrandimento)</td></tr>
 </table>
-<p>Con una lente divergente o uno specchio convesso l'immagine di un oggetto reale è sempre virtuale, diritta e rimpicciolita.</p>
+<p>Con una lente divergente l'immagine di un oggetto reale è sempre virtuale, diritta e rimpicciolita.</p>
 
 <h3>Costruttore di lenti</h3>
 <p>La distanza focale dipende dai raggi delle due facce e dal rapporto tra l'indice della lente e quello del mezzo:</p>
@@ -498,9 +495,6 @@ $$\\frac{1}{f} = \\left(\\frac{n}{n_0} - 1\\right)\\left(\\frac{1}{R_1} - \\frac
   <li><b>Cannocchiale</b>: con $d = f_1 + f_2$ i raggi paralleli escono di nuovo paralleli, ma più inclinati: $M = -f_1/f_2$. Keplero usa due lenti convergenti e vede capovolto; Galileo un oculare divergente e vede diritto.</li>
 </ul>
 <p>Si disegnano solo i raggi che attraversano tutte e due le lenti.</p>
-
-<h3>Specchi sferici</h3>
-<p>Vale la stessa equazione con $f = R/2$: positiva per lo specchio concavo, negativa per quello convesso. L'immagine reale sta <b>davanti</b> allo specchio, dalla parte dell'oggetto; quella virtuale dietro. Il terzo raggio disegnato colpisce il vertice e si riflette con lo stesso angolo. Le immagini sono calcolate per raggi vicini all'asse.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
@@ -518,7 +512,5 @@ $$\\frac{1}{f} = \\left(\\frac{n}{n_0} - 1\\right)\\left(\\frac{1}{R_1} - \\frac
 <p>In aria $1/f = 0{,}52 \\cdot (1/20 + 1/20) = 0{,}052\\ \\text{cm}^{-1}$, $f \\approx 19{,}2$ cm. In acqua $n/n_0 - 1 \\approx 0{,}143$, $f = 70$ cm: converge molto meno.</p></details>
 <details><summary>4. Due lenti con $f_1 = f_2 = 10$ cm distano 50 cm; l'oggetto è a 15 cm dalla prima. Dov'è l'immagine finale?</summary>
 <p>$q_1 = 30$ cm, $p_2 = 50 - 30 = 20$ cm, $q_2 = 20$ cm oltre la seconda lente. $G = (-2)(-1) = 2$: diritta e doppia.</p></details>
-<details><summary>5. Uno specchio concavo ha $R = 20$ cm e l'oggetto è a 5 cm. Che immagine si vede?</summary>
-<p>$f = 10$ cm, $1/q = 1/10 - 1/5 = -1/10$, $q = -10$ cm. $G = 2$: virtuale, diritta, doppia. È lo specchio per truccarsi.</p></details>
 `,
 };

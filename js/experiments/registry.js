@@ -42,6 +42,9 @@ import integrals from './integrals.js';
 import odes from './odes.js';
 import taylor from './taylor.js';
 import explog from './explog.js';
+import trig from './trig.js';
+import mirrors from './mirrors.js';
+import odes2 from './odes2.js';
 import expderiv from './expderiv.js';
 import sequences from './sequences.js';
 import surfaces from './surfaces.js';
@@ -57,8 +60,8 @@ export const AREAS = [
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
-  { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, sequences, limits, derivatives, expderiv, integrals, odes, taylor], soon: [] },
+  { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses, mirrors], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, trig, sequences, limits, derivatives, expderiv, integrals, odes, odes2, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -66,13 +69,15 @@ export const AREAS = [
 const STEPS = {
   numbers: ['Numeri', 'i punti della retta'],
   functions: ['Funzioni', 'a ogni x una sola y'],
-  explog: ['Esponenziali', 'crescere, girare'],
+  explog: ['Esponenziali', 'crescere moltiplicando'],
+  trig: ['Goniometria', 'girare e ricominciare'],
   sequences: ['Successioni', 'avvicinarsi a passi'],
   limits: ['Limiti', 'avvicinarsi senza salti'],
   derivatives: ['Derivate', 'il limite delle pendenze'],
   expderiv: ['eˣ e seno', 'le loro derivate'],
   integrals: ['Integrali', 'il limite delle somme'],
-  odes: ['Differenziali', 'leggi del cambiamento'],
+  odes: ['Primo ordine', 'una pendenza per punto'],
+  odes2: ['Secondo ordine', 'molle e attrito'],
   taylor: ['Serie', 'somme senza fine'],
   surfaces: ['Superfici', 'da una a due variabili'],
 };

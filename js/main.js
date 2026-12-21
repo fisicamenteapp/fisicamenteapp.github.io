@@ -894,6 +894,8 @@ function loadExperiment(id) {
   const { exp, area } = findExperiment(id);
   app.exp = exp; app.area = area;
   app.params = { ...defaults(exp), ...store.get('params.' + exp.id, {}) };
+  // Una scelta salvata che nel frattempo è passata a un altro modulo torna al valore iniziale.
+  for (const d of exp.params ?? []) if (d.type === 'select' && d.options && !d.options.some(o => o.value === app.params[d.key])) app.params[d.key] = d.value;
   app.sizes = store.get('sizes.' + exp.id, {});
   app.sizeSel = null; app.bodyVel = new Set(); app.bodyTrail = new Set();
   app.graphIdx = 0;

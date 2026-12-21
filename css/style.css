@@ -744,6 +744,15 @@ body.lesson .pin-val { font-size: 18px; }
   border-color: color-mix(in srgb, var(--accent) 52%, transparent);
 }
 .sc-list { display: flex; flex-direction: column; gap: 2px; }
+/* Due colonne: situazioni a sinistra, casi della situazione attiva a destra */
+.sc-scenes { display: flex; flex-direction: column; gap: 2px; }
+.sc-scenes .sc-pill { width: 100%; padding: 6px 12px; border-color: transparent; border-radius: 10px; background: transparent; text-align: left; line-height: 1.25; }
+.sc-scenes .sc-pill:hover { background: var(--ui-hover); }
+.sc-scenes .sc-pill.on { background: var(--ui-active); border-color: transparent; }
+@media (min-width: 681px) {
+  .scenario-pop.two:not(.hidden) { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 12px; align-items: start; }
+  .scenario-pop.two .sc-section + .sc-section { border-left: 1px solid var(--panel-border); padding-left: 12px; }
+}
 .scenario-pop button.sc-preset, .scenario-pop .sc-item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px;
   border: 0; border-radius: 10px; background: transparent; color: var(--c-text);

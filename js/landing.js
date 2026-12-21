@@ -229,7 +229,7 @@ function renderPath(steps) {
   const list = document.getElementById('pathList');
   if (!nav || !list) return;
   const last = readLastExpId();
-  list.style.setProperty('--steps', steps.length);
+  list.style.setProperty('--steps', steps.length > 10 ? Math.ceil(steps.length / 2) : steps.length);
   list.innerHTML = steps.map((s, i) => {
     const here = s.id === last;
     return `<li${here ? ' class="here"' : ''}><a href="app.html?exp=${encodeURIComponent(s.id)}"${here ? ' aria-current="step"' : ''}>`

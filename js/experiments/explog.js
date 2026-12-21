@@ -1,5 +1,6 @@
-// Esponenziali, logaritmi, seno e coseno: scene condivise da due tappe del percorso di matematica, ciascuna con situazioni, casi notevoli e lezione guidata.
-//   explog   (questo file, dopo Funzioni)  — aˣ, logaritmo, cerchio, seno e coseno: nessuna derivata
+// Esponenziali, logaritmi, seno e coseno: scene condivise da tre tappe del percorso di matematica, ciascuna con situazioni, casi notevoli e lezione guidata.
+//   explog   (questo file, dopo Funzioni)  — aˣ e logaritmo
+//   trig     (trig.js, subito dopo)        — radianti, seno e coseno
 //   expderiv (expderiv.js, dopo Derivata)  — le derivate di eˣ, ln x, sin t e cos t
 // Scene:
 //   grow   — y = aˣ: moltiplicare a ogni passo (mode 'mult'), oppure pendenza e altezza a confronto (mode 'tan')
@@ -181,7 +182,7 @@ function drawSq(P, S, p, ui) {
   P.handle(c, s, ui.active === 'tau');
 }
 
-const DRAW = { grow: drawGrow, inv: drawInv, prod: drawProd, circle: drawCircle, sq: drawSq };
+const DRAW = { grow: drawGrow, inv: drawInv, prod: drawProd, circle: drawCircle, arc: drawCircle, sq: drawSq };
 
 /* ---------------- Condizione sulla scena ---------------- */
 
@@ -209,6 +210,7 @@ const NOTE = {
     if (n >= 1) return { key: 'turn', color: 'acc', title: T('Si ripete tutto da capo'), why: p.t > 2 * PI + 1e-6 ? `t=${arcTeX(p.t)}>2\\pi` : `t=2\\pi` };
     return { key: 'q' + q, color: ['normal', 'acc', 'weight', 'applied'][q], title: T(['Primo', 'Secondo', 'Terzo', 'Quarto'][q] + ' quadrante'), why: `\\cos t${'><<>'[q]}0,\\ \\ \\sin t${'>><<'[q]}0` };
   },
+  arc(p) { const n = NOTE.circle({ ...p, coord: true }); return n.key[0] === 'q' ? { ...n, why: `t=${arcTeX(p.t)}` } : n; },
   sq: p => (p.tau <= 0.2 + 1e-9 ? { key: 'near', color: 'normal', title: T('Seno, arco e tangente quasi coincidono'), why: `t=${tn(p.tau, 2)}` }
     : { key: 'far', color: 'acc', title: '\\sin t<t<\\tan t', why: `${tn(Math.sin(p.tau), 3)}<${tn(p.tau, 2)}<${tn(Math.tan(p.tau), 3)}` }),
 };
@@ -261,16 +263,18 @@ function derivations() {
 
 const withStart = (st, list) => list.map(d => (d.key in st ? { ...d, value: st[d.key] } : d));
 const on = (sc, more = () => true) => p => p.scene === sc && more(p);
+const round = p => p.scene === 'circle' || p.scene === 'arc';
 const V = {
   grow: { xmin: -4.7, xmax: 6.7, ymin: -1.7, ymax: 5.6 },
   inv: { xmin: -4.5, xmax: 6.8, ymin: -3.1, ymax: 5.7 },
   prod: { xmin: -0.7, xmax: 10.2, ymin: -2.3, ymax: 4.6 },
+  arc: { xmin: -1.55, xmax: 6.15, ymin: -1.95, ymax: 1.95 },
   circle: { xmin: -1.55, xmax: 6.15, ymin: -1.95, ymax: 1.95 },
   sq: { xmin: -1.1, xmax: 2.3, ymin: -0.6, ymax: 1.65 },
 };
 
 // Un modulo su queste scene: cambiano titolo, scena di partenza (start), lezione e teoria.
-export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax, lesson, theory }) => ({
+export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax, proofs, lesson, theory }) => ({
   id, title, subtitle,
   noSim: true,
   keepPanels: ['formulas'],
@@ -288,7 +292,7 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
     { key: 'x0', showIf: p => p.scene === 'inv' || on('grow', q => q.mode === 'tan')(p), label: 'Punto x₀', short: 'x₀', unit: '', min: -3, max: xMax, step: 0.05, value: 0.5, quick: true },
     { key: 'u', showIf: on('prod'), label: 'Primo fattore u', short: 'u', unit: '', min: 1, max: 3, step: 0.05, value: 2, quick: true },
     { key: 'v', showIf: on('prod'), label: 'Secondo fattore v', short: 'v', unit: '', min: 1, max: 3, step: 0.05, value: 1.5, quick: true },
-    { key: 't', showIf: on('circle'), label: 'Arco t', short: 't', unit: '', min: 0, max: 4 * PI, step: 0.01, value: 0.9, quick: true, snap: ARCS },
+    { key: 't', showIf: p => round(p), label: 'Arco t', short: 't', unit: '', min: 0, max: 4 * PI, step: 0.01, value: 0.9, quick: true, snap: ARCS },
     { key: 'tau', showIf: on('sq'), label: 'Arco t', short: 't', unit: '', min: 0.05, max: 0.95, step: 0.01, value: 0.9, quick: true },
   ]),
 
@@ -297,7 +301,7 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
 
   // Fuori dalla lezione il tipo di vista è quello del modulo (start); div e acc li cambiano i casi notevoli.
   init(p) {
-    if (!guided()) Object.assign(p, { mode: 'tan', coord: true, vel: false, lb: 2, slope: false }, start);
+    if (!guided()) Object.assign(p, { mode: 'tan', vel: false, lb: 2, slope: false }, start, { scene: p.scene, coord: p.scene !== 'arc' });
     return { t: 0 };
   },
   presets,
@@ -315,7 +319,7 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
     if (p.scene === 'grow') return p.mode === 'tan' ? [{ id: 'x0', x: p.x0, y: base(p) ** p.x0, r: 30 }] : [];
     if (p.scene === 'inv') return [{ id: 'x0', x: p.x0, y: p.lb ** p.x0, r: 30 }];
     if (p.scene === 'prod') return [{ id: 'u', x: p.u, y: 0, r: 26 }, { id: 'v', x: p.v, y: 0, r: 26 }];
-    if (p.scene === 'circle') return [{ id: 't', x: Math.cos(p.t), y: Math.sin(p.t), r: 34 }];
+    if (round(p)) return [{ id: 't', x: Math.cos(p.t), y: Math.sin(p.t), r: 34 }];
     return [{ id: 'tau', x: Math.cos(p.tau), y: Math.sin(p.tau), r: 34 }];
   },
 
@@ -366,7 +370,7 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
       { h: 'Somma dei logaritmi' }, { key: true, tex: `\\log_2(uv)=${lu}+${lv}` },
       { key: true, tex: `${tn(l(p.u * p.v), 2)}=${tn(l(p.u), 2)}+${tn(l(p.v), 2)}` },
     ]; }
-    if (p.scene === 'circle') { const c = C(K.cos, '\\cos t'), n = C(K.sin, '\\sin t'); return [
+    if (round(p)) { const c = C(K.cos, '\\cos t'), n = C(K.sin, '\\sin t'); return [
       { h: 'Arco percorso' }, { key: true, tex: `${C(K.t, 't')}=${arcTeX(p.t)}\\ \\mathrm{rad}=${Math.round(p.t * 180 / PI)}°` },
       p.coord && { h: 'Coordinate di P' }, p.coord && !p.vel && { key: true, tex: `${c}=${tn(Math.cos(p.t), 2)}` }, p.coord && !p.vel && { key: true, tex: `${n}=${tn(Math.sin(p.t), 2)}` },
       p.vel && !p.acc && { key: true, tex: `(${c})'=-${n}` }, p.vel && !p.acc && { key: true, tex: `(${n})'=${c}` },
@@ -378,7 +382,8 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
     ];
   },
 
-  derivation: p => derivations().filter(d => d.on === p.scene && (d.id !== 'dln' || p.slope)),
+  // proofs: dimostrazioni sempre proposte dal modulo; senza, quelle della scena aperta.
+  derivation: p => derivations().filter(d => (proofs ? proofs.includes(d.id) : d.on === p.scene)),
 
   lesson, theory,
 });
@@ -387,12 +392,13 @@ export const module = ({ id, title, subtitle, start = {}, scenes, presets, xMax,
 
 export default module({
   id: 'explog',
-  title: 'Esponenziali, logaritmi e goniometria',
-  subtitle: 'Una lezione: crescere moltiplicando, tornare indietro col logaritmo, avvolgere la retta sul cerchio',
+  title: 'Esponenziali e logaritmi',
+  subtitle: 'Crescere moltiplicando, tornare indietro col logaritmo, prodotti che diventano somme',
   start: { mode: 'mult' },
+  proofs: ['logprod'],
   scenes: [
     { value: 'grow', label: 'Esponenziale aˣ' }, { value: 'inv', label: 'Logaritmo' },
-    { value: 'prod', label: 'Prodotti e somme' }, { value: 'circle', label: 'Seno e coseno' },
+    { value: 'prod', label: 'Prodotti e somme' },
   ],
   presets: [
     { label: 'Raddoppiare a ogni passo', values: { scene: 'grow', a: 2, div: 1 } },
@@ -401,11 +407,7 @@ export default module({
     { label: 'Logaritmo di 4', values: { scene: 'inv', x0: 2 } },
     { label: 'Logaritmo negativo: y minore di 1', values: { scene: 'inv', x0: -1 } },
     { label: 'Logaritmo di 2 · 3', values: { scene: 'prod', u: 2, v: 3 } },
-    { label: 'Angolo di 30°', values: { scene: 'circle', t: PI / 6 } },
-    { label: 'Angolo di 45°: seno e coseno uguali', values: { scene: 'circle', t: PI / 4 } },
-    { label: 'Angolo di 90°', values: { scene: 'circle', t: PI / 2 } },
-    { label: 'Angolo di 210°: seno e coseno negativi', values: { scene: 'circle', t: 7 * PI / 6 } },
-    { label: 'Oltre un giro', values: { scene: 'circle', t: 2.5 * PI } },
+    { label: 'Logaritmo di un quadrato: il doppio', values: { scene: 'prod', u: 2.5, v: 2.5 } },
   ],
   xMax: 2.5,
 
@@ -426,29 +428,13 @@ export default module({
         say: 'Moltiplicando le potenze si sommano gli esponenti. Sul logaritmo si vede così: l’altezza in $uv$ è quella in $[normal u]$ con sopra quella in $[applied v]$.',
         goal: { ask: 'Prova tu: scegli $[normal u]$ e $[applied v]$ in modo che il prodotto sia circa 6.', only: ['u', 'v'], test: p => Math.abs(p.u * p.v - 6) < 0.3,
           ok: 'Le due altezze impilate arrivano sempre alla curva. Per tre secoli le moltiplicazioni difficili si sono fatte così, sommando logaritmi.' } },
-      { title: 'Avvolgere la retta', set: { scene: 'circle', t: 1, coord: false },
-        say: 'Cambiamo forma alla retta: arrotoliamola su un cerchio di raggio 1. Il numero $[acc t]$ è la lunghezza dell’arco percorso, ed è anche l’angolo in radianti.',
-        goal: { ask: 'Prova tu: porta il punto a mezzo giro.', only: ['t'], test: p => Math.abs(p.t - PI) < 0.3,
-          ok: 'Mezzo giro è lungo $\\pi$. Il radiante non è una convenzione: è una lunghezza.' } },
-      { title: 'Seno e coseno', set: { scene: 'circle', t: PI / 6 },
-        say: 'Dove si trova il punto dopo un arco $[acc t]$? La sua ascissa è $[vel \\cos t]$, la sua ordinata $[normal \\sin t]$. A destra le stesse due lunghezze, disegnate in funzione di $[acc t]$.',
-        goal: { ask: 'Prova tu: porta $[normal \\sin t]$ al suo valore più grande.', only: ['t'], test: p => Math.sin(p.t) > 0.95,
-          ok: 'Un quarto di giro, 90°: $\\sin \\frac{\\pi}{2} = 1$, mentre il coseno è zero. Per Pitagora $\\cos^2 t + \\sin^2 t = 1$ sempre.' } },
-      { title: 'Due punti, stessa altezza', set: { scene: 'circle', t: PI / 6 },
-        say: 'Dopo un arco $\\frac{\\pi}{6}$, cioè 30°, il seno vale 0,5.',
-        goal: { ask: 'Prova tu: trova l’altro punto del cerchio con lo stesso seno.', only: ['t'], test: p => Math.abs(p.t % (2 * PI) - 5 * PI / 6) < 0.3,
-          ok: 'È $\\frac{5\\pi}{6}$, il simmetrico rispetto all’asse verticale. Per questo $\\sin t = 0{,}5$ ha due soluzioni a ogni giro.' } },
-      { title: 'Ricominciare', set: { scene: 'circle', t: 5 },
-        say: 'La retta è infinita, il cerchio no.',
-        goal: { ask: 'Prova tu: supera il giro completo.', only: ['t'], test: p => p.t > 2 * PI + 0.1,
-          ok: 'Dopo $2\\pi$ si ripassa dagli stessi punti: seno e coseno sono periodici.' } },
-      { title: 'Due modi di andare avanti', set: { a: 2 },
-        say: 'Passi uguali sulla retta: l’esponenziale li trasforma in moltiplicazioni uguali e non torna mai indietro, il cerchio in rotazioni uguali e torna sempre. Prossima tappa: le successioni, per rendere preciso «si avvicina».' },
+      { title: 'La funzione che non torna indietro', set: { a: 2 },
+        say: 'Passi uguali sulla retta diventano moltiplicazioni uguali: l’esponenziale cresce sempre e non ripassa mai dallo stesso valore. Prossima tappa: la goniometria, dove a ogni giro si ricomincia.' },
     ],
   },
 
   theory: `
-<h2>Esponenziali, logaritmi e goniometria</h2>
+<h2>Esponenziali e logaritmi</h2>
 <h3>Esponenziale</h3>
 <p>Per $a &gt; 0$ la funzione $a^x$ trasforma le somme in prodotti: $a^{x+y} = a^x a^y$. Sugli interi è una moltiplicazione ripetuta, sulle frazioni si usano le radici, sugli irrazionali si prende l'estremo superiore: per $a &gt; 1$, $a^x = \\sup\\{a^q : q \\in \\mathbb{Q},\\ q &lt; x\\}$.</p>
 <p>Cresce se $a &gt; 1$, decresce se $0 &lt; a &lt; 1$ ed è sempre positiva.</p>
@@ -458,22 +444,9 @@ export default module({
 $$\\log_a(uv) = \\log_a u + \\log_a v \\qquad \\log_a \\frac{u}{v} = \\log_a u - \\log_a v \\qquad \\log_a u^k = k \\log_a u$$
 <p>Per cambiare base: $\\log_a x = \\dfrac{\\log_b x}{\\log_b a}$.</p>
 
-<h3>Seno e coseno</h3>
-<p>Il punto che percorre un arco lungo $t$ sul cerchio di raggio 1, partendo da $(1, 0)$ in senso antiorario, ha coordinate $(\\cos t, \\sin t)$. L'arco $t$ è l'angolo in <b>radianti</b>: un giro è $2\\pi$, cioè 360°.</p>
-$$\\cos^2 t + \\sin^2 t = 1 \\qquad \\tan t = \\frac{\\sin t}{\\cos t}$$
-<table>
-<tr><th>$t$</th><th>gradi</th><th>$\\cos t$</th><th>$\\sin t$</th></tr>
-<tr><td>$0$</td><td>0°</td><td>$1$</td><td>$0$</td></tr>
-<tr><td>$\\pi/6$</td><td>30°</td><td>$\\sqrt{3}/2$</td><td>$1/2$</td></tr>
-<tr><td>$\\pi/4$</td><td>45°</td><td>$\\sqrt{2}/2$</td><td>$\\sqrt{2}/2$</td></tr>
-<tr><td>$\\pi/3$</td><td>60°</td><td>$1/2$</td><td>$\\sqrt{3}/2$</td></tr>
-<tr><td>$\\pi/2$</td><td>90°</td><td>$0$</td><td>$1$</td></tr>
-</table>
-
 <h3>Esercizi</h3>
 <details><summary>1. Risolvi $3^x = 20$.</summary><p>$x = \\log_3 20 = \\log_{10} 20 / \\log_{10} 3 \\approx 2{,}73$.</p></details>
 <details><summary>2. Una popolazione raddoppia ogni 5 ore. Quanto impiega a decuplicare?</summary><p>$2^{t/5} = 10$, quindi $t = 5 \\log_2 10 \\approx 16{,}6$ ore.</p></details>
 <details><summary>3. Risolvi $\\log_2 x + \\log_2(x - 3) = \\log_2 10$.</summary><p>Serve $x &gt; 3$. $x(x - 3) = 10$ dà $x = 5$ oppure $x = -2$; resta solo $x = 5$.</p></details>
-<details><summary>4. Risolvi $\\sin t = 1/2$ per $0 \\le t &lt; 2\\pi$.</summary><p>$t = \\pi/6$ e $t = 5\\pi/6$: due punti del cerchio con la stessa altezza.</p></details>
 `,
 });
