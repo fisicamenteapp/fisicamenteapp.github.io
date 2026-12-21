@@ -26,20 +26,20 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
   } else {
     const firstInstall = !navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').then(reg => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // Dalla schermata Home iOS riprende l'app dalla memoria senza ricaricarla, quindi non cercherebbe mai
       // aggiornamenti: li cerchiamo noi all'avvio, ogni volta che l'app torna in primo piano e ogni mezz'ora.
       const check = () => { if (navigator.onLine !== false) reg.update().catch(() => {}); };
       check();
       document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
       setInterval(check, 30 * 60 * 1000);
-      const offer = w => toast('È disponibile una nuova versione.', 'Aggiorna', () => w.postMessage('aggiorna'));
-      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      // Attivazione automatica anche se un vecchio SW fosse rimasto in attesa.
+      if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage('aggiorna');
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
         w?.addEventListener('statechange', () => {
           if (w.state !== 'installed') return;
-          if (navigator.serviceWorker.controller) offer(w);
+          if (navigator.serviceWorker.controller) w.postMessage('aggiorna');
           else if (firstInstall) toast('App salvata sul dispositivo: ora funziona anche offline.');
         });
       });

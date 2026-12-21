@@ -3,14 +3,18 @@
 //
 // Al primo avvio salva sul dispositivo tutti i file dell'app; da lì in poi li serve dalla memoria locale
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
-// scarica i file aggiornati in sottofondo e aspetta che l'utente tocchi «Aggiorna».
+// scarica i file aggiornati in sottofondo e si attiva automaticamente appena pronti (skipWaiting + claim).
 
 const VERSION = '__VERSION__';
 const FILES = __FILES__;
 const CACHE = 'fisica-' + VERSION;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('message', e => {
