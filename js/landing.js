@@ -90,12 +90,42 @@ const plateCanvasEl = document.getElementById('plateCanvas');
 const plateOpenEl = document.getElementById('plateOpen');
 const plateCapEl = document.getElementById('plateCaption');
 const plateBtns = [...document.querySelectorAll('.plate-btn')];
+const openLinks = [
+  plateOpenEl,
+  document.querySelector('.hero-action'),
+  document.querySelector('.site-nav .open-link'),
+  document.querySelector('.colophon-links a[href^="app.html"]'),
+].filter(Boolean);
 let currentPlate = 0;
+
+function syncOpenLinks(href) {
+  for (const link of openLinks) link.href = href;
+}
 
 if (plateCanvasEl) {
   plateStage = createPlateStage(plateCanvasEl, {
     initialPlate: 0,
     theme: getTheme(),
+  });
+
+  // Un tap breve sulla tavola animata apre esattamente quell'esperimento; il drag continua a ruotare/interagire.
+  let tapInfo = null;
+  plateCanvasEl.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    tapInfo = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  plateCanvasEl.addEventListener('pointerup', e => {
+    if (!tapInfo || e.pointerId !== tapInfo.id) return;
+    const dist = Math.hypot(e.clientX - tapInfo.x, e.clientY - tapInfo.y);
+    const dur = performance.now() - tapInfo.t;
+    tapInfo = null;
+    if (dist < 8 && dur < 350) {
+      const target = PLATES[currentPlate]?.href;
+      if (target) location.assign(target);
+    }
+  });
+  plateCanvasEl.addEventListener('pointercancel', e => {
+    if (tapInfo && e.pointerId === tapInfo.id) tapInfo = null;
   });
 }
 
@@ -116,7 +146,7 @@ function selectPlate(index) {
     b.setAttribute('aria-selected', String(on));
   });
 
-  if (plateOpenEl) plateOpenEl.href = next.href;
+  syncOpenLinks(next.href);
   if (plateCanvasEl) plateCanvasEl.setAttribute('aria-label', next.alt);
   renderPlateCaption();
   plateStage?.setPlate(index);
@@ -129,6 +159,7 @@ plateBtns.forEach(btn => {
   });
 });
 
+syncOpenLinks(PLATES[currentPlate].href);
 renderPlateCaption();
 
 /* ---------------- Riprendi l'ultima tavola (fs.lastExp) ---------------- */

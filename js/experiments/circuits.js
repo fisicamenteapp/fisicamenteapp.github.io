@@ -310,16 +310,18 @@ function drawGenerator2D(P, M, c, showPot) {
     ctx.stroke();
     ctx.restore();
 
+    const compact = P.cam.w <= 680;
     const posNow = c.Vterm >= 0;
-    tex(P, cx + 18, ty + 8, posNow ? '+' : '-', { size: 14, color: posNow ? M.pos : M.neg, halo: M.bg });
-    tex(P, cx - r - 10, cy - (c.ri > 1e-6 ? 18 : 9), `\\varepsilon_0=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
-      size: 15, color: M.text, halo: M.bg, align: 'right',
+    const lblOff = compact ? r + 7 : r + 10;
+    tex(P, cx + (compact ? 14 : 18), ty + (compact ? 6 : 8), posNow ? '+' : '-', { size: compact ? 12 : 14, color: posNow ? M.pos : M.neg, halo: M.bg });
+    tex(P, cx - lblOff, cy - (c.ri > 1e-6 ? 15 : 8), `\\varepsilon_0=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
+      size: compact ? 11.5 : 15, color: M.text, halo: M.bg, align: 'right',
     });
-    tex(P, cx - r - 10, cy + (c.ri > 1e-6 ? 1 : 11), `f=${tn(c.freq, 2)}\\ \\mathrm{Hz}`, {
-      size: 13.5, color: M.pos, halo: M.bg, align: 'right',
+    tex(P, cx - lblOff, cy + (c.ri > 1e-6 ? 1 : 9), `f=${tn(c.freq, 2)}\\ \\mathrm{Hz}`, {
+      size: compact ? 10.5 : 13.5, color: M.pos, halo: M.bg, align: 'right',
     });
     if (c.ri > 1e-6) {
-      tex(P, cx - r - 10, cy + 20, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: 13, color: M.vec.friction, halo: M.bg, align: 'right' });
+      tex(P, cx - lblOff, cy + 17, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: compact ? 10 : 13, color: M.vec.friction, halo: M.bg, align: 'right' });
     }
     return;
   }
@@ -332,19 +334,20 @@ function drawGenerator2D(P, M, c, showPot) {
   ctx.strokeStyle = potColor(0, c.emf, M, showPot);
   ctx.beginPath(); ctx.moveTo(cx, pyNeg); ctx.lineTo(cx, by); ctx.stroke();
 
+  const compact = P.cam.w <= 680;
   ctx.strokeStyle = M.pos; ctx.lineWidth = 3.2;
-  ctx.beginPath(); ctx.moveTo(cx - 20, pyPos); ctx.lineTo(cx + 20, pyPos); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - (compact ? 16 : 20), pyPos); ctx.lineTo(cx + (compact ? 16 : 20), pyPos); ctx.stroke();
   ctx.strokeStyle = M.neg; ctx.lineWidth = 4.6;
-  ctx.beginPath(); ctx.moveTo(cx - 11, pyNeg); ctx.lineTo(cx + 11, pyNeg); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - (compact ? 9 : 11), pyNeg); ctx.lineTo(cx + (compact ? 9 : 11), pyNeg); ctx.stroke();
   ctx.restore();
 
-  tex(P, cx + 22, pyPos + 4, '+', { size: 15, color: M.pos, halo: M.bg });
-  tex(P, cx + 18, pyNeg + 5, '-', { size: 15, color: M.neg, halo: M.bg });
-  tex(P, cx - 26, cy - (c.ri > 1e-6 ? 12 : 2), `\\varepsilon=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
-    size: 15.5, color: M.text, halo: M.bg, align: 'right',
+  tex(P, cx + (compact ? 17 : 22), pyPos + 4, '+', { size: compact ? 12.5 : 15, color: M.pos, halo: M.bg });
+  tex(P, cx + (compact ? 14 : 18), pyNeg + 5, '-', { size: compact ? 12.5 : 15, color: M.neg, halo: M.bg });
+  tex(P, cx - (compact ? 21 : 26), cy - (c.ri > 1e-6 ? 11 : 2), `\\varepsilon=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
+    size: compact ? 12 : 15.5, color: M.text, halo: M.bg, align: 'right',
   });
   if (c.ri > 1e-6) {
-    tex(P, cx - 26, cy + 12, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: 13.5, color: M.vec.friction, halo: M.bg, align: 'right' });
+    tex(P, cx - (compact ? 21 : 26), cy + (compact ? 10 : 12), `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: compact ? 10.5 : 13.5, color: M.vec.friction, halo: M.bg, align: 'right' });
   }
 }
 
@@ -383,17 +386,19 @@ function drawResistor2D(P, M, c) {
   ctx.stroke();
   ctx.restore();
 
+  const compact = P.cam.w <= 680;
+  const sheetOpen = typeof document !== 'undefined' && document.body.classList.contains('insp-open');
   const rTxt = `${c.label}=${tn(c.R, 0)}\\ \\Omega`;
-  const vTxt = Math.abs(c.dV) > 1e-4 ? `\\Delta V=${tn(Math.abs(c.dV), 2)}\\ \\mathrm{V}` : '';
+  const vTxt = (!(compact && sheetOpen) && Math.abs(c.dV) > 1e-4) ? `\\Delta V=${tn(Math.abs(c.dV), 2)}\\ \\mathrm{V}` : '';
   if (horiz) {
-    tex(P, cx, cy - 26, rTxt, { size: 15.5, color: M.text, halo: M.bg });
-    if (vTxt) tex(P, cx, cy + 25, vTxt, { size: 13, color: M.muted, halo: M.bg });
+    tex(P, cx, cy - (compact ? 21 : 26), rTxt, { size: compact ? 11.5 : 15.5, color: M.text, halo: M.bg });
+    if (vTxt) tex(P, cx, cy + (compact ? 21 : 25), vTxt, { size: compact ? 10.5 : 13, color: M.muted, halo: M.bg });
   } else {
     const rightSide = c.x >= 2.0;
-    const dx = rightSide ? 24 : -24;
+    const dx = rightSide ? (compact ? 18 : 24) : (compact ? -18 : -24);
     const align = rightSide ? 'left' : 'right';
-    tex(P, cx + dx, cy - (vTxt ? 8 : 0), rTxt, { size: 15.5, color: M.text, halo: M.bg, align });
-    if (vTxt) tex(P, cx + dx, cy + 12, vTxt, { size: 13, color: M.muted, halo: M.bg, align });
+    tex(P, cx + dx, cy - (vTxt ? (compact ? 7 : 8) : 0), rTxt, { size: compact ? 11.5 : 15.5, color: M.text, halo: M.bg, align });
+    if (vTxt) tex(P, cx + dx, cy + (compact ? 10 : 12), vTxt, { size: compact ? 10.5 : 13, color: M.muted, halo: M.bg, align });
   }
 }
 
@@ -402,7 +407,8 @@ function drawCapacitor2D(P, M, c) {
   const [cx, cy] = P.S(c.x, c.y);
   const [, ty] = P.S(c.x, c.y + 0.28);
   const [, by] = P.S(c.x, c.y - 0.28);
-  const plateW = 28;
+  const phone = P.cam.w <= 680;
+  const plateW = phone ? 21 : 28;
   const frac = c.Qinf > 1e-12 ? clamp(c.q / c.Qinf, -1, 1) : 0;
   const absF = Math.abs(frac);
 
@@ -412,7 +418,7 @@ function drawCapacitor2D(P, M, c) {
     ctx.strokeStyle = colE; ctx.fillStyle = colE;
     ctx.globalAlpha = clamp(absF * 0.85, 0.1, 0.85);
     ctx.lineWidth = 1.5;
-    for (const ox of [-15, 0, 15]) {
+    for (const ox of phone ? [-11, 0, 11] : [-15, 0, 15]) {
       const yStart = frac >= 0 ? ty + 6 : by - 6, yEnd = frac >= 0 ? by - 6 : ty + 6;
       const dir = frac >= 0 ? 1 : -1;
       ctx.beginPath(); ctx.moveTo(cx + ox, yStart); ctx.lineTo(cx + ox, yEnd); ctx.stroke();
@@ -445,10 +451,10 @@ function drawCapacitor2D(P, M, c) {
 
   const C_uF = c.C_F * 1e6;
   const compact = P.cam.w < 1100;
-  const lx = cx + (compact ? 32 : 36);
-  tex(P, lx, cy - 18, `C=${tn(C_uF, 0)}\\ \\mu\\mathrm{F}`, { size: compact ? 13 : 15.5, color: M.text, halo: M.bg, align: 'left' });
-  tex(P, lx, cy + 4, `V_C=${tn(c.VC, 2)}\\ \\mathrm{V}`, { size: compact ? 12.2 : 14.5, color: M.vec.vel, halo: M.bg, align: 'left' });
-  tex(P, lx, cy + 24, `q=${uElec(c.q, 'C', 1)}`, { size: compact ? 11.5 : 13.5, color: M.muted, halo: M.bg, align: 'left' });
+  const lx = cx + (phone ? 25 : compact ? 32 : 36);
+  tex(P, lx, cy - (phone ? 15 : 18), `C=${tn(C_uF, 0)}\\ \\mu\\mathrm{F}`, { size: phone ? 11.5 : compact ? 13 : 15.5, color: M.text, halo: M.bg, align: 'left' });
+  tex(P, lx, cy + (phone ? 2 : 4), `V_C=${tn(c.VC, 2)}\\ \\mathrm{V}`, { size: phone ? 11 : compact ? 12.2 : 14.5, color: M.vec.vel, halo: M.bg, align: 'left' });
+  tex(P, lx, cy + (phone ? 19 : 24), `q=${uElec(c.q, 'C', 1)}`, { size: phone ? 10.5 : compact ? 11.5 : 13.5, color: M.muted, halo: M.bg, align: 'left' });
 }
 
 function drawSwitch2D(P, M, c) {
@@ -486,8 +492,9 @@ function drawSwitch2D(P, M, c) {
   }
   ctx.restore();
 
-  if (vert) tex(P, cx + 22, cy + 4, c.label, { size: 14, color: c.closed ? M.vec.normal : M.pos, halo: M.bg, align: 'left' });
-  else tex(P, cx, cy - 25, `${c.label}\\ (${c.closed ? '\\text{chiuso}' : '\\text{aperto}'})`, { size: 13.5, color: c.closed ? M.vec.normal : M.pos, halo: M.bg });
+  const compact = P.cam.w <= 680;
+  if (vert) tex(P, cx + (compact ? 16 : 22), cy + 4, c.label, { size: compact ? 11.5 : 14, color: c.closed ? M.vec.normal : M.pos, halo: M.bg, align: 'left' });
+  else tex(P, cx, cy - (compact ? 20 : 25), `${c.label}\\ (${c.closed ? '\\text{chiuso}' : '\\text{aperto}'})`, { size: compact ? 11 : 13.5, color: c.closed ? M.vec.normal : M.pos, halo: M.bg });
 }
 
 function drawDeviator2D(P, M, c) {
@@ -527,9 +534,10 @@ function drawDeviator2D(P, M, c) {
   }
   ctx.restore();
 
-  tex(P, cx, cy - 18, '\\text{Carica}', { size: 12.5, color: c.mode === 'charge' ? M.pos : M.muted, halo: M.bg });
-  tex(P, dx - 14, dy + 4, '\\text{Scarica}', { size: 12.5, color: c.mode === 'discharge' ? M.vec.vel : M.muted, halo: M.bg, align: 'right' });
-  if (c.mode === 'open') tex(P, mx, cy - 36, '\\text{Aperto}', { size: 12.5, color: M.muted, halo: M.bg });
+  const compact = P.cam.w <= 680;
+  tex(P, cx, cy - (compact ? 15 : 18), '\\text{Carica}', { size: compact ? 10.5 : 12.5, color: c.mode === 'charge' ? M.pos : M.muted, halo: M.bg });
+  tex(P, dx - (compact ? 10 : 14), dy + 4, '\\text{Scarica}', { size: compact ? 10.5 : 12.5, color: c.mode === 'discharge' ? M.vec.vel : M.muted, halo: M.bg, align: 'right' });
+  if (c.mode === 'open') tex(P, mx, cy - (compact ? 30 : 36), '\\text{Aperto}', { size: compact ? 10.5 : 12.5, color: M.muted, halo: M.bg });
 }
 
 /* ================= VISTA FISICA 3D MANIM (stile Elettrostatica / Campi B) ================= */
@@ -741,7 +749,8 @@ function drawPhysical3D(P, V, st, p, sol, M, still) {
 /* ================= Sonde, Kirchhoff, Energia, Pannello Generatore, Oscilloscopio ================= */
 
 function drawProbes(P, M, st, sol, showKirchhoff = false) {
-  const { ctx } = P;
+  const { ctx, cam } = P;
+  const compact = cam.w <= 680;
   const pr = st.probes;
   if (!pr) return;
   const vP = probeVoltage(pr.vPos, sol);
@@ -753,24 +762,48 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
     const [nx, ny] = P.S(n.x, n.y);
     ctx.fillStyle = n.junction ? M.text : M.muted;
     ctx.globalAlpha = n.junction ? 0.9 : 0.35;
-    ctx.beginPath(); ctx.arc(nx, ny, n.junction ? 4.2 : 3.0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(nx, ny, n.junction ? (compact ? 3.5 : 4.2) : (compact ? 2.5 : 3.0), 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 
   const [px, py] = P.S(pr.vPos.x, pr.vPos.y), [nx, ny] = P.S(pr.vNeg.x, pr.vNeg.y);
   const vLabel = dV === null ? '\\Delta V = \\text{—}' : `\\Delta V = ${tn(dV, 2)}\\ \\mathrm{V}`;
-  const vb = texBox(P, vLabel, 14.5), bw = vb.w + 22, bh = 28;
+  const vSize = compact ? 11.5 : 14.5;
+  const vb = texBox(P, vLabel, vSize), bw = vb.w + (compact ? 14 : 22), bh = compact ? 23 : 28;
   const isVerticalPair = Math.abs(px - nx) < 44 && Math.abs(py - ny) > 56;
-  const vMidX = isVerticalPair
-    ? Math.min(px, nx) - bw * 0.5 - 24
-    : (px + nx) * 0.5;
-  const vMidY = isVerticalPair
-    ? (py + ny) * 0.5
-    : Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
+  let vMidX, vMidY;
+  if (compact) {
+    const rawX = isVerticalPair && px > cam.w * 0.6
+      ? cam.w - bw * 0.5 - 12
+      : (isVerticalPair ? px : (px + nx) * 0.5);
+    vMidX = clamp(rawX, bw * 0.5 + 8, cam.w - bw * 0.5 - 8);
+    const vLift = isVerticalPair
+      ? (showKirchhoff && sol.kirchhoff.nodes.length ? 42 : 29)
+      : (showKirchhoff && sol.kirchhoff.nodes.length ? 54 : 42);
+    vMidY = Math.max(66, Math.min(py, ny) - vLift);
+  } else {
+    vMidX = isVerticalPair
+      ? Math.min(px, nx) - bw * 0.5 - 24
+      : (px + nx) * 0.5;
+    vMidY = isVerticalPair
+      ? (py + ny) * 0.5
+      : Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
+  }
 
   ctx.save();
-  ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
-  if (isVerticalPair) {
+  ctx.lineWidth = compact ? 1.3 : 1.5; ctx.setLineDash([4, 3]);
+  if (compact && isVerticalPair) {
+    const posAttachX = clamp(px, vMidX - bw * 0.35, vMidX + bw * 0.35);
+    ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px, (py + vMidY) * 0.5, posAttachX, vMidY + bh * 0.5); ctx.stroke();
+    ctx.strokeStyle = M.neg; ctx.globalAlpha = 0.58;
+    const railX = Math.min(px, nx) - 29;
+    ctx.beginPath();
+    ctx.moveTo(nx, ny);
+    ctx.quadraticCurveTo(railX, ny, railX, (py + ny) * 0.5);
+    ctx.quadraticCurveTo(railX, py - 10, vMidX - bw * 0.35, vMidY + bh * 0.5);
+    ctx.stroke();
+  } else if (isVerticalPair) {
     ctx.strokeStyle = M.pos; ctx.globalAlpha = 0.7;
     ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(vMidX + bw * 0.35, py, vMidX + 8, vMidY - bh * 0.4); ctx.stroke();
     ctx.strokeStyle = M.neg;
@@ -786,21 +819,21 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
   for (const [x, y, col, sym, key] of [[px, py, M.pos, '+', 'vPos'], [nx, ny, M.neg, '−', 'vNeg']]) {
     const hov = hoverTarget?.kind === 'probe' && hoverTarget.key === key;
     ctx.fillStyle = col; ctx.globalAlpha = hov ? 0.35 : 0.18;
-    ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1; ctx.fillStyle = M.bg; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = col; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.beginPath(); ctx.arc(x, y, compact ? 13 : 16, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = M.bg; ctx.strokeStyle = col; ctx.lineWidth = compact ? 2.2 : 2.5;
+    ctx.beginPath(); ctx.arc(x, y, compact ? 8 : 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col; ctx.font = `bold ${compact ? 11 : 13}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(sym, x, y + 0.5);
   }
 
   ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
   ctx.strokeStyle = M.pos; ctx.lineWidth = 1.5;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(vMidX - bw / 2, vMidY - bh / 2, bw, bh, 8);
+  if (ctx.roundRect) ctx.roundRect(vMidX - bw / 2, vMidY - bh / 2, bw, bh, compact ? 7 : 8);
   else ctx.rect(vMidX - bw / 2, vMidY - bh / 2, bw, bh);
   ctx.fill(); ctx.stroke();
   ctx.restore();
-  tex(P, vMidX, vMidY + 4.5, vLabel, { size: 14.5, color: M.text });
+  tex(P, vMidX, vMidY + (compact ? 3.5 : 4.5), vLabel, { size: vSize, color: M.text });
 
   const aRead = probeCurrent(pr.amp, sol);
   const [ax, ay] = P.S(pr.amp.x, pr.amp.y);
@@ -809,21 +842,23 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
 
   ctx.save();
   ctx.fillStyle = ampCol; ctx.globalAlpha = hovA ? 0.28 : 0.14;
-  ctx.beginPath(); ctx.arc(ax, ay, 18, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1; ctx.strokeStyle = ampCol; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.arc(ax, ay, 11.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(ax, ay, compact ? 14 : 18, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1; ctx.strokeStyle = ampCol; ctx.lineWidth = compact ? 2.2 : 2.6;
+  ctx.beginPath(); ctx.arc(ax, ay, compact ? 9 : 11.5, 0, Math.PI * 2); ctx.stroke();
 
+  const aSize = compact ? 11.5 : 14;
   const aLabel = !aRead ? 'I = \\text{—}' : `${aRead.label} = ${uElec(aRead.I, 'A', 1)}`;
-  const ab = texBox(P, aLabel, 14), aw = ab.w + 18, ah = 26;
-  const ayBox = pr.amp.y < -0.5 ? ay - 28 : ay + 28;
+  const ab = texBox(P, aLabel, aSize), aw = ab.w + (compact ? 12 : 18), ah = compact ? 22 : 26;
+  const axBox = compact ? clamp(ax, aw * 0.5 + 8, cam.w - aw * 0.5 - 8) : ax;
+  const ayBox = compact ? ay + 25 : (pr.amp.y < -0.5 ? ay - 28 : ay + 28);
   ctx.fillStyle = M.dark ? 'rgba(20,22,28,0.92)' : 'rgba(252,250,245,0.94)';
   ctx.strokeStyle = ampCol; ctx.lineWidth = 1.5;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(ax - aw / 2, ayBox - ah / 2, aw, ah, 8);
-  else ctx.rect(ax - aw / 2, ayBox - ah / 2, aw, ah);
+  if (ctx.roundRect) ctx.roundRect(axBox - aw / 2, ayBox - ah / 2, aw, ah, compact ? 7 : 8);
+  else ctx.rect(axBox - aw / 2, ayBox - ah / 2, aw, ah);
   ctx.fill(); ctx.stroke();
   ctx.restore();
-  tex(P, ax, ayBox + 4.5, aLabel, { size: 14, color: ampCol });
+  tex(P, axBox, ayBox + (compact ? 3.5 : 4.5), aLabel, { size: aSize, color: ampCol });
 }
 
 function drawKirchhoff(P, M, sol) {
@@ -882,6 +917,7 @@ function rightPanelMinTop(cam, sx0, W, fallbackTop) {
 
 function drawEnergyPanel(P, M, st, sol) {
   const { ctx, cam } = P;
+  if (cam.w <= 680) return;
   if (sol.scene === 'rc_ac') {
     drawPhasorPanel(P, M, st, sol);
     return;
@@ -956,6 +992,7 @@ function drawEnergyPanel(P, M, st, sol) {
 // Diagramma fasoriale live nel pannello destro per RC in corrente alternata.
 function drawPhasorPanel(P, M, st, sol) {
   const { ctx, cam } = P;
+  if (cam.w <= 680) return;
   const g = stage.grow('phasorPanel', 0.45);
   if (g <= 0.01) return;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
@@ -1068,11 +1105,11 @@ function drawPhasorPanel(P, M, st, sol) {
 // Pannello compatto stile generatore da banco, centrato nella zona libera tra il Dock .kp-dock
 // a sinistra e le formule chiave / ✦ Dimostra a destra. (La vista 3D è nella pillola topbar «3D».)
 function drawHUD(P, M, st, p, sol) {
-  if (document.body.classList.contains('deriving') || document.body.classList.contains('lesson')) {
+  const { ctx, cam } = P;
+  if (cam.w <= 680 || document.body.classList.contains('deriving') || document.body.classList.contains('lesson')) {
     uiHits.genAction = null;
     return;
   }
-  const { ctx, cam } = P;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
 
   // Limite sinistro: dopo il Dock .kp-dock se aperto (altrimenti pad.left).
@@ -1167,6 +1204,7 @@ function drawHUD(P, M, st, p, sol) {
 
 function drawPotLegend(P, M, emf, bipolar = false) {
   const { ctx, cam } = P;
+  if (cam.w <= 680) return;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
   const [gx] = P.S(-3.2, 0);
   const [worldX, syTop] = P.S(-5.35, 1.35), [, syBot] = P.S(-5.35, -1.35);
@@ -1196,23 +1234,15 @@ function drawPotLegend(P, M, emf, bipolar = false) {
 
 // Oscilloscopio Input / Output live in RC: V_in (rosso tratteggiato) + V_out = V_C (azzurro) e I(t) (oro).
 function drawRCTraces(P, M, st, sol, is3d) {
+  const { ctx, cam } = P;
+  const compact = cam.w <= 680;
+  const sheetOpen = typeof document !== 'undefined' && document.body.classList.contains('insp-open');
+  if (compact && sheetOpen) return;
   const g = stage.grow('rcTraces', 0.5);
   if (g <= 0.01) return;
-  const { ctx, cam } = P;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
   const ac = !!sol.ac;
   const tSpan = ac ? clamp(2.5 / Math.max(0.05, sol.freq), 0.5, 25) : Math.max(0.5, sol.tau * 5.2);
-
-  // Posizionamento in coordinate schermo con gap garantito tra "t (s)" del primo grafico e le tacche Y del secondo!
-  const lPad = 42, rPad = 56;
-  const availW = cam.w - pad.left - pad.right - lPad - rPad;
-  const gap = Math.max(122, Math.min(138, Math.round(availW * 0.21)));
-  const wOne = Math.min(320, Math.floor((availW - gap) * 0.5));
-  if (wOne < 100) return;
-  const totalW = wOne * 2 + gap;
-  const x0 = pad.left + lPad + Math.max(0, (availW - totalW) * 0.5);
-  const l1 = x0, r1 = x0 + wOne;
-  const l2 = r1 + gap, r2 = l2 + wOne;
 
   // Evita sempre sovrapposizioni con la pillola «✎ Annota» e il badge «Nuovo qui?» in basso.
   let uiBottom = cam.h - pad.bottom - 14;
@@ -1227,20 +1257,47 @@ function drawRCTraces(P, M, st, sol, is3d) {
     }
   }
 
-  let yTop, yBot;
-  if (is3d) {
-    yBot = uiBottom;
-    yTop = yBot - 104;
+  let l1, r1, l2, r2, yTop1, yBot1, yTop2, yBot2;
+  if (compact) {
+    // Su smartphone con bottom sheet chiuso: due oscillogrammi impilati a tutta larghezza sotto il circuito.
+    l1 = l2 = pad.left + 32;
+    r1 = r2 = cam.w - pad.right - 46;
+    if (r1 - l1 < 100) return;
+    const [, circBot] = is3d ? [0, cam.h * 0.44] : P.S(0, -1.7);
+    const startY = Math.max(circBot + (is3d ? 24 : 52), pad.top + 180);
+    const availH = uiBottom - startY;
+    const gapY = 54;
+    const hOne = Math.min(82, Math.floor((availH - gapY) * 0.5));
+    if (hOne < 46) return;
+    yBot2 = uiBottom;
+    yTop2 = yBot2 - hOne;
+    yBot1 = yTop2 - gapY;
+    yTop1 = yBot1 - hOne;
   } else {
-    const [, circBot] = P.S(0, -1.9);
-    yBot = uiBottom;
-    yTop = Math.min(yBot - 78, Math.max(circBot + 32, yBot - 114));
-    if (yBot - yTop < 60) return;
+    // Posizionamento in coordinate schermo con gap garantito tra "t (s)" del primo grafico e le tacche Y del secondo!
+    const lPad = 42, rPad = 56;
+    const availW = cam.w - pad.left - pad.right - lPad - rPad;
+    const gap = Math.max(122, Math.min(138, Math.round(availW * 0.21)));
+    const wOne = Math.min(320, Math.floor((availW - gap) * 0.5));
+    if (wOne < 100) return;
+    const totalW = wOne * 2 + gap;
+    const x0 = pad.left + lPad + Math.max(0, (availW - totalW) * 0.5);
+    l1 = x0; r1 = x0 + wOne;
+    l2 = r1 + gap; r2 = l2 + wOne;
+    if (is3d) {
+      yBot1 = yBot2 = uiBottom;
+      yTop1 = yTop2 = uiBottom - 104;
+    } else {
+      const [, circBot] = P.S(0, -1.9);
+      yBot1 = yBot2 = uiBottom;
+      yTop1 = yTop2 = Math.min(uiBottom - 78, Math.max(circBot + 32, uiBottom - 114));
+      if (uiBottom - yTop1 < 60) return;
+    }
   }
 
   const vMax = Math.max(1, sol.emf * (ac ? 1.15 : 1.12));
   const vMin = ac ? -vMax : 0;
-  const vyV = v => yBot - ((v - vMin) / (vMax - vMin)) * (yBot - yTop);
+  const vyV = v => yBot1 - ((v - vMin) / (vMax - vMin)) * (yBot1 - yTop1);
   chartTrace(P, st.trVC, st.t, {
     left: l1, right: r1, vy: vyV, vmin: vMin, vmax: vMax, tSpan,
     color: M.vec.vel, grow: g, name: 'V_{\\text{out}}', unit: 'V', nowV: sol.VC,
@@ -1263,14 +1320,14 @@ function drawRCTraces(P, M, st, sol, is3d) {
     ctx.setLineDash([]);
     ctx.restore();
     const lblX = clamp(lastX + 18, l1 + 66, r1 - 4);
-    const lblY = Math.max(yTop + 10, Math.min(yBot - 12, vyV(lastVin) - 8));
-    tex(P, lblX, lblY, 'V_{\\text{in}}', { size: 12.5, color: M.pos, align: lblX > r1 - 12 ? 'right' : 'left', halo: M.bg, alpha: 0.92 * g });
+    const lblY = Math.max(yTop1 + 10, Math.min(yBot1 - 12, vyV(lastVin) - 8));
+    tex(P, lblX, lblY, 'V_{\\text{in}}', { size: compact ? 11.5 : 12.5, color: M.pos, align: lblX > r1 - 12 ? 'right' : 'left', halo: M.bg, alpha: 0.92 * g });
   }
 
   const ImaxMA = ac
     ? Math.max(1, sol.I0 * 1000 * 1.2)
     : Math.max(1, (sol.emf / Math.max(1, sol.Rtot)) * 1000 * 1.15);
-  const vyI = v => yBot - ((v + ImaxMA) / (2 * ImaxMA)) * (yBot - yTop);
+  const vyI = v => yBot2 - ((v + ImaxMA) / (2 * ImaxMA)) * (yBot2 - yTop2);
   chartTrace(P, st.trI, st.t, {
     left: l2, right: r2, vy: vyI, vmin: -ImaxMA, vmax: ImaxMA, tSpan,
     color: M.vec.acc, grow: g, name: 'I', unit: 'mA', nowV: sol.I * 1000,
@@ -1370,8 +1427,18 @@ const CIRCUITS = {
 
   view(p) {
     const deriving = typeof document !== 'undefined' && document.body.classList.contains('deriving');
-    if (p.show3d) return { xmin: -3.05, xmax: 3.05, ymin: hasCap(p) && p.showTrace ? -3.15 : -2.15, ymax: 2.35 };
+    const mobile = typeof window !== 'undefined' && window.innerWidth <= 680;
+    const sheetOpen = typeof document !== 'undefined' && document.body.classList.contains('insp-open');
+    if (p.show3d) return { xmin: -3.05, xmax: 3.05, ymin: hasCap(p) && p.showTrace && !(mobile && sheetOpen) ? -3.15 : -2.15, ymax: 2.35 };
     if (deriving) return { xmin: -4.85, xmax: 5.75, ymin: (hasCap(p) && p.showTrace) ? -4.75 : -2.45, ymax: 3.15 };
+    if (mobile) {
+      return {
+        xmin: -6.5,
+        xmax: 6.3,
+        ymin: sheetOpen ? -2.6 : ((hasCap(p) && p.showTrace) ? -6.2 : -2.6),
+        ymax: 3.55,
+      };
+    }
     const xmax = p.showEnergy ? 8.05 : 5.05;
     const xmin = p.showPot ? -5.85 : -4.75;
     const ymin = (hasCap(p) && p.showTrace) ? -4.75 : -2.45;
@@ -1577,12 +1644,15 @@ const CIRCUITS = {
     lastV3 = k3 > 0.001 ? V : null;
 
     const still = S.still || reducedMotion();
+    const compact = P.cam.w <= 680;
+    const sheetOpen = typeof document !== 'undefined' && document.body.classList.contains('insp-open');
     const deriving = typeof document !== 'undefined' && document.body.classList.contains('deriving');
 
     if (k3 > 0.001) {
       drawPhysical3D(P, V, st, p, sol, M, S.snap);
-      if (hasCap(p) && p.showTrace && !S.snap) drawRCTraces(P, M, st, sol, true);
-      if (!S.snap) drawHUD(P, M, st, p, sol);
+      if (hasCap(p) && p.showTrace && !S.snap && !(compact && sheetOpen)) drawRCTraces(P, M, st, sol, true);
+      if (!S.snap && !compact) drawHUD(P, M, st, p, sol);
+      else uiHits.genAction = null;
       return;
     }
 
@@ -1599,12 +1669,13 @@ const CIRCUITS = {
       else if (c.type === 'deviator') drawDeviator2D(P, M, c);
     }
 
-    if (p.showPot && !S.snap && !deriving) drawPotLegend(P, M, sol.emf, bipolar);
+    if (p.showPot && !S.snap && !deriving && !compact) drawPotLegend(P, M, sol.emf, bipolar);
     if (p.showKirchhoff && !S.snap) drawKirchhoff(P, M, sol);
-    if (p.showEnergy && !S.snap && !deriving) drawEnergyPanel(P, M, st, sol);
-    if (hasCap(p) && p.showTrace && !S.snap) drawRCTraces(P, M, st, sol, false);
+    if (p.showEnergy && !S.snap && !deriving && !compact) drawEnergyPanel(P, M, st, sol);
+    if (hasCap(p) && p.showTrace && !S.snap && !(compact && sheetOpen)) drawRCTraces(P, M, st, sol, false);
     if (p.showProbes && !S.snap && !deriving) drawProbes(P, M, st, sol, p.showKirchhoff);
-    if (!S.snap) drawHUD(P, M, st, p, sol);
+    if (!S.snap && !compact) drawHUD(P, M, st, p, sol);
+    else uiHits.genAction = null;
   },
 
   formulas(st, p) {

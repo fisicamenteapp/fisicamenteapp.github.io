@@ -96,6 +96,8 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
 
   const pop = document.createElement('div');
   pop.className = 'kp-pop';
+  pop.addEventListener('pointerdown', e => e.stopPropagation());
+  pop.addEventListener('pointermove', e => e.stopPropagation());
   pop.innerHTML = `
     <div class="kp-pop-head">
       <span class="kp-pop-title">${mathHTML(def.label)}</span>
@@ -112,13 +114,17 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
 
   const sync = () => {
     const v = get();
-    range.value = v;
-    range.style.setProperty('--f', Math.min(1, Math.max(0, (v - def.min) / ((def.max - def.min) || 1))).toFixed(4));
-    if (!valBtn.querySelector('input')) valBtn.textContent = show(v);
+    if (+range.value !== v) range.value = v;
+    const f = Math.min(1, Math.max(0, (v - def.min) / ((def.max - def.min) || 1))).toFixed(4);
+    if (range.style.getPropertyValue('--f') !== f) range.style.setProperty('--f', f);
+    if (!valBtn.querySelector('input')) {
+      const txt = show(v);
+      if (valBtn.textContent !== txt) valBtn.textContent = txt;
+    }
   };
 
   range.oninput = () => { set(parseFloat(range.value)); sync(); onAfter?.(); };
-  touchSlider(pop.querySelector('.slider'), range);
+  touchSlider(pop.querySelector('.slider'), range, { lock: true });
 
   valBtn.onclick = () => {
     if (valBtn.querySelector('input')) return;
@@ -148,14 +154,14 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
 
   sync();
 
-  // Posiziona vicino al pulsante che l'ha aperto, sempre dentro lo schermo.
+  // Posiziona vicino al pulsante che l'ha aperto, sempre dentro il viewport con margine di 12 px.
   const r = anchor.getBoundingClientRect();
-  const pw = 256, ph = pop.offsetHeight || 102;
-  let left = Math.max(10, Math.min(innerWidth - pw - 10, r.left + r.width / 2 - pw / 2));
+  const pw = pop.offsetWidth || 256, ph = pop.offsetHeight || 104;
+  const left = Math.max(12, Math.min(innerWidth - pw - 12, r.left + r.width / 2 - pw / 2));
   let top = r.bottom + 8;
-  if (top + ph > innerHeight - 14) top = Math.max(64, r.top - ph - 8);
-  pop.style.left = left + 'px';
-  pop.style.top = top + 'px';
+  if (top + ph > innerHeight - 12) top = Math.max(64, Math.min(innerHeight - ph - 12, r.top - ph - 8));
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
 
   anchor.classList.add('open');
   activePop = { el: pop, anchor, key: def.key, sync };
@@ -179,11 +185,18 @@ function watchKpHeight(el) {
 
 // Ricorda solo per la sessione corrente se l'utente ha aperto il dock su smartphone (≤ 680px).
 let mobileUserOpened = false;
+let activeCollapseFn = null;
+
+// Richiude il dock rapido (usato su smartphone quando l'utente tocca sul canvas fuori dal dock).
+export function collapseKeyParams() {
+  if (activeCollapseFn) activeCollapseFn();
+}
 
 // Costruisce il dock flottante verticale/compatto di campi espressione + mini-slider traslucidi in alto a sinistra.
 export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText } = {}) {
+  if (activePop && el.contains(activePop.anchor)) closeParamPopover();
   el.innerHTML = '';
-  closeParamPopover();
+  activeCollapseFn = null;
   const syncs = [];
 
   if (!defs.length && !textDefs.length) {
@@ -200,6 +213,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
   dock.className = 'kp-dock' + (textDefs.length ? ' has-exprs' : '');
   dock.setAttribute('role', 'region');
   dock.setAttribute('aria-label', textDefs.length ? 'Funzioni e parametri rapidi' : 'Parametri rapidi');
+  dock.addEventListener('pointerdown', e => e.stopPropagation());
+  dock.addEventListener('pointermove', e => e.stopPropagation());
 
   const head = document.createElement('button');
   head.type = 'button';
@@ -212,6 +227,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
   list.className = 'kp-list';
 
   const applyCollapsed = () => {
+    const mobile = window.innerWidth <= 680;
     el.classList.toggle('collapsed', collapsed);
     dock.classList.toggle('collapsed', collapsed);
     document.body.classList.toggle('kp-open', !collapsed);
@@ -219,8 +235,16 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     head.title = collapsed ? 'Mostra i controlli rapidi' : 'Riduci i controlli per liberare lo schermo';
     const is2d = textDefs.some(t => /,\s*y\b/.test(t.label ?? ''));
     headLbl.textContent = collapsed ? (textDefs.length ? (is2d ? 'f(x, y) · Sliders' : 'f(x) · Sliders') : 'Sliders') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
-    headChev.textContent = collapsed ? '▾' : '▴';
+    headChev.textContent = collapsed ? '▾' : (mobile ? 'Chiudi ▴' : '▴');
     syncKpHeight(el);
+  };
+
+  activeCollapseFn = () => {
+    if (collapsed) return;
+    collapsed = true;
+    if (window.innerWidth <= 680) mobileUserOpened = false;
+    else store.set('kp.collapsed', true);
+    applyCollapsed();
   };
 
   head.onclick = () => {
@@ -365,6 +389,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     let activeId = null;
     zone.addEventListener('pointerdown', e => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.stopPropagation();
       activeId = e.pointerId;
       zone.classList.add('dragging');
       range.classList.add('dragging');
@@ -374,18 +399,22 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     });
     zone.addEventListener('pointermove', e => {
       if (e.pointerId !== activeId) return;
+      e.stopPropagation();
       setFromClientX(e.clientX);
       e.preventDefault();
     });
     const endDrag = e => {
       if (e.pointerId !== activeId) return;
+      const pid = activeId;
       activeId = null;
       zone.classList.remove('dragging');
       range.classList.remove('dragging');
+      try { if (zone.hasPointerCapture?.(pid)) zone.releasePointerCapture(pid); } catch {}
       range.dispatchEvent(new Event('change', { bubbles: true }));
     };
     zone.addEventListener('pointerup', endDrag);
     zone.addEventListener('pointercancel', endDrag);
+    zone.addEventListener('lostpointercapture', endDrag);
 
     // Tocco sul valore numerico per digitare un numero esatto (virgola o punto).
     valBtn.addEventListener('pointerdown', e => e.stopPropagation());

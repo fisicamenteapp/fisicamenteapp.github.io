@@ -21,6 +21,51 @@ let lastV3 = null;
 let hoverHit = null;
 let pistonHit2D = null;
 let thermoHit2D = null;
+let mobileDragMap = null;
+
+function isMobileSheet() {
+  return typeof document !== 'undefined'
+    && document.body.classList.contains('insp-open')
+    && !document.body.classList.contains('lesson');
+}
+
+function mobileTopClear(cam, fallback = 76) {
+  let y = fallback;
+  if (typeof document !== 'undefined' && !isMobileSheet()) {
+    for (const id of ['keyParams', 'inspector', 'pins', 'teachRow']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom < cam.h * 0.52) {
+        y = Math.max(y, r.bottom + 8);
+      }
+    }
+  }
+  return y;
+}
+
+// Proxy leggero di Painter per mappare una sotto-regione mondo in un rettangolo schermo (solo mobile <= 680px).
+function makeSubPainter(P, worldBox, screenRect) {
+  const ww = worldBox.x1 - worldBox.x0;
+  const wh = worldBox.y1 - worldBox.y0;
+  const rw = screenRect.x1 - screenRect.x0;
+  const rh = screenRect.y1 - screenRect.y0;
+  const scale = Math.max(10, Math.min(rw / ww, rh / wh));
+  const wcx = (worldBox.x0 + worldBox.x1) * 0.5;
+  const wcy = (worldBox.y0 + worldBox.y1) * 0.5;
+  const scx = (screenRect.x0 + screenRect.x1) * 0.5;
+  const scy = (screenRect.y0 + screenRect.y1) * 0.5;
+  const S = (wx, wy) => [scx + (wx - wcx) * scale, scy - (wy - wcy) * scale];
+  const fromSy = sy => wcy + (scy - sy) / scale;
+  return {
+    P: { ...P, S, cam: { ...P.cam, scale } },
+    scale,
+    S,
+    fromSy,
+  };
+}
 
 // Geometria fissa del cilindro 2D in coordinate mondo (m)
 const CYL = {
@@ -115,7 +160,7 @@ function texJ(J, dec = 0) {
 /* ================= Disegno 2D Manim ================= */
 
 // Riempie la base termica (sotto il cilindro): rossa se Q > 0, blu se Q < 0, spenta se adiabatica/Q=0.
-function drawThermalBase2D(P, M, cur, p, st, still) {
+function drawThermalBase2D(P, M, cur, p, st, still, compact = false) {
   const { ctx } = P;
   const xL = CYL.cx - CYL.halfW - 0.16, xR = CYL.cx + CYL.halfW + 0.16;
   const yT = CYL.yBot - 0.05, yB = CYL.yBot - 0.30;
@@ -140,7 +185,7 @@ function drawThermalBase2D(P, M, cur, p, st, still) {
       ctx.beginPath(); ctx.moveTo(x, syB); ctx.lineTo(x + h, syT); ctx.stroke();
     }
     ctx.restore();
-    tex(P, (sxL + sxR) / 2, syB + 15, 'Q = 0\\ (\\text{isolato})', { size: 12.5, color: M.vec.tension, halo: M.bg });
+    tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), 'Q = 0\\ (\\text{isolato})', { size: compact ? 10.2 : 12.5, color: M.vec.tension, halo: M.bg });
     ctx.restore();
     return;
   }
@@ -161,7 +206,7 @@ function drawThermalBase2D(P, M, cur, p, st, still) {
 
   // Fiammelle / onde di calore animate se Q > 0, o cristalli di freddo se Q < 0
   if ((hot || cold) && !still) {
-    const nFl = 7;
+    const nFl = compact ? 5 : 7;
     const phase = st?.t ?? 0;
     for (let i = 0; i < nFl; i++) {
       const fx = sxL + (w * (i + 0.5)) / nFl;
@@ -189,13 +234,15 @@ function drawThermalBase2D(P, M, cur, p, st, still) {
   }
 
   const labelCol = hot ? M.pos : cold ? M.neg : M.muted;
-  const qTxt = hot ? `Q > 0\\ (\\text{assorbito})` : cold ? `Q < 0\\ (\\text{ceduto})` : '\\text{Sorgente termica}';
-  tex(P, (sxL + sxR) / 2, syB + 15, qTxt, { size: 12.2, color: labelCol, halo: M.bg });
+  const qTxt = compact
+    ? (hot ? 'Q > 0' : cold ? 'Q < 0' : '\\text{Sorgente}')
+    : (hot ? `Q > 0\\ (\\text{assorbito})` : cold ? `Q < 0\\ (\\text{ceduto})` : '\\text{Sorgente termica}');
+  tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), qTxt, { size: compact ? 10.6 : 12.2, color: labelCol, halo: M.bg });
   ctx.restore();
 }
 
 // Disegna il cilindro 2D, il gas, le particelle, il pistone e (in isocora) i fermi meccanici.
-function drawCylinder2D(P, M, cur, p, st, ui, still) {
+function drawCylinder2D(P, M, cur, p, st, ui, still, compact = false) {
   const { ctx } = P;
   const xL = CYL.cx - CYL.halfW, xR = CYL.cx + CYL.halfW;
   const yBot = CYL.yBot;
@@ -211,7 +258,7 @@ function drawCylinder2D(P, M, cur, p, st, ui, still) {
   const cylW = sxR - sxL;
 
   // 1) Base termica sotto il cilindro
-  drawThermalBase2D(P, M, cur, p, st, still);
+  drawThermalBase2D(P, M, cur, p, st, still, compact);
 
   // 2) Riempimento lieve del gas (tinta termica calibrata dalla temperatura T)
   const tNorm = clamp((cur.T - T_MIN) / (T_MAX - T_MIN), 0, 1);
@@ -354,7 +401,7 @@ function drawCylinder2D(P, M, cur, p, st, ui, still) {
   ctx.fillRect(sxR - 6, syPTop + 4, 4, Math.max(4, syP - syPTop - 8));
 
   // Maniglia T-bar in cima all'asta (se trascinabile)
-  const handleW = 46;
+  const handleW = compact ? clamp(cylW * 0.50, 26, 38) : 46;
   if (!locked) {
     ctx.strokeStyle = hovPiston ? M.sel : (M.dark ? '#e2e8f0' : '#2d2b26');
     ctx.lineWidth = hovPiston ? 4.2 : 3.4;
@@ -363,7 +410,7 @@ function drawCylinder2D(P, M, cur, p, st, ui, still) {
     // Freccine su/giù per invitare al trascinamento
     ctx.fillStyle = hovPiston ? M.sel : M.muted;
     ctx.globalAlpha = hovPiston ? 1 : 0.72;
-    const arX = sxMid + handleW / 2 + 12;
+    const arX = sxMid + handleW / 2 + (compact ? 9 : 12);
     ctx.beginPath(); ctx.moveTo(arX, syRodTop - 10); ctx.lineTo(arX - 4, syRodTop - 4); ctx.lineTo(arX + 4, syRodTop - 4); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(arX, syRodTop + 10); ctx.lineTo(arX - 4, syRodTop + 4); ctx.lineTo(arX + 4, syRodTop + 4); ctx.closePath(); ctx.fill();
     ctx.globalAlpha = 1;
@@ -385,7 +432,11 @@ function drawCylinder2D(P, M, cur, p, st, ui, still) {
         ctx.fill(); ctx.stroke();
       }
     }
-    tex(P, sxR + 18, (syPTop + syP) / 2, '\\text{bloccato}', { size: 11.5, color: M.pos, align: 'left', halo: M.bg });
+    if (!compact) {
+      tex(P, sxR + 18, (syPTop + syP) / 2, '\\text{bloccato}', { size: 11.5, color: M.pos, align: 'left', halo: M.bg });
+    } else {
+      tex(P, sxMid, syPTop - 12, '\\text{bloccato}', { size: 10.2, color: M.pos, halo: M.bg });
+    }
   }
   ctx.restore();
 
@@ -461,25 +512,26 @@ function drawCylinder2D(P, M, cur, p, st, ui, still) {
   }
   const pLblX = (arrowXs[0] + arrowXs[arrowXs.length - 1]) * 0.5;
   if (yTail + 18 <= syBot) {
-    tex(P, pLblX, yTail + 10, 'p', { size: 13.5, color: fColor, halo: M.bg });
-  } else {
+    tex(P, pLblX, yTail + 10, 'p', { size: compact ? 11.5 : 13.5, color: fColor, halo: M.bg });
+  } else if (!compact) {
     tex(P, sxR + 12, syP + Math.max(4, chHpx * 0.5), 'p', { size: 13, color: fColor, align: 'left', halo: M.bg });
   }
 
-  // Etichetta volume dal vivo sopra o vicino al cilindro
-  tex(P, sxMid, syRodTop - 18, `V = ${tn(cur.V, 1)}\\ \\mathrm{L}`, { size: 14, color: M.text, halo: M.bg });
+  // Etichetta volume dal vivo sopra il cilindro (su mobile sopra il bordo alto del cilindro per non toccare T del termometro)
+  const vLblY = compact ? Math.min(syRodTop, syTopMax) - 11 : syRodTop - 18;
+  tex(P, sxMid, vLblY, `V = ${tn(cur.V, 1)}\\ \\mathrm{L}`, { size: compact ? 11.2 : 14, color: M.text, halo: M.bg });
 }
 
 // Termometro verticale con scala K / °C, gradiente saturo e maniglia trascinabile in modalità isocora.
-function drawThermometer2D(P, M, cur, p, ui) {
+function drawThermometer2D(P, M, cur, p, ui, compact = false) {
   const { ctx } = P;
   const [sx, syBot] = P.S(THM.x, THM.yBot);
   const [, syTop] = P.S(THM.x, THM.yTop);
   const H = syBot - syTop;
   const [, syVal] = P.S(THM.x, tempToY(cur.T));
   const col = tempScaleColor(cur.T, M);
-  const bulbR = 11.5;
-  const tubeW = 9.5;
+  const bulbR = compact ? 8.5 : 11.5;
+  const tubeW = compact ? 7.5 : 9.5;
   const canDrag = isIsochoric(p);
   const hov = canDrag && (hoverHit?.kind === 'thermo' || ui?.active === 'thermo');
 
@@ -548,19 +600,23 @@ function drawThermometer2D(P, M, cur, p, ui) {
   }
   ctx.restore();
 
-  tex(P, sx, syTop - 18, `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: 13.5, color: col, halo: M.bg });
-  tex(P, sx, syBot + 31, `(${tn(toC(cur.T), 0)}^\\circ\\mathrm{C})`, { size: 11.5, color: M.muted, halo: M.bg });
+  tex(P, compact ? sx + 10 : sx, syTop - (compact ? 14 : 18), `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: compact ? 10.0 : 13.5, align: compact ? 'right' : 'center', color: col, halo: M.bg });
+  if (!compact) {
+    tex(P, sx, syBot + 31, `(${tn(toC(cur.T), 0)}^\\circ\\mathrm{C})`, { size: 11.5, color: M.muted, halo: M.bg });
+  } else {
+    tex(P, sx, syBot + 24, `${tn(toC(cur.T), 0)}^\\circ\\mathrm{C}`, { size: 9.6, color: M.muted, halo: M.bg });
+  }
 }
 
 // Mini manometro analogico collegato al fianco destro del cilindro.
-function drawManometer2D(P, M, cur) {
+function drawManometer2D(P, M, cur, compact = false) {
   const { ctx } = P;
   const xConn = CYL.cx + CYL.halfW;
   const yConn = CYL.yBot + 0.35;
-  const xG = -0.82, yG = -0.82;
+  const xG = compact ? -0.78 : -0.82, yG = -0.82;
   const [sxC, syC] = P.S(xConn, yConn);
   const [sxG, syG] = P.S(xG, yG);
-  const rPx = clamp(P.cam.scale * 0.46, 26, 36);
+  const rPx = compact ? clamp(P.cam.scale * 0.50, 20, 26) : clamp(P.cam.scale * 0.46, 26, 36);
 
   const pScale = cur.p > 750 ? 1500 : 800;
   const u = clamp(cur.p / pScale, 0, 1);
@@ -612,13 +668,15 @@ function drawManometer2D(P, M, cur) {
     ctx.lineTo(sxG + Math.cos(a) * rPx * 0.80, syG + Math.sin(a) * rPx * 0.80);
     ctx.stroke();
   }
-  ctx.fillStyle = M.muted;
-  ctx.font = '8px -apple-system, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const [frac, lbl] of [[0, '0'], [0.5, `${pScale / 2}`], [1, `${pScale}`]]) {
-    const a = aStart + (aEnd - aStart) * frac;
-    ctx.fillText(lbl, sxG + Math.cos(a) * rPx * 0.42, syG + Math.sin(a) * rPx * 0.42);
+  if (!compact || rPx >= 24) {
+    ctx.fillStyle = M.muted;
+    ctx.font = '8px -apple-system, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const [frac, lbl] of [[0, '0'], [0.5, `${pScale / 2}`], [1, `${pScale}`]]) {
+      const a = aStart + (aEnd - aStart) * frac;
+      ctx.fillText(lbl, sxG + Math.cos(a) * rPx * 0.42, syG + Math.sin(a) * rPx * 0.42);
+    }
   }
 
   // Lancetta nitida
@@ -635,12 +693,14 @@ function drawManometer2D(P, M, cur) {
   ctx.beginPath(); ctx.arc(sxG, syG, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
 
-  tex(P, sxG, syG + rPx + 13, `${tn(cur.p, cur.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size: 12.2, color: M.vec.weight, halo: M.bg });
-  tex(P, sxG, syG + rPx + 27, `${tn(cur.p / KPA_PER_ATM, 2)}\\ \\mathrm{atm}`, { size: 10.8, color: M.muted, halo: M.bg });
+  tex(P, sxG, syG + rPx + (compact ? 11 : 13), `${tn(cur.p, cur.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size: compact ? 10.2 : 12.2, color: M.vec.weight, halo: M.bg });
+  if (!compact) {
+    tex(P, sxG, syG + rPx + 27, `${tn(cur.p / KPA_PER_ATM, 2)}\\ \\mathrm{atm}`, { size: 10.8, color: M.muted, halo: M.bg });
+  }
 }
 
 // Disegna il Piano di Clapeyron (p-V) in un rettangolo schermo [lx, rx] × [ty, by].
-function drawPVChart(P, M, cur, p, rect, { card = false } = {}) {
+function drawPVChart(P, M, cur, p, rect, { card = false, compact = false } = {}) {
   const { ctx } = P;
   const { lx, rx, ty, by } = rect;
   const W = rx - lx, H = by - ty;
@@ -836,12 +896,12 @@ function drawPVChart(P, M, cur, p, rect, { card = false } = {}) {
   }
 
   // Titoli assi in Computer Modern (V (L) ben distanziato dal tick finale «30»)
-  tex(P, rx + 4, by + 29, 'V\\ (\\mathrm{L})', { size: 13, color: M.text, align: 'right', halo: M.bg });
-  tex(P, lx + 8, ty - 14, 'p\\ (\\mathrm{kPa})', { size: 13, color: M.text, align: 'left', halo: M.bg });
+  tex(P, rx + 4, by + (compact ? 22 : 29), 'V\\ (\\mathrm{L})', { size: compact ? 10.8 : 13, color: M.text, align: 'right', halo: M.bg });
+  tex(P, lx + (compact ? 6 : 8), ty - (compact ? 11 : 14), 'p\\ (\\mathrm{kPa})', { size: compact ? 10.8 : 13, color: M.text, align: 'left', halo: M.bg });
 
   // Nome della trasformazione in alto a destra nel grafico
   const sName = { isothermal: '\\text{Isoterma}', isobaric: '\\text{Isobara}', isochoric: '\\text{Isocora}', adiabatic: '\\text{Adiabatica}' }[p.scene];
-  tex(P, rx, ty - 14, sName, { size: 13, color: colProc, align: 'right', halo: M.bg });
+  tex(P, rx, ty - (compact ? 11 : 14), sName, { size: compact ? 10.8 : 13, color: colProc, align: 'right', halo: M.bg });
 
   // Punto target B vuoto (se non ci siamo ancora arrivati)
   if (Math.hypot(sx(B.V) - sx(cur.V), sy(B.p) - sy(cur.p)) > 10) {
@@ -894,9 +954,10 @@ function safeEnergyRect(P, desiredY, preferredCenterX, maxW) {
 }
 
 // Card di bilancio energetico del 1° Principio: ΔU = Q − W (barre spesse, zero marcato, scala comune).
-function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW) {
+function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW, compact = false) {
   const { ctx } = P;
-  const { x0, y0, w, h } = safeEnergyRect(P, yTopPx, xCenterPx, maxW);
+  const { x0, y0, w, h: baseH } = safeEnergyRect(P, yTopPx, xCenterPx, maxW);
+  const h = compact ? 70 : baseH;
 
   ctx.save();
   ctx.fillStyle = M.dark ? 'rgba(18,20,26,0.90)' : 'rgba(255,253,248,0.94)';
@@ -916,20 +977,21 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW) {
 
   // Intestazione: titolo, scala comune e relazione del 1° Principio
   ctx.fillStyle = M.muted;
-  ctx.font = '600 10.5px -apple-system, system-ui, sans-serif';
+  ctx.font = compact ? '600 9.5px -apple-system, system-ui, sans-serif' : '600 10.5px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText('1° PRINCIPIO', x0 + 14, y0 + 14);
-  if (w >= 340) {
+  ctx.fillText('1° PRINCIPIO', x0 + 12, y0 + (compact ? 12 : 14));
+  if (w >= 340 && !compact) {
     ctx.textAlign = 'center';
     ctx.font = '500 10px -apple-system, system-ui, sans-serif';
     ctx.fillText(`scala ${scaleLbl}`, x0 + w * 0.50, y0 + 14);
   }
-  tex(P, x0 + w - 14, y0 + 14, '\\Delta U = Q - W', { size: 12.6, color: M.text, align: 'right' });
+  tex(P, x0 + w - 12, y0 + (compact ? 12 : 14), '\\Delta U = Q - W', { size: compact ? 11.0 : 12.6, color: M.text, align: 'right' });
 
   // Sottile divisorio orizzontale
   ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.08)' : 'rgba(35,33,28,0.08)';
   ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(x0 + 12, y0 + 25); ctx.lineTo(x0 + w - 12, y0 + 25); ctx.stroke();
+  const divY = y0 + (compact ? 22 : 25);
+  ctx.beginPath(); ctx.moveTo(x0 + 10, divY); ctx.lineTo(x0 + w - 10, divY); ctx.stroke();
 
   const items = [
     ['Q', cur.Q, cur.Q >= 0 ? M.pos : M.neg],
@@ -937,12 +999,12 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW) {
     ['W', cur.W, cur.W >= 0 ? M.vec.normal : M.vec.friction],
   ];
 
-  const colW = (w - 28) / 3;
-  const barY = y0 + 44;
-  const barH = 14;
+  const colW = (w - 24) / 3;
+  const barY = y0 + (compact ? 37 : 44);
+  const barH = compact ? 11 : 14;
   for (let i = 0; i < 3; i++) {
     const [sym, val, col] = items[i];
-    const cx = x0 + 14 + colW * i + colW / 2;
+    const cx = x0 + 12 + colW * i + colW / 2;
     const halfBar = colW * 0.40;
 
     // Binario di scala comune
@@ -986,7 +1048,7 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW) {
     // Valore in Computer Modern con segno evidente (+ / −)
     const sgn = val > 0.5 ? '+' : val < -0.5 ? '−' : '';
     const vTxt = Math.abs(val) <= 0.5 ? '0\\ \\mathrm{J}' : `${sgn}${texJ(Math.abs(val), 0)}`;
-    tex(P, cx, y0 + 68, `${sym} = ${vTxt}`, { size: 12, color: Math.abs(val) > 0.5 ? col : M.muted });
+    tex(P, cx, y0 + (compact ? 57 : 68), `${sym} = ${vTxt}`, { size: compact ? 10.4 : 12, color: Math.abs(val) > 0.5 ? col : M.muted });
   }
   ctx.restore();
 }
@@ -994,7 +1056,7 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW) {
 /* ================= Vista 3D Manim (cache-safe) ================= */
 
 function drawGas3D(P, V, st, p, cur, M, k3, still, snap) {
-  const cx = (!snap && p.showPV) ? -1.45 : 0;
+  const cx = (!snap && p.showPV && P.cam.w > 680) ? -1.45 : 0;
   const yBot = -1.45;
   const rCyl = 1.05;
   const hMax3 = 2.85;
@@ -1144,21 +1206,25 @@ function drawGas3D(P, V, st, p, cur, M, k3, still, snap) {
     const freeW = P.cam.w - pad.left - pad.right;
     const freeH = P.cam.h - pad.top - pad.bottom;
 
-    const yBar = p.showEnergy ? (P.cam.h - pad.bottom - 86) : null;
-    const energyRect = p.showEnergy
+    const isMob3 = P.cam.w <= 680;
+    const sheet3 = isMob3 && isMobileSheet();
+    const yBar = (p.showEnergy && !sheet3) ? (P.cam.h - pad.bottom - 86) : null;
+    const showEnergy3 = p.showEnergy && !sheet3 && yBar > (mobileTopClear(P.cam, pad.top) + 130);
+    const energyRect = showEnergy3
       ? safeEnergyRect(P, yBar, pad.left + freeW * 0.5, freeW * 0.88)
       : null;
 
     // Pill pressione p sopra la freccia 3D
     const [sxLbl, syLblRaw] = V.S(P, cx, yP + 1.05 + pLen, 0);
-    const syLbl = clamp(syLblRaw - 12, pad.top + 22, P.cam.h - pad.bottom - 40);
+    const syLblMin = isMob3 ? (mobileTopClear(P.cam, pad.top) + 18) : (pad.top + 22);
+    const syLbl = clamp(syLblRaw - 12, syLblMin, Math.max(syLblMin, P.cam.h - pad.bottom - 40));
     drawPillBadge(P.ctx, M, sxLbl, syLbl, 108, 26, k3);
     tex(P, sxLbl, syLbl, `p=${tn(cur.p, cur.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size: 12.6, color: M.vec.weight, alpha: k3 });
 
     // Pill temperatura + volume sotto la base termica (senza outline nero grezzo)
     const [sxT, syTRaw] = V.S(P, cx, yBot - 0.50, 0);
     const syTMax = energyRect ? (energyRect.y0 - 20) : (P.cam.h - pad.bottom - 18);
-    const syT = clamp(syTRaw, pad.top + 30, syTMax);
+    const syT = clamp(syTRaw, syLblMin + 12, Math.max(syLblMin + 12, syTMax));
     drawPillBadge(P.ctx, M, sxT, syT, 168, 27, k3);
     tex(P, sxT - 40, syT, `T=${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: 12.4, color: tempScaleColor(cur.T, M), alpha: k3 });
     P.ctx.save();
@@ -1244,9 +1310,10 @@ export default {
   ],
 
   view(p) {
+    const mob = typeof window !== 'undefined' && window.innerWidth <= 680;
     if (p.show3d) return {
-      xmin: -3.2,
-      xmax: p.showPV ? 3.5 : 2.6,
+      xmin: mob ? -2.3 : -3.2,
+      xmax: mob ? 2.3 : (p.showPV ? 3.5 : 2.6),
       ymin: p.showEnergy ? -2.95 : -2.2,
       ymax: 2.65,
     };
@@ -1352,8 +1419,9 @@ export default {
 
     if (h.kind === 'piston') {
       return {
-        move({ wy }) {
-          const V = Math.round(volumeFromY(wy) * 2) / 2;
+        move({ wy, sy: nsy }) {
+          const yEff = mobileDragMap ? mobileDragMap.fromSy(nsy) : wy;
+          const V = Math.round(volumeFromY(yEff) * 2) / 2;
           p.Vtarget = V;
           st.V = V;
           st.T = currentState(st, p).T;
@@ -1366,8 +1434,9 @@ export default {
     }
     if (h.kind === 'thermo') {
       return {
-        move({ wy }) {
-          const T = Math.round(yToTemp(wy) / 5) * 5;
+        move({ wy, sy: nsy }) {
+          const yEff = mobileDragMap ? mobileDragMap.fromSy(nsy) : wy;
+          const T = Math.round(yToTemp(yEff) / 5) * 5;
           p.Ttarget = T;
           st.T = T;
           st.V = p.V0;
@@ -1395,11 +1464,73 @@ export default {
     lastV3 = k3 > 0.001 ? V : null;
 
     if (k3 > 0.001) {
+      mobileDragMap = null;
       drawGas3D(P, V, st, p, cur, M, k3, still, S.snap);
       return;
     }
 
-    // Vista 2D Manim
+    // Layout compatto verticale / side-by-side dedicato a smartphone (<= 680 px)
+    if (P.cam.w <= 680) {
+      const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+      const sheetOpen = isMobileSheet();
+      const topY = sheetOpen ? Math.max(60, pad.top) : mobileTopClear(P.cam, pad.top);
+      const botY = P.cam.h - pad.bottom - 6;
+      const availH = Math.max(180, botY - topY);
+
+      if (sheetOpen) {
+        // Bottom sheet aperto: banda alta larga e bassa -> cilindro a sinistra, p-V a destra (niente 1° Principio)
+        if (p.showPV) {
+          const cylRect = { x0: 14, x1: 156, y0: topY + 26, y1: botY - 18 };
+          const sub = makeSubPainter(P, { x0: CYL.cx - CYL.halfW - 0.35, x1: CYL.cx + CYL.halfW + 0.35, y0: CYL.yBot - 0.38, y1: CYL.yBot + CYL.hMax + 0.95 }, cylRect);
+          mobileDragMap = sub;
+          thermoHit2D = null;
+          drawCylinder2D(sub.P, M, cur, p, st, ui, still, true);
+
+          const lx = 198, rx = P.cam.w - 14;
+          const ty = topY + 24, by = botY - 30;
+          drawPVChart(P, M, cur, p, { lx, rx, ty, by }, { card: false, compact: true });
+        } else {
+          const cylRect = { x0: 24, x1: P.cam.w - 24, y0: topY + 26, y1: botY - 18 };
+          const sub = makeSubPainter(P, { x0: -4.95, x1: -0.25, y0: CYL.yBot - 0.42, y1: CYL.yBot + CYL.hMax + 0.95 }, cylRect);
+          mobileDragMap = sub;
+          drawThermometer2D(sub.P, M, cur, p, ui, true);
+          drawCylinder2D(sub.P, M, cur, p, st, ui, still, true);
+          drawManometer2D(sub.P, M, cur, true);
+        }
+        return;
+      }
+
+      // Smartphone normale (sheet chiuso): p-V in alto, cilindro + termometro + manometro al centro, card 1° Principio in basso
+      const showE = p.showEnergy && !S.snap && availH >= 380;
+      const eH = showE ? 70 : 0;
+      const eGap = showE ? 10 : 0;
+      let cylTop = topY + 24;
+
+      if (p.showPV) {
+        const pvTy = topY + 22;
+        const pvH = clamp(Math.round((availH - eH - eGap) * 0.40), 118, 195);
+        const pvBy = pvTy + pvH;
+        drawPVChart(P, M, cur, p, { lx: 46, rx: P.cam.w - 16, ty: pvTy, by: pvBy }, { card: false, compact: true });
+        cylTop = pvBy + 52;
+      }
+
+      const cylBot = botY - eH - eGap - 18;
+      const cylRect = { x0: 14, x1: P.cam.w - 14, y0: cylTop, y1: Math.max(cylTop + 95, cylBot) };
+      const sub = makeSubPainter(P, { x0: -4.95, x1: -0.20, y0: CYL.yBot - 0.40, y1: CYL.yBot + CYL.hMax + 0.95 }, cylRect);
+      mobileDragMap = sub;
+      drawThermometer2D(sub.P, M, cur, p, ui, true);
+      drawCylinder2D(sub.P, M, cur, p, st, ui, still, true);
+      drawManometer2D(sub.P, M, cur, true);
+
+      if (showE) {
+        drawEnergyBars(P, M, cur, botY - eH, P.cam.w * 0.5, P.cam.w - 24, true);
+      }
+      return;
+    }
+
+    mobileDragMap = null;
+
+    // Vista 2D Manim (desktop / iPad)
     drawThermometer2D(P, M, cur, p, ui);
     drawCylinder2D(P, M, cur, p, st, ui, still);
     drawManometer2D(P, M, cur);

@@ -261,7 +261,43 @@ function plotRange(p) {
   return { n0: -0.7, n1: nMax + 1.1, y0, y1, nMax };
 }
 
+function isMobileSheet() {
+  return typeof document !== 'undefined'
+    && document.body.classList.contains('insp-open')
+    && !document.body.classList.contains('lesson');
+}
+
+function mobileTopClear(cam, fallback = 76) {
+  let y = fallback;
+  if (typeof document !== 'undefined' && !isMobileSheet()) {
+    for (const id of ['keyParams', 'inspector', 'pins', 'teachRow']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom < cam.h * 0.52) {
+        y = Math.max(y, r.bottom + 8);
+      }
+    }
+  }
+  return y;
+}
+
 function makeMapper(P, r) {
+  const cam = P.cam;
+  if (cam && cam.w <= 680) {
+    const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+    const topC = isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top);
+    const lx = 46, rx = cam.w - 16;
+    const ty = topC + 38, by = Math.max(ty + 110, cam.h - pad.bottom - 28);
+    const toS = (n, y) => [
+      lx + ((n - r.n0) / (r.n1 - r.n0)) * (rx - lx),
+      by - ((y - r.y0) / (r.y1 - r.y0)) * (by - ty),
+    ];
+    const yFromScreen = sy => r.y0 + ((by - sy) / Math.max(1, by - ty)) * (r.y1 - r.y0);
+    return { toS, yFromWorld: wy => wy, yFromScreen, mobileRect: { lx, rx, ty, by, topC } };
+  }
   const toW = (n, y) => [
     PLOT.x0 + ((n - r.n0) / (r.n1 - r.n0)) * (PLOT.x1 - PLOT.x0),
     PLOT.y0 + ((y - r.y0) / (r.y1 - r.y0)) * (PLOT.y1 - PLOT.y0),
@@ -397,10 +433,11 @@ function drawPlotAxes(P, M, r, map, { xLabel = 'n', yLabel = 'a_n', zeroY = 0, s
   ctx.restore();
 
   const labelY = sy0 > syB - 22 ? sy0 + 16 : sy0 + 16;
-  for (const [sx, t] of xs) tex(P, sx, labelY, t, { size: 12.5, color: M.muted, halo: M.bg });
-  for (const [sy, t] of ys) tex(P, sx0 - 10, sy, t, { size: 12.5, color: M.muted, align: 'right', halo: M.bg });
-  tex(P, sxR - 4, sy0 - 16, xLabel, { size: 16, color: M.text, align: 'right', halo: M.bg });
-  tex(P, sx0 + 12, syT + 10, yLabel, { size: 16, color: M.text, align: 'left', halo: M.bg });
+  const mobAx = (P.cam?.w ?? 1280) <= 680;
+  for (const [sx, t] of xs) tex(P, sx, labelY, t, { size: mobAx ? 10.2 : 12.5, color: M.muted, halo: M.bg });
+  for (const [sy, t] of ys) tex(P, sx0 - (mobAx ? 7 : 10), sy, t, { size: mobAx ? 10.2 : 12.5, color: M.muted, align: 'right', halo: M.bg });
+  tex(P, sxR - 4, sy0 - (mobAx ? 13 : 16), xLabel, { size: mobAx ? 13 : 16, color: M.text, align: 'right', halo: M.bg });
+  tex(P, sx0 + (mobAx ? 8 : 12), syT + (mobAx ? 8 : 10), yLabel, { size: mobAx ? 13 : 16, color: M.text, align: 'left', halo: M.bg });
 }
 
 /* ================= Disegno Scenario 1: Limite ε e soglia N(ε) ================= */
@@ -463,20 +500,21 @@ function drawLimitScene(P, M, st, p, still) {
     ctx.restore();
 
     // Etichette della banda
-    tex(P, sx0 - 10, syBandTop, `L+\\varepsilon`, { size: 12, color: bandCol, align: 'right', halo: M.bg });
+    const mobL = (P.cam?.w ?? 1280) <= 680;
+    tex(P, sx0 - (mobL ? 6 : 10), syBandTop, `L+\\varepsilon`, { size: mobL ? 10.2 : 12, color: bandCol, align: 'right', halo: M.bg });
     if (Math.abs(syBandBot - syBandTop) > 26) {
-      tex(P, sx0 - 10, syBandBot, `L-\\varepsilon`, { size: 12, color: bandCol, align: 'right', halo: M.bg });
+      tex(P, sx0 - (mobL ? 6 : 10), syBandBot, `L-\\varepsilon`, { size: mobL ? 10.2 : 12, color: bandCol, align: 'right', halo: M.bg });
     }
     if (def.regular) {
       const [, syAxis] = map.toS(0, clamp(0, r.y0, r.y1));
       const nearAxis = Math.abs(syCenter - syAxis) < 28;
-      tex(P, nearAxis ? sxR - 28 : sxR - 8, nearAxis ? syCenter - 20 : syCenter - 13, `L = ${def.LTex}`, { size: 12.2, color: M.text, align: 'right', halo: M.bg });
+      tex(P, nearAxis ? sxR - 28 : sxR - 8, nearAxis ? syCenter - 20 : syCenter - 13, `L = ${def.LTex}`, { size: mobL ? 10.6 : 12.2, color: M.text, align: 'right', halo: M.bg });
     }
 
     // Maniglia trascinabile sul bordo superiore della banda (bersaglio ≥ 44 px!)
     const hx = (sx0 + Math.min(sxR, sxMax)) * 0.56;
     const hy = clamp(syBandTop, syT + 14, syB - 14);
-    handleInfo.eps = { x: hx, y: hy, x0: sx0, x1: sxR, center };
+    handleInfo.eps = { x: hx, y: hy, x0: sx0, x1: sxR, center, mobileRect: map.mobileRect ?? null };
     const active = hoverKind === 'eps' || dragKind === 'eps';
     const pw = 88, ph = 24;
     ctx.save();
@@ -500,6 +538,8 @@ function drawLimitScene(P, M, st, p, still) {
 
   // 3) Linea verticale gialla della soglia N(ε)
   if (p.showBand !== false) {
+    const mobN = !!map.mobileRect;
+    const nBadgeY = mobN ? map.mobileRect.topC + 16 : syT + 14;
     if (bandOk && Number.isFinite(N) && N <= r.nMax) {
       const [sxN] = map.toS(N - 0.35, 0);
       ctx.save();
@@ -508,25 +548,28 @@ function drawLimitScene(P, M, st, p, still) {
       ctx.lineWidth = 2.0;
       ctx.setLineDash([6, 4]);
       ctx.beginPath();
-      ctx.moveTo(sxN, syT + 14);
+      ctx.moveTo(sxN, mobN ? syT : syT + 14);
       ctx.lineTo(sxN, syB);
       ctx.stroke();
       ctx.restore();
 
-      const bx = clamp(sxN, sx0 + 48, sxR - 50);
-      drawBadge(ctx, M, bx, syT + 14, 92, 24, thrCol, 0.94);
-      tex(P, bx, syT + 14.5, `N(\\varepsilon) = ${N}`, { size: 12, color: thrCol, halo: null });
+      const bx = mobN ? clamp(sxN, 58, (P.cam?.w ?? 390) - 58) : clamp(sxN, sx0 + 48, sxR - 50);
+      drawBadge(ctx, M, bx, nBadgeY, 92, 24, thrCol, 0.94);
+      tex(P, bx, nBadgeY + 0.5, `N(\\varepsilon) = ${N}`, { size: mobN ? 10.8 : 12, color: thrCol, halo: null });
     } else if (bandOk && Number.isFinite(N)) {
-      drawBadge(ctx, M, sxR - 64, syT + 16, 122, 26, thrCol, 0.94);
-      tex(P, sxR - 64, syT + 16.5, `N(\\varepsilon) = ${N}\\ \\rightarrow`, { size: 11.8, color: thrCol, halo: null });
+      const bx = mobN ? (P.cam.w * 0.5) : (sxR - 64);
+      drawBadge(ctx, M, bx, mobN ? nBadgeY : syT + 16, 122, 26, thrCol, 0.94);
+      tex(P, bx, (mobN ? nBadgeY : syT + 16) + 0.5, `N(\\varepsilon) = ${N}\\ \\rightarrow`, { size: mobN ? 10.8 : 11.8, color: thrCol, halo: null });
     } else if (bandOk && !Number.isFinite(N)) {
-      drawBadge(ctx, M, sxR - 72, syT + 16, 134, 26, thrCol, 0.94);
-      tex(P, sxR - 72, syT + 16.5, `N(\\varepsilon) > 6000\\ \\rightarrow`, { size: 11.6, color: thrCol, halo: null });
+      const bx = mobN ? (P.cam.w * 0.5) : (sxR - 72);
+      drawBadge(ctx, M, bx, mobN ? nBadgeY : syT + 16, 134, 26, thrCol, 0.94);
+      tex(P, bx, (mobN ? nBadgeY : syT + 16) + 0.5, `N(\\varepsilon) > 6000\\ \\rightarrow`, { size: mobN ? 10.6 : 11.6, color: thrCol, halo: null });
     } else {
       const txt = `\\text{Non regolare: nessun } N(\\varepsilon)`;
-      const bw = Math.max(176, texWidth(P, txt, 11.4) + 26);
-      drawBadge(ctx, M, sxR - bw / 2, syT + 16, bw, 26, M.pos, 0.94);
-      tex(P, sxR - bw / 2, syT + 16.5, txt, { size: 11.4, color: M.pos, halo: null });
+      const bw = Math.min(mobN ? P.cam.w - 24 : 999, Math.max(176, texWidth(P, txt, mobN ? 10.4 : 11.4) + 26));
+      const bx = mobN ? (P.cam.w * 0.5) : (sxR - bw / 2);
+      drawBadge(ctx, M, bx, mobN ? nBadgeY : syT + 16, bw, 26, M.pos, 0.94);
+      tex(P, bx, (mobN ? nBadgeY : syT + 16) + 0.5, txt, { size: mobN ? 10.4 : 11.4, color: M.pos, halo: null });
     }
   }
 
@@ -677,11 +720,15 @@ function drawSqueezeScene(P, M, st, p, still) {
     drawGlowDot(ctx, sx, syA, 5.1 * pop, M.fy, M, localT);
   }
 
-  // Legenda compatta in alto a destra
+  // Legenda compatta in alto a destra (o centrata sotto HUD su mobile)
   const legTex = `\\color{${M.neg}}{b_n} \\le \\color{${M.fy}}{a_n} \\le \\color{${M.vec.acc}}{c_n}`;
-  const lw = Math.max(150, texWidth(P, legTex, 12.2) + 28);
-  drawBadge(ctx, M, sxR - lw / 2, syT + 16, lw, 26, null, 0.90);
-  tex(P, sxR - lw / 2, syT + 16.5, legTex, { size: 12.2, color: M.text, halo: null });
+  const mobSq = !!map.mobileRect;
+  const legSize = mobSq ? 10.8 : 12.2;
+  const lw = Math.min(mobSq ? P.cam.w - 24 : 999, Math.max(150, texWidth(P, legTex, legSize) + 28));
+  const lCx = mobSq ? P.cam.w * 0.5 : (sxR - lw / 2);
+  const lCy = mobSq ? map.mobileRect.topC + 16 : syT + 16;
+  drawBadge(ctx, M, lCx, lCy, lw, 26, null, 0.90);
+  tex(P, lCx, lCy + 0.5, legTex, { size: legSize, color: M.text, halo: null });
 }
 
 /* ================= Disegno Scenario 3: Successione geometrica q^n ================= */
@@ -713,42 +760,51 @@ function drawGeomScene(P, M, st, p, still) {
   // Calcola posizione del badge regime in alto al centro tra #keyParams e #pins / #teachRow / #inspector
   const camW = P.cam?.w ?? 1280;
   let safeL = 16, safeR = camW - 16, topSafe = Math.max(20, syT - 26);
-  if (typeof document !== 'undefined') {
-    const bar = document.querySelector('.topbar');
-    if (bar) {
-      const br = bar.getBoundingClientRect();
-      if (br.height > 0) topSafe = Math.max(topSafe, br.bottom + 12);
-    }
-    const kp = document.getElementById('keyParams');
-    if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
-      const kr = kp.getBoundingClientRect();
-      if (kr.width > 0) safeL = Math.max(safeL, kr.right + 16);
-    }
-    for (const id of ['pins', 'teachRow', 'inspector']) {
-      const el = document.getElementById(id);
-      if (!el || el.classList.contains('hidden')) continue;
-      const er = el.getBoundingClientRect();
-      if (er.width > 0 && er.top < topSafe + 80) safeR = Math.min(safeR, er.left - 16);
-    }
-  }
-  // Rettangolo delle formule/pulsanti in alto a destra da non invadere con frecce ed etichette fuori scala
   let rightGuardL = camW, rightGuardBot = 0;
-  if (typeof document !== 'undefined') {
-    for (const el of document.querySelectorAll('#pins, #teachRow, #inspector .insp-key')) {
-      if (el.classList.contains('hidden')) continue;
-      const er = el.getBoundingClientRect();
-      if (er.width > 0 && er.height > 0 && er.left > camW * 0.45 && er.top < camW * 0.4 && er.bottom < (P.cam?.h ?? 800) * 0.65) {
-        rightGuardL = Math.min(rightGuardL, er.left);
-        rightGuardBot = Math.max(rightGuardBot, er.bottom);
+  if (map.mobileRect) {
+    safeL = 12;
+    safeR = camW - 12;
+    topSafe = map.mobileRect.topC + 2;
+  } else {
+    if (typeof document !== 'undefined') {
+      const bar = document.querySelector('.topbar');
+      if (bar) {
+        const br = bar.getBoundingClientRect();
+        if (br.height > 0) topSafe = Math.max(topSafe, br.bottom + 12);
+      }
+      const kp = document.getElementById('keyParams');
+      if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
+        const kr = kp.getBoundingClientRect();
+        if (kr.width > 0) safeL = Math.max(safeL, kr.right + 16);
+      }
+      for (const id of ['pins', 'teachRow', 'inspector']) {
+        const el = document.getElementById(id);
+        if (!el || el.classList.contains('hidden')) continue;
+        const er = el.getBoundingClientRect();
+        if (er.width > 0 && er.top < topSafe + 80) safeR = Math.min(safeR, er.left - 16);
+      }
+    }
+    // Rettangolo delle formule/pulsanti in alto a destra da non invadere con frecce ed etichette fuori scala
+    if (typeof document !== 'undefined') {
+      for (const el of document.querySelectorAll('#pins, #teachRow, #inspector .insp-key')) {
+        if (el.classList.contains('hidden')) continue;
+        const er = el.getBoundingClientRect();
+        if (er.width > 0 && er.height > 0 && er.left > camW * 0.45 && er.top < camW * 0.4 && er.bottom < (P.cam?.h ?? 800) * 0.65) {
+          rightGuardL = Math.min(rightGuardL, er.left);
+          rightGuardBot = Math.max(rightGuardBot, er.bottom);
+        }
       }
     }
   }
   const availW = Math.max(130, safeR - safeL);
-  const bwRaw = texWidth(P, reg.badgeTex, 11.8) + 28;
-  const badgeSize = availW < bwRaw + 8 ? 10.6 : 11.8;
-  const bw = Math.min(availW, Math.max(150, texWidth(P, reg.badgeTex, badgeSize) + 24));
+  const bwRaw = texWidth(P, reg.badgeTex, map.mobileRect ? 10.6 : 11.8) + 28;
+  let badgeSize = map.mobileRect ? 10.6 : (availW < bwRaw + 8 ? 10.6 : 11.8);
+  if (map.mobileRect && bwRaw > availW) {
+    badgeSize = Math.max(8.4, badgeSize * (availW - 22) / Math.max(1, bwRaw - 28));
+  }
+  const bw = Math.min(availW, Math.max(140, texWidth(P, reg.badgeTex, badgeSize) + 24));
   const badgeCx = (safeL + safeR) * 0.5;
-  const badgeCy = topSafe + 15;
+  const badgeCy = topSafe + (map.mobileRect ? 14 : 15);
   const badgeBot = badgeCy + 15;
 
   // Linea di riferimento L se esiste
@@ -1003,14 +1059,28 @@ function drawCobwebScene(P, M, st, p, still) {
   ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.restore();
-  tex(P, hx, hy + 34, `a_0 = ${tn(a0, 2)}`, { size: 12, color: M.vec.acc, halo: M.bg });
+  tex(P, cam.w <= 680 ? clamp(hx, 38, cam.w - 38) : hx, clamp(hy + 34, 90, Math.max(90, cam.h - (cam.padFn?.().bottom ?? 32) - 10)), `a_0 = ${tn(a0, 2)}`, { size: cam.w <= 680 ? 10.8 : 12, color: M.vec.acc, halo: M.bg });
 
-  // Badge riassuntivo in alto a destra
+  // Badge riassuntivo in alto a destra (centrato sotto HUD su mobile)
   const pad = cam.padFn?.() ?? { top: 76, right: 20 };
-  const rx = cam.w - pad.right - 12;
-  const ry = pad.top + 18;
   const kShow = Math.min(vals.length - 1, Math.max(0, Math.floor(prog)));
   const bTxt = `a_{${kShow}} = ${tn(vals[kShow], 3)}\\quad (${rd.fixedTex})`;
+  if (cam.w <= 680) {
+    const maxW = cam.w - 20;
+    let bSize = 10.6;
+    let tw = texWidth(P, bTxt, bSize);
+    if (tw > maxW - 22) {
+      bSize = Math.max(8.4, bSize * (maxW - 22) / tw);
+      tw = texWidth(P, bTxt, bSize);
+    }
+    const bw = clamp(tw + 24, 140, maxW);
+    const ry = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
+    drawBadge(ctx, M, cam.w * 0.5, ry, bw, 28, M.fy, 0.94);
+    tex(P, cam.w * 0.5, ry + 0.5, bTxt, { size: bSize, color: M.text, halo: null });
+    return;
+  }
+  const rx = cam.w - pad.right - 12;
+  const ry = pad.top + 18;
   const bw = Math.max(180, texWidth(P, bTxt, 11.8) + 26);
   drawBadge(ctx, M, rx - bw / 2, ry, bw, 28, M.fy, 0.92);
   tex(P, rx - bw / 2, ry + 0.5, bTxt, { size: 11.8, color: M.text, halo: null });
@@ -1181,10 +1251,16 @@ export default {
       const r0 = plotRange(p);
       const def0 = SEQ_DEFS[p.seqType] ?? SEQ_DEFS.inv;
       const center = def0.regular ? def0.L : (def0.bandCenter ?? 0);
+      const mr = handleInfo.eps?.mobileRect ?? null;
       return {
-        move({ wy }) {
-          const map = makeMapper({ cam: lastCam, S: (x, y) => lastCam.toScreen(x, y) }, r0);
-          const yVal = map.yFromWorld(wy);
+        move({ wy, sy: nsy }) {
+          let yVal;
+          if (mr) {
+            yVal = r0.y0 + ((mr.by - nsy) / Math.max(1, mr.by - mr.ty)) * (r0.y1 - r0.y0);
+          } else {
+            const map = makeMapper({ cam: lastCam, S: (x, y) => lastCam.toScreen(x, y) }, r0);
+            yVal = map.yFromWorld(wy);
+          }
           p.eps = Math.round(clamp(yVal - center, 0.04, 1.20) * 100) / 100;
           api.refresh();
         },

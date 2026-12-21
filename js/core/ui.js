@@ -131,7 +131,7 @@ export function paramControl(def, opts) {
 // l'area (zone): il valore salta dove si appoggia il dito e lo segue trascinando; uno scorrimento verticale
 // (touch-action: pan-y) continua a far scorrere il pannello. Il valore passa per range.value e l'evento "input",
 // così chi ascolta lo slider non cambia. inset: metà del pallino (px), dove inizia e finisce la corsa.
-export function touchSlider(zone, range, { inset = 6 } = {}) {
+export function touchSlider(zone, range, { inset = 6, lock = false } = {}) {
   let id = null;
   const setFrom = x => {
     const r = range.getBoundingClientRect(), min = +range.min, max = +range.max, st = +range.step || 0;
@@ -142,32 +142,50 @@ export function touchSlider(zone, range, { inset = 6 } = {}) {
     if (+range.value !== v) { range.value = v; range.dispatchEvent(new Event('input', { bubbles: true })); }
   };
   // Col dito si aspetta di capire il gesto: orizzontale = trascina, tocco fermo = salta lì, verticale = scorre
-  // il pannello (il browser manda pointercancel) senza toccare il valore. Mouse e Pencil agiscono subito.
+  // il pannello (il browser manda pointercancel) senza toccare il valore. Mouse, Pencil e zone bloccate agiscono subito.
   let start = null, live = false;
+  const isLocked = () => lock || getComputedStyle(zone).touchAction === 'none';
+  const finish = (e, emitChange = true) => {
+    if (e.pointerId !== id) return;
+    const wasLive = live;
+    const pid = id;
+    id = null;
+    live = false;
+    start = null;
+    range.classList.remove('dragging');
+    zone.classList.remove('dragging');
+    try { if (zone.hasPointerCapture?.(pid)) zone.releasePointerCapture(pid); } catch {}
+    if (!wasLive && e.type === 'pointerup') setFrom(e.clientX);   // tocco senza trascinare: il valore va lì
+    if (emitChange) range.dispatchEvent(new Event('change', { bubbles: true }));
+  };
   zone.addEventListener('pointerdown', e => {
     if (range.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    id = e.pointerId; start = [e.clientX, e.clientY]; live = e.pointerType !== 'touch';
+    e.stopPropagation();
+    id = e.pointerId; start = [e.clientX, e.clientY]; live = e.pointerType !== 'touch' || isLocked();
     try { zone.setPointerCapture(id); } catch { /* Safari a volte rifiuta: si va avanti lo stesso */ }
-    if (live) { range.classList.add('dragging'); setFrom(e.clientX); e.preventDefault(); }
+    if (live) {
+      range.classList.add('dragging');
+      zone.classList.add('dragging');
+      setFrom(e.clientX);
+      e.preventDefault();
+    }
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== id) return;
+    e.stopPropagation();
     if (!live) {
       const dx = Math.abs(e.clientX - start[0]), dy = Math.abs(e.clientY - start[1]);
       if (dx < 5 && dy < 5) return;
-      if (dy > dx) { try { zone.releasePointerCapture(e.pointerId); } catch {} id = null; return; }   // gesto verticale: è uno scorrimento
-      live = true; range.classList.add('dragging');
+      if (dy > dx) { finish(e, false); return; }   // gesto verticale: è uno scorrimento
+      live = true;
+      range.classList.add('dragging');
+      zone.classList.add('dragging');
     }
     setFrom(e.clientX); e.preventDefault();
   });
-  const end = e => {
-    if (e.pointerId !== id) return;
-    if (!live && e.type === 'pointerup') setFrom(e.clientX);   // tocco senza trascinare: il valore va lì
-    id = null; live = false; range.classList.remove('dragging');
-    range.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  zone.addEventListener('pointerup', end);
-  zone.addEventListener('pointercancel', end);
+  zone.addEventListener('pointerup', e => finish(e, true));
+  zone.addEventListener('pointercancel', e => finish(e, true));
+  zone.addEventListener('lostpointercapture', e => finish(e, true));
 }
 
 export function el(tag, cls, html) {

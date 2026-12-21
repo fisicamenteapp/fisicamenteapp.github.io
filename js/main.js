@@ -19,7 +19,7 @@ import { KeyFormulas, extractKeyLines } from './core/keyformulas.js';
 import { DerivationOverlay } from './core/derive.js';
 import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
 import { Guide, lessonIndex } from './core/guide.js';
-import { pickKeyParams, pickTextParams, buildKeyParams, openParamPopover, closeParamPopover, shortParamName } from './core/keyparams.js';
+import { pickKeyParams, pickTextParams, buildKeyParams, openParamPopover, closeParamPopover, collapseKeyParams, shortParamName } from './core/keyparams.js';
 import { QuickNav, ScenarioMenu } from './core/navpop.js';
 import { InkBar } from './core/inkbar.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
@@ -465,12 +465,17 @@ function syncUrl() {
 function applyScenarioFromUrl(sc) {
   const raw = String(sc ?? '').trim();
   if (!raw || !app.exp) return false;
+  const presets = app.exp.presets ?? [];
   const sceneDef = findSceneDef(app.exp);
   if (sceneDef) {
     const opt = sceneDef.options.find(o => String(o.value) === raw);
-    if (opt) { setParam(sceneDef, opt.value); return true; }
+    if (opt) {
+      const pr = presets.find(p => p.values && String(p.values.scene) === String(opt.value));
+      if (pr) applyPreset(pr);
+      else setParam(sceneDef, opt.value);
+      return true;
+    }
   }
-  const presets = app.exp.presets ?? [];
   if (presets.length) {
     const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const target = norm(raw);
@@ -1061,9 +1066,13 @@ function stepSweep(dt) {
 /* ---------------- Rendering ---------------- */
 
 let dpr = 1;
+let lastViewportW = 0, lastViewportH = 0;
 function resize() {
   dpr = devicePixelRatio || 1;
   const w = innerWidth, h = innerHeight;
+  const smallMobileHeightOnly = lastViewportW > 0 && w <= 680 && w === lastViewportW && h !== lastViewportH && Math.abs(h - lastViewportH) < 90;
+  lastViewportW = w;
+  lastViewportH = h;
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
   canvas.width = Math.round(w * dpr);
@@ -1072,7 +1081,9 @@ function resize() {
   resize3d(w, h, dpr);
   insp.sync();
   Panel.clampAll();
-  if (app.exp && !app.camUser) { cam.fitted = false; fitView(); }
+  // Su smartphone la barra indirizzi di Safari fa oscillare innerHeight di < 90 px:
+  // non ri-inquadrare la scena né ricostruire/chiudere i controlli rapidi o gli slider aperti.
+  if (!smallMobileHeightOnly && app.exp && !app.camUser) { cam.fitted = false; fitView(); }
 }
 
 // Coordinate del puntatore rispetto al canvas (non alla finestra).
@@ -1149,11 +1160,12 @@ function render() {
 // L'esperimento restituisce { x, y, actions: [{ label, run, danger? }] } con (x, y) il punto sopra l'oggetto, o null.
 const ctxbar = $('ctxbar');
 let ctxKey = '';
+let ctxLeft = NaN, ctxTop = NaN;
 function updateCtxbar() {
   const bar = !app.running && !gesture && app.mode !== 'lesson' ? (app.exp.selectionBar?.(api) ?? bodyBar()) : null;
   ctxbar.classList.toggle('hidden', !bar);
-  if (!bar) { ctxKey = ''; return; }
-  const key = bar.key + '|' + bar.actions.map(a => a.label).join('|');
+  if (!bar) { ctxKey = ''; ctxLeft = ctxTop = NaN; return; }
+  const key = bar.key + '|' + bar.actions.map(a => a.id ?? (a.param ? 'p:' + a.label.split(' ')[0] : a.label)).join('|');
   if (key !== ctxKey) {
     ctxKey = key;
     ctxbar.innerHTML = '';
@@ -1165,9 +1177,16 @@ function updateCtxbar() {
       b.onclick = () => { a.run(b); if (!a.keepOpen) ctxKey = ''; };
       ctxbar.appendChild(b);
     }
+  } else {
+    // Aggiorna in-place le etichette (es. valori numerici live) senza rimuovere/ricreare i <button>:
+    // così activePop.anchor di .kp-pop resta sempre agganciato allo stesso elemento nel DOM senza flicker.
+    const btns = ctxbar.children;
+    for (let i = 0; i < bar.actions.length && i < btns.length; i++) {
+      if (btns[i].textContent !== bar.actions[i].label) btns[i].textContent = bar.actions[i].label;
+    }
   }
   const [sx, sy] = cam.toScreen(bar.x, bar.y), w = ctxbar.offsetWidth || 200, h = ctxbar.offsetHeight || 42;
-  const left = Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2));
+  const left = Math.round(Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2)));
   let top = Math.max(64, sy - 54);
   const kp = $('keyParams');
   if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
@@ -1176,8 +1195,9 @@ function updateCtxbar() {
       top = kr.bottom + 8;
     }
   }
-  ctxbar.style.left = left + 'px';
-  ctxbar.style.top = top + 'px';
+  top = Math.round(top);
+  if (!(Math.abs(left - ctxLeft) < 0.5)) { ctxLeft = left; ctxbar.style.left = left + 'px'; }
+  if (!(Math.abs(top - ctxTop) < 0.5)) { ctxTop = top; ctxbar.style.top = top + 'px'; }
 }
 
 // Barretta dell'oggetto selezionato negli esperimenti pronti: parametri diretti dell'oggetto + velocità e scia.
@@ -1193,10 +1213,11 @@ function bodyBar() {
   const actions = pDefs.map(def => {
     const d = Math.max(0, -Math.floor(Math.log10(def.step || 1) + 1e-9));
     return {
+      id: 'param:' + def.key,
       label: `${shortParamName(def)} ${ut(def.unit, app.params[def.key], d)}`,
       param: true,
       keepOpen: true,
-      run: btn => openParamPopover(btn, def, () => app.params[def.key], v => { setParam(def, v); syncParams(); ctxKey = ''; }),
+      run: btn => openParamPopover(btn, def, () => app.params[def.key], v => { setParam(def, v); syncParams(); }),
     };
   });
   if (!b.noKinematics) {
@@ -1422,8 +1443,26 @@ function selectionGesture(x, y, wx, wy, id) {
   return null;
 }
 
+// Su smartphone (≤ 680px) toccare lo sfondo libera subito lo schermo chiudendo .kp-dock o il bottom sheet #inspector.
+function dismissMobileOverlays() {
+  if (innerWidth > 680) return false;
+  let closed = false;
+  if (document.body.classList.contains('kp-open')) {
+    collapseKeyParams();
+    closed = true;
+  }
+  if (insp.open && !insp.lesson) {
+    insp.setOpen(false);
+    fitView();
+    closed = true;
+  }
+  return closed;
+}
+$('stage3d')?.addEventListener('pointerdown', () => { dismissMobileOverlays(); });
+
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse') lastTouchAt = performance.now();
+  if (dismissMobileOverlays()) return;
   const before = gesture;
   onPointerDown(e);
   // Per la Deriva: un tocco breve senza trascinamento sulla scena fa avanzare di un passo.
@@ -2067,7 +2106,8 @@ resize();
 const startParams = new URLSearchParams(location.search);
 const urlExp = startParams.get('exp');
 const urlScenario = startParams.get('scenario');
-const initialExp = hasExperimentId(urlExp) ? urlExp : store.get('lastExp', 'projectile');
+const savedLast = store.get('lastExp', null);
+const initialExp = hasExperimentId(urlExp) ? urlExp : (hasExperimentId(savedLast) ? savedLast : 'charges');
 loadExperiment(initialExp);
 if (urlScenario) {
   applyScenarioFromUrl(urlScenario);

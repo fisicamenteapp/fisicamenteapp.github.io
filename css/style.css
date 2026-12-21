@@ -423,7 +423,7 @@ body.lesson #inspBtn { display: none; }
 .ftable td:not(:first-child) { text-align: right; }
 .ftable .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .ftable tr.sum td { font-weight: 700; border-bottom: 0; }
-input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--accent); touch-action: pan-x; }
+input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--accent); touch-action: none; }
 .toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 6px 0; cursor: pointer; }
 .toggle input { display: none; }
 .toggle .sw { width: 38px; height: 22px; border-radius: 11px; background: var(--ui-hover); border: 1px solid var(--panel-border); position: relative; transition: background .15s; flex: none; }
@@ -1347,6 +1347,7 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 }
 .kp-slider:hover .kp-thumb,
 .kp-slider.dragging .kp-thumb {
+  transition: none;
   transform: translate(-50%, -50%) scale(1.1);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
 }
@@ -1356,11 +1357,13 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 }
 
 /* Popover slider singolo al volo (da pastiglia in alto a sinistra o dal clic su un oggetto sulla scena) */
+/* Senza backdrop-filter né transizioni: su iOS Safari evita lo sfarfallio sopra il canvas animato a 60 fps. */
 .kp-pop {
   position: fixed; z-index: 32; width: 256px; padding: 10px 14px 12px; border-radius: 14px;
-  background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  background: var(--panel-solid); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow);
+  touch-action: none; transition: none; animation: none;
 }
+.kp-pop .slider { touch-action: none; }
 .kp-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; font-size: 14.5px; }
 .kp-pop-title { color: var(--c-text); }
 .ctxbar button.ctx-param { color: var(--accent); }
@@ -2182,10 +2185,25 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .key-params.collapsed .kp-head {
+  .key-params .kp-head {
     min-height: 44px;
     padding: 0 12px;
     font-size: 12.5px;
+  }
+  .key-params .kp-head::after { inset: 0; }
+  .key-params:not(.collapsed) .kp-head-chev {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--c-text) 8%, transparent);
+    color: var(--c-text);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 1;
   }
 
   /* 4. Formule chiave, #pins e #teachRow compatti in alto */

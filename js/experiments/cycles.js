@@ -142,8 +142,46 @@ function safeBottomCardRect(P, desiredY, preferredCenterX, maxW, h = 68) {
 
 /* ================= Disegno 2D Manim ================= */
 
+function isMobileSheet() {
+  return typeof document !== 'undefined'
+    && document.body.classList.contains('insp-open')
+    && !document.body.classList.contains('lesson');
+}
+
+function mobileTopClear(cam, fallback = 76) {
+  let y = fallback;
+  if (typeof document !== 'undefined' && !isMobileSheet()) {
+    for (const id of ['keyParams', 'inspector', 'pins', 'teachRow']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom < cam.h * 0.52) {
+        y = Math.max(y, r.bottom + 8);
+      }
+    }
+  }
+  return y;
+}
+
+// Proxy leggero di Painter per mappare una sotto-regione mondo in un rettangolo schermo (solo mobile <= 680px).
+function makeSubPainter(P, worldBox, screenRect) {
+  const ww = worldBox.x1 - worldBox.x0;
+  const wh = worldBox.y1 - worldBox.y0;
+  const rw = screenRect.x1 - screenRect.x0;
+  const rh = screenRect.y1 - screenRect.y0;
+  const scale = Math.max(10, Math.min(rw / ww, rh / wh));
+  const wcx = (worldBox.x0 + worldBox.x1) * 0.5;
+  const wcy = (worldBox.y0 + worldBox.y1) * 0.5;
+  const scx = (screenRect.x0 + screenRect.x1) * 0.5;
+  const scy = (screenRect.y0 + screenRect.y1) * 0.5;
+  const S = (wx, wy) => [scx + (wx - wcx) * scale, scy - (wy - wcy) * scale];
+  return { ...P, S, cam: { ...P.cam, scale } };
+}
+
 // Base termica sotto il cilindro: sorgente calda (rossa), fredda (blu) o isolante (viola, Q=0).
-function drawThermalBase2D(P, M, cyc, ev, st, still) {
+function drawThermalBase2D(P, M, cyc, ev, st, still, compact = false) {
   const { ctx } = P;
   const xL = CYL.cx - CYL.halfW - 0.14, xR = CYL.cx + CYL.halfW + 0.14;
   const yT = CYL.yBot - 0.04, yB = CYL.yBot - 0.28;
@@ -171,7 +209,7 @@ function drawThermalBase2D(P, M, cyc, ev, st, still) {
       ctx.beginPath(); ctx.moveTo(x, syB); ctx.lineTo(x + h, syT); ctx.stroke();
     }
     ctx.restore();
-    tex(P, (sxL + sxR) / 2, syB + 15, 'Q = 0\\ (\\text{isolato})', { size: 11.8, color: M.vec.tension, halo: M.bg });
+    tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), compact ? 'Q = 0' : 'Q = 0\\ (\\text{isolato})', { size: compact ? 10.2 : 11.8, color: M.vec.tension, halo: M.bg });
     ctx.restore();
     return;
   }
@@ -221,13 +259,13 @@ function drawThermalBase2D(P, M, cyc, ev, st, still) {
   const label = hot
     ? `T_H = ${tn(cyc.TH, 0)}\\ \\mathrm{K}`
     : `T_C = ${tn(cyc.TC, 0)}\\ \\mathrm{K}`;
-  const sub = ev.branch.Q >= 0 ? '\\ (Q > 0)' : '\\ (Q < 0)';
-  tex(P, (sxL + sxR) / 2, syB + 15, label + sub, { size: 11.6, color: strokeCol, halo: M.bg });
+  const sub = compact ? '' : (ev.branch.Q >= 0 ? '\\ (Q > 0)' : '\\ (Q < 0)');
+  tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), label + sub, { size: compact ? 10.2 : 11.6, color: strokeCol, halo: M.bg });
   ctx.restore();
 }
 
 // Cilindro 2D + molecole + frecce p + camicia isolante (adiabatiche) + indicatore fase attiva.
-function drawCylinder2D(P, M, cyc, ev, p, st, still) {
+function drawCylinder2D(P, M, cyc, ev, p, st, still, compact = false) {
   const { ctx } = P;
   const xL = CYL.cx - CYL.halfW, xR = CYL.cx + CYL.halfW;
   const yBot = CYL.yBot;
@@ -248,7 +286,7 @@ function drawCylinder2D(P, M, cyc, ev, p, st, still) {
   const isIsob = ev.branch.kind === 'isobaric';
 
   // 1) Base termica sotto il cilindro
-  drawThermalBase2D(P, M, cyc, ev, st, still);
+  drawThermalBase2D(P, M, cyc, ev, st, still, compact);
 
   // 2) Riempimento gas con tinta termica coerente
   const tNorm = clamp((ev.T - 150) / 650, 0, 1);
@@ -440,19 +478,28 @@ function drawCylinder2D(P, M, cyc, ev, p, st, still) {
   const br = ev.branch;
   const bCol = kindColor(br.kind, M);
   const [, syBadgeBase] = P.S(CYL.cx, yTopMax + 0.56);
-  const badgeW = clamp(cylW * 1.38, 148, 206);
-  const badgeY = Math.min(syBadgeBase, syTopMax - 28);
-  drawPillBadge(ctx, M, sxMid, badgeY, badgeW, 26, 0.96);
+  const badgeW = compact ? clamp(cylW * 1.45, 112, 146) : clamp(cylW * 1.38, 148, 206);
+  const badgeX = compact ? clamp(sxMid, badgeW * 0.5 + 8, P.cam.w - badgeW * 0.5 - 8) : sxMid;
+  const badgeY = Math.min(syBadgeBase, syTopMax - (compact ? 22 : 28));
+  drawPillBadge(ctx, M, badgeX, badgeY, badgeW, compact ? 22 : 26, 0.96);
   const tag = `${br.from.name} \\to ${br.to.name}\\ \\cdot\\ \\text{${KIND_LABEL[br.kind]}}`;
-  tex(P, sxMid, badgeY, tag, { size: 11.8, color: bCol });
+  tex(P, badgeX, badgeY, tag, { size: compact ? 9.8 : 11.8, color: bCol });
 
   // Lettura compatta T, p, V sotto la fascia fase (non sovrapposta all'asta)
-  const yStats = badgeY - 22;
-  tex(P, sxMid, yStats, `T=${tn(ev.T, 0)}\\ \\mathrm{K}\\ \\ \\ p=${tn(ev.p, ev.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, {
-    size: 11.0,
-    color: M.muted,
-    halo: M.bg,
-  });
+  if (!compact) {
+    const yStats = badgeY - 22;
+    tex(P, sxMid, yStats, `T=${tn(ev.T, 0)}\\ \\mathrm{K}\\ \\ \\ p=${tn(ev.p, ev.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, {
+      size: 11.0,
+      color: M.muted,
+      halo: M.bg,
+    });
+  } else {
+    tex(P, badgeX, badgeY - 17, `${tn(ev.T, 0)}\\ \\mathrm{K}\\ \\cdot\\ ${tn(ev.p, ev.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, {
+      size: 9.6,
+      color: M.muted,
+      halo: M.bg,
+    });
+  }
 }
 
 // Disegna una freccia di direzione nitida lungo la polilinea del ramo.
@@ -705,10 +752,12 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
   }
 
   // Titoli assi e senso di percorrenza
-  tex(P, rx + 4, by + 26, 'V\\ (\\mathrm{L})', { size: 12.2, color: M.text, align: 'right', halo: M.bg });
-  tex(P, lx + 7, ty - 13, 'p\\ (\\mathrm{kPa})', { size: 12.2, color: M.text, align: 'left', halo: M.bg });
-  const dirLbl = cyc.clockwise ? '\\text{↻ orario (motore)}' : '\\text{↺ antiorario (frigo)}';
-  tex(P, rx, ty - 13, dirLbl, { size: 11.4, color: wCol, align: 'right', halo: M.bg });
+  tex(P, rx + 4, by + (compact ? 21 : 26), 'V\\ (\\mathrm{L})', { size: compact ? 10.6 : 12.2, color: M.text, align: 'right', halo: M.bg });
+  tex(P, lx + (compact ? 5 : 7), ty - (compact ? 11 : 13), 'p\\ (\\mathrm{kPa})', { size: compact ? 10.6 : 12.2, color: M.text, align: 'left', halo: M.bg });
+  const dirLbl = compact
+    ? (cyc.clockwise ? '\\text{↻ orario}' : '\\text{↺ frigo}')
+    : (cyc.clockwise ? '\\text{↻ orario (motore)}' : '\\text{↺ antiorario (frigo)}');
+  tex(P, rx, ty - (compact ? 11 : 13), dirLbl, { size: compact ? 10.0 : 11.4, color: wCol, align: 'right', halo: M.bg });
 
   // Vertici A, B, C, D posizionati verso l'esterno rispetto al centroide
   const cX = cyc.verts.reduce((a, v) => a + sx(v.V), 0) / 4;
@@ -745,12 +794,13 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
 }
 
 // Schema a flussi termici semplificato (Sankey Manim): T_H ↔ Macchina ↔ T_C e freccia laterale W.
-function drawSankeyFlows2D(P, M, cyc, ev) {
+function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null) {
   const { ctx } = P;
-  const [cx, syTop] = P.S(FLOW_BOX.cx, FLOW_BOX.yTop);
-  const [, syBot] = P.S(FLOW_BOX.cx, FLOW_BOX.yBot);
+  const cx = compactRect ? compactRect.cx : P.S(FLOW_BOX.cx, FLOW_BOX.yTop)[0];
+  const syTop = compactRect ? compactRect.y0 : P.S(FLOW_BOX.cx, FLOW_BOX.yTop)[1];
+  const syBot = compactRect ? compactRect.y1 : P.S(FLOW_BOX.cx, FLOW_BOX.yBot)[1];
   const H = syBot - syTop;
-  if (H < 120) return;
+  if (H < (compactRect ? 95 : 120)) return;
 
   const isEngine = cyc.clockwise;
   const absQH = Math.abs(cyc.QH);
@@ -758,14 +808,14 @@ function drawSankeyFlows2D(P, M, cyc, ev) {
   const absW = Math.abs(cyc.Wnet);
   const qRef = Math.max(1e-3, absQH);
 
-  const wQH = clamp(5 + 15 * (absQH / qRef), 5, 20);
-  const wQC = clamp(4 + 15 * (absQC / qRef), 4, 20);
-  const wW = clamp(4 + 15 * (absW / qRef), 4, 20);
+  const wQH = compactRect ? clamp(4 + 10 * (absQH / qRef), 4, 14) : clamp(5 + 15 * (absQH / qRef), 5, 20);
+  const wQC = compactRect ? clamp(3 + 10 * (absQC / qRef), 3, 14) : clamp(4 + 15 * (absQC / qRef), 4, 20);
+  const wW = compactRect ? clamp(3 + 10 * (absW / qRef), 3, 14) : clamp(4 + 15 * (absW / qRef), 4, 20);
 
-  const boxW = clamp(H * 0.48, 86, 128);
-  const boxH = 30;
+  const boxW = compactRect ? clamp(H * 0.50, 74, 96) : clamp(H * 0.48, 86, 128);
+  const boxH = compactRect ? 24 : 30;
   const syMid = (syTop + syBot) * 0.5;
-  const rMac = clamp(H * 0.145, 24, 34);
+  const rMac = compactRect ? clamp(H * 0.16, 22, 26) : clamp(H * 0.145, 24, 34);
 
   const hotY = syTop + boxH * 0.5;
   const coldY = syBot - boxH * 0.5;
@@ -835,18 +885,21 @@ function drawSankeyFlows2D(P, M, cyc, ev) {
   // Etichette Q_H e Q_C accanto alle frecce
   const yQH = (syTop + boxH + syMid - rMac) * 0.5;
   const yQC = (syMid + rMac + syBot - boxH) * 0.5;
-  tex(P, cx + Math.max(wQH, 14) + 6, yQH, `|Q_H| = ${texJ(absQH, 0)}`, { size: 10.6, color: M.pos, align: 'left', halo: M.bg });
-  tex(P, cx + Math.max(wQC, 14) + 6, yQC, `|Q_C| = ${texJ(absQC, 0)}`, { size: 10.6, color: M.neg, align: 'left', halo: M.bg });
+  const qSize = compactRect ? 9.4 : 10.6;
+  const qOffH = Math.max(wQH, compactRect ? 9 : 14) + (compactRect ? 5 : 6);
+  const qOffC = Math.max(wQC, compactRect ? 9 : 14) + (compactRect ? 5 : 6);
+  tex(P, cx + qOffH, yQH, compactRect ? `Q_H=${texJ(absQH, 0)}` : `|Q_H| = ${texJ(absQH, 0)}`, { size: qSize, color: M.pos, align: 'left', halo: M.bg });
+  tex(P, cx + qOffC, yQC, compactRect ? `Q_C=${texJ(absQC, 0)}` : `|Q_C| = ${texJ(absQC, 0)}`, { size: qSize, color: M.neg, align: 'left', halo: M.bg });
 
   // Freccia laterale lavoro W (destra = prodotto dal motore, sinistra = fornito al frigo)
   const wCol = isEngine ? M.vec.normal : M.vec.friction;
-  const wLen = clamp(boxW * 0.50, 38, 54);
+  const wLen = compactRect ? clamp(boxW * 0.34, 24, 32) : clamp(boxW * 0.50, 38, 54);
   if (isEngine) {
     drawFlowArrow(cx + rMac + 3, syMid, cx + rMac + 3 + wLen, syMid, wW, wCol, true);
-    tex(P, cx + rMac + 9, syMid - Math.max(15, wW * 0.9), `W = ${texJ(absW, 0)}`, { size: 10.6, color: wCol, align: 'left', halo: M.bg });
+    tex(P, cx + rMac + (compactRect ? 4 : 9), syMid - Math.max(compactRect ? 12 : 15, wW * 0.9), compactRect ? `W=${texJ(absW, 0)}` : `W = ${texJ(absW, 0)}`, { size: qSize, color: wCol, align: 'left', halo: M.bg });
   } else {
     drawFlowArrow(cx + rMac + 3 + wLen, syMid, cx + rMac + 3, syMid, wW, wCol, true);
-    tex(P, cx + rMac + 9, syMid - Math.max(15, wW * 0.9), `|W| = ${texJ(absW, 0)}`, { size: 10.6, color: wCol, align: 'left', halo: M.bg });
+    tex(P, cx + rMac + (compactRect ? 4 : 9), syMid - Math.max(compactRect ? 12 : 15, wW * 0.9), compactRect ? `|W|=${texJ(absW, 0)}` : `|W| = ${texJ(absW, 0)}`, { size: qSize, color: wCol, align: 'left', halo: M.bg });
   }
 
   // Cerchio centrale Macchina / Frigorifero
@@ -855,12 +908,13 @@ function drawSankeyFlows2D(P, M, cyc, ev) {
   ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.arc(cx, syMid, rMac, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = M.text;
-  ctx.font = '600 10.5px -apple-system, system-ui, sans-serif';
+  ctx.font = compactRect ? '600 8.6px -apple-system, system-ui, sans-serif' : '600 10.5px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(isEngine ? 'Macchina' : 'Frigo', cx, syMid - 5);
+  const macLbl = isEngine ? (compactRect && rMac < 26 ? 'Motore' : 'Macchina') : 'Frigo';
+  ctx.fillText(macLbl, cx, syMid - (compactRect ? 4 : 5));
   ctx.fillStyle = M.muted;
-  ctx.font = '500 9.5px -apple-system, system-ui, sans-serif';
-  ctx.fillText(cyc.scene === 'rect' ? '2+2' : 'Carnot', cx, syMid + 8);
+  ctx.font = compactRect ? '500 8.5px -apple-system, system-ui, sans-serif' : '500 9.5px -apple-system, system-ui, sans-serif';
+  ctx.fillText(cyc.scene === 'rect' ? '2+2' : 'Carnot', cx, syMid + (compactRect ? 7 : 8));
   ctx.restore();
 }
 
@@ -880,8 +934,8 @@ function drawEfficiencyCard(P, M, cyc, rect) {
     ctx.fillStyle = M.muted;
     ctx.font = '600 10px -apple-system, system-ui, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText('PRESTAZIONE (CARNOT INVERSO)', x0 + 14, y0 + 15);
-    tex(P, x0 + w - 14, y0 + 15, `|Q_H| = |Q_C| + |W|`, { size: 11.2, color: M.muted, align: 'right' });
+    ctx.fillText(w < 400 ? 'PRESTAZIONE' : 'PRESTAZIONE (CARNOT INVERSO)', x0 + 14, y0 + 15);
+    tex(P, x0 + w - 14, y0 + 15, `|Q_H| = |Q_C| + |W|`, { size: w < 400 ? 10.2 : 11.2, color: M.muted, align: 'right' });
 
     const midX = x0 + w * 0.5;
     tex(P, x0 + (w * 0.25), y0 + 43, `\\mathrm{COP}_{\\text{frigo}} = ${tn(cyc.copFridge, 2)}`, { size: 13.0, color: M.neg });
@@ -899,15 +953,15 @@ function drawEfficiencyCard(P, M, cyc, rect) {
   ctx.fillStyle = M.muted;
   ctx.font = '600 10px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  const cardTitle = w < 350
+  const cardTitle = w < 400
     ? (cyc.scene === 'carnot' ? 'RENDIMENTO' : 'CONFRONTO')
     : (cyc.scene === 'carnot' ? 'RENDIMENTO DI CARNOT' : 'CONFRONTO CON CARNOT');
   ctx.fillText(cardTitle, x0 + 14, y0 + 15);
 
   const badge = cyc.scene === 'carnot'
     ? `\\eta = \\eta_{\\text{Carnot}} = ${tn(pctC, 1)}\\%`
-    : `\\eta = ${tn(pct, 1)}\\% < \\eta_{\\text{Carnot}} = ${tn(pctC, 1)}\\%`;
-  tex(P, x0 + w - 14, y0 + 15, badge, { size: 11.4, color: cyc.scene === 'carnot' ? M.vec.normal : M.vec.acc, align: 'right' });
+    : (w < 400 ? `\\eta=${tn(pct, 1)}\\% < ${tn(pctC, 1)}\\%` : `\\eta = ${tn(pct, 1)}\\% < \\eta_{\\text{Carnot}} = ${tn(pctC, 1)}\\%`);
+  tex(P, x0 + w - 14, y0 + 15, badge, { size: w < 400 ? 10.2 : 11.4, color: cyc.scene === 'carnot' ? M.vec.normal : M.vec.acc, align: 'right' });
 
   // Doppia barra comparativa su scala 0..100%
   const bL = x0 + 14, bR = x0 + w - 14, bW = bR - bL;
@@ -940,7 +994,7 @@ function drawEfficiencyCard(P, M, cyc, rect) {
 /* ================= Vista 3D Manim (cache-safe) ================= */
 
 function drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, snap) {
-  const cx = (!snap) ? -1.45 : 0;
+  const cx = (!snap && P.cam.w > 680) ? -1.45 : 0;
   const yBot = -1.45;
   const rCyl = 1.02;
   const hMax3 = 2.80;
@@ -1060,9 +1114,11 @@ function drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, snap) {
     const freeW = P.cam.w - pad.left - pad.right;
     const freeH = P.cam.h - pad.top - pad.bottom;
 
+    const isMob3 = P.cam.w <= 680;
+    const syMin3 = isMob3 ? (mobileTopClear(P.cam, pad.top) + 18) : (pad.top + 22);
     // Pill pressione + ramo attivo sopra la freccia 3D
     const [sxLbl, syLblRaw] = V.S(P, cx, yP + 1.02 + pLen, 0);
-    const syLbl = clamp(syLblRaw - 12, pad.top + 22, P.cam.h - pad.bottom - 52);
+    const syLbl = clamp(syLblRaw - 12, syMin3, Math.max(syMin3, P.cam.h - pad.bottom - 52));
     drawPillBadge(P.ctx, M, sxLbl, syLbl, 146, 26, k3);
     tex(P, sxLbl, syLbl, `${ev.branch.from.name}\\to ${ev.branch.to.name}\\ \\cdot\\ \\text{${KIND_LABEL[ev.branch.kind]}}`, {
       size: 11.8, color: kindColor(ev.branch.kind, M), alpha: k3,
@@ -1070,7 +1126,7 @@ function drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, snap) {
 
     // Pill temperatura + pressione sotto la base
     const [sxT, syTRaw] = V.S(P, cx, yBot - 0.50, 0);
-    const syT = clamp(syTRaw, pad.top + 48, P.cam.h - pad.bottom - 20);
+    const syT = clamp(syTRaw, syMin3 + 24, Math.max(syMin3 + 24, P.cam.h - pad.bottom - 20));
     drawPillBadge(P.ctx, M, sxT, syT, 182, 27, k3);
     tex(P, sxT - 44, syT, `T=${tn(ev.T, 0)}\\ \\mathrm{K}`, { size: 12.0, color: tempColor(ev.T, M), alpha: k3 });
     P.ctx.save();
@@ -1147,9 +1203,10 @@ export default {
   ],
 
   view(p) {
+    const mob = typeof window !== 'undefined' && window.innerWidth <= 680;
     if (p.show3d) return {
-      xmin: -3.2,
-      xmax: 3.5,
+      xmin: mob ? -2.3 : -3.2,
+      xmax: mob ? 2.3 : 3.5,
       ymin: -2.55,
       ymax: 2.65,
     };
@@ -1249,7 +1306,59 @@ export default {
       return;
     }
 
-    // 2D Manim: Cilindro a sinistra, Piano p-V al centro, Sankey a destra
+    // Layout compatto dedicato a smartphone (<= 680 px)
+    if (P.cam.w <= 680) {
+      const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
+      const sheetOpen = isMobileSheet();
+      const topY = sheetOpen ? Math.max(60, pad.top) : mobileTopClear(P.cam, pad.top);
+      const botY = P.cam.h - pad.bottom - 6;
+      const availH = Math.max(170, botY - topY);
+
+      if (sheetOpen) {
+        // Bottom sheet aperto: solo p-V a sinistra e cilindro compatto a destra nella fascia alta
+        const pvLx = 46, pvRx = Math.round(P.cam.w * 0.62);
+        const pvTy = topY + 24, pvBy = botY - 28;
+        drawPVChart(P, M, cyc, ev, p, { lx: pvLx, rx: pvRx, ty: pvTy, by: pvBy }, { card: false, compact: true });
+
+        const cylRect = { x0: pvRx + 14, x1: P.cam.w - 10, y0: topY + 38, y1: botY - 18 };
+        const cylP = makeSubPainter(P, { x0: CYL.cx - CYL.halfW - 0.25, x1: CYL.cx + CYL.halfW + 0.25, y0: CYL.yBot - 0.35, y1: CYL.yBot + CYL.hMax + 1.0 }, cylRect);
+        drawCylinder2D(cylP, M, cyc, ev, p, st, still, true);
+        return;
+      }
+
+      // Smartphone normale: p-V in alto full-width, cilindro + Sankey sotto, card rendimento/COP in basso
+      const showEff = !S.snap && availH >= 360;
+      const effH = showEff ? 66 : 0;
+      const effGap = showEff ? 10 : 0;
+      const pvTy = topY + 22;
+      const pvH = clamp(Math.round((availH - effH - effGap) * 0.38), 115, 190);
+      const pvBy = pvTy + pvH;
+      drawPVChart(P, M, cyc, ev, p, { lx: 46, rx: P.cam.w - 16, ty: pvTy, by: pvBy }, { card: false, compact: true });
+
+      const midTop = pvBy + 36;
+      const midBot = botY - effH - effGap - 10;
+      if (p.showFlows) {
+        const cylRect = { x0: 12, x1: Math.round(P.cam.w * 0.44), y0: midTop + 34, y1: Math.max(midTop + 115, midBot - 14) };
+        const cylP = makeSubPainter(P, { x0: CYL.cx - CYL.halfW - 0.25, x1: CYL.cx + CYL.halfW + 0.25, y0: CYL.yBot - 0.35, y1: CYL.yBot + CYL.hMax + 0.95 }, cylRect);
+        drawCylinder2D(cylP, M, cyc, ev, p, st, still, true);
+
+        const sLeft = Math.round(P.cam.w * 0.48);
+        const sCx = sLeft + 56;
+        drawSankeyFlows2D(P, M, cyc, ev, { cx: sCx, y0: midTop + 6, y1: Math.max(midTop + 120, midBot - 4) });
+      } else {
+        const cylRect = { x0: 60, x1: P.cam.w - 60, y0: midTop + 34, y1: Math.max(midTop + 115, midBot - 14) };
+        const cylP = makeSubPainter(P, { x0: CYL.cx - CYL.halfW - 0.25, x1: CYL.cx + CYL.halfW + 0.25, y0: CYL.yBot - 0.35, y1: CYL.yBot + CYL.hMax + 0.95 }, cylRect);
+        drawCylinder2D(cylP, M, cyc, ev, p, st, still, true);
+      }
+
+      if (showEff) {
+        const rect = { x0: 12, y0: botY - effH, w: P.cam.w - 24, h: effH, cx: P.cam.w * 0.5 };
+        drawEfficiencyCard(P, M, cyc, rect);
+      }
+      return;
+    }
+
+    // 2D Manim: Cilindro a sinistra, Piano p-V al centro, Sankey a destra (desktop / iPad)
     drawCylinder2D(P, M, cyc, ev, p, st, still);
 
     const [lx, ty] = P.S(PV_BOX.x0, PV_BOX.y1);

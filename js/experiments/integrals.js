@@ -461,7 +461,7 @@ function drawPaneAxes(P, M, pane, { xLabel = 'x', yLabel = 'y', yColor = M.axis 
     if (axisYIn) {
       const lx = ox - 8 < pane.x + 22 ? ox + 8 : ox - 8;
       const al = ox - 8 < pane.x + 22 ? 'left' : 'right';
-      const yMinClear = isTallYLabel ? pane.y + 42 : pane.y + 14;
+      const yMinClear = isTallYLabel ? pane.y + 42 : pane.y + 26;
       for (let gy = Math.ceil(pane.ymin / yStep) * yStep; gy <= pane.ymax; gy += yStep) {
         if (Math.abs(gy) < 1e-7) continue;
         const sy = pane.toY(gy);
@@ -593,9 +593,47 @@ function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
   ctx.restore();
 }
 
+function isMobileSheet() {
+  return typeof document !== 'undefined'
+    && document.body.classList.contains('insp-open')
+    && !document.body.classList.contains('lesson');
+}
+
+function mobileTopClear(cam, fallback = 70) {
+  let y = fallback;
+  if (typeof document !== 'undefined' && !isMobileSheet()) {
+    for (const id of ['keyParams', 'inspector', 'pins', 'teachRow']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom < cam.h * 0.52) {
+        y = Math.max(y, r.bottom + 8);
+      }
+    }
+  }
+  return y;
+}
+
 function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
   const { ctx, cam } = P;
   const pad = cam.padFn?.() ?? { top: 70, left: 20, right: 20 };
+  if (cam.w <= 680) {
+    const maxW = cam.w - 20;
+    const cx = cam.w * 0.5;
+    const cy = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
+    let size = 10.4;
+    let tw = texWidth(P, textTex, size);
+    if (tw > maxW - 22) {
+      size = Math.max(8.2, size * (maxW - 22) / tw);
+      tw = texWidth(P, textTex, size);
+    }
+    const w = clamp(tw + 22, 120, maxW);
+    drawBadge(ctx, M, cx, cy, w, 28, borderCol, 0.99);
+    tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
+    return;
+  }
   const freeW = cam.w - pad.left - pad.right;
   const cx = pad.left + freeW * 0.5;
   const cy = pad.top + 18;
@@ -848,6 +886,17 @@ let dragKind = null;
 
 function computeDualLayout(cam) {
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
+  if (cam.w <= 680) {
+    const sheetOpen = isMobileSheet();
+    const x = 10;
+    const w = cam.w - 20;
+    const y0 = (sheetOpen ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 36;
+    const availH = Math.max(180, cam.h - y0 - pad.bottom - 6);
+    const gap = sheetOpen ? 10 : 12;
+    const topH = Math.round(availH * (sheetOpen ? 0.54 : 0.56));
+    const botH = Math.max(78, availH - topH - gap);
+    return { x, w, topY: y0, topH, botY: y0 + topH + gap, botH };
+  }
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);
@@ -1039,10 +1088,15 @@ function drawDarboux(P, M, st, p) {
   const bAct = hoverKind === 'b' || dragKind === 'b';
   drawDotS(ctx, M, haX, haY, M.vec.acc, 5.8, { active: aAct, halo: true });
   drawDotS(ctx, M, hbX, hbY, M.vec.acc, 5.8, { active: bAct, halo: true });
-  const pyA = clamp(haY + 24, 92, cam.h - 26);
-  const pyB = clamp(hbY + 24, 92, cam.h - 26);
-  drawPill(P, M, haX, pyA, `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
-  drawPill(P, M, hbX, Math.abs(haX - hbX) < 64 ? clamp(pyB + 26, 92, cam.h - 22) : pyB, `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
+  const padD = cam.padFn?.() ?? { top: 70, bottom: 72 };
+  const pMinYD = cam.w <= 680 ? ((isMobileSheet() ? Math.max(60, padD.top) : mobileTopClear(cam, padD.top)) + 44) : 92;
+  const pMaxYD = cam.w <= 680 ? (cam.h - padD.bottom - 16) : (cam.h - 26);
+  const pyA = clamp(haY + 24, pMinYD, Math.max(pMinYD, pMaxYD));
+  const pyB = clamp(hbY + 24, pMinYD, Math.max(pMinYD, pMaxYD));
+  const pAx = cam.w <= 680 ? clamp(haX, 32, cam.w - 32) : haX;
+  const pBx = cam.w <= 680 ? clamp(hbX, 32, cam.w - 32) : hbX;
+  drawPill(P, M, pAx, pyA, `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
+  drawPill(P, M, pBx, Math.abs(pAx - pBx) < 64 ? clamp(pyB + 26, pMinYD, Math.max(pMinYD, pMaxYD)) : pyB, `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
   // Badge superiore live
   let badgeTex, badgeCol;
@@ -1052,13 +1106,17 @@ function drawDarboux(P, M, st, p) {
   } else if (method === 'darboux' && rs) {
     const gap = Math.abs(rs.upper - rs.lower);
     badgeCol = gap < 0.25 ? M.fy : M.vec.acc;
-    badgeTex = `s(P) = ${tn(rs.lower, 2)} \\le I = ${tn(exactI, 3)} \\le ${tn(rs.upper, 2)} = S(P)\\quad (S - s = ${tn(gap, 2)})`;
+    badgeTex = cam.w <= 680
+      ? `s=${tn(rs.lower, 2)} \\le I=${tn(exactI, 2)} \\le S=${tn(rs.upper, 2)}`
+      : `s(P) = ${tn(rs.lower, 2)} \\le I = ${tn(exactI, 3)} \\le ${tn(rs.upper, 2)} = S(P)\\quad (S - s = ${tn(gap, 2)})`;
   } else if (rs) {
     const In = activeMethodSum(rs, method);
     const err = Math.abs(In - exactI);
     const sym = method === 'left' ? 'L_n' : method === 'right' ? 'R_n' : method === 'mid' ? 'M_n' : 'T_n';
     badgeCol = err < 0.08 ? M.fy : M.neg;
-    badgeTex = `${sym} = ${tn(In, 3)},\\quad I = ${tn(exactI, 3)},\\quad |${sym} - I| = ${tn(err, 3)}`;
+    badgeTex = cam.w <= 680
+      ? `${sym}=${tn(In, 2)},\\ I=${tn(exactI, 2)},\\ |\\Delta|=${tn(err, 2)}`
+      : `${sym} = ${tn(In, 3)},\\quad I = ${tn(exactI, 3)},\\quad |${sym} - I| = ${tn(err, 3)}`;
   } else {
     badgeTex = `\\text{Definisci } f(x)`;
     badgeCol = M.muted;
@@ -1103,7 +1161,7 @@ function drawFTC(P, M, st, p) {
   drawPaneFrame(ctx, M, topPane, showGrid);
   drawPaneFrame(ctx, M, botPane, showGrid);
   drawPaneAxes(P, M, topPane, { xLabel: 't', yLabel: 'f(t)', yColor: M.neg });
-  drawPaneAxes(P, M, botPane, { xLabel: 'x', yLabel: 'A(x) = \\int_a^x f(t)\\,dt', yColor: M.fy });
+  drawPaneAxes(P, M, botPane, { xLabel: 'x', yLabel: (cam.w <= 680 || botPane.h < 120) ? 'A(x)' : 'A(x) = \\int_a^x f(t)\\,dt', yColor: M.fy });
 
   // Guide verticali sincronizzate a e x
   if (showProj) {
@@ -1172,8 +1230,8 @@ function drawFTC(P, M, st, p) {
     }
   });
 
-  // Pillole trascinabili a e x sull'asse t del piano superiore
-  const axY = clamp(topPane.toY(0) + 22, topPane.y + 24, topPane.y + topPane.h - 14);
+  // Pillole trascinabili a e x sull'asse t del piano superiore (sotto i numeri delle tacche)
+  const axY = clamp(topPane.toY(0) + (cam.w <= 680 ? 31 : 26), topPane.y + 24, topPane.y + topPane.h - 14);
   const pxA = topPane.toX(a);
   const pxX = topPane.toX(xCur);
   HIT.a = { x: pxA, y: axY };
@@ -1181,9 +1239,11 @@ function drawFTC(P, M, st, p) {
   HIT.b = null;
 
   drawDotS(ctx, M, pxA, clamp(topPane.toY(0), topPane.y + 4, topPane.y + topPane.h - 4), M.field, 5.2, { active: hoverKind === 'a' || dragKind === 'a' });
-  drawPill(P, M, pxA, Math.abs(pxA - pxX) < 56 ? clamp(axY + 23, topPane.y + 24, topPane.y + topPane.h - 12) : axY,
+  const pxAC = clamp(pxA, topPane.x + 22, topPane.x + topPane.w - 22);
+  const pxXC = clamp(pxX, topPane.x + 22, topPane.x + topPane.w - 22);
+  drawPill(P, M, pxAC, Math.abs(pxAC - pxXC) < 56 ? clamp(axY + 23, topPane.y + 24, topPane.y + topPane.h - 12) : axY,
     `a`, M.field, M.dark ? '#111' : '#fff', hoverKind === 'a' || dragKind === 'a');
-  drawPill(P, M, pxX, axY, `x`, M.vec.acc, M.dark ? '#111' : '#fff', hoverKind === 'x' || dragKind === 'x');
+  drawPill(P, M, pxXC, axY, `x`, M.vec.acc, M.dark ? '#111' : '#fff', hoverKind === 'x' || dragKind === 'x');
 
   // === PIANO INFERIORE: Funzione integrale A(x) e retta tangente di pendenza f(x) ===
   botPane.clip(ctx, () => {
@@ -1238,16 +1298,22 @@ function drawFTC(P, M, st, p) {
       }
       const [axS, ayS] = botPane.toS(xCur, Acur);
       drawDotS(ctx, M, axS, ayS, M.fy, 6.2, { active: hoverKind === 'x' || dragKind === 'x', halo: true });
-      tex(P, axS + (axS > botPane.x + botPane.w - 135 ? -12 : 12), clamp(ayS - 12, botPane.y + 14, botPane.y + botPane.h - 14),
+      const aAlign = axS > botPane.x + botPane.w - 135 ? 'right' : 'left';
+      const aLblX = axS + (aAlign === 'right' ? -12 : 12);
+      const nearTopRight = ayS < botPane.y + 44 && (aAlign === 'left' ? aLblX + 95 > botPane.x + botPane.w - 105 : true);
+      const aLblY = nearTopRight
+        ? clamp(ayS + 20, botPane.y + 34, botPane.y + botPane.h - 14)
+        : clamp(ayS - 12, botPane.y + 14, botPane.y + botPane.h - 14);
+      tex(P, aLblX, aLblY,
         `A(${tn(xCur, 2)}) = ${tn(Acur, 2)}`,
-        { size: 10.8, color: M.fy, align: axS > botPane.x + botPane.w - 135 ? 'right' : 'left', halo: M.bg });
+        { size: 10.8, color: M.fy, align: aAlign, halo: M.bg });
     }
   });
 
   // Etichette negli angoli
   if (cf.ok) {
-    tex(P, topPane.x + topPane.w - 14, topPane.y + 16, `f(t) = ${exprToTex(p.exprF)}`, { size: 11.4, color: M.neg, align: 'right', halo: M.bg });
-    tex(P, botPane.x + botPane.w - 14, botPane.y + 16, `\\text{pendenza } A'(x) = f(x) = ${tn(fx, 2)}`, { size: 10.8, color: M.vec.acc, align: 'right', halo: M.bg });
+    tex(P, topPane.x + topPane.w - 14, topPane.y + 16, `f(t) = ${exprToTex(p.exprF)}`, { size: cam.w <= 680 ? 10.2 : 11.4, color: M.neg, align: 'right', halo: M.bg });
+    tex(P, botPane.x + botPane.w - 14, botPane.y + 16, cam.w <= 680 ? `A'(x)=${tn(fx, 2)}` : `\\text{pendenza } A'(x) = f(x) = ${tn(fx, 2)}`, { size: cam.w <= 680 ? 10.0 : 10.8, color: M.vec.acc, align: 'right', halo: M.bg });
   }
 
   // Badge superiore
@@ -1258,7 +1324,9 @@ function drawFTC(P, M, st, p) {
   } else {
     badgeCol = M.fy;
     const dACalc = Number.isFinite(fx) ? fx * dxStep : NaN;
-    badgeTex = `A(${tn(xCur, 2)}) = ${tn(Acur, 3)}\\quad|\\quad A'(${tn(xCur, 2)}) = f(${tn(xCur, 2)}) = ${tn(fx, 3)}\\quad (dA \\approx ${tn(dACalc, 3)})`;
+    badgeTex = cam.w <= 680
+      ? `A(${tn(xCur, 1)})=${tn(Acur, 2)}\\ |\\ A'=${tn(fx, 2)}\\ (dA\\approx${tn(dACalc, 2)})`
+      : `A(${tn(xCur, 2)}) = ${tn(Acur, 3)}\\quad|\\quad A'(${tn(xCur, 2)}) = f(${tn(xCur, 2)}) = ${tn(fx, 3)}\\quad (dA \\approx ${tn(dACalc, 3)})`;
   }
   drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 }
@@ -1330,7 +1398,8 @@ function drawMean(P, M, st, p) {
     ctx.restore();
 
     // Etichetta f̄ sul lato sinistro o destro del rettangolo
-    tex(P, rx1 + 10, ryBar, `\\bar{f} = ${tn(fBar, 2)}`, { size: 11.4, color: M.vec.acc, align: 'left', halo: M.bg });
+    const fBarRight = cam.w <= 680 && rx1 + 10 > cam.w - 64;
+    tex(P, fBarRight ? rx1 - 8 : rx1 + 10, ryBar, `\\bar{f} = ${tn(fBar, 2)}`, { size: cam.w <= 680 ? 10.4 : 11.4, color: M.vec.acc, align: fBarRight ? 'right' : 'left', halo: M.bg });
   }
 
   // Curva originale f(x)
@@ -1370,8 +1439,11 @@ function drawMean(P, M, st, p) {
   const bAct = hoverKind === 'b' || dragKind === 'b';
   drawDotS(ctx, M, haX, haY, M.vec.acc, 5.8, { active: aAct, halo: true });
   drawDotS(ctx, M, hbX, hbY, M.vec.acc, 5.8, { active: bAct, halo: true });
-  drawPill(P, M, haX, clamp(haY + 24, 92, cam.h - 26), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
-  drawPill(P, M, hbX, clamp(hbY + 24, 92, cam.h - 26), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
+  const padM = cam.padFn?.() ?? { top: 70, bottom: 72 };
+  const pMinYM = cam.w <= 680 ? ((isMobileSheet() ? Math.max(60, padM.top) : mobileTopClear(cam, padM.top)) + 44) : 92;
+  const pMaxYM = cam.w <= 680 ? (cam.h - padM.bottom - 16) : (cam.h - 26);
+  drawPill(P, M, cam.w <= 680 ? clamp(haX, 32, cam.w - 32) : haX, clamp(haY + 24, pMinYM, Math.max(pMinYM, pMaxYM)), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
+  drawPill(P, M, cam.w <= 680 ? clamp(hbX, 32, cam.w - 32) : hbX, clamp(hbY + 24, pMinYM, Math.max(pMinYM, pMaxYM)), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
   // Badge superiore
   let badgeTex, badgeCol;
@@ -1381,7 +1453,9 @@ function drawMean(P, M, st, p) {
   } else {
     badgeCol = M.fy;
     const cList = cs.slice(0, 2).map(c => tn(c, 2)).join(',\\, ');
-    badgeTex = `\\bar{f} = \\frac{1}{b-a}\\int_a^b f = ${tn(fBar, 3)}\\quad|\\quad f(${cList || 'c'}) = \\bar{f}`;
+    badgeTex = cam.w <= 680
+      ? `\\bar{f}=${tn(fBar, 2)}\\ |\\ f(${cList || 'c'})=\\bar{f}`
+      : `\\bar{f} = \\frac{1}{b-a}\\int_a^b f = ${tn(fBar, 3)}\\quad|\\quad f(${cList || 'c'}) = \\bar{f}`;
   }
   drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 
@@ -1476,8 +1550,11 @@ function drawArea2(P, M, st, p) {
   const bAct = hoverKind === 'b' || dragKind === 'b';
   drawDotS(ctx, M, haX, haY, M.vec.acc, 5.8, { active: aAct, halo: true });
   drawDotS(ctx, M, hbX, hbY, M.vec.acc, 5.8, { active: bAct, halo: true });
-  drawPill(P, M, haX, clamp(haY + 24, 92, cam.h - 26), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
-  drawPill(P, M, hbX, clamp(hbY + 24, 92, cam.h - 26), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
+  const padA2 = cam.padFn?.() ?? { top: 70, bottom: 72 };
+  const pMinYA2 = cam.w <= 680 ? ((isMobileSheet() ? Math.max(60, padA2.top) : mobileTopClear(cam, padA2.top)) + 44) : 92;
+  const pMaxYA2 = cam.w <= 680 ? (cam.h - padA2.bottom - 16) : (cam.h - 26);
+  drawPill(P, M, cam.w <= 680 ? clamp(haX, 32, cam.w - 32) : haX, clamp(haY + 24, pMinYA2, Math.max(pMinYA2, pMaxYA2)), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
+  drawPill(P, M, cam.w <= 680 ? clamp(hbX, 32, cam.w - 32) : hbX, clamp(hbY + 24, pMinYA2, Math.max(pMinYA2, pMaxYA2)), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
   // Badge superiore
   let badgeTex, badgeCol;
@@ -1486,7 +1563,9 @@ function drawArea2(P, M, st, p) {
     badgeCol = M.pos;
   } else {
     badgeCol = M.fy;
-    badgeTex = `\\text{Area } = \\int_a^b |f - g|\\,dx = ${tn(res.area, 3)}\\quad|\\quad \\int_a^b (f - g)\\,dx = ${tn(res.signed, 3)}`;
+    badgeTex = cam.w <= 680
+      ? `\\text{Area}=${tn(res.area, 2)}\\ |\\ \\int(f-g)=${tn(res.signed, 2)}`
+      : `\\text{Area } = \\int_a^b |f - g|\\,dx = ${tn(res.area, 3)}\\quad|\\quad \\int_a^b (f - g)\\,dx = ${tn(res.signed, 3)}`;
   }
   drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 

@@ -577,9 +577,47 @@ function drawSegments(P, segs, color, { width = 2.6, alpha = 1, glow = false } =
   ctx.restore();
 }
 
+function isMobileSheet() {
+  return typeof document !== 'undefined'
+    && document.body.classList.contains('insp-open')
+    && !document.body.classList.contains('lesson');
+}
+
+function mobileTopClear(cam, fallback = 76) {
+  let y = fallback;
+  if (typeof document !== 'undefined' && !isMobileSheet()) {
+    for (const id of ['keyParams', 'inspector', 'pins', 'teachRow']) {
+      const el = document.getElementById(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom < cam.h * 0.52) {
+        y = Math.max(y, r.bottom + 8);
+      }
+    }
+  }
+  return y;
+}
+
 function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
   const { ctx, cam } = P;
   const pad = cam.padFn?.() ?? { top: 76, left: 24, right: 24 };
+  if (cam.w <= 680) {
+    const maxW = cam.w - 20;
+    const cx = cam.w * 0.5;
+    const cy = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
+    let size = 10.4;
+    let tw = texWidth(P, textTex, size);
+    if (tw > maxW - 22) {
+      size = Math.max(8.2, size * (maxW - 22) / tw);
+      tw = texWidth(P, textTex, size);
+    }
+    const w = clamp(tw + 22, 120, maxW);
+    drawBadge(ctx, M, cx, cy, w, 28, borderCol, 0.95);
+    tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
+    return;
+  }
   const freeW = cam.w - pad.left - pad.right;
   const cx = pad.left + freeW * 0.5;
   const cy = pad.top + 20;
@@ -815,6 +853,10 @@ function drawEpsDelta(P, M, st, p) {
 
   // 6) Maniglie trascinabili ≥ 44 px: δ su x₀ + δ, ε su L + ε
   if (showBand) {
+    const padE = cam.padFn?.() ?? { top: 76, left: 20, right: 20, bottom: 32 };
+    const isMobE = cam.w <= 680;
+    const minYE = isMobE ? ((isMobileSheet() ? Math.max(60, padE.top) : mobileTopClear(cam, padE.top)) + 44) : 80;
+    const maxYE = isMobE ? (cam.h - padE.bottom - 14) : (cam.h - 24);
     const [, axisYS] = P.S(0, 0);
     const [dpx, dpy] = P.S(x0 + delta, 0);
     const [dnx] = P.S(x0 - delta, 0);
@@ -825,11 +867,12 @@ function drawEpsDelta(P, M, st, p) {
     HIT.deltaNeg = { x: dnx, y: dpy, y0: dyTop, y1: dyBot };
 
     drawDot(P, M, x0 + delta, 0, M.vec.acc, 6.2, { active: dActive, halo: true });
-    drawAxisPill(P, M, dpx, clamp(axisYS + 26, 80, cam.h - 24), `x_0+\\delta`, M.vec.acc, M.dark ? '#111' : '#fff', dActive);
+    drawAxisPill(P, M, isMobE ? clamp(dpx, 34, cam.w - 34) : dpx, clamp(axisYS + 26, minYE, Math.max(minYE, maxYE)), `x_0+\\delta`, M.vec.acc, M.dark ? '#111' : '#fff', dActive);
 
     // Maniglia ε su L + ε (posizionata sul lato sinistro dell'asse y oppure destra se fuori bordo)
-    const pad = cam.padFn?.() ?? { left: 20, right: 20 };
-    const epsX = clamp(ayX < pad.left + 90 ? ayX + 52 : ayX - 48, pad.left + 40, cam.w - pad.right - 46);
+    const epsX = isMobE
+      ? clamp(ayX < 70 ? ayX + 46 : ayX - 42, 34, cam.w - 34)
+      : clamp(ayX < padE.left + 90 ? ayX + 52 : ayX - 48, padE.left + 40, cam.w - padE.right - 46);
     const [, ety] = P.S(0, L + eps);
     const [, eby] = P.S(0, L - eps);
     const [ex0] = P.S(b.x0, 0);
@@ -839,20 +882,24 @@ function drawEpsDelta(P, M, st, p) {
     HIT.epsBot = { x: epsX, y: eby, x0: ex0, x1: ex1 };
 
     drawDot(P, M, 0, L + eps, M.fy, 6.2, { active: eActive, halo: true });
-    drawAxisPill(P, M, epsX, ety, `L+\\varepsilon`, M.fy, M.dark ? '#0b0b0d' : '#fff', eActive);
+    drawAxisPill(P, M, epsX, isMobE ? clamp(ety, minYE, Math.max(minYE, maxYE)) : ety, `L+\\varepsilon`, M.fy, M.dark ? '#0b0b0d' : '#fff', eActive);
   }
 
   // 7) Badge stato live
   const badgeTex = ev.valid
-    ? `✓\\ |f(x) - L| < \\varepsilon\\ \\text{per ogni } x ∈ (x_0 - \\delta,\\, x_0 + \\delta) ∖ \\{x_0\\}`
+    ? (cam.w <= 680
+      ? `✓\\ |f(x)-L|<\\varepsilon\\ \\text{in } (x_0\\pm\\delta)`
+      : `✓\\ |f(x) - L| < \\varepsilon\\ \\text{per ogni } x ∈ (x_0 - \\delta,\\, x_0 + \\delta) ∖ \\{x_0\\}`)
     : !ev.existsDelta
       ? `✗\\ \\text{Nessun } \\delta > 0 \\text{ funziona!}`
-      : `✗\\ \\delta \\text{ troppo grande: l’immagine esce da } (L - \\varepsilon,\\, L + \\varepsilon)`;
+      : (cam.w <= 680
+        ? `✗\\ \\delta\\ \\text{troppo grande (esce da } L\\pm\\varepsilon)`
+        : `✗\\ \\delta \\text{ troppo grande: l’immagine esce da } (L - \\varepsilon,\\, L + \\varepsilon)`);
   drawTopBadge(P, M, badgeTex, statusCol, ev.valid ? M.fy : M.pos);
 
   // Etichetta funzione in basso a destra
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, `${def.canvasTex ?? def.tex}`, { size: 12.6, color: M.neg, align: 'right', halo: M.bg });
+  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, `${def.canvasTex ?? def.tex}`, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 2: Teorema di Bolzano e bisezione ================= */
@@ -916,14 +963,14 @@ function drawBolzano(P, M, st, p) {
   drawDot(P, M, a, fa, colA, 6.0, { halo: true });
   drawDot(P, M, bEnd, fb, colB, 6.0, { halo: true });
 
-  const padTopB = cam.padFn?.().top ?? 76;
+  const padTopB = cam.w <= 680 ? ((isMobileSheet() ? Math.max(60, cam.padFn?.().top ?? 64) : mobileTopClear(cam, cam.padFn?.().top ?? 76)) - 6) : (cam.padFn?.().top ?? 76);
   const padBotB = cam.padFn?.().bottom ?? 32;
   const [faX, faY] = P.S(a, fa);
   const [fbX, fbY] = P.S(bEnd, fb);
-  const faLabY = clamp(faY + (fa < 0 ? 18 : -18), padTopB + 52, cam.h - padBotB - 18);
-  const fbLabY = clamp(fbY + (fb < 0 ? 18 : -18), padTopB + 52, cam.h - padBotB - 18);
-  tex(P, faX - 8, faLabY, `f(a)=${tn(fa, 2)}`, { size: 11.4, color: colA, align: 'right', halo: M.bg });
-  tex(P, fbX + 8, fbLabY, `f(b)=${tn(fb, 2)}`, { size: 11.4, color: colB, align: 'left', halo: M.bg });
+  const faLabY = clamp(faY + (fa < 0 ? 18 : -18), padTopB + 52, Math.max(padTopB + 52, cam.h - padBotB - 18));
+  const fbLabY = clamp(fbY + (fb < 0 ? 18 : -18), padTopB + 52, Math.max(padTopB + 52, cam.h - padBotB - 18));
+  tex(P, cam.w <= 680 ? clamp(faX - 8, 66, cam.w - 16) : faX - 8, faLabY, `f(a)=${tn(fa, 2)}`, { size: cam.w <= 680 ? 10.2 : 11.4, color: colA, align: 'right', halo: M.bg });
+  tex(P, cam.w <= 680 ? clamp(fbX + 8, 16, cam.w - 66) : fbX + 8, fbLabY, `f(b)=${tn(fb, 2)}`, { size: cam.w <= 680 ? 10.2 : 11.4, color: colB, align: 'left', halo: M.bg });
 
   // Punto salto nel controesempio discontinuo
   if (!def.continuous && def.jumpX != null) {
@@ -953,20 +1000,22 @@ function drawBolzano(P, M, st, p) {
   const bAct = hoverKind === 'b' || dragKind === 'b';
   drawDot(P, M, a, 0, M.vec.acc, 6.0, { active: aAct, halo: true });
   drawDot(P, M, bEnd, 0, M.vec.acc, 6.0, { active: bAct, halo: true });
-  drawAxisPill(P, M, haX, axisY + 26, `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
-  drawAxisPill(P, M, hbX, axisY + 26, `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
+  drawAxisPill(P, M, cam.w <= 680 ? clamp(haX, 24, cam.w - 24) : haX, clamp(axisY + 26, padTopB + 46, Math.max(padTopB + 46, cam.h - padBotB - 14)), `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
+  drawAxisPill(P, M, cam.w <= 680 ? clamp(hbX, 24, cam.w - 24) : hbX, clamp(axisY + 26, padTopB + 46, Math.max(padTopB + 46, cam.h - padBotB - 14)), `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
   // 6) Badge superiore
   const ok = def.continuous && bis.opposite;
   const badgeTex = !def.continuous
-    ? `✗\\ \\text{Funzione discontinua: } f(a)f(b)<0 \\text{ ma nessuno zero!}`
+    ? (cam.w <= 680 ? `✗\\ \\text{Discontinua: nessuno zero}` : `✗\\ \\text{Funzione discontinua: } f(a)f(b)<0 \\text{ ma nessuno zero!}`)
     : !bis.opposite
-      ? `✗\\ f(a) \\cdot f(b) \\ge 0 :\\ \\text{sposta } a \\text{ o } b \\text{ per cambiare segno}`
-      : `✓\\ k = ${k}:\\ [a_{${k}},\\, b_{${k}}] = [${tn(cur.a, 3)},\\, ${tn(cur.b, 3)}]\\quad \\text{ampiezza } = ${tn(cur.b - cur.a, 3)}`;
+      ? (cam.w <= 680 ? `✗\\ f(a)f(b)\\ge 0:\\ \\text{sposta } a\\text{ o } b` : `✗\\ f(a) \\cdot f(b) \\ge 0 :\\ \\text{sposta } a \\text{ o } b \\text{ per cambiare segno}`)
+      : (cam.w <= 680
+        ? `✓\\ k=${k}:\\ [${tn(cur.a, 2)},${tn(cur.b, 2)}]\\ \\Delta=${tn(cur.b - cur.a, 2)}`
+        : `✓\\ k = ${k}:\\ [a_{${k}},\\, b_{${k}}] = [${tn(cur.a, 3)},\\, ${tn(cur.b, 3)}]\\quad \\text{ampiezza } = ${tn(cur.b - cur.a, 3)}`);
   drawTopBadge(P, M, badgeTex, ok ? M.fy : M.pos, ok ? M.fy : M.pos);
 
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: 12.6, color: M.neg, align: 'right', halo: M.bg });
+  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 3: Teorema di Weierstrass ================= */
@@ -1023,10 +1072,13 @@ function drawWeierstrass(P, M, st, p) {
   if (res.infMissing) drawHollowDot(P, M, res.infPt.x, res.infPt.y, M.fx, 6.8, 2.6);
   else drawDot(P, M, res.infPt.x, res.infPt.y, M.fx, 6.6, { halo: true });
 
+  const padW = cam.padFn?.() ?? { top: 76, right: 24, bottom: 24 };
+  const minYW = cam.w <= 680 ? ((isMobileSheet() ? Math.max(60, padW.top) : mobileTopClear(cam, padW.top)) + 44) : 40;
+  const maxYW = cam.w <= 680 ? (cam.h - padW.bottom - 14) : (cam.h - 20);
   const [mxX, mxY] = P.S(res.supPt.x, res.supPt.y);
   const [mnX, mnY] = P.S(res.infPt.x, res.infPt.y);
-  tex(P, mxX, mxY - 22, `${res.supMissing ? 'sup' : 'M'} = ${tn(res.yMax, 2)}`, { size: 12.2, color: M.pos, halo: M.bg });
-  tex(P, mnX, mnY + 22, `${res.infMissing ? 'inf' : 'm'} = ${tn(res.yMin, 2)}`, { size: 12.2, color: M.fx, halo: M.bg });
+  tex(P, cam.w <= 680 ? clamp(mxX, 46, cam.w - 46) : mxX, clamp(mxY - 22, minYW, Math.max(minYW, maxYW)), `${res.supMissing ? 'sup' : 'M'} = ${tn(res.yMax, 2)}`, { size: cam.w <= 680 ? 10.8 : 12.2, color: M.pos, halo: M.bg });
+  tex(P, cam.w <= 680 ? clamp(mnX, 46, cam.w - 46) : mnX, clamp(mnY + 22, minYW, Math.max(minYW, maxYW)), `${res.infMissing ? 'inf' : 'm'} = ${tn(res.yMin, 2)}`, { size: cam.w <= 680 ? 10.8 : 12.2, color: M.fx, halo: M.bg });
 
   // Estremi a e b sulla curva (pieni se chiuso, vuoti se aperto)
   const fa = def.fn(a), fb = def.fn(bEnd);
@@ -1057,20 +1109,22 @@ function drawWeierstrass(P, M, st, p) {
     drawHollowDot(P, M, a, 0, M.vec.acc, 6.2, 2.5);
     drawHollowDot(P, M, bEnd, 0, M.vec.acc, 6.2, 2.5);
   }
-  drawAxisPill(P, M, haX, haY + 26, `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
-  drawAxisPill(P, M, hbX, hbY + 26, `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
+  drawAxisPill(P, M, cam.w <= 680 ? clamp(haX, 24, cam.w - 24) : haX, clamp(haY + 26, minYW, Math.max(minYW, maxYW)), `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
+  drawAxisPill(P, M, cam.w <= 680 ? clamp(hbX, 24, cam.w - 24) : hbX, clamp(hbY + 26, minYW, Math.max(minYW, maxYW)), `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
   // 5) Badge stato
   const ok = !res.supMissing && !res.infMissing;
   const badgeTex = ok
-    ? `✓\\ \\text{Massimo } M = ${tn(res.yMax, 2)}\\ \\text{e minimo } m = ${tn(res.yMin, 2)}\\ \\text{raggiunti}`
+    ? (cam.w <= 680
+      ? `✓\\ M=${tn(res.yMax, 2)},\\ m=${tn(res.yMin, 2)}\\ \\text{raggiunti}`
+      : `✓\\ \\text{Massimo } M = ${tn(res.yMax, 2)}\\ \\text{e minimo } m = ${tn(res.yMin, 2)}\\ \\text{raggiunti}`)
     : !def.continuous
-      ? `✗\\ \\text{Discontinuità: estremo non raggiunto (pallino vuoto)}`
-      : `✗\\ \\text{Intervallo aperto } (a, b):\\ \\text{estremo escluso!}`;
+      ? (cam.w <= 680 ? `✗\\ \\text{Discontinua: estremo mancante}` : `✗\\ \\text{Discontinuità: estremo non raggiunto (pallino vuoto)}`)
+      : (cam.w <= 680 ? `✗\\ (a,b)\\ \\text{aperto: estremo escluso}` : `✗\\ \\text{Intervallo aperto } (a, b):\\ \\text{estremo escluso!}`);
   drawTopBadge(P, M, badgeTex, ok ? M.fy : M.pos, ok ? M.fy : M.pos);
 
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: 12.6, color: M.neg, align: 'right', halo: M.bg });
+  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 4: Continuità uniforme vs semplice ================= */
@@ -1134,8 +1188,9 @@ function drawUniform(P, M, st, p) {
   }
 
   // Etichette dimensioni scatola
-  tex(P, (bxL + bxR) * 0.5, byB + 16, `2\\delta = ${tn(2 * delta, 2)}`, { size: 11.2, color: M.vec.acc, halo: M.bg });
-  tex(P, bxR + 10, (byT + byB) * 0.5, `2\\varepsilon = ${tn(2 * eps, 2)}`, { size: 11.2, color: boxCol, align: 'left', halo: M.bg });
+  const epsOnLeft = cam.w <= 680 && bxR + 10 > cam.w - 66;
+  tex(P, cam.w <= 680 ? clamp((bxL + bxR) * 0.5, 44, cam.w - 44) : (bxL + bxR) * 0.5, byB + 16, `2\\delta = ${tn(2 * delta, 2)}`, { size: cam.w <= 680 ? 10.2 : 11.2, color: M.vec.acc, halo: M.bg });
+  tex(P, epsOnLeft ? bxL - 8 : bxR + 10, (byT + byB) * 0.5, `2\\varepsilon = ${tn(2 * eps, 2)}`, { size: cam.w <= 680 ? 10.2 : 11.2, color: boxCol, align: epsOnLeft ? 'right' : 'left', halo: M.bg });
 
   // Proiezione x₀ sull'asse x
   drawDashed(P, x0, 0, x0, ev.y0, M.vec.acc, 0.55, [4, 4], 1.3);
@@ -1148,14 +1203,18 @@ function drawUniform(P, M, st, p) {
 
   // Badge superiore
   const badgeTex = ev.valid
-    ? (def.uniform
-      ? `✓\\ \\text{Scatola verde: la curva esce solo dai lati (} x_0 = ${tn(x0, 2)} \\text{)}`
-      : `✓\\ \\text{Qui regge (} x_0 = ${tn(x0, 2)} \\text{), ma trascina } x_0 \\text{ per romperla!}`)
-    : `✗\\ \\text{La curva taglia sopra/sotto in } x_0 = ${tn(x0, 2)} :\\ \\delta \\text{ non basta!}`;
+    ? (cam.w <= 680
+      ? (def.uniform ? `✓\\ \\text{Scatola verde (} x_0=${tn(x0, 2)} \\text{)}` : `✓\\ \\text{Regge in } x_0=${tn(x0, 2)}\\ \\text{(trascina } x_0\\text{)}`)
+      : (def.uniform
+        ? `✓\\ \\text{Scatola verde: la curva esce solo dai lati (} x_0 = ${tn(x0, 2)} \\text{)}`
+        : `✓\\ \\text{Qui regge (} x_0 = ${tn(x0, 2)} \\text{), ma trascina } x_0 \\text{ per romperla!}`))
+    : (cam.w <= 680
+      ? `✗\\ \\text{Taglia sopra/sotto (} x_0=${tn(x0, 2)} \\text{)}`
+      : `✗\\ \\text{La curva taglia sopra/sotto in } x_0 = ${tn(x0, 2)} :\\ \\delta \\text{ non basta!}`);
   drawTopBadge(P, M, badgeTex, boxCol, boxCol);
 
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.tex, { size: 12.6, color: M.neg, align: 'right', halo: M.bg });
+  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Hit testing per trascinamento diretto ================= */
