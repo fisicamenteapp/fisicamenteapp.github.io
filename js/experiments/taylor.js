@@ -17,7 +17,7 @@ let curState = null;
 
 /* ================= Costanti e fattoriali ================= */
 
-const MAX_DEG = 12;
+const MAX_DEG = 15;
 const FACT = new Float64Array(MAX_DEG + 1);
 FACT[0] = 1;
 for (let k = 1; k <= MAX_DEG; k++) FACT[k] = FACT[k - 1] * k;
@@ -308,12 +308,15 @@ function formatTaylorTex(coeffs, deg, x0, maxTerms = 5) {
 const MORPH_DUR = 0.75;   // durata transizione fluida T_{prev}(x) → T_{next}(x) in secondi
 const AUTO_STEP = 1.8;    // cadenza calma in modalità «Anima termini»
 
+// Soglia per riconoscere coefficienti nulli (es. sin(kπ/2) ≈ 1e-16) senza scartare 1/15! ≈ 7.6e-13
+const COEFF_EPS = 1e-14;
+
 function nonZeroTerms(td) {
   if (!td || td.err) return [0];
   const list = [];
   for (let k = 0; k <= td.maxOrder; k++) {
     const c = td.coeffs[k];
-    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) list.push(k);
+    if (Number.isFinite(c) && Math.abs(c) >= COEFF_EPS) list.push(k);
   }
   return list.length ? list : [0];
 }
@@ -322,7 +325,7 @@ function nextNonZeroDeg(td, curDeg) {
   if (!td || td.err) return null;
   for (let k = Math.max(0, curDeg + 1); k <= td.maxOrder; k++) {
     const c = td.coeffs[k];
-    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) return k;
+    if (Number.isFinite(c) && Math.abs(c) >= COEFF_EPS) return k;
   }
   return null;
 }
@@ -331,7 +334,7 @@ function prevNonZeroDeg(td, curDeg) {
   if (!td || td.err) return null;
   for (let k = Math.min(td.maxOrder, curDeg - 1); k >= 0; k--) {
     const c = td.coeffs[k];
-    if (Number.isFinite(c) && Math.abs(c) >= 1e-6) return k;
+    if (Number.isFinite(c) && Math.abs(c) >= COEFF_EPS) return k;
   }
   return null;
 }
@@ -339,7 +342,7 @@ function prevNonZeroDeg(td, curDeg) {
 function formatTermTex(key, coeffs, k, x0, withSign = true) {
   if (k < 0 || k >= coeffs.length) return '';
   const c = coeffs[k];
-  if (!Number.isFinite(c) || Math.abs(c) < 1e-6) return '';
+  if (!Number.isFinite(c) || Math.abs(c) < COEFF_EPS) return '';
   const sgn = c < 0 ? '-' : '+';
   const prefix = withSign ? `${sgn} ` : (c < 0 ? '-' : '');
   const xZero = Math.abs(x0) < 1e-3;
@@ -1626,7 +1629,7 @@ export default {
       { value: 'leibniz', label: 'Serie a segni alterni (Leibniz)' },
     ] },
     { key: 'exprF', type: 'text', label: 'f(x)', value: 'sin(x)', hidden: true, tune: true },
-    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 12, step: 1, value: 3, tune: true },
+    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 15, step: 1, value: 3, tune: true },
     { key: 'x0', showIf: p => p.scene === 'taylor', label: 'Centro di sviluppo x₀', short: 'x₀', unit: '', min: -3.0, max: 3.0, step: 0.05, value: 0.0, quick: true, tune: true },
     { key: 'x1', showIf: p => p.scene === 'taylor', label: 'Punto di verifica x₁', short: 'x₁', unit: '', min: -4.5, max: 4.5, step: 0.05, value: 1.8, tune: true },
     { key: 'q', showIf: p => p.scene === 'geom', label: 'Ragione q', short: 'q', unit: '', min: -1.2, max: 1.2, step: 0.05, value: 0.6, quick: true, tune: true },
@@ -1768,7 +1771,7 @@ export default {
 
     const hint = document.createElement('p');
     hint.className = 'ty-hint';
-    hint.textContent = 'Formule esatte fino a n = 12 per le funzioni nei chip; calcolo numerico stabile (fino a n = 6) per qualsiasi f(x) libera.';
+    hint.textContent = 'Formule esatte fino a n = 15 per le funzioni nei chip; calcolo numerico stabile (fino a n = 6) per qualsiasi f(x) libera.';
     fBox.append(row, errEl, chips, hint);
     body.appendChild(fBox);
 

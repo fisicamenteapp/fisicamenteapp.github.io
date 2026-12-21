@@ -1,4 +1,4 @@
-// 4 Tavole scientifiche animate live a 60 fps per la Home Page (index.html).
+// 5 Tavole scientifiche animate live a 60 fps per la Home Page (index.html).
 // Zero dipendenze esterne, zero assi e zero griglia di sfondo:
 // si fondono direttamente sul fondo carta (#f6f3ea) o scuro (#0b0b0d).
 
@@ -1434,6 +1434,333 @@ function createGravityPlate() {
 }
 
 /* ============================================================================
+ * TAVOLA V — Polinomi di Taylor T_n(x) di sin(x) fino al grado 15
+ * ============================================================================ */
+
+const TAYLOR_DEGREES = [1, 3, 5, 7, 9, 11, 13, 15];
+const TAYLOR_FACT = new Float64Array(16);
+TAYLOR_FACT[0] = 1;
+for (let k = 1; k <= 15; k++) TAYLOR_FACT[k] = TAYLOR_FACT[k - 1] * k;
+
+const SUB_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+const toSub = n => String(n).replace(/\d/g, d => SUB_DIGITS[d]);
+
+// Curva Manim "smooth" (quintic Hermite: velocità e accelerazione nulle agli estremi)
+const easeManim = u => {
+  const t = clamp(u, 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
+
+function evalSinTaylor(deg, x) {
+  let sum = 0;
+  let xPow = x;
+  let sign = 1;
+  const x2 = x * x;
+  for (let k = 1; k <= deg; k += 2) {
+    sum += (sign * xPow) / TAYLOR_FACT[k];
+    xPow *= x2;
+    sign = -sign;
+  }
+  return sum;
+}
+
+function drawTaylor(ctx, w, h, _t, P, state) {
+  const XMIN = -6.8;
+  const XMAX = 6.8;
+  const YMIN = -2.25;
+  const YMAX = 2.25;
+  const padX = w * 0.03;
+  const padY = h * 0.09;
+  const dw = w - padX * 2;
+  const dh = h - padY * 2;
+  const sxOf = x => padX + ((x - XMIN) / (XMAX - XMIN)) * dw;
+  const syOf = y => padY + ((YMAX - y) / (YMAX - YMIN)) * dh;
+  state.lastW = dw;
+
+  // Timeline continua: 1 → 3 → 5 → 7 → 9 → 11 → 13 → 15, pausa leggibile di ~1.4 s su n=15, poi ritorno morbido a 1
+  const nSteps = TAYLOR_DEGREES.length - 1; // 7 transizioni
+  const MORPH_D = 0.68;
+  const HOLD_D = 0.42;
+  const SEG_D = MORPH_D + HOLD_D; // 1.10 s per grado
+  const FINAL_HOLD = 1.45;
+  const RETURN_MORPH = 0.85;
+  const INIT_HOLD = 0.35;
+  const TOTAL = INIT_HOLD + nSteps * SEG_D + FINAL_HOLD + RETURN_MORPH;
+
+  let prevDeg = 15;
+  let nextDeg = 15;
+  let blend = 1;
+  let labelDeg = 15;
+
+  if (!state.reduced) {
+    const cyc = ((state.animT % TOTAL) + TOTAL) % TOTAL;
+    if (cyc < INIT_HOLD) {
+      prevDeg = nextDeg = labelDeg = TAYLOR_DEGREES[0];
+      blend = 1;
+    } else if (cyc < INIT_HOLD + nSteps * SEG_D) {
+      const u = cyc - INIT_HOLD;
+      const idx = Math.min(nSteps - 1, Math.floor(u / SEG_D));
+      const local = u - idx * SEG_D;
+      prevDeg = TAYLOR_DEGREES[idx];
+      nextDeg = TAYLOR_DEGREES[idx + 1];
+      if (local < MORPH_D) {
+        blend = easeManim(local / MORPH_D);
+        labelDeg = blend >= 0.45 ? nextDeg : prevDeg;
+      } else {
+        blend = 1;
+        labelDeg = nextDeg;
+      }
+    } else if (cyc < INIT_HOLD + nSteps * SEG_D + FINAL_HOLD) {
+      prevDeg = nextDeg = labelDeg = 15;
+      blend = 1;
+    } else {
+      const local = cyc - (INIT_HOLD + nSteps * SEG_D + FINAL_HOLD);
+      prevDeg = 15;
+      nextDeg = TAYLOR_DEGREES[0];
+      blend = easeManim(local / RETURN_MORPH);
+      labelDeg = blend >= 0.55 ? nextDeg : prevDeg;
+    }
+  }
+
+  const evalPoly = x => {
+    const a = evalSinTaylor(prevDeg, x);
+    if (blend >= 0.999 || prevDeg === nextDeg) return a;
+    const b = evalSinTaylor(nextDeg, x);
+    return a + (b - a) * blend;
+  };
+
+  // Colori Manim richiesti: sin(x) blu/ciano, T_n(x) oro/ambra, resto rosso corallo traslucido
+  const sinCol = P.cyan;                                    // #58C4DD scuro / #176d8e carta
+  const tayCol = P.dark ? P.gold : P.waveNeg;               // #F4D345 scuro / #c25e12 carta
+  const errCol = P.pos;                                     // rosso corallo Manim
+  const halo = P.dark ? 'rgba(11,11,13,0.90)' : 'rgba(246,243,234,0.92)';
+
+  const SAMPLES = 240;
+  const xs = state.xs;
+  const yFs = state.yFs;
+  const yTs = state.yTs;
+  for (let i = 0; i <= SAMPLES; i++) {
+    const x = XMIN + (i / SAMPLES) * (XMAX - XMIN);
+    xs[i] = x;
+    yFs[i] = Math.sin(x);
+    yTs[i] = evalPoly(x);
+  }
+
+  // 1) Sottilissima linea d'orizzonte y = 0 sfumata ai bordi
+  const y0S = syOf(0);
+  const horizonGrad = ctx.createLinearGradient(sxOf(XMIN), 0, sxOf(XMAX), 0);
+  horizonGrad.addColorStop(0, rgba(P.ink, 0));
+  horizonGrad.addColorStop(0.14, rgba(P.ink, P.dark ? 0.14 : 0.12));
+  horizonGrad.addColorStop(0.86, rgba(P.ink, P.dark ? 0.14 : 0.12));
+  horizonGrad.addColorStop(1, rgba(P.ink, 0));
+  ctx.save();
+  ctx.strokeStyle = horizonGrad;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(sxOf(XMIN), y0S);
+  ctx.lineTo(sxOf(XMAX), y0S);
+  ctx.stroke();
+
+  // 2) Ombreggiatura morbidissima dell'errore |f(x) - T_n(x)| sfumata agli estremi
+  const errGrad = ctx.createLinearGradient(sxOf(XMIN), 0, sxOf(XMAX), 0);
+  const errA = P.dark ? 0.15 : 0.11;
+  errGrad.addColorStop(0, rgba(errCol, 0));
+  errGrad.addColorStop(0.12, rgba(errCol, errA));
+  errGrad.addColorStop(0.88, rgba(errCol, errA));
+  errGrad.addColorStop(1, rgba(errCol, 0));
+
+  ctx.save();
+  // Clip morbido verticale così eventuali code divergenti non escono fuori tavola
+  ctx.beginPath();
+  ctx.rect(padX, syOf(YMAX + 0.36), dw, syOf(YMIN - 0.36) - syOf(YMAX + 0.36));
+  ctx.clip();
+  ctx.fillStyle = errGrad;
+  ctx.beginPath();
+  for (let i = 0; i <= SAMPLES; i++) {
+    const px = sxOf(xs[i]);
+    const py = syOf(yFs[i]);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  for (let i = SAMPLES; i >= 0; i--) {
+    const px = sxOf(xs[i]);
+    const yClamped = clamp(yTs[i], YMIN - 0.36, YMAX + 0.36);
+    ctx.lineTo(px, syOf(yClamped));
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 3) Curva sin(x) in blu/ciano Manim sfumata ai bordi
+  const sinGrad = ctx.createLinearGradient(sxOf(XMIN), 0, sxOf(XMAX), 0);
+  sinGrad.addColorStop(0, rgba(sinCol, 0));
+  sinGrad.addColorStop(0.10, rgba(sinCol, P.dark ? 0.88 : 0.90));
+  sinGrad.addColorStop(0.90, rgba(sinCol, P.dark ? 0.88 : 0.90));
+  sinGrad.addColorStop(1, rgba(sinCol, 0));
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (P.dark) {
+    const sinGlow = ctx.createLinearGradient(sxOf(XMIN), 0, sxOf(XMAX), 0);
+    sinGlow.addColorStop(0, rgba(sinCol, 0));
+    sinGlow.addColorStop(0.12, rgba(sinCol, 0.20));
+    sinGlow.addColorStop(0.88, rgba(sinCol, 0.20));
+    sinGlow.addColorStop(1, rgba(sinCol, 0));
+    ctx.strokeStyle = sinGlow;
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    for (let i = 0; i <= SAMPLES; i++) {
+      const px = sxOf(xs[i]), py = syOf(yFs[i]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = sinGrad;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let i = 0; i <= SAMPLES; i++) {
+    const px = sxOf(xs[i]), py = syOf(yFs[i]);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // 4) Polinomio T_n(x) in oro/ambra Manim con dissolvenza sia ai bordi X che sulle code divergenti Y
+  const strokeTaylorPass = (baseWidth, alphaScale) => {
+    ctx.lineWidth = baseWidth;
+    for (let i = 0; i < SAMPLES; i++) {
+      const ym = 0.5 * (yTs[i] + yTs[i + 1]);
+      if (ym < YMIN - 0.36 || ym > YMAX + 0.36) continue;
+      const xm = 0.5 * (xs[i] + xs[i + 1]);
+      const xFade = smoothstep(XMIN, XMIN + 0.95, xm) * smoothstep(XMAX, XMAX - 0.95, xm);
+      const yFade = smoothstep(YMIN - 0.36, YMIN + 0.42, ym) * smoothstep(YMAX + 0.36, YMAX - 0.42, ym);
+      const a = xFade * yFade * alphaScale;
+      if (a < 0.015) continue;
+      ctx.strokeStyle = rgba(tayCol, a);
+      ctx.beginPath();
+      ctx.moveTo(sxOf(xs[i]), syOf(yTs[i]));
+      ctx.lineTo(sxOf(xs[i + 1]), syOf(yTs[i + 1]));
+      ctx.stroke();
+    }
+  };
+  if (P.dark) strokeTaylorPass(7.2, 0.20);
+  strokeTaylorPass(2.55, P.dark ? 0.98 : 0.95);
+
+  // 5) Punto mobile x₁ (trascinabile) con segmento verticale del resto R_n(x₁)
+  const x1 = clamp(state.x1, -5.2, 5.2);
+  const fx1 = Math.sin(x1);
+  const tx1 = evalPoly(x1);
+  const rem = Math.abs(fx1 - tx1);
+  const px1 = sxOf(x1);
+  const pyF = syOf(fx1);
+  const pyT = syOf(clamp(tx1, YMIN - 0.25, YMAX + 0.25));
+
+  // Guida verticale finissima fino a y = 0
+  ctx.setLineDash([3.5, 4]);
+  ctx.strokeStyle = rgba(errCol, P.dark ? 0.34 : 0.28);
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(px1, y0S);
+  ctx.lineTo(px1, pyF);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Segmento verticale del resto R_n(x₁)
+  if (Math.abs(pyF - pyT) >= 1.2) {
+    ctx.strokeStyle = rgba(errCol, P.dark ? 0.92 : 0.88);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(px1, pyF);
+    ctx.lineTo(px1, pyT);
+    ctx.stroke();
+  }
+
+  // Punto su T_n(x₁) e punto su sin(x₁)
+  drawSphere(ctx, px1, pyT, 4.1, tayCol, P.dark ? [176, 128, 12] : [132, 60, 8], P.dark);
+  drawSphere(ctx, px1, pyF, 4.8, errCol, P.dark ? [168, 42, 34] : [148, 36, 29], P.dark);
+
+  // 6) Etichette discrete in Computer Modern (KaTeX_Main / KaTeX_Math) con halo
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const drawLab = (text, lx, ly, col, font, align = 'center') => {
+    ctx.font = font;
+    ctx.textAlign = align;
+    ctx.lineWidth = 4.4;
+    ctx.strokeStyle = halo;
+    ctx.strokeText(text, lx, ly);
+    ctx.fillStyle = col;
+    ctx.fillText(text, lx, ly);
+  };
+
+  // Centro di sviluppo x = 0 discreto
+  ctx.fillStyle = rgba(P.emerald, 0.95);
+  ctx.beginPath();
+  ctx.arc(sxOf(0), y0S, 3.2, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = P.dark ? '#0b0b0d' : '#f6f3ea';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Etichetta sin(x)
+  drawLab('sin(x)', sxOf(-Math.PI * 0.5), syOf(-1.38), rgba(sinCol, 0.96), '13.5px "KaTeX_Main", "Times New Roman", Georgia, serif');
+
+  // Etichetta T_n(x) che segue il grado corrente in alto a destra
+  const tayLab = `T${toSub(labelDeg)}(x)`;
+  drawLab(tayLab, sxOf(Math.PI * 0.5), syOf(1.42), rgba(tayCol, 0.98), '14.5px "KaTeX_Main", "Times New Roman", Georgia, serif');
+
+  // Etichetta compatta x₁ e resto R_n(x₁)
+  const x1LabelY = fx1 >= 0 ? y0S + 16 : y0S - 16;
+  drawLab('x₁', px1, x1LabelY, rgba(errCol, 0.96), '12.5px "KaTeX_Main", "Times New Roman", Georgia, serif');
+
+  const remFmt = rem < 1e-4 ? rem.toExponential(1) : rem.toFixed(rem < 0.01 ? 4 : 3).replace('.', ',');
+  const remText = `|R${toSub(labelDeg)}(x₁)| = ${remFmt}`;
+  if (Math.abs(pyF - pyT) > 18) {
+    const remAlign = x1 > 4.65 ? 'right' : 'left';
+    const remDx = remAlign === 'right' ? -11 : 11;
+    const remLy = clamp(0.5 * (pyF + pyT), padY + 12, h - padY - 12);
+    drawLab(remText, px1 + remDx, remLy, rgba(errCol, 0.92), '12px "KaTeX_Main", "Times New Roman", Georgia, serif', remAlign);
+  } else {
+    const remLy = clamp(fx1 >= 0 ? pyF - 20 : pyF + 21, padY + 12, h - padY - 12);
+    drawLab(remText, px1, remLy, rgba(errCol, 0.92), '12px "KaTeX_Main", "Times New Roman", Georgia, serif', 'center');
+  }
+
+  ctx.restore();
+}
+
+function createTaylorPlate() {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const state = {
+    animT: 0,
+    x1: 4.25,
+    dragged: false,
+    lastW: 680,
+    reduced,
+    xs: new Float32Array(241),
+    yFs: new Float32Array(241),
+    yTs: new Float32Array(241),
+  };
+
+  return {
+    drag(dx) {
+      state.dragged = true;
+      state.x1 = clamp(state.x1 + (dx / Math.max(120, state.lastW)) * 13.6, -5.2, 5.2);
+    },
+    endDrag() {},
+    step(dt) {
+      state.animT += dt;
+      if (!state.dragged && !state.reduced) {
+        state.x1 = 4.25 + 0.42 * Math.sin(state.animT * 0.36);
+      }
+    },
+    draw(ctx, w, h, t, P) {
+      drawTaylor(ctx, w, h, t, P, state);
+    },
+  };
+}
+
+/* ============================================================================
  * STAGE CONTROLLER — Ciclo RAF 60 fps, DPR Retina, tema, visibilità, pointer
  * ============================================================================ */
 
@@ -1444,6 +1771,7 @@ export function createPlateStage(canvas, opts = {}) {
     createSlitPlate(),
     createSurfacePlate(),
     createGravityPlate(),
+    createTaylorPlate(),
   ];
 
   let activeIdx = clamp(Number(opts.initialPlate) || 0, 0, plates.length - 1);

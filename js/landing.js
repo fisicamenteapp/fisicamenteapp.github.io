@@ -1,6 +1,6 @@
 // Home Page di Fisicamente — Atlante Scientifico Editoriale.
 // 1) Tema Carta (#f6f3ea) / Scuro (#0B0B0D) sincronizzato con app.html via fs.theme
-// 2) Stage animato live a 60 fps delle 4 tavole (js/landing-plates.js)
+// 2) Stage animato live a 60 fps delle 5 tavole (js/landing-plates.js)
 // 3) Indice dei capitoli generato dinamicamente da js/experiments/registry.js
 // 4) Riga editoriale «Riprendi l'ultima tavola» da fs.lastExp
 // 5) Supporto offline PWA (js/core/pwa.js)
@@ -15,8 +15,8 @@ const PLATES = [
   {
     roman: 'I',
     href: 'app.html?exp=charges',
-    alt: 'Tavola I — Cariche e campo elettrico in 3D, linee RK2 e flusso luminoso',
-    body: 'Cariche e campo elettrico in 3D, linee di campo e flusso luminoso.',
+    alt: 'Tavola I — Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche',
+    body: 'Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche.',
   },
   {
     roman: 'II',
@@ -35,6 +35,12 @@ const PLATES = [
     href: 'app.html?exp=gfield&scenario=two_masses',
     alt: 'Tavola IV — Campo gravitazionale 3D, sistema a due masse con Fiume di spazio e orbita circolare',
     body: 'Campo gravitazionale 3D, sistema a due masse con orbita circolare e vettore $\\vec{g}$.',
+  },
+  {
+    roman: 'V',
+    href: 'app.html?exp=taylor',
+    alt: 'Tavola V — Polinomi di Taylor T_n(x) di sin(x) fino al grado 15',
+    body: 'Polinomi di Taylor $T_n(x)$ di $\\sin(x)$, convergenza fino al grado $15$.',
   },
 ];
 
@@ -78,7 +84,7 @@ document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
 document.getElementById('footerThemeBtn')?.addEventListener('click', toggleTheme);
 syncThemeMeta();
 
-/* ---------------- Selettore delle 4 tavole animate live ---------------- */
+/* ---------------- Selettore delle 5 tavole animate live ---------------- */
 
 const plateCanvasEl = document.getElementById('plateCanvas');
 const plateOpenEl = document.getElementById('plateOpen');

@@ -258,7 +258,7 @@ input:focus-visible {
 
 .plate-fig {
   width: 100%;
-  max-width: 790px;
+  max-width: 820px;
 }
 
 .plate-frame {
@@ -311,7 +311,7 @@ input:focus-visible {
 .cap-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
