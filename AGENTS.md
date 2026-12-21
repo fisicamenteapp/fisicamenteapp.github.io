@@ -11,6 +11,11 @@
 - **Verifica sempre nel browser** prima di consegnare: tema chiaro e tema scuro, 1280×800 e 1024×768 (iPad), console senza errori. Dev server: `python3 .claude/devserver.py 5173` (senza cache); con `?debug` nell'URL c'è `window.fisica = { app, cam, api, ink }`. In localStorage `fs.lastExp` e `fs.theme` scelgono esperimento e tema.
 - **Altre sessioni lavorano sulla stessa cartella.** Rileggi un file prima di modificarlo e tocca solo ciò che serve.
 
+- **Compendio prima della teoria (deciso il 2026-12-22).** Più sale il livello dell'argomento, più è obbligatorio consultare il Compendio dell'utente prima di impostare la teoria: consigliato per il liceo, **obbligatorio per gli argomenti universitari**. Se ne riprendono definizioni, nomi, notazione e ordine; ciò che il Compendio non tratta si può aggiungere, dicendolo all'utente.
+  - Via consigliata: l'MCP di Obsidian collegato al Compendio interlinkato (il Vault della «Rete del sapere»), seguendo anche i collegamenti «presuppone» e «usato da». Se nella sessione l'MCP non c'è, si leggono direttamente le note del Vault; per i corsi scritti in prosa, quasi assenti dal Vault, i sorgenti LaTeX.
+  - Si prende il corso del livello giusto: **Metodi Matematici è molto avanzato** e non va usato come fonte per le tappe di Analisi 1 e 2.
+  - **Sempre in sola lettura**, e senza copiare nel repository testi o percorsi personali.
+
 ## Stack (vincoli)
 
 - **Codice:** JavaScript vanilla con moduli ES, **senza build, senza Node, senza npm**. È una PWA offline pubblicata su GitHub Pages.

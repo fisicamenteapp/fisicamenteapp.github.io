@@ -39,6 +39,7 @@ import functions from './functions.js';
 import limits from './limits.js';
 import derivatives from './derivatives.js';
 import integrals from './integrals.js';
+import odemeth from './odemeth.js';
 import odes from './odes.js';
 import taylor from './taylor.js';
 import explog from './explog.js';
@@ -61,7 +62,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses, mirrors], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, trig, sequences, limits, derivatives, expderiv, integrals, odes, odes2, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, trig, sequences, limits, derivatives, expderiv, integrals, odemeth, odes, odes2, taylor], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -76,6 +77,7 @@ const STEPS = {
   derivatives: ['Derivate', 'il limite delle pendenze'],
   expderiv: ['eˣ e seno', 'le loro derivate'],
   integrals: ['Integrali', 'il limite delle somme'],
+  odemeth: ['Metodi', 'riconoscere e risolvere'],
   odes: ['Primo ordine', 'una pendenza per punto'],
   odes2: ['Secondo ordine', 'molle e attrito'],
   taylor: ['Serie', 'somme senza fine'],
