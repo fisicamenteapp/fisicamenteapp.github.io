@@ -330,6 +330,7 @@ export class Tour {
 
   close() {
     if (!this.isOpen) return;
+    store.set('tour.seen', true);
     this.card.classList.add('hidden');
     this.spot.classList.add('hidden');
     document.body.classList.remove('tour-open');
@@ -337,6 +338,25 @@ export class Tour {
     removeEventListener('resize', this._onResize);
     visualViewport?.removeEventListener('resize', this._onResize);
     this.onToggle?.(false);
+  }
+
+  maybeAutoOpen(delay = 650) {
+    if (this._autoScheduled || this.isOpen) return;
+    try {
+      const qs = new URLSearchParams(location.search);
+      if (qs.has('debug') || qs.has('notour')) return;
+      const already = store.get('tour.seen', false)
+        || store.get('tour.completed', false)
+        || store.get('tour.dismissed', false)
+        || localStorage.getItem('fs.tourDone');
+      if (already) return;
+    } catch { return; }
+    this._autoScheduled = true;
+    setTimeout(() => {
+      if (this.isOpen) return;
+      if (document.body.classList.contains('lesson') || document.body.classList.contains('deriving')) return;
+      this.open(0);
+    }, delay);
   }
 
   toggle() {

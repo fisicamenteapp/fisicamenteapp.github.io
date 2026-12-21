@@ -2113,6 +2113,7 @@ if (urlScenario) {
   applyScenarioFromUrl(urlScenario);
   syncUrl();
 }
+tour.maybeAutoOpen();
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);
