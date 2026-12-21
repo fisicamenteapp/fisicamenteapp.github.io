@@ -1170,6 +1170,22 @@ export default {
   stateAt(sim, snap) { return stateAt(sim, snap); },
   resumeFrom(sim, snap) { return resumeFrom(sim, snap); },
   sample(s, p) { return sample(s, p); },
+  // Condizione mostrata sulla scena: quale forza vince, o quale campo agisce da solo (campi in tutto lo spazio).
+  regime(s, p) {
+    if (p.region !== 'all') return null;
+    if (!p.E && !p.B) return { key: 'none', title: '\\text{Nessuna forza: moto rettilineo uniforme}', why: 'E=0,\\ B=0' };
+    if (!p.E) return p.vz
+      ? { key: 'helix', color: 'tension', title: '\\text{Elica attorno al campo}', why: 'v_z\\ne 0' }
+      : { key: 'circle', color: 'tension', title: '\\text{Moto circolare uniforme}', why: '\\vec F\\perp\\vec v' };
+    if (!p.B) return Math.abs(p.theta) === 90 && !p.vz ? null : { key: 'par', color: 'applied', title: '\\text{Traiettoria parabolica}', why: 'B=0:\\ \\vec F=q\\vec E' };
+    if (p.theta !== 0) return null;
+    // Lancio lungo x: F_y = q (E − v₀ B), nulla quando v₀ = E/B.
+    const vs = p.E / p.B, v = `v_0=${tn(p.v0, 2)}`, q = `\\frac{E}{B}=${tn(vs, 2)}\\cdot 10^6\\ \\mathrm{m/s}`;
+    if (Math.abs(p.v0 - vs) <= 0.01 * p.v0) return { key: 'sel', color: 'normal', title: '\\text{Passa dritta: le forze si annullano}', why: `${v}\\approx ${q}` };
+    const mag = p.v0 * Math.abs(p.B) > Math.abs(p.E);
+    return { key: mag ? 'mag' : 'el', color: mag ? 'tension' : 'applied', title: `\\text{Vince la forza ${mag ? 'magnetica' : 'elettrica'}}`, why: `v_0|B|${mag ? '>' : '<'}|E|` };
+  },
+
   formulas(s, p) { return formulas(s, p); },
 
   derivation() {

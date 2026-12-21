@@ -439,6 +439,17 @@ export default {
     P.handle(p.openHole ? 0 : xSensor, h.yProbe, ui.active === 'h');
   },
 
+  // Condizione mostrata sulla scena: la gittata x = 2√(h (H − h)) è massima con il foro a metà altezza.
+  regime(s, p) {
+    if (!p.openHole) return null;
+    const curH = s.curH ?? p.H, { hEff } = hydro(p, curH), h = `h=${uq('m', hEff)}`, half = `\\frac{H}{2}=${uq('m', curH / 2)}`;
+    if (hEff < 1e-3) return { key: 'dry', color: 'weight', title: '\\text{Il livello è sceso al foro}', why: 'h=0,\\ v=0' };
+    if (Math.abs(hEff - curH / 2) < 0.01 * curH) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: `${h}\\approx ${half}` };
+    return hEff < curH / 2
+      ? { key: 'high', color: 'vel', title: '\\text{Foro alto: getto lento, volo lungo}', why: `${h}<${half}` }
+      : { key: 'low', color: 'vel', title: '\\text{Foro basso: getto veloce, volo breve}', why: `${h}>${half}` };
+  },
+
   formulas(s, p) {
     const curH = p.drain ? s.curH : p.H;
     const h = hydro(p, curH);

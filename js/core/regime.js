@@ -2,7 +2,8 @@ import { tex, texBox } from './manim.js';
 
 // Condizioni sulla scena: quando un parametro supera una soglia, il nome della nuova condizione sostituisce il precedente.
 // L'esperimento espone regime(s, p) → { key, title, why, color } oppure null: key cambia solo al passaggio di soglia
-// (i numeri dentro why possono aggiornarsi a ogni fotogramma), color è un colore di grandezza (M.vec) o assente.
+// (i numeri dentro why possono aggiornarsi a ogni fotogramma), color è un colore di grandezza (M.vec) o assente;
+// up (px, facoltativo) alza la scritta dove in basso passa già un asse.
 const IN = 0.5, OUT = 0.22, SHIFT = 10;
 const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const smooth = t => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
@@ -36,7 +37,7 @@ export class RegimeNote {
       return { src, size: size * k, color, w: B.w * k, top: B.top * k, bot: B.bot * k };
     });
     // Impilate dal basso secondo l'ingombro vero: una frazione alta spinge in su il titolo invece di finire sotto «Annota».
-    let y = P.cam.h - pad.bottom - 26 + dy;
+    let y = P.cam.h - pad.bottom - 26 - (c.up ?? 0) + dy;
     for (const r of [...rows].reverse()) { r.y = y - r.bot; y = r.y + r.top - 8; }
     for (const r of rows) tex(P, x, r.y, r.src, { size: r.size, color: r.color, align: 'left', halo: M.bg, alpha });
   }

@@ -54,10 +54,11 @@ export function mixHex(c1, c2, t) {
 let _vigKey = '', _vigGrad = null;
 
 // Griglia del NumberPlane (faded_line_ratio = 4 di ManimGL): linee principali nitide, 4 suddivisioni tenui, vignettatura radiale ai bordi.
-// Quadretti del piano accesi o spenti (interruttore «Griglia», ricordato tra una sessione e l'altra).
-let grid2d = store.get('grid2d', true);
+// Quadretti del piano accesi o spenti (interruttore «Griglia», ricordato tra una sessione e l'altra). Spenti all'inizio:
+// restano assi e numeri. Chiave nuova (gridOn), così il vecchio valore iniziale salvato non riaccende i quadretti.
+let grid2d = store.get('gridOn', false);
 export const isGrid2d = () => grid2d;
-export function setGrid2d(v) { grid2d = !!v; store.set('grid2d', grid2d); }
+export function setGrid2d(v) { grid2d = !!v; store.set('gridOn', grid2d); }
 // Assi, tacche, numeri ed etichette degli assi accesi o spenti (menu «Vista» → «Assi e numeri», ricordato):
 // spenti lasciano una scena pulita per lezioni e video; le annotazioni di fisica restano.
 let axesOn = store.get('axes', true);

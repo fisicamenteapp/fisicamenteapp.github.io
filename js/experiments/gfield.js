@@ -1,5 +1,5 @@
 import { tn, clamp } from '../core/math.js';
-import { palette, drawPlaneGrid, tex, rampColor, arrowS } from '../core/manim.js';
+import { palette, drawPlaneGrid, drawPlaneAxes, tex, rampColor, arrowS } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
@@ -169,6 +169,7 @@ export default {
     const gRef = G * mTot / 9;   // campo a 3 m da tutta la massa: riferimento per colori e frecce
     const g = gAt(p, s.x, s.y);
     const gl = k3 > 0.001 && m3.is3dActive() && !S.snap;
+    if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm' });
 
     // Vista 3D: il fiume di spazio di Gullstrand–Painlevé.
     if (gl) {
@@ -307,6 +308,16 @@ export default {
       P.arrow(p.px, p.py, p.px + L * Math.cos(p.phi * deg), p.py + L * Math.sin(p.phi * deg), { color: 'vel', key: 'v0', width: 3, label: 'v_0' });
     }
     if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  },
+
+  // Condizione mostrata sulla scena: il segno dell'energia della massa di prova (si conserva: le masse sono fisse).
+  regime(s, p) {
+    if (s.hit || !masses(p).length) return null;
+    const phi = gAt(p, s.x, s.y).phi, E = 0.5 * (s.vx ** 2 + s.vy ** 2) + phi, tex = `E=\\frac{v^2}{2}+\\varphi=${tn(E, 2)}`;
+    if (Math.abs(E) < 0.01 * Math.abs(phi)) return { key: 'esc', color: 'friction', title: '\\text{Alla velocità di fuga}', why: 'E\\approx 0' };
+    return E < 0
+      ? { key: 'bound', color: 'normal', title: '\\text{Massa legata}', why: `${tex}<0` }
+      : { key: 'free', color: 'applied', title: '\\text{Ha energia per andarsene}', why: `${tex}>0` };
   },
 
   formulas(s, p) {

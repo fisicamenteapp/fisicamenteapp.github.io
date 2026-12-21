@@ -1,6 +1,6 @@
 import { niceStep } from './math.js';
 import { unitView } from './units.js';
-import { palette, drawPlaneGrid, drawPlaneAxes, isAxesShown, manimColors, arrowS, arrowLabel, vecLabel, tex, textToTeX, groundM } from './manim.js';
+import { palette, drawPlaneGrid, drawPlaneAxes, isAxesShown, isGrid2d, manimColors, arrowS, arrowLabel, vecLabel, tex, textToTeX, groundM } from './manim.js';
 
 const STROKE = 1.35;
 const COLOR_KEYS = ['bg', 'grid', 'gridMajor', 'axis', 'text', 'muted', 'ink', 'inkRed', 'inkBlue', 'inkGreen', 'inkYellow',
@@ -151,7 +151,25 @@ export function drawGrid(ctx, cam, c, labels = true) {
   const step = niceStep(80 / cam.scale), { x0, y0, x1, y1 } = cam.bounds();
   const U = unitView('m'), dec = Math.max(0, -Math.floor(Math.log10(step * U.f) + 1e-9));
   const lab = v => { const u = Math.abs(v) < 1e-9 ? 0 : v * U.f; return (u < 0 ? '−' : '') + Math.abs(u).toFixed(dec).replace('.', ',') + `\\ \\mathrm{${U.name}}`; };
-  const P = { ctx };
+  const P = { ctx }, bare = !isGrid2d();
+  // Senza quadretti gli assi e le tacche tengono i numeri agganciati alla scena.
+  if (bare) {
+    const [ox, oy] = cam.toScreen(0, 0), L = pad.left, B = cam.h - pad.bottom;
+    ctx.save();
+    ctx.strokeStyle = M.axis; ctx.globalAlpha = M.dark ? 0.32 : 0.28; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    if (oy >= 0 && oy <= cam.h) { ctx.moveTo(0, Math.round(oy) + .5); ctx.lineTo(cam.w, Math.round(oy) + .5); }
+    if (labels !== 'x' && ox >= 0 && ox <= cam.w) { ctx.moveTo(Math.round(ox) + .5, 0); ctx.lineTo(Math.round(ox) + .5, cam.h); }
+    for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) {
+      const a = Math.round(cam.toScreen(x, 0)[0]) + .5;
+      if (a >= L + 24 && a <= cam.w - pad.right - 24) { ctx.moveTo(a, B - 26); ctx.lineTo(a, B - 19); }
+    }
+    if (labels !== 'x') for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
+      const b = Math.round(cam.toScreen(0, y)[1]) + .5;
+      if (b >= pad.top + 16 && b <= B - 30) { ctx.moveTo(L - 24, b); ctx.lineTo(L - 10, b); }
+    }
+    ctx.stroke(); ctx.restore();
+  }
   for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) {
     const [a] = cam.toScreen(x, 0);
     if (a < pad.left + 24 || a > cam.w - pad.right - 24) continue;
@@ -160,7 +178,9 @@ export function drawGrid(ctx, cam, c, labels = true) {
   if (labels !== 'x') for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
     const [, b] = cam.toScreen(0, y);
     if (b < pad.top + 16 || b > cam.h - pad.bottom - 30) continue;
-    tex(P, pad.left + 8, b - 9, lab(y), { size: 13, color: M.muted, halo: M.bg, align: 'left', alpha: 0.85 });
+    // Con i quadretti il numero sta sopra la riga, senza sta accanto alla tacca (lo zero resta sopra il suo asse).
+    const zero = Math.abs(y) < step / 2;
+    tex(P, pad.left + (bare ? 11 : 8), bare && !zero ? b : b - 9, lab(y), { size: 13, color: M.muted, halo: M.bg, align: 'left', alpha: 0.85 });
   }
 }
 

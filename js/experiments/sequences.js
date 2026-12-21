@@ -1300,6 +1300,18 @@ export default {
     else drawLimitScene(P, M, st, p, still);
   },
 
+  // Condizione mostrata sulla scena: il comportamento della mappa logistica al variare di r.
+  regime(st, p) {
+    if (p.scene !== 'cobweb' || p.recType !== 'logistic') return null;
+    const r = `r=${tn(p.r, 2)}`;
+    if (p.r <= 1) return { key: 'zero', up: 62, color: 'weight', title: '\\text{Si spegne: tende a }0', why: `${r}\\le 1` };
+    if (p.r <= 3) return { key: 'fix', up: 62, color: 'normal', title: '\\text{Converge a un punto fisso}', why: `1<${r}\\le 3` };
+    if (p.r < 1 + Math.sqrt(6)) return { key: 'two', up: 62, color: 'acc', title: '\\text{Oscilla tra due valori}', why: `3<${r}<1+\\sqrt{6}` };
+    return p.r < 3.57
+      ? { key: 'more', up: 62, color: 'acc', title: '\\text{Il ciclo raddoppia: 4, 8, 16… valori}', why: `1+\\sqrt{6}<${r}<3{,}57` }
+      : { key: 'chaos', up: 62, color: 'applied', title: '\\text{Regime caotico}', why: `${r}>3{,}57` };
+  },
+
   formulas(st, p) {
     if (p.scene === 'squeeze') {
       const def = SQ_DEFS[p.sqType] ?? SQ_DEFS.sin;
