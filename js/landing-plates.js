@@ -192,10 +192,11 @@ function drawSphere(ctx, sx, sy, r, coreRgb, deepRgb, dark, symbol = null, symCo
  * ============================================================================ */
 
 function createChargesPlate() {
+  // Configurazione fedele a charges.js 3D: cariche nel piano z = 0, linee tracciate sia da + sia in ingresso su −, con punte direzionali
   const charges = [
-    { x: -1.62, y: 0.28, z: 0.22, q: 1.0, sign: '+', r: 0.27 },
-    { x: 0.0, y: -0.54, z: -0.06, q: -1.45, sign: '−', r: 0.32 },
-    { x: 1.62, y: 0.28, z: -0.22, q: 1.0, sign: '+', r: 0.27 },
+    { x: -1.62, y: 0.36, z: 0.0, q: 1.0, sign: '+', r: 0.27 },
+    { x: 0.0, y: -0.52, z: 0.0, q: -1.5, sign: '−', r: 0.32 },
+    { x: 1.62, y: 0.36, z: 0.0, q: 1.0, sign: '+', r: 0.27 },
   ];
   const EPS2 = 0.08 * 0.08;
 
@@ -231,12 +232,13 @@ function createChargesPlate() {
   const DS = 0.075;
   const MAX_STEPS = 125;
 
-  function trace(sx, sy, sz) {
+  function trace(sx, sy, sz, dir = 1) {
     const pts = [];
     const mags = [];
     const us = [];
     let x = sx, y = sy, z = sz, u = 0;
     let closedToNeg = false;
+    let hitPos = false;
 
     for (let k = 0; k < MAX_STEPS; k++) {
       const [e1x, e1y, e1z] = fieldAt(x, y, z);
@@ -246,7 +248,7 @@ function createChargesPlate() {
       mags.push(m1);
       us.push(u);
 
-      const h = DS;
+      const h = DS * dir;
       const mx = x + 0.5 * h * (e1x / m1);
       const my = y + 0.5 * h * (e1y / m1);
       const mz = z + 0.5 * h * (e1z / m1);
@@ -257,17 +259,26 @@ function createChargesPlate() {
       x += h * (e2x / m2);
       y += h * (e2y / m2);
       z += h * (e2z / m2);
-      // Tempo di volo attenuato per scorrimento armonico delle comete
-      u += h / (0.65 + 0.55 * Math.sqrt(m2));
+      u += DS / (0.65 + 0.55 * Math.sqrt(m2));
 
-      // Arresta sulla carica negativa
-      const neg = charges[1];
-      if (Math.hypot(x - neg.x, y - neg.y, z - neg.z) < neg.r * 0.92) {
-        pts.push([x, y, z]);
-        mags.push(m2);
-        us.push(u);
-        closedToNeg = true;
-        break;
+      if (dir > 0) {
+        const neg = charges[1];
+        if (Math.hypot(x - neg.x, y - neg.y, z - neg.z) < neg.r * 0.92) {
+          pts.push([x, y, z]);
+          mags.push(m2);
+          us.push(u);
+          closedToNeg = true;
+          break;
+        }
+      } else {
+        for (const pi of [0, 2]) {
+          const pc = charges[pi];
+          if (Math.hypot(x - pc.x, y - pc.y, z - pc.z) < pc.r * 1.15) {
+            hitPos = true;
+            break;
+          }
+        }
+        if (hitPos) break;
       }
       if (Math.hypot(x, y, z) > R_MAX) {
         pts.push([x, y, z]);
@@ -276,23 +287,41 @@ function createChargesPlate() {
         break;
       }
     }
+    if (dir < 0 && hitPos) return; // già tracciata dalle cariche positive
     if (pts.length >= 6) {
-      lines.push({ pts, mags, us, uMax: u, closedToNeg });
+      if (dir < 0) {
+        pts.reverse();
+        mags.reverse();
+        const uTot = us[us.length - 1];
+        const revU = us.map(v => uTot - v).reverse();
+        lines.push({ pts, mags, us: revU, uMax: uTot, closedToNeg: false });
+      } else {
+        lines.push({ pts, mags, us, uMax: u, closedToNeg });
+      }
     }
   }
 
   for (const idx of [0, 2]) {
     const c = charges[idx];
-    const dirs = fibonacciDirs(16, idx === 0 ? 0.3 : 1.15);
+    const dirs = fibonacciDirs(18, idx === 0 ? 0.3 : 1.15);
     for (const [dx, dy, dz] of dirs) {
-      trace(c.x + dx * (c.r + 0.03), c.y + dy * (c.r + 0.03), c.z + dz * (c.r + 0.03));
+      trace(c.x + dx * (c.r + 0.03), c.y + dy * (c.r + 0.03), c.z + dz * (c.r + 0.03), 1);
+    }
+  }
+  // Linee che arrivano da lontano sulla carica negativa (come in charges.js 3D)
+  {
+    const neg = charges[1];
+    const dirs = fibonacciDirs(18, 0.72);
+    for (const [dx, dy, dz] of dirs) {
+      trace(neg.x + dx * (neg.r + 0.03), neg.y + dy * (neg.r + 0.03), neg.z + dz * (neg.r + 0.03), -1);
     }
   }
 
-  // Costruisce buffer di segmenti riutilizzabile per depth-sorting fluido a 60 fps
+  // Costruisce buffer di segmenti + frecce direzionali a metà linea (come in charges.js)
   const segs = [];
   for (let li = 0; li < lines.length; li++) {
     const L = lines[li];
+    const midIdx = Math.max(1, Math.floor(L.pts.length * 0.48));
     for (let i = 0; i < L.pts.length - 1; i++) {
       const a = L.pts[i], b = L.pts[i + 1];
       const mag = 0.5 * (L.mags[i] + L.mags[i + 1]);
@@ -309,6 +338,7 @@ function createChargesPlate() {
         edgeFade,
         tEnd,
         uMid,
+        arrow: i === midIdx,
         // Campi mutati ogni fotogramma senza allocazione
         ax: 0, ay: 0, bx: 0, by: 0, z: 0, p: 1,
       });
@@ -385,6 +415,24 @@ function createChargesPlate() {
         ctx.moveTo(s.ax, s.ay);
         ctx.lineTo(s.bx, s.by);
         ctx.stroke();
+
+        // Punta direzionale del campo E (come in charges.js)
+        if (s.arrow && effFade > 0.22) {
+          const dx = s.bx - s.ax, dy = s.by - s.ay;
+          const dl = Math.hypot(dx, dy);
+          if (dl > 0.6) {
+            const ux = dx / dl, uy = dy / dl;
+            const mx = 0.5 * (s.ax + s.bx), myA = 0.5 * (s.ay + s.by);
+            const ah = lerp(3.4, 5.2, depthT), aw = ah * 0.85;
+            ctx.fillStyle = rgba(rgb, Math.min(0.95, baseA * 1.25));
+            ctx.beginPath();
+            ctx.moveTo(mx + ux * ah, myA + uy * ah);
+            ctx.lineTo(mx - ux * ah - uy * aw, myA - uy * ah + ux * aw);
+            ctx.lineTo(mx - ux * ah + uy * aw, myA - uy * ah - ux * aw);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
 
         // Impulsi luminosi a cometa ("flow") che scorrono dalle cariche + alle −
         const phase = ((s.uMid - t * flowSpeed + (s.li % 5) * 0.31) % PERIOD + PERIOD) % PERIOD;
@@ -1477,14 +1525,14 @@ function drawTaylor(ctx, w, h, _t, P, state) {
   const syOf = y => padY + ((YMAX - y) / (YMAX - YMIN)) * dh;
   state.lastW = dw;
 
-  // Timeline continua: 1 → 3 → 5 → 7 → 9 → 11 → 13 → 15, pausa leggibile di ~1.4 s su n=15, poi ritorno morbido a 1
+  // Timeline calma e leggibile (~21.5 s): 1 → 3 → 5 → 7 → 9 → 11 → 13 → 15, pausa di 3.2 s su n=15, poi ritorno morbido a 1
   const nSteps = TAYLOR_DEGREES.length - 1; // 7 transizioni
-  const MORPH_D = 0.68;
-  const HOLD_D = 0.42;
-  const SEG_D = MORPH_D + HOLD_D; // 1.10 s per grado
-  const FINAL_HOLD = 1.45;
-  const RETURN_MORPH = 0.85;
-  const INIT_HOLD = 0.35;
+  const MORPH_D = 1.15;
+  const HOLD_D = 1.15;
+  const SEG_D = MORPH_D + HOLD_D; // 2.30 s per grado
+  const FINAL_HOLD = 3.2;
+  const RETURN_MORPH = 1.3;
+  const INIT_HOLD = 1.0;
   const TOTAL = INIT_HOLD + nSteps * SEG_D + FINAL_HOLD + RETURN_MORPH;
 
   let prevDeg = 15;
