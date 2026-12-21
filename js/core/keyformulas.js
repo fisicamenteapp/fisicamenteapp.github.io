@@ -54,6 +54,16 @@ function normTeX(src) {
     .trim();
 }
 
+// Divide sui «=» di primo livello: quelli dentro le graffe (\\sum_{k=1}) fanno parte del simbolo.
+function splitEq(t) {
+  const out = ['']; let d = 0;
+  for (const ch of t) {
+    if (ch === '{') d++; else if (ch === '}') d--;
+    if (ch === '=' && d === 0) out.push(''); else out[out.length - 1] += ch;
+  }
+  return out;
+}
+
 // Estrae le righe chiave da un array di formule (split su \qquad e, se troppo lunghe, su \quad).
 export function extractKeyLines(list) {
   let keys = list.filter(f => f && f.key && f.tex);
@@ -72,7 +82,7 @@ export function extractKeyLines(list) {
         let clean = normTeX(t);
         // Se una riga chiave ha sviluppo numerico intermedio (A = B = conto = risultato) troppo lungo per la scena,
         // sulla scena mostriamo A = B = risultato lasciando il passaggio intermedio in "Tutte le formule".
-        const eqParts = clean.split('=');
+        const eqParts = splitEq(clean);
         if (clean.length > 54 && eqParts.length >= 4) {
           clean = `${eqParts[0].trim()} = ${eqParts[1].trim()} = ${eqParts[eqParts.length - 1].trim()}`;
         }

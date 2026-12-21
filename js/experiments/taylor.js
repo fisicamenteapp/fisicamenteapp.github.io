@@ -9,6 +9,7 @@ import { clamp, niceStep, tn } from '../core/math.js';
 import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, texBox, reducedMotion } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
+import { freeStrip, stripLines, hint } from '../core/strip.js';
 import { compileExpr, exprToTex, sampleCurve } from './functions-math.js';
 
 const stage = new Stage();
@@ -510,7 +511,7 @@ function drawPaneAxes(P, M, pane, { xLabel = 'n', yLabel = 'y', yColor = M.axis,
         if (intX && gx < 0) continue;
         if (Math.abs(gx) < 1e-7) continue;
         const sx = pane.toX(gx);
-        if (sx < pane.x + 22 || sx > pane.x + pane.w - 22) continue;
+        if (sx < pane.x + 22 || sx > pane.x + pane.w - 34) continue;
         const ly = altTick && Math.round(gx) % 2 === 0 ? lyAbove : lyBelow;
         tex(P, sx, ly, formatTick(gx), { size: 10.0, color: M.muted, halo: M.bg });
       }
@@ -604,16 +605,29 @@ function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
   ctx.restore();
 }
 
-function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
-  const { ctx, cam } = P;
-  const pad = cam.padFn?.() ?? { top: 70, left: 20, right: 20 };
-  const freeW = cam.w - pad.left - pad.right;
-  const cx = pad.left + freeW * 0.5;
-  const cy = pad.top + 18;
-  const size = freeW < 580 ? 10.2 : 11.6;
-  const w = clamp(texWidth(P, textTex, size) + 28, 170, Math.max(180, freeW - 18));
-  drawBadge(ctx, M, cx, cy, w, 30, borderCol, 0.99);
-  tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
+// In alto al centro, tra cursori e formule: condizione attuale, numeri e che cosa cambia ogni parametro.
+// Su schermi stretti la fascia non c'è: le righe vanno sotto i pannelli e restano solo le prime due.
+// wipe: cancella con sfumatura ciò che passa sotto (assi e curve), senza riquadro.
+function drawStrip(P, rows, hints, wipe = null) {
+  let Z = stripOf(P);
+  // Grafico sul piano: se c'è posto le scritte stanno di lato all'asse y, altrimenti si cancella l'asse sotto di loro.
+  const ax = P.S(0, 0)[0];
+  if (P.M && wipe != null && !Z.narrow && ax > Z.x0 && ax < Z.x1) {
+    const l = ax - 26 - Z.x0, r = Z.x1 - ax - 26;
+    if (Math.max(l, r) >= 260) { Z = r >= l ? { ...Z, x0: ax + 26 } : { ...Z, x1: ax - 26 }; wipe = false; }
+  }
+  if (wipe && !Z.narrow) {
+    const { ctx } = P, h = 24 * (rows.length + hints.length) + 6;
+    ctx.save(); ctx.fillStyle = P.M.bg; ctx.shadowColor = P.M.bg; ctx.shadowBlur = 18; ctx.globalAlpha = 0.9;
+    ctx.fillRect(Z.x0 + 24, 0, Z.x1 - Z.x0 - 48, Z.top + h); ctx.restore();
+  }
+  stripLines(P, stage, Z, Z.narrow ? rows : [...rows, ...hints], Z.narrow ? Z.clear : Z.top + 2);
+}
+function stripOf(P) {
+  const Z = freeStrip(P.cam, stage.snap);
+  if (Z.x1 - Z.x0 >= 300) return Z;
+  const pad = P.cam.padFn?.() ?? { left: 16, right: 16 };
+  return { ...Z, x0: pad.left, x1: P.cam.w - pad.right, narrow: true };
 }
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
@@ -641,18 +655,23 @@ function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
   return { w, h };
 }
 
-function computeDualLayout(cam, topFrac = 0.46) {
-  const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
+// I due grafici cominciano sotto cursori, formule chiave e fascia: niente li copre.
+function computeDualLayout(P, topFrac = 0.46) {
+  const { cam } = P, Z = stripOf(P), pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);
-  const badgeH = 42;
-  const y0 = pad.top + badgeH;
-  const availH = Math.max(260, cam.h - y0 - pad.bottom - 8);
+  const y0 = Z.narrow ? Z.clear + 62 : Math.max(Z.clear, Z.top + 128);
+  const availH = Math.max(230, cam.h - y0 - pad.bottom - 8);
   const topH = Math.round(availH * topFrac);
-  const gap = Math.max(14, Math.round(availH * 0.045));
+  const gap = topFrac ? 14 : 0;
   const botH = Math.max(108, availH - topH - gap);
   return { x, w, topY: y0, topH, botY: y0 + topH + gap, botH };
+}
+// Segna il valore dell'ultima somma accanto al suo punto, dalla parte dove c'è posto.
+function lastSum(P, pane, x, y, label, color, up, left = false) {
+  const B = texBox(P, label, 13), cx = clamp(pane.toX(x) - (left ? B.w / 2 + 30 : 0), pane.x + B.w / 2 + 10, pane.x + pane.w - B.w / 2 - 10);
+  tex(P, cx, clamp(pane.toY(y) + (up ? -20 : 24), pane.y + 16, pane.y + pane.h - 16), label, { size: 13, color, halo: P.M.bg });
 }
 
 /* ================= Hit testing per x0, x1 e pillola regia Taylor ================= */
@@ -967,7 +986,9 @@ function drawTaylor(P, M, st, p, ui = {}) {
       ctx.moveTo(sx, 0);
       ctx.lineTo(sx, cam.h);
       ctx.stroke();
-      const labY = clamp(cam.padFn?.().top + 56 || 110, 96, cam.h - 140);
+      let labY = clamp(freeStrip(cam, stage.snap).clear + 12, 96, cam.h - 140);
+      const axY = P.S(0, 0)[1];
+      if (Math.abs(labY - axY - 14) < 44) labY = axY + 62;   // non sui numeri dell'asse né sulle pillole
       const isLeft = bx === xL;
       const labTxt = isLeft ? `x_0 - R = ${tn(bx, 2)}` : `x_0 + R = ${tn(bx, 2)}`;
       const labW = texWidth(P, labTxt, 10.6) + 12;
@@ -1081,22 +1102,21 @@ function drawTaylor(P, M, st, p, ui = {}) {
     const x0PillY = Math.abs(px0 - px1) < 52 ? clamp(pyAxis0 + 48, 114, cam.h - 24) : clamp(pyAxis0 + 24, 92, cam.h - 28);
     drawPill(P, M, px0, x0PillY, `x_0`, M.fy, M.dark ? '#111' : '#fff', x0Act);
 
-    // Badge superiore live
-    let badgeTex, badgeCol;
-    if (!cf.ok) {
-      badgeTex = `✗\\ \\text{Errore in } f(x)`;
-      badgeCol = M.pos;
-    } else if (td?.err) {
-      badgeTex = `✗\\ ${td.err}`;
-      badgeCol = M.pos;
-    } else {
-      const rTxt = Number.isFinite(remVal) ? (remVal < 1e-4 && remVal > 0 ? remVal.toExponential(1) : tn(remVal, 4)) : '—';
-      const radTxt = Number.isFinite(td.radius) ? `\\quad|\\quad R = ${tn(td.radius, 2)}` : '';
-      const capTxt = !td.exact && reqDeg > td.maxOrder ? `\\ (\\text{num. max } ${td.maxOrder})` : '';
-      badgeCol = Number.isFinite(remVal) && remVal < 0.02 ? M.fy : M.vec.acc;
-      badgeTex = `T_{${effDeg}}(x),\\; x_0 = ${tn(x0, 2)}\\quad|\\quad |R_{${effDeg}}(${tn(x1, 2)})| = ${rTxt}${radTxt}${capTxt}`;
+    // Condizione attuale e che cosa cambia ogni parametro
+    if (!cf.ok || td?.err) drawStrip(P, [{ tex: cf.ok ? td.err : '\\text{Errore in } f(x)', size: 16, color: M.pos }], []);
+    else {
+      const rTxt = Number.isFinite(remVal) ? (remVal < 1e-4 && remVal > 0 ? '<0{,}0001' : `=${tn(remVal, 4)}`) : '';
+      const dist = Math.abs(x1 - x0), out = Number.isFinite(td.radius) && dist > td.radius + 1e-9, D = `|x_1-x_0| = ${tn(dist, 2)}`;
+      const rows = out ? [{ tex: '\\text{Fuori dal raggio di convergenza}', size: 18, color: M.pos }, { tex: `${D} > R = ${tn(td.radius, 2)}`, size: 14, key: 'why' }]
+        : [{ tex: `\\text{Errore in }x_1\\text{: }|R_{${effDeg}}| ${rTxt}`, size: 16, key: 'err', color: Number.isFinite(remVal) && remVal < 0.02 ? M.fy : M.vec.acc },
+          ...(Number.isFinite(td.radius) ? [{ tex: `${D} \\le R = ${tn(td.radius, 2)}`, size: 14, key: 'why' }] : []),
+          ...(!td.exact && reqDeg > td.maxOrder ? [{ tex: `\\text{per questa funzione il grado massimo è } ${td.maxOrder}`, size: 13 }] : [])];
+      drawStrip(P, rows, [
+        hint(P, 'n', M.vec.acc, 'più termini, curva più aderente'),
+        hint(P, 'x_0', M.fy, 'dove il polinomio tocca f'),
+        hint(P, 'x_1', M.pos, 'dove si misura l’errore'),
+      ], !Number.isFinite(td.radius));
     }
-    drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
 
     // Pillola di regia termine-per-termine + formula compatta T_n(x) + badge del termine appena aggiunto
     drawTaylorControls(P, M, st, p, td, effDeg, x0, key, ui);
@@ -1129,7 +1149,7 @@ function drawGeom(P, M, st, p) {
   const showGrid = isGrid2d() && p.grid !== false;
   const showTerms = p.showTerms !== false;
 
-  const lay = computeDualLayout(cam, showTerms ? 0.42 : 0.0);
+  const lay = computeDualLayout(P, showTerms ? 0.42 : 0.0);
   const terms = [];
   const partials = [];
   let sum = 0;
@@ -1164,14 +1184,13 @@ function drawGeom(P, M, st, p) {
   sHi += sSpan * 0.22;
   const xMax = Math.max(10, Math.round(p.N ?? 12) + 1);
 
-  const botY = showTerms ? lay.botY : (cam.padFn?.().top ?? 70) + 42;
-  const botH = showTerms ? lay.botH : Math.max(200, cam.h - botY - (cam.padFn?.().bottom ?? 72) - 8);
+  const { botY, botH } = lay;
   const topPane = showTerms ? makePane(lay.x, lay.topY, lay.w, lay.topH, -0.6, xMax, tLo, tHi) : null;
   const botPane = makePane(lay.x, botY, lay.w, botH, -0.6, xMax, sLo, sHi);
 
   if (topPane) {
     drawPaneFrame(ctx, M, topPane, showGrid);
-    drawPaneAxes(P, M, topPane, { xLabel: 'k', yLabel: 'a_k = q^k', yColor: M.neg, intX: true });
+    drawPaneAxes(P, M, topPane, { xLabel: 'k', yLabel: '\\text{termini: }a_k = q^k', yColor: M.neg, intX: true, yAlign: 'right' });
     topPane.clip(ctx, () => {
       const bw = clamp(topPane.sx * 0.62, 4, 24);
       const y0 = topPane.toY(0);
@@ -1194,7 +1213,7 @@ function drawGeom(P, M, st, p) {
   }
 
   drawPaneFrame(ctx, M, botPane, showGrid);
-  drawPaneAxes(P, M, botPane, { xLabel: 'n', yLabel: 'S_n = \\sum_{k=0}^{n} q^k', yColor: conv ? M.fy : M.pos, intX: true });
+  drawPaneAxes(P, M, botPane, { xLabel: 'n', yLabel: '\\text{somma delle barre fino a }n\\text{: }S_n', yColor: conv ? M.fy : M.pos, intX: true });
 
   botPane.clip(ctx, () => {
     // Asintoto S = 1/(1−q) se |q| < 1
@@ -1210,7 +1229,7 @@ function drawGeom(P, M, st, p) {
       ctx.stroke();
       ctx.restore();
       tex(P, botPane.x + botPane.w - 12, clamp(syS - 14, botPane.y + 18, botPane.y + botPane.h - 14),
-        `S = \\frac{1}{1 - q} = ${tn(S, 3)}`, { size: 11.2, color: M.fy, align: 'right', halo: M.bg });
+        `S = ${tn(S, 3)}`, { size: 11.2, color: M.fy, align: 'right', halo: M.bg });
 
       // Fascia residuo |S − S_n|
       const sn = partials[N];
@@ -1251,24 +1270,17 @@ function drawGeom(P, M, st, p) {
     }
   });
 
-  // Badge superiore
-  const sn = partials[N];
-  let badgeTex, badgeCol;
-  if (conv) {
-    const err = Math.abs(S - sn);
-    badgeCol = M.fy;
-    badgeTex = `q = ${tn(q, 2)},\\; S_{${N}} = ${tn(sn, 4)}\\quad|\\quad S = ${tn(S, 4)}\\quad(|S - S_{${N}}| = ${err < 1e-4 ? err.toExponential(1) : tn(err, 4)})`;
-  } else if (Math.abs(q + 1) < 1e-6) {
-    badgeCol = M.pos;
-    badgeTex = `q = -1:\\ \\text{indeterminata (oscilla tra } 1 \\text{ e } 0\\text{)},\\quad S_{${N}} = ${tn(sn, 0)}`;
-  } else if (q >= 1) {
-    badgeCol = M.pos;
-    badgeTex = `q = ${tn(q, 2)} \\ge 1:\\ \\text{DIVERGE a } +\\infty,\\quad S_{${N}} = ${tn(sn, 2)}`;
-  } else {
-    badgeCol = M.pos;
-    badgeTex = `q = ${tn(q, 2)} < -1:\\ \\text{irregolare (ampiezza crescente)},\\quad S_{${N}} = ${tn(sn, 2)}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  const sn = partials[N], Q = `q = ${tn(q, 2)}`;
+  if (N < xMax) lastSum(P, botPane, N, sn, `S_{${N}} = ${tn(sn, 3)}`, conv ? M.vec.acc : M.pos, !conv, !conv);
+  const err = Math.abs(S - sn), few = err < 1e-4 ? '<0{,}0001' : `=${tn(err, 4)}`;
+  const [title, why, col] = conv ? ['\\text{Converge}', `-1 < ${Q} < 1\\quad S = ${tn(S, 3)},\\ \\text{manca ancora } ${few.replace('=', '')}`, M.fy]
+    : Math.abs(q + 1) < 1e-6 ? ['\\text{Indeterminata: le somme saltano tra 1 e 0}', 'q = -1', M.pos]
+      : q >= 1 ? ['\\text{Diverge a }+\\infty', `${Q} \\ge 1`, M.pos]
+        : ['\\text{Irregolare: oscilla sempre più}', `${Q} < -1`, M.pos];
+  drawStrip(P, [{ tex: title, size: 18, color: col }, { tex: why, size: 14, key: 'why' }], [
+    hint(P, 'q', M.neg, 'ogni barra è q volte la precedente'),
+    hint(P, 'N', M.vec.acc, 'quante barre si sommano'),
+  ]);
 }
 
 /* ================= Scenario 3: Serie armonica Σ 1/n^p & Criterio integrale ================= */
@@ -1294,7 +1306,7 @@ function drawPSeries(P, M, st, p) {
     ? Math.log(N + 1)
     : (Math.pow(N + 1, 1 - pExp) - 1) / (1 - pExp);
 
-  const lay = computeDualLayout(cam, 0.50);
+  const lay = computeDualLayout(P, 0.50);
   const topPane = makePane(lay.x, lay.topY, lay.w, lay.topH, 0.4, maxN + 1.95, -0.08, 1.24);
 
   let sHi = Math.max(sum, conv && SLim < 12 ? SLim : sum, intVal, 1.6);
@@ -1302,7 +1314,7 @@ function drawPSeries(P, M, st, p) {
 
   // Pannello superiore: rettangoli 1/k^p e curva continua 1/x^p con area dell'integrale
   drawPaneFrame(ctx, M, topPane, showGrid);
-  drawPaneAxes(P, M, topPane, { xLabel: 'x,\\, k', yLabel: '1/x^p', yColor: M.neg, intX: true });
+  drawPaneAxes(P, M, topPane, { xLabel: 'x,\\, k', yLabel: '\\text{termini: }1/k^p', yColor: M.neg, intX: true, yAlign: 'right' });
 
   topPane.clip(ctx, () => {
     // Area sotto la curva 1/x^p da 1 a N+1
@@ -1358,14 +1370,14 @@ function drawPSeries(P, M, st, p) {
       ctx.restore();
     }
 
-    tex(P, topPane.x + topPane.w - 12, topPane.y + 16,
+    tex(P, topPane.x + topPane.w - 12, topPane.y + 42,
       `S_N \\ge \\int_1^{N+1} x^{-${tn(pExp, 1)}}\\,dx = ${tn(intVal, 3)}`,
       { size: 10.8, color: M.vec.acc, align: 'right', halo: M.bg });
   });
 
   // Pannello inferiore: somme parziali S_k vs integrale continuo e asintoto ζ(p)
   drawPaneFrame(ctx, M, botPane, showGrid);
-  drawPaneAxes(P, M, botPane, { xLabel: 'N', yLabel: 'S_N', yColor: conv ? M.fy : M.pos, intX: true });
+  drawPaneAxes(P, M, botPane, { xLabel: 'N', yLabel: '\\text{somma delle barre fino a }N\\text{: }S_N', yColor: conv ? M.fy : M.pos, intX: true });
 
   botPane.clip(ctx, () => {
     // Asintoto ζ(p) se p > 1
@@ -1424,13 +1436,15 @@ function drawPSeries(P, M, st, p) {
     }
   });
 
-  // Badge superiore
-  const badgeCol = conv ? M.fy : M.pos;
-  const status = conv ? `\\text{CONVERGE } (p > 1)` : `\\text{DIVERGE } (p \\le 1)`;
-  const extra = Math.abs(pExp - 2) < 1e-6
-    ? `\\to \\frac{\\pi^2}{6} \\approx 1{,}645`
-    : (conv && SLim < 12 ? `\\to ${tn(SLim, 3)}` : `\\to +\\infty`);
-  drawTopBadge(P, M, `p = ${tn(pExp, 1)}:\\ ${status}\\quad|\\quad S_{${N}} = ${tn(sum, 4)}\\; ${extra}`, badgeCol, badgeCol);
+  lastSum(P, botPane, N, sum, `S_{${N}} = ${tn(sum, 3)}`, conv ? M.fy : M.pos, false);
+  const p1 = `p = ${tn(pExp, 1)}`;
+  drawStrip(P, [
+    { tex: conv ? '\\text{Converge}' : '\\text{Diverge a }+\\infty', size: 18, color: conv ? M.fy : M.pos },
+    { tex: conv ? `${p1} > 1${SLim < 12 ? `\\quad S \\approx ${tn(SLim, 3)}` : ''}` : `${p1} \\le 1`, size: 14, key: 'why' },
+  ], [
+    hint(P, 'p', M.neg, 'più è grande, più in fretta calano le barre'),
+    hint(P, 'N', M.vec.acc, 'quante barre si sommano'),
+  ]);
 }
 
 /* ================= Scenario 4: Serie a segni alterni — Criterio di Leibniz ================= */
@@ -1466,7 +1480,7 @@ function drawLeibniz(P, M, st, p) {
   const aNext = altTermMag(altType, N + 1);
   const errReal = Math.abs(S - sum);
 
-  const lay = computeDualLayout(cam, 0.40);
+  const lay = computeDualLayout(P, 0.40);
   const topPane = makePane(lay.x, lay.topY, lay.w, lay.topH, 0.3, maxN + 0.8, -1.15, 1.15);
   const sLo = Math.min(-0.08, ...partials) - 0.08;
   const sHi = Math.max(1.08, ...partials) + 0.08;
@@ -1474,7 +1488,7 @@ function drawLeibniz(P, M, st, p) {
 
   // Pannello superiore: termini con segno u_k e inviluppo decrescente ±a_k → 0
   drawPaneFrame(ctx, M, topPane, showGrid);
-  drawPaneAxes(P, M, topPane, { xLabel: 'k', yLabel: 'u_k = (-1)^{k-1} a_k', yColor: M.neg, intX: true, yAlign: 'right', altTick: true });
+  drawPaneAxes(P, M, topPane, { xLabel: 'k', yLabel: '\\text{termini con segno}', yColor: M.neg, intX: true, yAlign: 'right', altTick: true });
 
   topPane.clip(ctx, () => {
     // Inviluppo ±a_k
@@ -1515,7 +1529,7 @@ function drawLeibniz(P, M, st, p) {
 
   // Pannello inferiore: zig-zag di S_n attorno a S + fascia d'errore garantita [S_n − a_{n+1}, S_n + a_{n+1}]
   drawPaneFrame(ctx, M, botPane, showGrid);
-  drawPaneAxes(P, M, botPane, { xLabel: 'n', yLabel: 'S_n', yColor: M.vec.acc, intX: true });
+  drawPaneAxes(P, M, botPane, { xLabel: 'n', yLabel: '\\text{somma dei termini fino a }n\\text{: }S_n', yColor: M.vec.acc, intX: true });
 
   botPane.clip(ctx, () => {
     // Fascia garantita di Leibniz che si stringe a tenaglia attorno a S
@@ -1596,10 +1610,14 @@ function drawLeibniz(P, M, st, p) {
     }
   });
 
-  const sSym = altType === 'pi4' ? '\\frac{\\pi}{4}' : '\\ln 2';
-  drawTopBadge(P, M,
-    `S_{${N}} = ${tn(sum, 4)},\\; S = ${sSym} \\approx ${tn(S, 4)}\\quad|\\quad |S - S_{${N}}| = ${tn(errReal, 4)} \\le a_{${N + 1}} = ${tn(aNext, 4)}`,
-    M.fy, M.fy);
+  lastSum(P, botPane, N, sum, `S_{${N}} = ${tn(sum, 3)}`, M.vec.acc, false);
+  drawStrip(P, [
+    { tex: '\\text{Converge a zig-zag}', size: 18, color: M.fy },
+    { tex: `\\text{errore } ${tn(errReal, 4)} \\le a_{${N + 1}} = ${tn(aNext, 4)}`, size: 14, key: 'why' },
+  ], [
+    hint(P, 'N', M.vec.acc, 'quanti termini si sommano'),
+    { tex: '\\text{ogni salto è più corto: la fascia verde si stringe attorno a }S', size: 13, key: 'h:band' },
+  ]);
 }
 
 /* ================= Stili e pannello libero f(x) ================= */
@@ -1649,9 +1667,9 @@ export default {
       { value: 'leibniz', label: 'Serie a segni alterni (Leibniz)' },
     ] },
     { key: 'exprF', type: 'text', label: 'f(x)', value: 'sin(x)', hidden: true, tune: true },
-    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 15, step: 1, value: 3, tune: true },
+    { key: 'n', showIf: p => p.scene === 'taylor', label: 'Grado del polinomio n', short: 'n', unit: '', min: 0, max: 15, step: 1, value: 3, quick: true, tune: true },
     { key: 'x0', showIf: p => p.scene === 'taylor', label: 'Centro di sviluppo x₀', short: 'x₀', unit: '', min: -3.0, max: 3.0, step: 0.05, value: 0.0, quick: true, tune: true },
-    { key: 'x1', showIf: p => p.scene === 'taylor', label: 'Punto di verifica x₁', short: 'x₁', unit: '', min: -4.5, max: 4.5, step: 0.05, value: 1.8, tune: true },
+    { key: 'x1', showIf: p => p.scene === 'taylor', label: 'Punto di verifica x₁', short: 'x₁', unit: '', min: -4.5, max: 4.5, step: 0.05, value: 1.8, quick: true, tune: true },
     { key: 'q', showIf: p => p.scene === 'geom', label: 'Ragione q', short: 'q', unit: '', min: -1.2, max: 1.2, step: 0.05, value: 0.6, quick: true, tune: true },
     { key: 'pExp', showIf: p => p.scene === 'pseries', label: 'Esponente p', short: 'p', unit: '', min: 0.4, max: 3.0, step: 0.1, value: 1.0, quick: true, tune: true },
     { key: 'N', showIf: p => p.scene !== 'taylor', label: 'Numero di termini N', short: 'N', unit: '', min: 1, max: 30, step: 1, value: 12, quick: true, tune: true },

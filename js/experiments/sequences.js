@@ -9,6 +9,7 @@ import { clamp, tn, fmt, niceStep } from '../core/math.js';
 import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, isGrid2d, isAxesShown, tex, texWidth, arrowS, reducedMotion } from '../core/manim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { rate } from '../core/anim.js';
+import { freeStrip, stripLines, hint } from '../core/strip.js';
 
 const stage = new Stage();
 let lastState = null;
@@ -197,7 +198,7 @@ function recDef(p) {
       xMin: 0.03,
       xMax: 0.97,
       fixed: fx,
-      fixedTex: r <= 1 ? 'L = 0' : r <= 3 ? `L = 1 - 1/r \\approx ${tn(fx, 3)}` : (r < 3.45 ? 'ciclo di periodo 2' : 'regime caotico / periodico'),
+      fixedTex: r <= 1 ? 'L = 0' : r <= 3 ? `L = 1 - 1/r \\approx ${tn(fx, 3)}` : (r < 3.45 ? '\\text{ciclo di periodo 2}' : '\\text{ciclo lungo o caos}'),
       domain: [0, 1],
     };
   }
@@ -438,6 +439,20 @@ function drawPlotAxes(P, M, r, map, { xLabel = 'n', yLabel = 'a_n', zeroY = 0, s
   for (const [sy, t] of ys) tex(P, sx0 - (mobAx ? 7 : 10), sy, t, { size: mobAx ? 10.2 : 12.5, color: M.muted, align: 'right', halo: M.bg });
   tex(P, sxR - 4, sy0 - (mobAx ? 13 : 16), xLabel, { size: mobAx ? 13 : 16, color: M.text, align: 'right', halo: M.bg });
   tex(P, sx0 + (mobAx ? 8 : 12), syT + (mobAx ? 8 : 10), yLabel, { size: mobAx ? 13 : 16, color: M.text, align: 'left', halo: M.bg });
+}
+
+// Che cosa cambia ogni parametro: in alto al centro, solo se tra cursori e formule c'è posto.
+function drawHints(P, M, S, p) {
+  const Z = freeStrip(P.cam, S.snap);
+  if (S.snap || Z.x1 - Z.x0 < 300 || document.body.classList.contains('clean-capture')) return;
+  const n = hint(P, 'N_{\\mathrm{max}}', M.muted, 'quanti termini si vedono');
+  const rows = {
+    limit: [hint(P, '\\varepsilon', M.fy, 'quanto è stretta la fascia attorno a L'), hint(P, 'N(\\varepsilon)', M.force, 'da qui in poi tutti i punti sono dentro'), n],
+    squeeze: [{ tex: '\\text{i punti verdi restano chiusi tra le due curve}', size: 13 }, n],
+    geom: [hint(P, 'q', M.vec.acc, 'ogni punto è q volte il precedente'), n],
+    cobweb: [hint(P, 'a_0', M.vec.acc, 'da dove parte la ragnatela'), ...(p.recType === 'logistic' ? [hint(P, 'r', M.vec.acc, 'quanto è alta la parabola')] : [])],
+  }[p.scene] ?? [];
+  stripLines(P, S, Z, rows);
 }
 
 /* ================= Disegno Scenario 1: Limite ε e soglia N(ε) ================= */
@@ -1080,7 +1095,7 @@ function drawCobwebScene(P, M, st, p, still) {
     return;
   }
   const rx = cam.w - pad.right - 12;
-  const ry = pad.top + 18;
+  const ry = freeStrip(cam, stage.snap).clear + 16;   // sotto le formule chiave
   const bw = Math.max(180, texWidth(P, bTxt, 11.8) + 26);
   drawBadge(ctx, M, rx - bw / 2, ry, bw, 28, M.fy, 0.92);
   tex(P, rx - bw / 2, ry + 0.5, bTxt, { size: 11.8, color: M.text, halo: null });
@@ -1161,7 +1176,7 @@ export default {
       if (p.recType === 'cos') return { xmin: -0.22, xmax: 1.78, ymin: -0.22, ymax: 1.32 };
       return { xmin: -0.35, xmax: 3.65, ymin: -0.35, ymax: 3.15 };
     }
-    return { xmin: -4.95, xmax: 4.95, ymin: -2.45, ymax: 2.35 };
+    return { xmin: -4.95, xmax: 4.95, ymin: -2.15, ymax: 3.35 };   // spazio in alto per cursori e formule chiave
   },
 
   drawBackground(ctx, cam, colors) {
@@ -1298,6 +1313,7 @@ export default {
     else if (p.scene === 'geom') drawGeomScene(P, M, st, p, still);
     else if (p.scene === 'cobweb') drawCobwebScene(P, M, st, p, still);
     else drawLimitScene(P, M, st, p, still);
+    drawHints(P, M, S, p);
   },
 
   // Condizione mostrata sulla scena: il comportamento della mappa logistica al variare di r.
