@@ -38,13 +38,6 @@ export class RegimeNote {
     // Impilate dal basso secondo l'ingombro vero: una frazione alta spinge in su il titolo invece di finire sotto «Annota».
     let y = P.cam.h - pad.bottom - 26 + dy;
     for (const r of [...rows].reverse()) { r.y = y - r.bot; y = r.y + r.top - 8; }
-    // Velo del colore di fondo: il testo resta leggibile sopra terreno, onde e pianeti.
-    const { ctx } = P, h = P.cam.h - pad.bottom - 26 + dy - y;
-    ctx.save();
-    ctx.globalAlpha *= 0.78 * alpha; ctx.fillStyle = M.bg; ctx.beginPath();
-    const box = [x - 8, y - 1, Math.max(...rows.map(r => r.w)) + 16, h + 8];
-    ctx.roundRect ? ctx.roundRect(...box, 8) : ctx.rect(...box);
-    ctx.fill(); ctx.restore();
     for (const r of rows) tex(P, x, r.y, r.src, { size: r.size, color: r.color, align: 'left', halo: M.bg, alpha });
   }
 }
