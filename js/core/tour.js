@@ -433,7 +433,7 @@ export class Tour {
 
     const vw = innerWidth;
     const vh = innerHeight;
-    const margin = 14;
+    const margin = vw <= 680 ? 12 : 14;
     const gap = 16;
 
     // Scheda Gesti: nessun singolo elemento da evidenziare, card centrata pulitamente.

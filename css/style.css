@@ -268,7 +268,7 @@ body.lesson #inspBtn { display: none; }
 @media (max-width: 1180px) {
   /* iPad 1024×768: nasconde solo etichette secondarie, mantiene ogni bottone ≥ 44×44 px */
   .icon-btn.labeled .tb-lbl, .icon-btn.labeled .pill-chev { display: none; }
-  .icon-btn.labeled { padding: 0 8px; }
+  .icon-btn.labeled { padding: 0 8px; justify-content: center; gap: 0; }
   .crumb { min-width: 112px; max-width: 210px; }
   .pill-btn.scenario-btn { max-width: 162px; }
   .clock { min-width: 72px; padding: 0 4px; font-size: 12.5px; }
@@ -283,8 +283,9 @@ body.lesson #inspBtn { display: none; }
   .crumb { max-width: 165px; }
 }
 @media (max-width: 680px) {
-  .crumb strong { display: none; }
-  .crumb { padding: 0 10px; }
+  .crumb #crumbArea, .crumb .sep { display: none; }
+  .crumb strong { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumb { padding: 0 7px; gap: 4px; max-width: 170px; }
 }
 .swatches { display: flex; justify-content: space-between; gap: 4px; padding: 2px 0; }
 .swatches button {
@@ -1069,9 +1070,6 @@ body.deriving .ink-dock { opacity: 0 !important; pointer-events: none !important
   overflow: visible;
   pointer-events: none; transition: opacity .35s var(--ease);
 }
-@media (max-width: 680px) {
-  .quickbar { flex-wrap: wrap; }
-}
 body.has-rail:not(.lesson):not(.present) .quickbar {
   left: calc(env(safe-area-inset-left) + 88px);
   max-width: calc(100vw - var(--insp-w) - 104px);
@@ -1529,11 +1527,13 @@ body.deriving #pins { top: calc(var(--bar-h) + 10px); }
 }
 .nav-empty { padding: 18px 12px; text-align: center; color: var(--c-muted); font-size: 13.5px; }
 
-@media (max-width: 660px) {
-  .nav-cat-grid, .nav-body, .nav-grid { grid-template-columns: 1fr; }
+@media (max-width: 680px) {
+  .nav-cat-grid, .nav-body, .nav-grid { grid-template-columns: 1fr; gap: 8px; }
   .nav-cat-side { padding-right: 0; padding-bottom: 8px; border-right: 0; border-bottom: 1px solid var(--panel-border); }
-  .nav-areas { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; }
+  .nav-areas { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .nav-areas::-webkit-scrollbar { display: none; }
   .nav-areas button, .nav-area-btn { white-space: nowrap; flex: none; }
+  .nav-exps { grid-template-columns: 1fr; }
 }
 
 .nav-presets { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--panel-border); flex: 0 0 auto; }
@@ -2004,3 +2004,327 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
 .lesson-index li button.past::before { color: var(--accent); }
 .lesson-index li button:hover { background: var(--ui-hover); }
 .lesson-index li em { margin-left: auto; font-size: 12.5px; color: var(--accent); }
+
+/* ---------- Ottimizzazione smartphone (≤ 680px, iPhone 390×844) ---------- */
+@media (max-width: 600px) {
+  #speedBtn, #clock { display: none !important; }
+}
+@media (max-width: 680px) {
+  /* 1. Topbar a riga singola pulita (0 overflow orizzontale, bersagli ≥ 44×44 px) */
+  .topbar {
+    gap: 2px;
+    padding: env(safe-area-inset-top) 4px 0;
+  }
+  .topbar .group { gap: 2px; }
+  .topbar .group.nav {
+    flex: 1 1 112px;
+    min-width: 44px;
+    max-width: 170px;
+    padding-right: 0;
+  }
+  .topbar .group.sim {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 2px;
+    border-left: 0;
+    border-right: 0;
+  }
+  .topbar .group.view {
+    flex: 0 0 auto;
+    padding-left: 0;
+    gap: 2px;
+  }
+  #crumbBtn {
+    width: 100%;
+    min-width: 44px;
+    max-width: 170px;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 13.5px;
+  }
+  #crumbBtn .crumb-chev { display: none; }
+  #resetBtn, #playBtn, #viewBtn, #inspBtn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    gap: 0;
+  }
+  #modeSeg { display: none !important; }
+  #viewBtn .tb-lbl, #viewBtn .pill-chev, #inspBtn .tb-lbl { display: none !important; }
+  #scenarioBtn {
+    flex: 0 1 105px;
+    min-width: 44px;
+    max-width: 105px;
+    margin-left: 0;
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+  #scenarioBtn .sc-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #scenarioBtn .pill-chev { display: none; }
+  #btn3d {
+    min-width: 44px;
+    padding: 0 6px;
+    gap: 3px;
+    font-size: 12.5px;
+  }
+
+  /* 2. Ispettore #inspector come Bottom Sheet quando aperto */
+  body:not(.insp-open) #inspector {
+    right: 10px;
+    top: calc(var(--bar-h) + 8px);
+    left: auto;
+    bottom: auto;
+    width: min(220px, 54vw);
+    max-width: 54vw;
+  }
+  body:not(.insp-open) .insp-key { padding: 2px 2px 2px 4px; }
+  body:not(.insp-open) #inspector .formulas { font-size: 0.85em; }
+
+  body.insp-open #inspector:not(.lesson),
+  body.insp-open.insp-overlay #inspector:not(.lesson) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: 100%;
+    max-width: none;
+    height: 58%;
+    max-height: 58%;
+    border-radius: 18px 18px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-top: 1px solid var(--panel-border);
+    background: var(--glass-open);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, .18);
+    padding: 12px 0 env(safe-area-inset-bottom);
+    pointer-events: auto;
+    animation: inspSheetIn .24s var(--ease);
+  }
+  :root[data-theme="dark"] body.insp-open #inspector:not(.lesson),
+  :root[data-theme="dark"] body.insp-open.insp-overlay #inspector:not(.lesson) {
+    box-shadow: 0 -12px 34px rgba(0, 0, 0, .52);
+  }
+  body.insp-open #inspector:not(.lesson)::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--c-text) 24%, transparent);
+    pointer-events: none;
+  }
+  body.insp-open #inspector:not(.lesson) .insp-key,
+  body.insp-open #inspector:not(.lesson) #teachRow { display: none; }
+  body.insp-open #inspector:not(.lesson) .insp-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  body.insp-open #inspector:not(.lesson) .insp-body {
+    -webkit-overflow-scrolling: touch;
+    padding: 6px 14px 20px;
+  }
+  body.insp-open #keyParams {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* 3. Dock .kp-dock collassato di default su telefono, comodo e scrollabile quando aperto */
+  .key-params {
+    left: calc(env(safe-area-inset-left) + 10px);
+    top: calc(var(--bar-h) + 8px);
+    width: auto;
+    max-width: calc(100vw - 20px);
+  }
+  body.has-rail:not(.lesson) .key-params { left: calc(env(safe-area-inset-left) + 84px); }
+  .key-params:not(.collapsed),
+  .key-params:has(.kp-dock.has-exprs):not(.collapsed) {
+    width: calc(100vw - 20px);
+    max-width: 370px;
+    max-height: 46%;
+    display: flex;
+    flex-direction: column;
+  }
+  body.has-rail:not(.lesson) .key-params:not(.collapsed),
+  body.has-rail:not(.lesson) .key-params:has(.kp-dock.has-exprs):not(.collapsed) {
+    width: calc(100vw - 94px);
+    max-width: 370px;
+  }
+  body.kp-open:not(.insp-open) #inspector:not(.lesson) {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .key-params:not(.collapsed) .kp-dock {
+    max-height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .key-params.collapsed .kp-head {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  /* 4. Formule chiave, #pins e #teachRow compatti in alto */
+  #pins {
+    left: calc(env(safe-area-inset-left) + 10px);
+    top: calc(var(--bar-h) + 8px);
+    max-width: 54vw;
+    font-size: 0.85em;
+  }
+  body.has-kp:not(.insp-params-open):not(.deriving) #pins,
+  body.has-kp.lesson:not(.deriving) #pins {
+    top: calc(var(--bar-h) + 14px + var(--kp-h, 0px));
+  }
+  #teachRow, .teach-row {
+    gap: 4px;
+    margin: 2px 0 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  body:not(.insp-open) #teachRow.single {
+    justify-content: flex-end;
+    padding-left: 0;
+  }
+  body:not(.insp-open) #teachRow.single > button { min-width: 0; }
+  #teachRow > button, .teach-row > button,
+  #deriveBtn, #lessonBtn {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 4px;
+    flex: 0 1 auto;
+  }
+
+  /* 5. #inkDock icona penna 44×44 px a sinistra + .quickbar scorrevole orizzontalmente sulla stessa riga */
+  .ink-dock {
+    left: calc(env(safe-area-inset-left) + 10px);
+    bottom: calc(env(safe-area-inset-bottom) + 56px);
+    max-width: calc(100vw - 20px);
+  }
+  body.no-sim .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 14px); }
+  body.has-rail:not(.lesson):not(.present) .ink-dock { left: calc(env(safe-area-inset-left) + 84px); }
+  .ink-dock:not(.open) .ink-toggle-lbl { display: none; }
+  .ink-dock:not(.open) .ink-toggle-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+    position: relative;
+  }
+  .ink-dock:not(.open) .ink-toggle-btn.has-tool .ink-toggle-dot {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 8px;
+    height: 8px;
+  }
+  .ink-dock.open { z-index: 18; }
+
+  .quickbar {
+    left: calc(env(safe-area-inset-left) + 64px);
+    right: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 56px);
+    max-width: calc(100vw - 74px);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0;
+  }
+  .quickbar::-webkit-scrollbar { display: none; }
+  body.has-rail:not(.lesson):not(.present) .quickbar {
+    left: calc(env(safe-area-inset-left) + 136px);
+    max-width: calc(100vw - 146px);
+  }
+  .quickbar > button, .quickbar .qb-more {
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .qb-more-pop {
+    position: fixed;
+    left: auto;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom) + 108px);
+    max-width: calc(100vw - 20px);
+    max-height: 45%;
+    overflow-y: auto;
+    z-index: 30;
+  }
+  body.no-sim .qb-more-pop { bottom: calc(env(safe-area-inset-bottom) + 66px); }
+
+  /* 6. Moviola compatta */
+  .timeline {
+    width: calc(100vw - 16px);
+    gap: 4px;
+    padding: 2px 4px;
+  }
+  .timeline .tl-label {
+    min-width: 58px;
+    font-size: 11.5px;
+  }
+
+  /* 7. Menu catalogo #crumbPop, #viewPop e #scenarioPop adattivi a tutta larghezza */
+  #crumbPop, #viewPop, #scenarioPop {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 74% !important;
+  }
+
+  /* 8. Tour card e lezione guidata su schermo stretto */
+  .tour-card, .tour-card.is-gestures {
+    width: min(396px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    padding: 10px 12px 12px;
+  }
+  .tour-g-row { grid-template-columns: 96px 1fr; }
+  .tour-k-list { grid-template-columns: 1fr; }
+  #guide {
+    width: calc(100vw - 20px);
+    padding: 8px 12px 6px;
+  }
+  #guide p { font-size: 16px; }
+}
+@media (max-width: 430px) {
+  .topbar .group.nav { max-width: 145px; }
+  #crumbBtn { max-width: 145px; }
+  #btn3d .pill-ic { display: none; }
+  #btn3d { padding: 0 4px; }
+}
+@keyframes inspSheetIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.insp-open #inspector:not(.lesson),
+  body.insp-open.insp-overlay #inspector:not(.lesson) { animation: none; }
+}

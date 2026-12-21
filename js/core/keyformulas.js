@@ -159,7 +159,7 @@ export class KeyFormulas {
     if (!this.lines.length || !rect || rect.width < 40 || alpha <= 0.01) return 0;
     const now = performance.now() / 1000;
     const still = reducedMotion();
-    const baseSize = 15.5;
+    const baseSize = (P.cam?.w ?? 9999) <= 680 ? 13 : 15.5;
     const maxW = Math.min(rect.width - 8, (P.cam?.w ?? 9999) - rect.left - 16);
     const indT = this.indTerm ? (now - this.indT0) / IND_S : 2;
     if (indT >= 1) this.indTerm = null;

@@ -177,6 +177,9 @@ function watchKpHeight(el) {
   syncKpHeight(el);
 }
 
+// Ricorda solo per la sessione corrente se l'utente ha aperto il dock su smartphone (≤ 680px).
+let mobileUserOpened = false;
+
 // Costruisce il dock flottante verticale/compatto di campi espressione + mini-slider traslucidi in alto a sinistra.
 export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText } = {}) {
   el.innerHTML = '';
@@ -186,11 +189,12 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
   if (!defs.length && !textDefs.length) {
     el.classList.add('hidden');
     el.classList.remove('collapsed');
+    document.body.classList.remove('kp-open');
     syncKpHeight(el);
     return syncs;
   }
 
-  let collapsed = !!store.get('kp.collapsed', false);
+  let collapsed = window.innerWidth <= 680 ? !mobileUserOpened : !!store.get('kp.collapsed', false);
 
   const dock = document.createElement('div');
   dock.className = 'kp-dock' + (textDefs.length ? ' has-exprs' : '');
@@ -209,6 +213,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
 
   const applyCollapsed = () => {
     el.classList.toggle('collapsed', collapsed);
+    dock.classList.toggle('collapsed', collapsed);
+    document.body.classList.toggle('kp-open', !collapsed);
     head.setAttribute('aria-expanded', String(!collapsed));
     head.title = collapsed ? 'Mostra i controlli rapidi' : 'Riduci i controlli per liberare lo schermo';
     const is2d = textDefs.some(t => /,\s*y\b/.test(t.label ?? ''));
@@ -219,7 +225,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
 
   head.onclick = () => {
     collapsed = !collapsed;
-    store.set('kp.collapsed', collapsed);
+    if (window.innerWidth <= 680) mobileUserOpened = !collapsed;
+    else store.set('kp.collapsed', collapsed);
     applyCollapsed();
   };
 

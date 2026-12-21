@@ -42,13 +42,18 @@ const cam = new Camera();
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
 const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
 cam.padFn = () => {
-  const b = document.body.classList, right = 24 + (insp?.reserved || deriveKeyRes());
+  const b = document.body.classList;
+  const mobileSheet = innerWidth <= 680 && b.contains('insp-open') && !b.contains('lesson');
+  const right = 24 + (mobileSheet ? 0 : (insp?.reserved || deriveKeyRes()));
   const left = 24 + (b.contains('has-rail') && !b.contains('lesson') ? 76 : 0);
   // Lezione guidata: in basso c'è la didascalia al posto di moviola e interruttori.
-  const bottom = guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72);
+  // Su smartphone con bottom sheet aperto riserva lo spazio in basso (58%) così la scena resta centrata nella metà superiore.
+  const bottom = mobileSheet
+    ? Math.round(innerHeight * 0.58) + 12
+    : (guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72));
   // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
   const rv = deriveRes(cam.w - left - right);
-  return { top: 76 + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
+  return { top: (mobileSheet ? 64 : 76) + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
@@ -1127,7 +1132,7 @@ function render() {
   }
   drawParticles(P);
   // Formule chiave su canvas (in alto a destra anche con pannello destro chiuso, con Write / TransformMatchingTex / Indicate).
-  if (keyFormulas.lines.length) {
+  if (keyFormulas.lines.length && !(innerWidth <= 680 && !insp.lesson && (insp.open || document.body.classList.contains('kp-open')))) {
     const r = insp.keyBody.getBoundingClientRect();
     const box = r.width > 40 ? { left: r.left, top: r.top, width: r.width } : { left: cam.w - 316, top: 72, width: 288 };
     const h = keyFormulas.draw(P, box, P.M);
@@ -1929,7 +1934,11 @@ $('fitBtn').onclick = fitView;
 // Senza anchor la derivazione occupa una colonna a sinistra: la scena si sposta di lato (camera morbida) e torna alla chiusura.
 derive.onToggle = () => fitView();
 $('helpBtn').onclick = () => tour.toggle();
-$('inspBtn').onclick = () => { insp.toggle(); app.formulasDirty = true; };
+$('inspBtn').onclick = () => {
+  insp.toggle();
+  app.formulasDirty = true;
+  if (innerWidth <= 680 && !insp.lesson) fitView();
+};
 $('deriveBtn').onclick = () => {
   $('deriveBtn').blur();   // lo Spazio deve far avanzare la derivazione, non ripremere il pulsante
   if (derive.active) { derive.close(); return; }
