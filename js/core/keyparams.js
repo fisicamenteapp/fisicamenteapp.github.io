@@ -211,7 +211,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     el.classList.toggle('collapsed', collapsed);
     head.setAttribute('aria-expanded', String(!collapsed));
     head.title = collapsed ? 'Mostra i controlli rapidi' : 'Riduci i controlli per liberare lo schermo';
-    headLbl.textContent = collapsed ? (textDefs.length ? 'f(x) · Sliders' : 'Sliders') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
+    const is2d = textDefs.some(t => /,\s*y\b/.test(t.label ?? ''));
+    headLbl.textContent = collapsed ? (textDefs.length ? (is2d ? 'f(x, y) · Sliders' : 'f(x) · Sliders') : 'Sliders') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
     headChev.textContent = collapsed ? '▾' : '▴';
     syncKpHeight(el);
   };
@@ -239,7 +240,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
       const lblEl = row.querySelector('.kp-expr-lbl');
       const inp = row.querySelector('.kp-expr-inp');
       const clr = row.querySelector('.kp-expr-clr');
-      setMathText(lblEl, `${td.label} =`);
+      const rawLbl = String(td.label ?? '').trim();
+      setMathText(lblEl, /=$/.test(rawLbl) ? rawLbl : `${rawLbl} =`);
       inp.placeholder = td.placeholder ?? 'es. sin(x)';
       inp.setAttribute('aria-label', `Espressione ${td.label}`);
 

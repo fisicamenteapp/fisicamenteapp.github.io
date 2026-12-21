@@ -37,6 +37,7 @@ import derivatives from './derivatives.js';
 import integrals from './integrals.js';
 import taylor from './taylor.js';
 import sequences from './sequences.js';
+import surfaces from './surfaces.js';
 
 // Mappa dei moduli. Le voci senza esperimenti compaiono come "in arrivo".
 export const AREAS = [
@@ -51,7 +52,7 @@ export const AREAS = [
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, bfield, lorentz, emwave, circuits], soon: ['Potenziale ed equipotenziali'] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [], soon: ['Riflessione e rifrazione', 'Lenti'] },
   { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [functions, limits, derivatives, integrals, taylor, sequences], soon: [] },
-  { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [], soon: ['Superfici e curve di livello', 'Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
+  { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
 export function findExperiment(id) {

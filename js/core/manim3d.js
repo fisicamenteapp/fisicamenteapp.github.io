@@ -1169,9 +1169,22 @@ export function axes({ origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, step = null
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 };
   const sMinX = pad.left + 40, sMaxX = cam.w - pad.right - 52;
   const sMaxY = cam.h - pad.bottom - 42;
+  const boxOf = sel => {
+    const el = typeof document !== 'undefined' ? document.querySelector(sel) : null;
+    return el && !el.classList.contains('hidden') ? el.getBoundingClientRect() : null;
+  };
+  const pr = boxOf('#pins');
+  const fr = boxOf('.formulas');
+  const tr = boxOf('#teachRow');
+  const hitBox = (rect, sx, sy, m = 22) =>
+    rect && rect.width > 8 && rect.height > 8 &&
+    sx >= rect.left - m && sx <= rect.right + m &&
+    sy >= rect.top - m && sy <= rect.bottom + m;
   const inSafe = (sx, sy) => {
     const topLim = sx < 510 ? pad.top + 82 : pad.top + 38;
-    return sx >= sMinX && sx <= sMaxX && sy >= topLim && sy <= sMaxY;
+    if (sx < sMinX || sx > sMaxX || sy < topLim || sy > sMaxY) return false;
+    if (hitBox(pr, sx, sy) || hitBox(fr, sx, sy) || hitBox(tr, sx, sy)) return false;
+    return true;
   };
   const [c0, d0] = st.V.S(st.P, ox, oy, oz);
   const tips = [];
@@ -1957,6 +1970,252 @@ export function gravLattice(masses, {
     const pts = take('gravNodes', createGravNodePoints);
     pts.geometry = gravNodeGeo(rXY, rZ, step);
     applyGravUniforms(pts.material.uniforms, list, shared);
+  }
+}
+
+/* ---------------- Superficie z = f(x, y) con vertexColors e griglia UV ---------------- */
+
+const SURF_RAMP_DARK_DEF = ['#1C3E73', '#29ABCA', '#5CD0B3', '#F0C84B', '#E55A4E'];
+const SURF_RAMP_LIGHT_DEF = ['#1E427A', '#197D9B', '#1F8A6B', '#C98A12', '#C23B2B'];
+
+function getSurfaceVertexMat(opacity = 0.88, depthWrite = null) {
+  const a = Math.round(Math.max(0.05, Math.min(1, opacity)) * 100) / 100;
+  const transparent = a < 0.98;
+  const dw = depthWrite ?? (a >= 0.65);
+  const key = `SURF_VC|${a}|${dw ? 1 : 0}|${st.dark ? 1 : 0}`;
+  let m = st.surfMatCache.get(key);
+  if (m) return m;
+  m = new THREE.ShaderMaterial({
+    transparent,
+    depthWrite: dw,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uShadowColor: { value: st.dark ? st.shadowDark : st.shadowLight },
+      uShading: { value: new THREE.Vector3(0.28, 0.24, 0.28) },
+      uLightViewPos: { value: st.lightViewPos },
+      uOpacity: { value: transparent ? a : 1.0 },
+    },
+    vertexShader: `
+      attribute vec3 aColor;
+      varying vec3 vColor;
+      varying vec3 vViewPos;
+      varying vec3 vViewNormal;
+      void main() {
+        vColor = aColor;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = mv.xyz;
+        vViewNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uShadowColor;
+      uniform vec3 uShading;
+      uniform vec3 uLightViewPos;
+      uniform float uOpacity;
+      varying vec3 vColor;
+      varying vec3 vViewPos;
+      varying vec3 vViewNormal;
+      void main() {
+        vec3 n = normalize(vViewNormal);
+        if (!gl_FrontFacing) n = -n;
+        vec3 to_cam = normalize(-vViewPos);
+        vec3 to_light = normalize(uLightViewPos - vViewPos);
+
+        float l_dot_n = dot(to_light, n);
+        float bright = max(l_dot_n, 0.0) * uShading.x;
+        vec3 refl = reflect(-to_light, n);
+        float r_dot_c = clamp(dot(refl, to_cam), -1.0, 1.0);
+        bright += uShading.y * exp(-4.0 * pow(1.0 - r_dot_c, 2.0));
+
+        vec3 rgb = mix(vColor, vec3(1.0), clamp(bright, 0.0, 0.72));
+        if (l_dot_n < 0.0) {
+          rgb = mix(rgb, uShadowColor, clamp(-l_dot_n * uShading.z, 0.0, 0.52));
+        }
+        gl_FragColor = vec4(rgb, uOpacity);
+      }
+    `,
+  });
+  if (st.surfMatCache.size > 260) {
+    for (const [k, v] of st.surfMatCache) { v.dispose(); st.surfMatCache.delete(k); if (st.surfMatCache.size <= 180) break; }
+  }
+  st.surfMatCache.set(key, m);
+  return m;
+}
+
+function sampleRampVec(t, rampVecs) {
+  const n = rampVecs.length;
+  const u = Math.max(0, Math.min(1, t)) * (n - 1);
+  const i = Math.min(n - 2, Math.floor(u));
+  const f = u - i;
+  const a = rampVecs[i], b = rampVecs[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+// Disegna una superficie parametrica / grafico z = f(x, y) da una griglia campionata { xs, ys, z, nx, ny, zLo, zHi, zClip }.
+// Riusa geometria e materiali dal pool (nessuna allocazione per fotogramma e zero leak GPU).
+export function surface(grid, {
+  opacity = 0.86,
+  wire = true,
+  wireStep = 4,
+  wireColor = null,
+  wireAlpha = null,
+  ramp = null,
+  zClip = null,
+  depthWrite = null,
+  cacheKey = null,
+} = {}) {
+  if (!st.active || !grid || !grid.z || grid.nx < 2 || grid.ny < 2 || opacity <= 0.02) return;
+  const { xs, ys, z, nx, ny } = grid;
+  const clip = zClip ?? grid.zClip ?? 10;
+  const zLo = grid.zLo ?? -1;
+  const zHi = (grid.zHi ?? 1) > zLo + 1e-4 ? grid.zHi : zLo + 1;
+  const spanZ = zHi - zLo;
+  const rampHexes = ramp ?? (st.dark ? SURF_RAMP_DARK_DEF : SURF_RAMP_LIGHT_DEF);
+  const rampVecs = rampHexes.map(srgbArr);
+
+  const mesh = take('surface', () => {
+    const m = new THREE.Mesh(new THREE.BufferGeometry());
+    m.frustumCulled = false;
+    m.renderOrder = 1;
+    return m;
+  });
+
+  const nv = nx * ny;
+  const maxIdx = (nx - 1) * (ny - 1) * 6;
+  const g = mesh.geometry;
+  let B = mesh.userData.surfBuf;
+  if (!B || B.nvCap < nv || B.niCap < maxIdx) {
+    if (B) g.dispose();
+    const nvCap = Math.max(nv, B?.nvCap ?? 0);
+    const niCap = Math.max(maxIdx, B?.niCap ?? 0);
+    B = mesh.userData.surfBuf = {
+      nvCap,
+      niCap,
+      pos: new THREE.BufferAttribute(new Float32Array(nvCap * 3), 3),
+      nrm: new THREE.BufferAttribute(new Float32Array(nvCap * 3), 3),
+      col: new THREE.BufferAttribute(new Float32Array(nvCap * 3), 3),
+      idx: new THREE.BufferAttribute(nvCap > 65535 ? new Uint32Array(niCap) : new Uint16Array(niCap), 1),
+      uvPairs: null,
+    };
+    for (const a of [B.pos, B.nrm, B.col, B.idx]) a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', B.pos);
+    g.setAttribute('normal', B.nrm);
+    g.setAttribute('aColor', B.col);
+    g.setIndex(B.idx);
+  }
+
+  const key = `${cacheKey ?? ''}|${nx}x${ny}|${xs[0].toFixed(3)},${xs[nx - 1].toFixed(3)}|${ys[0].toFixed(3)},${ys[ny - 1].toFixed(3)}|${zLo.toFixed(3)},${zHi.toFixed(3)}|${clip}|${wireStep}|${st.dark ? 1 : 0}|${rampHexes.join(',')}`;
+  const needRebuild = mesh.userData.surfKey !== key || mesh.userData.surfZRef !== z;
+
+  if (needRebuild) {
+    mesh.userData.surfKey = key;
+    mesh.userData.surfZRef = z;
+    const pos = B.pos.array, nrm = B.nrm.array, col = B.col.array, idx = B.idx.array;
+    const dx = Math.abs(xs[nx - 1] - xs[0]) / Math.max(1, nx - 1);
+    const dy = Math.abs(ys[ny - 1] - ys[0]) / Math.max(1, ny - 1);
+    const isOk = v => Number.isFinite(v) && Math.abs(v) <= clip;
+
+    for (let j = 0; j < ny; j++) {
+      const y = ys[j];
+      const row = j * nx;
+      for (let i = 0; i < nx; i++) {
+        const k = row + i;
+        const o = k * 3;
+        const zv = z[k];
+        pos[o] = xs[i];
+        pos[o + 1] = y;
+        pos[o + 2] = isOk(zv) ? zv : 0;
+
+        // Normale da differenze centrali (ripiega su unilaterale vicino a bordi o buchi di dominio)
+        const zL = i > 0 ? z[k - 1] : NaN;
+        const zR = i < nx - 1 ? z[k + 1] : NaN;
+        const zD = j > 0 ? z[k - nx] : NaN;
+        const zU = j < ny - 1 ? z[k + nx] : NaN;
+        let gx = 0, gy = 0;
+        if (isOk(zR) && isOk(zL)) gx = (zR - zL) / (2 * dx);
+        else if (isOk(zR) && isOk(zv)) gx = (zR - zv) / dx;
+        else if (isOk(zv) && isOk(zL)) gx = (zv - zL) / dx;
+        if (isOk(zU) && isOk(zD)) gy = (zU - zD) / (2 * dy);
+        else if (isOk(zU) && isOk(zv)) gy = (zU - zv) / dy;
+        else if (isOk(zv) && isOk(zD)) gy = (zv - zD) / dy;
+        const nl = Math.hypot(gx, gy, 1) || 1;
+        nrm[o] = -gx / nl;
+        nrm[o + 1] = -gy / nl;
+        nrm[o + 2] = 1 / nl;
+
+        const t = isOk(zv) ? (zv - zLo) / spanZ : 0.5;
+        const [cr, cg, cb] = sampleRampVec(t, rampVecs);
+        col[o] = cr;
+        col[o + 1] = cg;
+        col[o + 2] = cb;
+      }
+    }
+
+    let ic = 0;
+    for (let j = 0; j < ny - 1; j++) {
+      const r0 = j * nx, r1 = (j + 1) * nx;
+      for (let i = 0; i < nx - 1; i++) {
+        const a = r0 + i;
+        const b = r0 + i + 1;
+        const c = r1 + i;
+        const d = r1 + i + 1;
+        const va = isOk(z[a]), vb = isOk(z[b]), vc = isOk(z[c]), vd = isOk(z[d]);
+        if (va && vb && vc) { idx[ic++] = a; idx[ic++] = b; idx[ic++] = c; }
+        if (vb && vd && vc) { idx[ic++] = b; idx[ic++] = d; idx[ic++] = c; }
+      }
+    }
+    B.ic = ic;
+    B.pos.needsUpdate = true;
+    B.nrm.needsUpdate = true;
+    B.col.needsUpdate = true;
+    B.idx.needsUpdate = true;
+    g.setDrawRange(0, ic);
+
+    // Costruisce in cache i segmenti della sola griglia UV (niente diagonali dei triangoli!)
+    const ws = Math.max(2, Math.round(wireStep));
+    const segs = [];
+    for (let i = 0; i < nx; i += ws) {
+      for (let j = 0; j < ny - 1; j++) {
+        const z0 = z[j * nx + i], z1 = z[(j + 1) * nx + i];
+        if (!isOk(z0) || !isOk(z1)) continue;
+        segs.push(xs[i], ys[j], z0 + 0.004, xs[i], ys[j + 1], z1 + 0.004);
+      }
+    }
+    // Bordo destro se non incluso nel passo
+    if ((nx - 1) % ws !== 0) {
+      const i = nx - 1;
+      for (let j = 0; j < ny - 1; j++) {
+        const z0 = z[j * nx + i], z1 = z[(j + 1) * nx + i];
+        if (!isOk(z0) || !isOk(z1)) continue;
+        segs.push(xs[i], ys[j], z0 + 0.004, xs[i], ys[j + 1], z1 + 0.004);
+      }
+    }
+    for (let j = 0; j < ny; j += ws) {
+      for (let i = 0; i < nx - 1; i++) {
+        const z0 = z[j * nx + i], z1 = z[j * nx + i + 1];
+        if (!isOk(z0) || !isOk(z1)) continue;
+        segs.push(xs[i], ys[j], z0 + 0.004, xs[i + 1], ys[j], z1 + 0.004);
+      }
+    }
+    if ((ny - 1) % ws !== 0) {
+      const j = ny - 1;
+      for (let i = 0; i < nx - 1; i++) {
+        const z0 = z[j * nx + i], z1 = z[j * nx + i + 1];
+        if (!isOk(z0) || !isOk(z1)) continue;
+        segs.push(xs[i], ys[j], z0 + 0.004, xs[i + 1], ys[j], z1 + 0.004);
+      }
+    }
+    B.uvPairs = new Float32Array(segs);
+  }
+
+  mesh.material = getSurfaceVertexMat(opacity, depthWrite);
+  mesh.renderOrder = opacity < 0.96 ? 2 : 1;
+
+  if (wire && B.uvPairs && B.uvPairs.length >= 6) {
+    const wc = wireColor ? resolveHex(st.P, wireColor) : (st.dark ? '#f2f5f9' : '#1f1d18');
+    const wa = wireAlpha ?? (st.dark ? 0.20 : 0.16);
+    drawSegments3d(B.uvPairs, { color: wc, widthPx: 1.0, alpha: wa * Math.min(1, opacity + 0.15) });
   }
 }
 
