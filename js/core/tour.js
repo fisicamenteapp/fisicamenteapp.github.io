@@ -35,7 +35,7 @@ const buildSteps = exps => [
     kicker: 'Parametri',
     title: 'Cambia un numero, guarda che succede',
     desc: 'Le grandezze che contano di più restano a portata di mano. Scena e formule cambiano insieme, con gli stessi colori. Nel Pannello le trovi tutte, con grafici e teoria.',
-    target: '#keyParams:not(.hidden)',
+    target: '#keyParams:not(.hidden), .law:not([hidden])',
     fallback: '#inspBtn',
     inner: '.kp-dock',
     liveEvent: 'param',

@@ -157,7 +157,8 @@ export function buildQuickbar(el, defs, get, set, isVisible = null, extra = null
 
   const narrow = typeof innerWidth === 'number' && innerWidth <= 560;
   const hasRail = typeof document !== 'undefined' && document.body?.classList?.contains('has-rail');
-  const maxInline = narrow ? (hasRail ? 2 : 3) : MAX_INLINE;
+  // Su iPad e Mac gli interruttori stanno in colonna dietro «Mostra»: tutti in vista, niente «Altro».
+  const maxInline = innerWidth > 680 ? Infinity : narrow ? (hasRail ? 2 : 3) : MAX_INLINE;
   const inline = items.length > maxInline ? items.slice(0, maxInline - 1) : items;
   const overflow = items.length > maxInline ? items.slice(maxInline - 1) : [];
 

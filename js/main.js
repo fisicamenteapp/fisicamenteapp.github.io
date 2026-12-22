@@ -16,6 +16,8 @@ import { Lasso } from './core/lasso.js';
 import { drawFBD, drawVel, drawTrail, fbdFormulas } from './core/fbd.js';
 import { buildQuickbar } from './core/quickbar.js';
 import { RegimeNote } from './core/regime.js';
+import { Law, lawState } from './core/law.js';
+import { Traces } from './core/traces.js';
 import { KeyFormulas, extractKeyLines } from './core/keyformulas.js';
 import { DerivationOverlay } from './core/derive.js';
 import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemenu.js';
@@ -42,7 +44,7 @@ const ctx = canvas.getContext('2d');
 const cam = new Camera();
 // Margini dell'inquadratura: barra in alto, ispettore a destra (se occupa spazio), moviola in basso.
 // La barra degli interruttori può andare a capo (schermi stretti, molti interruttori): conta la sua altezza vera.
-const quickExtra = () => Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
+const quickExtra = () => innerWidth > 680 ? 0 : Math.max(0, (document.getElementById('quickbar')?.offsetHeight ?? 40) - 40);
 const isClean = new URLSearchParams(location.search).has('clean');
 if (isClean) {
   document.body.classList.add('clean-capture');
@@ -51,6 +53,7 @@ if (isClean) {
   setLattice3d(false);
 }
 
+const LAW_ROOM = 84;   // px in alto per la formula trascinabile, così la scena non ci passa sotto
 cam.padFn = () => {
   if (isClean) return { top: 16, right: 16, bottom: 16, left: 16 };
   const b = document.body.classList;
@@ -61,10 +64,10 @@ cam.padFn = () => {
   // Su smartphone con bottom sheet aperto riserva lo spazio in basso (58%) così la scena resta centrata nella metà superiore.
   const bottom = mobileSheet
     ? Math.round(innerHeight * 0.58) + 12
-    : (guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72));
+    : (guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? (innerWidth > 680 ? 48 : 96) : 24) : b.contains('has-quick') ? (innerWidth > 680 ? 116 : 124) : 72));
   // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
   const rv = deriveRes(cam.w - left - right);
-  return { top: (mobileSheet ? 64 : 76) + casesHeight() + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
+  return { top: (mobileSheet ? 64 : 76) + casesHeight() + (lawState.on ? LAW_ROOM : 0) + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
@@ -120,6 +123,35 @@ const scenarioMenu = new ScenarioMenu({
 });
 const casesBar = new CasesBar({ el: $('casesBar'), onPickScene: (def, v) => { setParam(def, v); tour.notify('case'); }, onPickPreset: pr => { applyPreset(pr); tour.notify('case'); } });
 const inkBar = new InkBar($('inkDock'));
+// Formula trascinabile (exp.law) e prove precedenti in trasparenza (exp.traces).
+const law = new Law(insp.keyBody.parentNode, {
+  params: () => app.params, view: () => viewSim(), tEnd: () => (app.history.length > 1 ? app.sim.t : 0),
+  // Dalla formula si cambia il lancio: il moto riparte dall'inizio, perché le leggi scritte sono quelle da t = 0.
+  set(k, v) {
+    stopSweep();
+    const user = app.camUser;
+    app.params[k] = v;
+    guide.hold(app.params);
+    resetSim({ autoFit: false }); app.camUser = user;
+    syncParams();
+    if (typeof app.exp.graphs === 'function') buildGraphTabs();
+    app.formulasDirty = true;
+    tour.notify('param');
+  },
+  scrub: u => scrubTo(Math.round(u * (app.history.length - 1))),
+  fit: () => { if (!app.camUser) fitView(); },
+  key(f) { traces.begin(); f(); traces.finish(); },
+  dirty: () => { app.formulasDirty = true; },
+  busy: () => derive.active || isClean,
+  quiet: () => guide.active || tour.isOpen || app.running,
+  goalKeys: () => (guide.active ? guide.step?.goal?.only : null),
+  toggled: () => { refreshKeyParams(true); insp.sync(); app.formulasDirty = true; if (app.sim && !app.camUser) fitView(); },
+});
+const traces = new Traces({
+  exp: () => app.exp, params: () => { law.stopDemo?.(); return app.params; },
+  off: () => guide.active || derive.active,
+  changed: () => { if (!app.camUser) fitView(); },
+});
 const tour = new Tour({
   experiments: AREAS.flatMap(a => a.experiments),
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
@@ -527,7 +559,7 @@ function applyScenarioFromUrl(sc) {
 
 // Situazione tipica (o i valori iniziali, se pr è null) dell'esperimento aperto.
 function applyPreset(pr) {
-  stopSweep();
+  stopSweep(); traces.clear();
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
   if (pr) Object.assign(app.params, pr.values); else app.params = defaults(app.exp);
@@ -540,8 +572,9 @@ function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [
 let kpSig = '';
 let kpSyncs = [];
 function refreshKeyParams(force = false) {
-  const kps = pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined);
-  const textKps = pickTextParams(app.exp, app.params);
+  // Con la formula trascinabile i cursori sulla scena sarebbero un doppione.
+  const kps = lawState.on ? [] : pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined);
+  const textKps = lawState.on ? [] : pickTextParams(app.exp, app.params);
   const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',');
   if (force || sig !== kpSig) {
     kpSig = sig;
@@ -603,6 +636,7 @@ function snapped(def, v) {
 function setParam(def, value) {
   value = snapped(def, value);
   const old = { ...app.params };
+  if (def.type === 'select') traces.clear();   // una situazione nuova riparte pulita
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
   guide.hold(app.params);
@@ -653,12 +687,14 @@ function renderFormulas() {
   const k = window.katex;
   const tex = f => (k ? k.renderToString(f.tex, { throwOnError: false }) : f.tex);
   const list = typeof out === 'string' ? [] : out.filter(Boolean);
-  const keyLines = extractKeyLines(list);
+  // Le leggi già scritte nella riga trascinabile (law: true) non si ripetono.
+  const keyList = lawState.on ? list.filter(f => f.key && !f.law) : list;
+  const keyLines = keyList.length ? extractKeyLines(keyList) : [];
   keyFormulas.set(keyLines, { fresh: !!app._freshKey, playing: app.running });
   app._freshKey = false;
   insp.keyBody.innerHTML = '';
-  insp.keyBody.dataset.hasKey = keyLines.length ? '1' : '0';
-  insp.el.classList.toggle('no-key', !keyLines.length);
+  insp.keyBody.dataset.hasKey = keyLines.length || lawState.on ? '1' : '0';
+  insp.el.classList.toggle('no-key', !keyLines.length && !lawState.on);
   if (!keyLines.length) { lastKeyH = 0; insp.keyBody.style.minHeight = '0px'; }
   if (!insp.showing('formulas')) return;
   const box = formulaBody.firstChild;
@@ -724,6 +760,7 @@ const guide = new Guide({
   play() { if (!derive.active && !app.running && !isDone()) togglePlay(); },
   pause() { app.running = false; updatePlayBtn(); },
   params: () => ({ ...app.params }),
+  sim: () => app.sim,
   resized: () => fitView(),
   derive: id => openDerivation(derivations(app.exp, app.params, viewSim()).find(d => d.id === id)),
 });
@@ -892,7 +929,7 @@ function loadExperiment(id) {
   if (app.exp) { sceneFade(); inspectorSwap(); }
   hide3d();
   ink.end();
-  stopSweep();
+  stopSweep(); traces.clear(); law.leave();
   app.exp?.unmount?.(api);
   const { exp, area } = findExperiment(id);
   app.exp = exp; app.area = area;
@@ -931,6 +968,7 @@ function loadExperiment(id) {
   buildParams(); buildGraphTabs(); buildDrawer(); renderTheory();
   renderFormulas();
   app.formulasDirty = false;
+  law.setExperiment(exp);
   cam.fitted = false;
   fitView();
   syncUrl();
@@ -1056,7 +1094,7 @@ function updatePlayBtn() {
 function fitView() {
   app.camUser = false;
   if (app.exp.follow) {
-    const shown = viewSim(), baseRect = app.exp.view(app.params, shown), baseTo = cam.target(baseRect);
+    const shown = viewSim(), baseRect = app.exp.view(app.params, shown, traces.past()), baseTo = cam.target(baseRect);
     cam.baseScale = baseTo.scale;
     if (shown.t > 0) {
       const spec = app.exp.follow(shown, app.params);
@@ -1075,7 +1113,7 @@ function fitView() {
     }
   }
   app._followSettle = false; app._followRefit = false;
-  app.exp.fit ? app.exp.fit(cam, api) : cam.fit(app.exp.view(app.params, viewSim()));
+  app.exp.fit ? app.exp.fit(cam, api) : cam.fit(app.exp.view(app.params, viewSim(), traces.past()));
 }
 
 /* --- Animazione di un parametro: il valore oscilla tra min e max e il moto viene ricalcolato --- */
@@ -1174,7 +1212,7 @@ function render() {
   }
   const P = new Painter(ctx, cam, colors);
   P.handleAlpha = isClean ? () => 0 : handleVisibility;
-  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel,
+  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel, past: traces.past(), sym: lawState.active,
     deriving: derive.active ? { id: derive.id, step: derive.steps.i } : null });
   end3dFrame();
   const sel = app.mode === 'lesson' ? null : selectedResizable();
@@ -1206,7 +1244,10 @@ function render() {
   }
   // Condizione attuale (exp.regime): nascosta durante una derivazione, che usa lo stesso spazio.
   if (regimeExp !== app.exp) { regimeNote.reset(); regimeExp = app.exp; }
-  if (!isClean) regimeNote.draw(P, derive.active ? null : app.exp.regime?.(viewSim(), app.params) ?? null);
+  if (!isClean) {
+    const c = derive.active ? null : app.exp.regime?.(viewSim(), app.params) ?? null;
+    regimeNote.draw(P, c && lawState.on && !guide.active ? { ...c, top: 72 + casesHeight() } : c);
+  }
   derive.draw(P, P.M);
   ink.draw(ctx, cam, colors);
   lasso.draw(P, app.exp, app.activeHandle === 'lassoScale');
@@ -1357,6 +1398,8 @@ function drawFrame(ts) {
   if (app.sizeSel !== lastSelShown) { app.formulasDirty = true; lastSelShown = app.sizeSel; app._syncQuick?.(); }   // corpo libero nelle formule e quickbar
   render();
   updateTimeline();
+  law.tick();
+  $('wipeBtn').hidden = !traces.list.length;
   const g = graphs()[app.graphIdx];
   if (insp.showing('graphs') && g) drawPlot(plotCanvas, app.samples, g, colors, app.view, timeUnit());
   if (app.formulasDirty && ts - lastFormulaTs > 120 && (insp.shown || !insp.el.classList.contains('no-key') || keyFormulas.lines.length)) {
@@ -1789,7 +1832,7 @@ function endPointer(e) {
   if (derive.active && gesture.tap0 && e.type === 'pointerup' && performance.now() - gesture.tap0.t < 600
       && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) derive.next();
   else if (guide.active && !derive.active && gesture.tap0 && e.type === 'pointerup' && performance.now() - gesture.tap0.t < 600
-      && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) guide.tap();
+      && (gesture.type === 'pan' || (gesture.type === 'custom' && gesture.custom.pan))) guide.tap(...cam.toWorld(...pos(e)));
   app.activeHandle = null;
   gesture = null;
 }
@@ -2033,6 +2076,14 @@ $('fitBtn').onclick = fitView;
 // Senza anchor la derivazione occupa una colonna a sinistra: la scena si sposta di lato (camera morbida) e torna alla chiusura.
 derive.onToggle = () => fitView();
 $('helpBtn').onclick = () => tour.toggle();
+// «Mostra»: gli interruttori della scena in colonna, solo quando servono (sul telefono restano nella riga in basso).
+function toggleShow(open = !document.body.classList.contains('qb-open')) {
+  document.body.classList.toggle('qb-open', open);
+  $('showBtn').setAttribute('aria-expanded', String(open));
+}
+$('showBtn').onclick = () => { $('showBtn').blur(); toggleShow(); };
+addEventListener('pointerdown', e => { if (document.body.classList.contains('qb-open') && !e.target.closest?.('#quickbar, #showBtn')) toggleShow(false); }, true);
+$('wipeBtn').onclick = () => { $('wipeBtn').blur(); traces.clear(); };
 $('inspBtn').onclick = () => {
   insp.toggle();
   app.formulasDirty = true;
@@ -2077,7 +2128,7 @@ addEventListener('keydown', e => {
   if (derive.onKey(e) || guide.onKey(e)) return;
   const mod = e.metaKey || e.ctrlKey || e.altKey;
   const k = e.key.toLowerCase();
-  if (e.key === 'Escape') { toggleDrawer(false); togglePenPop(false); tour.close(); if (lasso.active) lasso.clear(); app.sizeSel = null; }
+  if (e.key === 'Escape') { toggleShow(false); law.closeRuler(); toggleDrawer(false); togglePenPop(false); tour.close(); if (lasso.active) lasso.clear(); app.sizeSel = null; }
   else if (k === 'z' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (k === 'y' && e.ctrlKey) { e.preventDefault(); redo(); }
   else if (!mod && e.key === '?') tour.toggle();
@@ -2104,7 +2155,7 @@ function wakeChrome(ms = 3500) {
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => document.body.classList.add('chrome-idle'), ms);
 }
-for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('inkDock'), $('penPop'), $('viewPop'), $('scenarioPop'), $('casesBar'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
+for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('inkDock'), $('penPop'), $('viewPop'), $('scenarioPop'), $('casesBar'), $('showBtn'), $('wipeBtn'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
   el.addEventListener('pointerdown', () => wakeChrome(), { passive: true, capture: true });
   el.addEventListener('pointermove', () => wakeChrome(), { passive: true });
 }

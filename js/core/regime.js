@@ -28,10 +28,23 @@ export class RegimeNote {
 
   alpha(now) { return this.cur ? smooth((now - this.cur.t0) / IN) : 0; }
 
+  // In alto a sinistra (c.top: y in px), dove la formula trascinabile ha preso il posto dei cursori; a destra dei numeri dell'asse.
+  head(P, c, alpha, dy, w) {
+    const M = P.M, x = (P.cam.padFn?.().left ?? 24) + 68;
+    let y = c.top - dy;
+    for (const [src, size, color] of [[c.title, 19, M.vec[c.color] ?? M.text], [c.why, 15, M.text]]) {
+      if (!src) continue;
+      const B = texBox(P, src, size), k = Math.min(1, (w - 68) / B.w);
+      tex(P, x, y - B.top * k, src, { size: size * k, color, align: 'left', halo: M.bg, alpha });
+      y += (B.bot - B.top) * k + 9;
+    }
+  }
+
   // In basso a sinistra nell'area libera, sopra «Annota»: in alto ci sono cursori e formule chiave. Su schermi stretti la scritta rimpicciolisce per starci.
   lines(P, c, alpha, dy) {
     const M = P.M, pad = P.cam.padFn?.() ?? { bottom: 124, left: 24, right: 24 }, x = pad.left + 8, w = P.cam.w - pad.right - x - 8;
     if (w < 120) return;
+    if (c.top != null) { this.head(P, c, alpha, dy, w); return; }
     const rows = [[c.title, 19, M.vec[c.color] ?? M.text], [c.why, 15, M.text]].filter(r => r[0]).map(([src, size, color]) => {
       const B = texBox(P, src, size), k = Math.min(1, w / B.w);
       return { src, size: size * k, color, w: B.w * k, top: B.top * k, bot: B.bot * k };

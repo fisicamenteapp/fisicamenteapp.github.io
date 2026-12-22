@@ -1,9 +1,10 @@
 import { deg, rk4, tn, clamp } from '../core/math.js';
 import { ball } from '../core/shapes.js';
 import { trail } from '../core/look.js';
-import { tex, texBox } from '../core/manim.js';
+import { tex, texBox, arrowS } from '../core/manim.js';
+import { symTeX, symText } from '../core/law.js';
 import { uq, un } from '../core/units.js';
-import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, degTeX, CT } from '../core/annot.js';
+import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, parabola che si disegna, graffe, corpi che nascono
@@ -93,6 +94,36 @@ function wallAir(p) {
   return wc;
 }
 
+// Volo di una prova precedente, anche con l'aria: solo i punti, dal lancio a terra.
+function flight(p) {
+  const f = ([, , vx, vy]) => { const v = Math.hypot(vx, vy); return [vx, vy, -p.k * v * vx, -p.g - p.k * v * vy]; };
+  const vy0 = p.v0 * Math.sin(p.theta * deg), pts = [[0, p.h0]], h = Math.max(ideal(p).tv, 0.02) / 160;
+  let y = [0, p.h0, p.v0 * Math.cos(p.theta * deg), vy0];
+  for (let i = 0; i < 170; i++) {
+    const n = rk4(y, h, f);
+    if (n[1] < 0) { const u = y[1] > 0 ? y[1] / (y[1] - n[1]) : 0; pts.push([y[0] + (n[0] - y[0]) * u, 0]); break; }
+    pts.push([n[0], n[1]]); y = n;
+  }
+  return pts;
+}
+
+// Un colore per grandezza (M.vec), lo stesso nella formula trascinabile, sul disegno e sulle prove precedenti.
+const HUE = { v0: 'vel', theta: 'friction', h0: 'normal', g: 'weight', t: 'applied', k: 'tension' };
+const DIM = { v0: 'speed', theta: 'angle', h0: 'length', g: 'accel' }, TEX = { v0: 'v_0', theta: '\\theta', h0: 'h_0', g: 'g', k: 'k' };
+const TH = () => CT('friction', '\\theta');
+function drawPast(P, M, past) {
+  past.forEach(({ p: q, key }, i) => {
+    const pts = q.pts ??= flight(q), al = 0.25 + 0.2 * (i + 1) / past.length;
+    P.line(pts, { color: 'vel', width: 1.8, alpha: al });
+    P.circle(...pts.at(-1), 3, { fill: 'muted', alpha: al });
+    if (!key) return;
+    const [a, b] = P.S(...pts[Math.round(pts.length * 0.8)]);   // sul ramo che scende: in cima c'è la graffa dell'altezza
+    const val = DIM[key] ? symTeX(DIM[key], q[key], Number.isInteger(q[key]) ? 0 : undefined) : tn(q[key], 3);
+    tex(P, a + 9, b - 6, `${TEX[key]}=${val}`, { size: 14, align: 'left', color: M.vec[HUE[key]], halo: M.bg, alpha: al + 0.4 });
+  });
+}
+const asking = (s, p) => !!p.ask && !s?.landed;   // primo passo della lezione: finché non cade, niente parabola né misure
+
 const sceneRight = p => {
   const r1 = ideal(p).R, r2 = isComp(p) ? ideal(p, null, compAngle(p)).R : 0;
   return Math.max(r1, r2, isWall(p) ? p.xw + 2 : 0, 10) + 3;
@@ -153,6 +184,23 @@ export default {
     { key: 'showTrace', type: 'toggle', label: 'Grafici x(t) e y(t) sulla scena', value: false, live: true, refit: true },
   ],
 
+  traces: ['v0', 'theta', 'h0', 'g', 'k'],
+  law: {
+    rows: [
+      { parts: ['x(t)=', '@v0', '\\cos', '@theta', '@t'], now: s => (s.t > 0 && !s.b ? `= ${symText('length', s.x)}` : '') },
+      { parts: ['y(t)=', '@h0', '+', '@v0', '\\sin', '@theta', '@t', '-\\tfrac12', '@g', '@t|t^2'], vals: true, now: s => (s.t > 0 && !s.b ? `= ${symText('length', Math.max(0, s.y))}` : '') },
+    ],
+    syms: {
+      v0: { tex: 'v_0', dim: 'speed', col: 'vel', k: 7 },
+      theta: { tex: '\\theta', dim: 'angle', col: 'friction', k: 4, notch: [0, 30, 45, 60, 90] },
+      h0: { tex: 'h_0', dim: 'length', col: 'normal', k: 9 },
+      g: { tex: 'g', dim: 'accel', col: 'weight', log: 110, notch: [1.62, 3.73, 9.81, 24.8], names: ['Luna', 'Marte', 'Terra', 'Giove'] },
+      t: { tex: 't', dim: 'time', col: 'applied' },
+    },
+    min: (k, p) => (k === 'theta' && p.h0 <= 0 ? 0 : k === 'h0' && p.theta < 0 ? 0.5 : undefined),
+    demo: 'theta',
+  },
+
   presets: [
     { label: '45°: gittata massima', values: { scene: 'free', v0: 20, theta: 45, h0: 0, g: 9.81, k: 0 } },
     { label: 'Lancio orizzontale', values: { scene: 'free', v0: 10, theta: 0, h0: 20, g: 9.81, k: 0 } },
@@ -163,10 +211,16 @@ export default {
     { label: 'Con l\'aria', values: { scene: 'free', v0: 25, theta: 45, h0: 0, g: 9.81, k: 0.02 } },
   ],
 
-  view(p) {
+  view(p, s, past = []) {
+    // Mentre si prevede dove cadrà, l'inquadratura vale per qualsiasi angolo: così non svela la risposta.
+    if (asking(s, p)) {
+      const u = p.v0 ** 2 / p.g, R = u * Math.sqrt(1 + 2 * p.g * p.h0 / p.v0 ** 2);
+      return { xmin: -3, xmax: R * 1.07 + 3, ymin: -2, ymax: (p.h0 + u / 2) * 1.06 + 2 };
+    }
     const id1 = ideal(p), id2 = isComp(p) ? ideal(p, null, compAngle(p)) : null;
-    const R = Math.max(id1.R, id2?.R ?? 0, isWall(p) ? p.xw + 2 : 0);
-    const hmax = Math.max(id1.hmax, id2?.hmax ?? 0, isWall(p) ? p.hw + 1.5 : 0);
+    const old = past.map(q => ideal(q.p));   // le prove precedenti restano nell'inquadratura
+    const R = Math.max(id1.R, ...old.map(o => o.R), id2?.R ?? 0, isWall(p) ? p.xw + 2 : 0);
+    const hmax = Math.max(id1.hmax, ...old.map(o => o.hmax), id2?.hmax ?? 0, isWall(p) ? p.hw + 1.5 : 0);
     const padX = Math.max(3, 0.07 * R), xr = Math.max(R, 10) + padX;
     const top = Math.max(hmax, p.h0, 5) + Math.max(3, 0.08 * hmax);
     if (p.showTrace) return { xmin: -padX, xmax: xr + 0.75 * (xr + padX), ymin: -Math.max(0.9 * (xr + padX), 1.2 * top), ymax: top };
@@ -258,18 +312,25 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
+    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale, ask = asking(s, p);
     if (!ui.snapshot) SC = sc;
     const [v0, theta, h0, g] = S.smooth('p', [p.v0, p.theta, p.h0, p.g], 0.11, !!ui.active || s.t > 0);
     const q = { ...p, v0, theta, h0, g };
     const th = theta * deg;
     const b = s.t > 0 ? s.b : null, id = ideal(q, b);
     P.ground(0);
+    if (ui.past?.length) drawPast(P, M, ui.past);
+    if (s.guess) {
+      const x = s.guess.x, d = 6 / sc, o = { color: 'text', width: 2.2, alpha: ask ? 1 : 0.5 };
+      P.line([[x - d, -d], [x + d, d]], o); P.line([[x - d, d], [x + d, -d]], o);
+    }
 
     // Piattaforma di lancio (solo se h₀ > 0).
     if (h0 > 0.02) {
       const w = Math.max(1, 26 / sc);
       flat(P, M, [[-w, 0], [0, 0], [0, h0], [-w, h0]], [[-w, h0], [0, h0]]);
+      P.line([[0, 0], [0, h0]], { color: 'normal', width: ui.sym === 'h0' ? 4.5 : 3 });
+      if (h0 * sc > 30) { const [a, b] = P.S(0, h0 * 0.2); tex(P, a + 9, b, 'h_0', { size: 18, align: 'left', color: M.vec.normal, halo: M.bg }); }
     }
 
     // Muro / ostacolo verticale (trascinabile dalla cima).
@@ -282,7 +343,7 @@ export default {
           { side: -1, gap: 6, grow: S.grow('braceW', 0.7), color: M.muted, alpha: 0.9 });
       }
       const wc = wallCheck(q, id);
-      if (wc && wc.clears && p.showIdeal && !(p.k > 0)) {
+      if (wc && wc.clears && p.showIdeal && !ask && !(p.k > 0)) {
         P.line([[p.xw, p.hw], [p.xw, wc.yW]], { color: 'normal', width: 1.5, dash: [3, 3], alpha: 0.8 });
         P.circle(p.xw, wc.yW, 3.5, { fill: M.vec.normal });
       }
@@ -290,7 +351,7 @@ export default {
     }
 
     // Traiettoria ideale (senza attrito) e, in modalità complementare, anche la seconda parabola (90° − θ).
-    if (p.showIdeal) {
+    if (p.showIdeal && !ask) {
       const f = S.grow('ideal', 1.1), pts = [];
       for (let i = 0; i <= 120; i++) {
         const t = (id.tv - (b?.t ?? 0)) * i / 120;
@@ -344,7 +405,7 @@ export default {
     // Vettore v₀ di lancio con angolo θ (anche θ < 0!).
     const L0 = arrowPx(v0, VREF, V0) / sc, tipx = L0 * Math.cos(th), tipy = h0 + L0 * Math.sin(th);
     if (Math.abs(th) > 0.01) {
-      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', (this?.tint?.angle ?? degTeX)(th)), { color: this?.tint?.theta ?? M.text, grow: S.grow('theta', 0.7) });   // tint: colori per grandezza (prova in prototipi/)
+      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', symTeX('angle', Math.round(theta))), { color: M.vec.friction, grow: S.grow('theta', 0.7) });
     }
     P.line([[0, h0], [L0 * 0.9, h0]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.6 });
     const a0 = fresh ? 1 : 0.4;
@@ -372,7 +433,13 @@ export default {
       P.arrow(s.x, s.y, ...ev, { color: 'vel', key: 'v' });
       tag(P, S, 'v', [s.x, s.y], ev, '\\vec v', M.vec.vel);
     }
-    if (p.showAcc) {
+    // La gravità si vede mentre la si cambia dalla formula, e in volo se le componenti (che la coprirebbero) sono spente.
+    if (ui.sym === 'g' || (!ui.snapshot && !fresh && !s.landed && !p.showAcc && !p.showComp)) {
+      const [a, b] = P.S(bx, by), L = 16 + 30 * Math.sqrt(p.g / 9.81);
+      arrowS(P.ctx, a, b, a, b + L, M.vec.weight, { width: 2.8, halo: M.bg });
+      tex(P, a - 14, b + L - 6, '\\vec g', { size: 16, color: M.vec.weight, halo: M.bg });
+    }
+    if (p.showAcc && ui.sym !== 'g') {
       const v = Math.hypot(s.vx, s.vy), ax = -p.k * v * s.vx, ay = -p.g - p.k * v * s.vy;
       const KA = kOf(Math.hypot(ax, ay), AREF, A) * SC / sc;
       const ea = [bx + KA * ax, by + KA * ay];
@@ -385,6 +452,7 @@ export default {
 
   // Condizione mostrata sulla scena: muro superato o no, oppure angolo rispetto a quello di gittata massima.
   regime(s, p) {
+    if (asking(s, p)) return null;
     if (s.t > 0 && s.b) return null;   // lancio cambiato in volo: le soglie del lancio non valgono più
     if (isWall(p)) {
       const wc = p.k > 0 ? wallAir(p) : wallCheck(p, ideal(p));
@@ -396,21 +464,27 @@ export default {
     }
     if (p.k > 0) return { key: 'air', color: 'friction', title: '\\text{Con l’aria non è più una parabola}', why: `k=${tn(p.k, 3)}` };
     if (isComp(p)) return p.h0 > 0
-      ? { key: 'compNo', color: 'weight', title: '\\text{Gittate diverse}', why: `h_0=${uq('m', p.h0)}>0` }
-      : { key: 'comp', color: 'vel', title: '\\text{Stessa gittata}', why: "\\theta+\\theta'=90°" };
+      ? { key: 'compNo', color: 'weight', title: '\\text{Gittate diverse}', why: `${CT('normal', 'h_0')}=${uq('m', p.h0)}>0` }
+      : { key: 'comp', color: 'vel', title: '\\text{Stessa gittata}', why: `${TH()}+\\theta'=90°` };
     if (p.theta === 90) return { key: 'vert', color: 'vel', title: '\\text{Lancio verticale}', why: 'v_{0x}=0' };
     if (p.theta <= 0) return p.h0 <= 0 ? null : p.theta === 0
       ? { key: 'horiz', color: 'vel', title: '\\text{Lancio orizzontale}', why: 'v_{0y}=0' }
       : { key: 'down', color: 'weight', title: '\\text{Lancio verso il basso}', why: 'v_{0y}<0' };
     // Angolo di gittata massima da quota h₀: tan θ* = v₀ / √(v₀² + 2 g h₀), cioè 45° da terra.
-    const best = Math.atan(p.v0 / Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0)) / deg, B = `${tn(best, 1)}°`;
-    if (Math.abs(p.theta - best) <= 0.5) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: `\\theta\\approx ${B}` };
+    const best = Math.atan(p.v0 / Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0)) / deg, B = symTeX('angle', best, 1), A = `${TH()}=${symTeX('angle', p.theta)}`;
+    if (Math.abs(p.theta - best) <= 0.5) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: `${TH()}\\approx ${B}` };
     return p.theta < best
-      ? { key: 'flat', color: 'vel', title: '\\text{Tiro teso: alzando }\\theta\\text{ va più lontano}', why: `\\theta=${p.theta}°<${B}` }
-      : { key: 'high', color: 'vel', title: '\\text{Tiro alto: alzando }\\theta\\text{ cade più vicino}', why: `\\theta=${p.theta}°>${B}` };
+      ? { key: 'flat', color: 'vel', title: '\\text{Tiro teso: alzando }\\theta\\text{ va più lontano}', why: `${A}<${B}` }
+      : { key: 'high', color: 'vel', title: '\\text{Tiro alto: alzando }\\theta\\text{ cade più vicino}', why: `${A}>${B}` };
   },
 
   formulas(s, p) {
+    const list = this.lines(s, p);
+    return asking(s, p) ? list.map(f => (f.key && !f.law ? { ...f, key: false } : f)) : list;   // in lezione, niente risultati prima della prova
+  },
+
+  // law: true — le due leggi orarie che, dov'è attiva, scrive la formula trascinabile.
+  lines(s, p) {
     const b = s.t > 0 ? s.b : null, id = ideal(p, b), id0 = b ? ideal(p) : id, v = Math.hypot(s.vx, s.vy);
     const V = x => C('vel', x), G = C('acc', 'g');
     const sg = val => (val < 0 ? '-' : '+');
@@ -434,14 +508,14 @@ export default {
       b && !isComp(p) && { tex: `\\tau=t-${uq('s', b.t)}\\quad\\text{(tempo dal cambio)}` },
       b && !isComp(p) && { key: true, tex: `${V('x')}=${un('m', b.x)}+${un('m/s', id.vx)}\\,\\tau` },
       b && !isComp(p) && { key: true, tex: `${V('y')}=${un('m', b.y)}${sg(id.vy)}${un('m/s', Math.abs(id.vy))}\\,\\tau-${C('acc', un('m/s²', p.g / 2, 3))}\\,\\tau^2` },
-      !b && !isComp(p) && { key: !isWall(p), tex: `${V('x(t)')}=${un('m/s', id.vx)}\\,t` },
-      !b && !isComp(p) && { key: !isWall(p), tex: `${V('y(t)')}=${un('m', p.h0, 1)}${sg(id.vy)}${un('m/s', Math.abs(id.vy))}\\,t-${C('acc', un('m/s²', p.g / 2, 3))}\\,t^2` },
+      !b && !isComp(p) && { key: !isWall(p), law: true, tex: `${V('x(t)')}=${un('m/s', id.vx)}\\,t` },
+      !b && !isComp(p) && { key: !isWall(p), law: true, tex: `${V('y(t)')}=${un('m', p.h0, 1)}${sg(id.vy)}${un('m/s', Math.abs(id.vy))}\\,t-${C('acc', un('m/s²', p.g / 2, 3))}\\,t^2` },
       !isComp(p) && { h: p.k > 0 ? 'Previsioni ideali (senza aria)' : 'Previsioni' },
       !isComp(p) && !b && { tex: `t_{\\text{volo}}=\\dfrac{${V('v_{0y}')}+\\sqrt{${V('v_{0y}^2')}+2${G}h_0}}{${G}}=${uq('s', id.tv)}` },
       !isComp(p) && !b && { tex: id.vy > 0 ? `h_{\\max}=h_0+\\dfrac{${V('v_{0y}^2')}}{2${G}}=${uq('m', id.hmax)}` : `h_{\\max}=h_0=${uq('m', id.hmax)}` },
       p.scene === 'free' && !b && { tex: `${V('v_f')}=\\sqrt{${V('v_0^2')}+2${G}h_0}=${uq('m/s', Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0))}` },
       !isComp(p) && !b && p.theta < 90 && { tex: `y=h_0+x\\tan\\theta-\\dfrac{${G}\\,x^2}{2${V('v_0^2')}\\cos^2\\theta}` },
-      !isComp(p) && { key: !isWall(p), tex: `R=${b ? '' : `${V('v_{0x}')}\\,t_{\\text{volo}}=`}${uq('m', id.R)}` },
+      !isComp(p) && { key: !isWall(p), tex: `R=${b ? '' : `${V('v_{0x}')}\\,${CT('applied', 't_{\\text{volo}}')}=`}${uq('m', id.R)}` },
       { h: s.hitWall ? 'Urto contro il muro' : s.landed ? 'All\'atterraggio' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad x=${uq('m', s.x)}\\qquad y=${uq('m', s.y)}` },
       { tex: `${V('v_x')}=${un('m/s', s.vx)}\\quad ${V('v_y')}=${un('m/s', s.vy)}\\quad |${V('\\vec v')}|=${uq('m/s', v)}` },
@@ -505,6 +579,11 @@ export default {
   lesson: {
     base: { v0: 18, theta: 50, h0: 0, g: 9.81, k: 0, showComp: true, showAcc: false, showIdeal: true, strobe: false, showTrace: false },
     steps: [
+      { title: 'Dove cade?', set: { ask: true },
+        say: 'Il corpo parte a 18 m/s, con un angolo di 50°.',
+        goal: { ask: 'Tocca il terreno nel punto in cui pensi che cada.', only: [], test: (p, s) => !!s.guess && s.landed,
+          tap(wx, wy, s) { if (s.t > 0) return false; s.guess = { x: Math.max(0, wx) }; return true; },
+          ok(p, s) { const g = s.guess?.x ?? s.x; return Math.abs(g - s.x) < 0.03 * s.x ? `Preciso: ${symText('length', s.x)}.` : `Avevi detto ${symText('length', g)}, cade a ${symText('length', s.x)}. Vediamo perché.`; } } },
       { title: 'Due moti in uno', play: true, sym: 'v0',
         say: 'Un lancio sembra un moto solo, ma sono due. Le frecce tratteggiate li separano: $[vel v_x]$ in orizzontale, $[vel v_y]$ in verticale.' },
       { title: 'In orizzontale: velocità costante', play: true, set: { strobe: true },
@@ -515,11 +594,11 @@ export default {
         say: 'In cima $[vel v_y]=0$, ma il corpo non è fermo: $[vel v_x]$ c’è ancora. Da qui si ricava l’altezza massima.' },
       { title: 'La gittata massima', sym: 'theta', derive: 'R',
         say: 'La gittata $R$ dipende dall’angolo: troppo basso cade subito, troppo alto torna quasi dov’era.',
-        goal: { ask: 'Prova tu: cambia $\\theta$ finché $R$ è la più grande possibile.', only: ['theta'], test: p => Math.abs(p.theta - 45) <= 3,
+        goal: { ask: 'Prova tu: trascina $[friction \\theta]$ finché $R$ è la più grande possibile.', only: ['theta'], test: p => Math.abs(p.theta - 45) <= 3,
           ok: 'Ci sei: il massimo è a 45°, dove $\\sin 2\\theta = 1$, il valore più grande che può avere.' } },
       { title: 'Due angoli, stessa gittata', set: { theta: 30 }, sym: 'theta', derive: 'R',
         say: 'Con $\\theta = 30^\\circ$ il corpo arriva a 28,6 m.',
-        goal: { ask: 'Prova tu: trova un altro angolo che arriva nello stesso punto.', only: ['theta'], test: p => Math.abs(p.theta - 60) <= 3,
+        goal: { ask: 'Prova tu: trascina $[friction \\theta]$ e trova un altro angolo che arriva nello stesso punto.', only: ['theta'], test: p => Math.abs(p.theta - 60) <= 3,
           ok: 'Ci sei, 60°: due angoli che sommati fanno 90° hanno la stessa gittata.' } },
       { title: 'Lancio orizzontale', play: true, set: { v0: 10, theta: 0, h0: 20 }, derive: 'tvolo',
         say: 'Lanciato in orizzontale da 20 m, il corpo cade in 2,02 s: lo stesso tempo che impiegherebbe lasciato cadere da fermo.' },

@@ -187,7 +187,7 @@ body.has-cases:not(.guided):not(.deriving):not(.lesson) #scenarioBtn { display: 
   display: inline-block; height: 32px; line-height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 999px; border: 1px solid transparent;
   transition: background .16s var(--ease), border-color .16s var(--ease), color .16s var(--ease);
 }
-.cs-case > span { border-color: var(--panel-border); background: color-mix(in srgb, var(--c-text) 3.5%, transparent); }
+.cs-case { color: var(--c-muted); }   /* pastiglia solo per il caso scelto */
 .cs-scene { font-weight: 600; }
 .cs-scene:not(:first-child) { margin-left: 14px; }
 .cs-reset { color: var(--c-muted); margin-left: 14px; }
@@ -987,6 +987,7 @@ html.theme-anim body *, html.theme-anim body *::before {
 body.chrome-idle.playing:not(.lesson):not(.present) .topbar,
 body.chrome-idle.playing:not(.lesson):not(.present) #casesBar,
 body.chrome-idle.playing:not(.lesson):not(.present) .cs-arrow,
+body.chrome-idle.playing:not(.lesson):not(.present) .show-btn,
 body.chrome-idle.playing:not(.lesson):not(.present) #rail,
 body.chrome-idle.playing:not(.lesson):not(.present) #inkDock,
 body.chrome-idle.playing:not(.lesson):not(.present) .quickbar,
@@ -1073,7 +1074,7 @@ body.chrome-idle.present .pin-x { opacity: 0; }
 /* ---------- Pillola flottante «✎ Annota» (#inkDock, stile Apple Freeform) ---------- */
 .ink-dock {
   position: fixed; z-index: 17; left: calc(env(safe-area-inset-left) + 16px);
-  bottom: calc(env(safe-area-inset-bottom) + 110px);
+  bottom: calc(env(safe-area-inset-bottom) + 58px);
   display: flex; align-items: center; max-width: calc(100vw - var(--insp-w) - 32px);
   pointer-events: none;
   transition: opacity .3s var(--ease), bottom .22s var(--ease), left .22s var(--ease);
@@ -1082,7 +1083,7 @@ body.has-rail:not(.lesson):not(.present) .ink-dock {
   left: calc(env(safe-area-inset-left) + 88px);
   max-width: calc(100vw - var(--insp-w) - 104px);
 }
-body.no-sim .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 66px); }
+body.no-sim .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 14px); }
 body.lesson .ink-dock, body.present .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 56px); }
 body.deriving .ink-dock { opacity: 0 !important; pointer-events: none !important; }
 
@@ -2442,3 +2443,79 @@ body.clean-capture .toast,
 body.clean-capture #guide,
 body.clean-capture #ctxbar,
 body.clean-capture #selbar { display: none !important; }
+
+/* ---------- Meno pastiglie: Mostra, Dimostra e Lezione ---------- */
+/* Gli interruttori della scena (#quickbar) stanno in colonna dietro «Mostra», accanto ad «Annota». Sul telefono resta la riga in basso. */
+.show-btn {
+  position: fixed; z-index: 17; left: calc(env(safe-area-inset-left) + 138px); bottom: calc(env(safe-area-inset-bottom) + 58px);
+  height: 44px; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer; display: none; align-items: center; gap: 5px;
+  background: color-mix(in srgb, var(--c-bg) 78%, transparent); color: var(--c-muted); font: 500 13px var(--ui-font); transition: color .18s var(--ease), opacity .35s var(--ease);
+}
+#wipeBtn { left: calc(env(safe-area-inset-left) + 240px); display: inline-flex; }
+body.has-rail:not(.lesson):not(.present) #showBtn { left: calc(env(safe-area-inset-left) + 210px); }
+body.has-rail:not(.lesson):not(.present) #wipeBtn { left: calc(env(safe-area-inset-left) + 312px); }
+body.no-sim .show-btn { bottom: calc(env(safe-area-inset-bottom) + 14px); }
+.show-btn svg { width: 16px; height: 16px; transform: rotate(180deg); }
+.show-btn:hover, .qb-open #showBtn { color: var(--c-text); }
+.show-btn[hidden], body.guided .show-btn, body.deriving .show-btn, body.lesson .show-btn, body.present .show-btn, body.clean-capture .show-btn, body:has(.ink-dock.open) .show-btn { display: none !important; }
+#teachRow { justify-content: flex-start; gap: 18px; padding-left: 14px; }
+@media (min-width: 681px) {
+  body.has-quick #showBtn { display: inline-flex; }
+  .ink-toggle-btn { border-color: transparent; background: color-mix(in srgb, var(--c-bg) 78%, transparent); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body:not(.qb-open) .quickbar { display: none; }
+  body.qb-open .quickbar, body.qb-open.has-rail:not(.lesson):not(.present) .quickbar {
+    left: calc(env(safe-area-inset-left) + 138px); bottom: calc(env(safe-area-inset-bottom) + 106px); z-index: 19; pointer-events: auto;
+    flex-direction: column; align-items: stretch; gap: 0; padding: 6px; border-radius: 14px;
+    max-height: calc(100vh - var(--head-h) - 130px); overflow-y: auto; touch-action: pan-y;
+    background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  }
+  body.qb-open.has-rail:not(.lesson):not(.present) .quickbar { left: calc(env(safe-area-inset-left) + 210px); }
+  body.qb-open.no-sim .quickbar { bottom: calc(env(safe-area-inset-bottom) + 62px); }
+  .qb-open .quickbar > button { justify-content: flex-start; border: 0; background: none; border-radius: 9px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .qb-open .quickbar > button:hover { background: var(--ui-hover); }
+  #teachRow > button, body:not(.insp-open) #teachRow.single > button { flex: none; min-width: 0; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #teachRow > button.on { background: none; color: var(--accent); }
+}
+@media (max-width: 680px) { #wipeBtn { left: calc(env(safe-area-inset-left) + 6px); bottom: calc(env(safe-area-inset-bottom) + 104px); } }
+
+/* ---------- Formula trascinabile (js/core/law.js) ---------- */
+.law { font-size: 18.5px; color: var(--c-text); margin-bottom: 14px; }
+.law[hidden], #ruler[hidden] { display: none; }
+.has-law .insp-key { padding-bottom: 12px; }
+.law .row { display: flex; align-items: center; height: 44px; white-space: nowrap; }
+.law .row + .row { margin-top: 6px; }
+.law .katex { font-size: 1em; }
+.law .st { padding: 0 4px 0 2px; pointer-events: auto; touch-action: none; line-height: 44px; }
+.law .now { margin-left: 5px; font-family: KaTeX_Main, var(--serif-font); }
+.tok {
+  --f: .5; position: relative; min-width: 20px; height: 44px; margin: 0; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit;
+  pointer-events: auto; touch-action: none; cursor: ew-resize; transition: transform .16s var(--ease);
+}
+/* Sotto ogni simbolo un cursore in miniatura: dice che si trascina e a che punto della corsa è il valore. */
+.tok::before { content: ''; position: absolute; left: 50%; width: 16px; margin-left: -8px; bottom: 6px; height: 2px; border-radius: 1px; background: currentColor; opacity: .32; }
+.tok::after { content: ''; position: absolute; left: calc(50% - 8px + var(--f) * 16px); bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: currentColor; }
+.tok:hover::before { opacity: .6; }
+.tok small { position: absolute; left: 50%; top: 43px; transform: translateX(-50%); font: 600 11.5px/1.1 var(--ui-font); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tok.on { transform: scale(1.25); }
+.tok.off { cursor: default; }
+.tok.off::before, .tok.off::after { opacity: 0; }
+.tok.hint { animation: tokNudge 1.1s ease-in-out .5s 2; }
+@keyframes tokNudge { 0%, 100% { transform: none; } 25% { transform: translateX(-7px) scale(1.15); } 70% { transform: translateX(7px) scale(1.15); } }
+.law.tight { font-size: 16px; }
+.law.tight .st { padding: 0; }
+.law.tight .now { margin-left: 2px; }
+.law.tight .tok small { font-size: 10.5px; }
+/* Col pannello chiuso le formule partono un po' più a sinistra, per far stare il risultato. */
+@media (min-width: 900px) { .has-law:not(.insp-open):not(.guided) .insp-key, .has-law:not(.insp-open):not(.guided) #teachRow { margin-left: -72px; } }
+.has-law #clock, .has-law #tlLabel { color: var(--c-time); }
+#ruler { position: fixed; z-index: 30; height: 44px; display: flex; align-items: center; background: var(--panel-solid); border: 1px solid var(--hair-subtle); border-radius: 12px; transition: opacity .22s var(--ease); }
+#ruler.bye { opacity: 0; }
+#ruler canvas { width: 190px; height: 42px; touch-action: none; cursor: ew-resize; }
+#ruler .units { display: flex; padding-right: 4px; }
+#ruler .units button { height: 42px; min-width: 34px; padding: 0 7px; border: 0; background: none; color: var(--c-muted); font: 500 12.5px var(--ui-font); cursor: pointer; }
+#ruler .units button.on { color: inherit; font-weight: 700; }
+.demo-dot {
+  position: fixed; left: -17px; top: -17px; z-index: 31; width: 34px; height: 34px; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--c-text) 16%, transparent); border: 1.5px solid color-mix(in srgb, var(--c-text) 45%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { .tok, .tok.hint, #ruler { animation: none; transition: none; } }

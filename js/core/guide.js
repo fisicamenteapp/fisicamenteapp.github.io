@@ -9,7 +9,7 @@
 //   sym     chiave di parametro: il suo simbolo si illumina nelle formule chiave
 //   derive  id di una derivazione dell'esperimento: compare il pulsante «Perché? ▸»
 //   goal    { ask, test: (p, s) => bool, ok, only: [chiavi] }: passo «prova tu». Aspetta il gesto giusto, ma si può sempre
-//           saltare. only: i soli parametri che si possono cambiare (trascinando la freccia v₀ conta solo l'angolo).
+//           saltare. ok può essere una funzione (p, s) => testo; tap(wx, wy, s, p) => bool risponde toccando la scena. only: i soli parametri che si possono cambiare (trascinando la freccia v₀ conta solo l'angolo).
 // I parametri dell'utente non si toccano: alla fine della lezione la scena torna com'era.
 import { icons } from './icons.js';
 import { store } from './store.js';
@@ -116,7 +116,7 @@ export class Guide {
     const last = this.i === this.steps.length - 1;
     this.askEl.classList.toggle('hidden', !s.goal);
     this.askEl.classList.toggle('ok', this.ok);
-    if (s.goal) { this.askEl.innerHTML = paint(this.ok ? s.goal.ok : s.goal.ask); this.host.tex(this.askEl); }
+    if (s.goal) { this.askEl.innerHTML = paint(this.ok ? (typeof s.goal.ok === 'function' ? s.goal.ok(this.host.params(), this.host.sim()) : s.goal.ok) : s.goal.ask); this.host.tex(this.askEl); }
     this.whyBtn.classList.toggle('hidden', !s.derive || this.waiting);   // prima della prova svelerebbe la risposta
     this.prevBtn.disabled = this.i === 0;
     this.nextBtn.textContent = this.waiting ? 'Salta' : last ? 'Fine' : 'Avanti';
@@ -125,7 +125,11 @@ export class Guide {
   }
 
   // Tocco sulla scena vuota: avanti, ma non se c'è una prova ancora da fare.
-  tap() { if (!this.waiting) this.next(); }
+  // goal.tap: la prova si risponde toccando un punto della scena; se accetta il tocco, il moto parte.
+  tap(wx, wy) {
+    if (!this.waiting) this.next();
+    else if (this.step.goal.tap?.(wx, wy, this.host.sim(), this.host.params())) this.host.play();
+  }
 
   onKey(e) {
     if (!this.active) return false;
