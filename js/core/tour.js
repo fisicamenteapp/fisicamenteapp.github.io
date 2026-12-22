@@ -9,9 +9,9 @@ const STEPS = [
     key: 'catalog',
     kicker: 'Catalogo e Scenari',
     title: 'Fisica, Analisi e Scenari',
-    desc: 'Dal menu in alto a sinistra scegli tra 40 simulazioni di Fisica e Analisi 1–2 (o torna alla Home). Quando un modulo ha più casistiche da esercizio, le cambi da Scenari.',
+    desc: 'Dal menu in alto a sinistra scegli tra 40 simulazioni di Fisica e Analisi 1–2 (o torna alla Home). Quando un modulo ha più casistiche da esercizio, le trovi tutte nella striscia sotto la barra: toccane una e parte.',
     target: '#crumbBtn',
-    fallback: '#scenarioBtn',
+    fallback: '#casesBar',
     prefer: ['below', 'right', 'left', 'above'],
   },
   {

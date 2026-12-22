@@ -22,6 +22,7 @@ import { derivations, toggleDeriveMenu, closeDeriveMenu } from './core/derivemen
 import { Guide, lessonIndex } from './core/guide.js';
 import { pickKeyParams, pickTextParams, buildKeyParams, openParamPopover, closeParamPopover, collapseKeyParams, shortParamName } from './core/keyparams.js';
 import { QuickNav, ScenarioMenu } from './core/navpop.js';
+import { CasesBar, casesHeight } from './core/cases.js';
 import { InkBar } from './core/inkbar.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
 import { isLattice3d, setLattice3d } from './core/space3d.js';
@@ -63,7 +64,7 @@ cam.padFn = () => {
     : (guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? 96 : 24) : b.contains('has-quick') ? 124 : 72));
   // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
   const rv = deriveRes(cam.w - left - right);
-  return { top: (mobileSheet ? 64 : 76) + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
+  return { top: (mobileSheet ? 64 : 76) + casesHeight() + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
@@ -117,6 +118,7 @@ const scenarioMenu = new ScenarioMenu({
   onPickScene: (def, v) => setParam(def, v),
   onPickPreset: pr => applyPreset(pr),
 });
+const casesBar = new CasesBar({ el: $('casesBar'), onPickScene: (def, v) => setParam(def, v), onPickPreset: pr => applyPreset(pr) });
 const inkBar = new InkBar($('inkDock'));
 const tour = new Tour({
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
@@ -387,7 +389,7 @@ function buildParams() {
   const toggles = baseToggles.filter(d => d !== d3);
   app.syncs.push(viewMenu.setItems(viewItems(d3)));
   injectViewFit();
-  app.syncs.push(() => scenarioMenu.sync(app.params));
+  app.syncs.push(() => { scenarioMenu.sync(app.params); casesBar.sync(app.params); });
   const fbdExtra = exp.bodies ? {
     active: () => !!app.sizeSel,
     toggle: () => {
@@ -921,6 +923,7 @@ function loadExperiment(id) {
   insp.setHasDerive(!!exp.derivation);
   insp.setHasLesson(!!exp.lesson);
   scenarioMenu.setExperiment(exp, app.params);
+  if (!isClean) casesBar.setExperiment(exp, app.params);
   if ($('scenarioBtn')) $('scenarioBtn').hidden = !scenarioMenu.hasContent(exp);
   app._freshKey = true;
   resetSim({ autoFit: false });
@@ -1962,6 +1965,7 @@ function setMode(m) {
   document.body.classList.toggle('lesson', m === 'lesson');
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   insp.setLesson(m === 'lesson' || guide.active);
+  if (app.exp && !app.camUser) fitView();   // in Spiega sparisce la striscia dei casi: la scena riprende lo spazio
 }
 function toggleTheme() {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -2098,12 +2102,12 @@ function wakeChrome(ms = 3500) {
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => document.body.classList.add('chrome-idle'), ms);
 }
-for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('inkDock'), $('penPop'), $('viewPop'), $('scenarioPop'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
+for (const el of [document.querySelector('.topbar'), $('timeline'), $('rail'), $('inkDock'), $('penPop'), $('viewPop'), $('scenarioPop'), $('casesBar'), $('pins'), $('keyParams'), $('quickbar')].filter(Boolean)) {
   el.addEventListener('pointerdown', () => wakeChrome(), { passive: true, capture: true });
   el.addEventListener('pointermove', () => wakeChrome(), { passive: true });
 }
 // Con il mouse basta avvicinarsi al bordo in alto o in basso.
-addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && (e.clientY < 64 || e.clientY > innerHeight - 56)) wakeChrome(); }, { passive: true });
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && (e.clientY < 64 + casesHeight() || e.clientY > innerHeight - 56)) wakeChrome(); }, { passive: true });
 wakeChrome(5000);
 
 addEventListener('resize', resize);

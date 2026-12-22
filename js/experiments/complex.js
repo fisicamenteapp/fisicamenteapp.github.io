@@ -553,7 +553,7 @@ export default {
     if (!ui.deriving && !guided()) { const [q, col, txt] = (p.gen && HINT_AB[kindOf(p)]) || HINT[kindOf(p)]; sceneStrip(P, S, [], [hint(P, q, P.M.vec[col], txt)]); }
   },
 
-  regime(s, p) { const k = kindOf(p), n = NOTE[k](p); return { ...n, key: k + n.key, up: guided() ? 0 : 82 }; },
+  regime(s, p) { const k = kindOf(p), n = NOTE[k](p); return { ...n, key: k + n.key, up: guided() ? 0 : 98 }; },
 
   // Caso generale: la legge in lettere. Esempi: gli stessi conti con i numeri.
   formulas(s, p) {

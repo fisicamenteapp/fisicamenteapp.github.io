@@ -21,7 +21,7 @@ function expBadges(exp) {
 }
 
 // Parametro `scene` (type: 'select') dell'esperimento, se presente e visibile.
-function findSceneParam(exp) {
+export function findSceneParam(exp) {
   return (exp?.params ?? []).find(p => p.key === 'scene' && p.type === 'select' && !p.hidden && p.options?.length) ?? null;
 }
 

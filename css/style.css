@@ -134,6 +134,50 @@ svg.i { width: 20px; height: 20px; display: block; }
 
 /* ---------- Top bar (Studio Manim: 3 gruppi ordinati, tutti ≥ 44×44 px) ---------- */
 :root { --bar-h: calc(env(safe-area-inset-top) + 56px); --insp-w: 0px; }
+/* --head-h: barra in alto più striscia dei casi (js/core/cases.js); i pannelli partono da qui sotto. */
+body { --cases-h: 0px; --head-h: calc(var(--bar-h) + var(--cases-h)); }
+body.has-cases:not(.guided):not(.deriving):not(.lesson) { --cases-h: 50px; }
+@media (max-height: 480px) { body.has-cases:not(.guided):not(.deriving):not(.lesson) { --cases-h: 0px; } }
+@media (max-width: 680px) { body.has-cases:not(.guided):not(.deriving):not(.lesson).insp-open { --cases-h: 0px; } }   /* telefono col pannello aperto: poca scena */
+#casesBar {
+  position: fixed; top: var(--bar-h); left: 0; right: 0; z-index: 17; height: 50px; box-sizing: border-box;
+  display: none; align-items: center; gap: 2px; padding: 0 12px;
+  padding-left: calc(env(safe-area-inset-left) + 12px); padding-right: calc(env(safe-area-inset-right) + 12px);
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none;
+  background: color-mix(in srgb, var(--c-bg) 82%, transparent); border-bottom: 1px solid var(--hair-subtle);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  transition: opacity .35s var(--ease);
+}
+#casesBar::-webkit-scrollbar { display: none; }
+#casesBar.more-r { -webkit-mask-image: linear-gradient(to left, transparent, #000 56px); mask-image: linear-gradient(to left, transparent, #000 56px); }
+#casesBar.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px); mask-image: linear-gradient(to right, transparent, #000 56px); }
+#casesBar.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px calc(100% - 56px), transparent); }
+body.has-cases:not(.guided):not(.deriving):not(.lesson) #casesBar { display: flex; }
+body.has-cases:not(.guided):not(.deriving):not(.lesson) #scenarioBtn { display: none; }
+@media (max-height: 480px) {
+  body.has-cases:not(.guided):not(.deriving):not(.lesson) #casesBar { display: none; }
+  body.has-cases:not(.guided):not(.deriving):not(.lesson) #scenarioBtn { display: inline-flex; }
+}
+@media (max-width: 680px) {
+  body.has-cases:not(.guided):not(.deriving):not(.lesson).insp-open #casesBar { display: none; }
+  body.has-cases:not(.guided):not(.deriving):not(.lesson).insp-open #scenarioBtn { display: inline-flex; }
+}
+/* 44 px da toccare, pastiglia di 32 */
+.cs-btn {
+  flex: none; height: 44px; padding: 0 2px; border: 0; background: none; color: var(--c-text);
+  font: 500 13px var(--ui-font); white-space: nowrap; cursor: pointer;
+}
+.cs-btn > span {
+  display: inline-block; height: 32px; line-height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 999px; border: 1px solid transparent;
+  transition: background .16s var(--ease), border-color .16s var(--ease), color .16s var(--ease);
+}
+.cs-case > span { border-color: var(--panel-border); background: color-mix(in srgb, var(--c-text) 3.5%, transparent); }
+.cs-scene { font-weight: 600; }
+.cs-scene:not(:first-child) { margin-left: 14px; }
+.cs-reset { color: var(--c-muted); margin-left: 14px; }
+.cs-btn:hover > span { background: var(--ui-hover); }
+.cs-scene.on { color: var(--accent); }
+.cs-case.on > span { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, transparent); }
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 20; height: var(--bar-h);
   display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: nowrap;
@@ -525,8 +569,8 @@ body.no-sim .topbar .group.tools { margin-left: auto; }
   --glass: transparent;
   --glass-open: var(--surface-elevated);
   --hair: var(--panel-border);
-  position: fixed; z-index: 18; right: 12px; top: calc(var(--bar-h) + 12px); width: 320px;
-  max-height: calc(100dvh - var(--bar-h) - 24px - env(safe-area-inset-bottom));
+  position: fixed; z-index: 18; right: 12px; top: calc(var(--head-h) + 12px); width: 320px;
+  max-height: calc(100dvh - var(--head-h) - 24px - env(safe-area-inset-bottom));
   display: flex; flex-direction: column; border-radius: 16px;
   background: var(--glass); border: 1px solid transparent;
   pointer-events: none;
@@ -678,7 +722,7 @@ body:not(.insp-open) #teachRow.single > button { flex: 0 0 auto; min-width: 128p
 .param-pin:hover { background: var(--ui-hover); opacity: 1; }
 .param-pin.on { color: var(--accent); opacity: 1; }
 #pins {
-  position: fixed; z-index: 14; left: 12px; top: calc(var(--bar-h) + 10px);
+  position: fixed; z-index: 14; left: 12px; top: calc(var(--head-h) + 10px);
   display: flex; flex-direction: column; gap: 6px; max-width: 280px;
 }
 #pins.hidden { display: none; }
@@ -782,9 +826,9 @@ body.lesson .pin-val { font-size: 18px; }
 
 /* ---------- Barra degli strumenti a sinistra ---------- */
 #rail {
-  position: fixed; z-index: 16; left: 10px; top: calc(var(--bar-h) + 10px);
-  max-height: calc(100vh - var(--bar-h) - 82px - env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--bar-h) - 82px - env(safe-area-inset-bottom));
-  max-height: calc(100dvh - var(--bar-h) - 82px - env(safe-area-inset-bottom));
+  position: fixed; z-index: 16; left: 10px; top: calc(var(--head-h) + 10px);
+  max-height: calc(100vh - var(--head-h) - 82px - env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--head-h) - 82px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--head-h) - 82px - env(safe-area-inset-bottom));
   width: 66px; display: flex; flex-direction: column; gap: 2px; padding: 5px; overflow-y: auto; touch-action: pan-y;
   background: var(--panel-bg); border: 1px solid var(--panel-border); box-shadow: var(--panel-shadow); border-radius: 16px;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
@@ -925,6 +969,7 @@ html.theme-anim body *, html.theme-anim body *::before {
    - Solo attenuazione lieve (0.78) mentre la simulazione è in Play (body.playing).
    - Attenuazione marcata in modalità Spiega (body.lesson / body.present). */
 body.chrome-idle.playing:not(.lesson):not(.present) .topbar,
+body.chrome-idle.playing:not(.lesson):not(.present) #casesBar,
 body.chrome-idle.playing:not(.lesson):not(.present) #rail,
 body.chrome-idle.playing:not(.lesson):not(.present) #inkDock,
 body.chrome-idle.playing:not(.lesson):not(.present) .quickbar,
@@ -1172,7 +1217,7 @@ body.deriving .quickbar, body.deriving #timeline, body.deriving #keyParams { opa
 
 /* ---------- Dock flottante di mini-slider traslucidi (in alto a sinistra, Apple × 3Blue1Brown) ---------- */
 .key-params {
-  position: fixed; z-index: 16; left: calc(env(safe-area-inset-left) + 14px); top: calc(var(--bar-h) + 10px);
+  position: fixed; z-index: 16; left: calc(env(safe-area-inset-left) + 14px); top: calc(var(--head-h) + 10px);
   width: 224px; pointer-events: none;
   transition: opacity .22s var(--ease), visibility 0s;
 }
@@ -1186,9 +1231,9 @@ body.insp-params-open:not(.lesson) #keyParams {
   transition: opacity .18s var(--ease), visibility 0s .18s;
 }
 body.has-kp:not(.insp-params-open):not(.deriving) #pins,
-body.has-kp.lesson:not(.deriving) #pins { top: calc(var(--bar-h) + 18px + var(--kp-h, 0px)); }
+body.has-kp.lesson:not(.deriving) #pins { top: calc(var(--head-h) + 18px + var(--kp-h, 0px)); }
 body.insp-params-open:not(.lesson) #pins,
-body.deriving #pins { top: calc(var(--bar-h) + 10px); }
+body.deriving #pins { top: calc(var(--head-h) + 10px); }
 
 .kp-dock {
   pointer-events: auto;
@@ -2091,7 +2136,7 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
   /* 2. Ispettore #inspector come Bottom Sheet quando aperto */
   body:not(.insp-open) #inspector {
     right: 10px;
-    top: calc(var(--bar-h) + 8px);
+    top: calc(var(--head-h) + 8px);
     left: auto;
     bottom: auto;
     width: min(220px, 54vw);
@@ -2167,7 +2212,7 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
   /* 3. Dock .kp-dock collassato di default su telefono, comodo e scrollabile quando aperto */
   .key-params {
     left: calc(env(safe-area-inset-left) + 10px);
-    top: calc(var(--bar-h) + 8px);
+    top: calc(var(--head-h) + 8px);
     width: auto;
     max-width: calc(100vw - 20px);
   }
@@ -2219,13 +2264,13 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
   /* 4. Formule chiave, #pins e #teachRow compatti in alto */
   #pins {
     left: calc(env(safe-area-inset-left) + 10px);
-    top: calc(var(--bar-h) + 8px);
+    top: calc(var(--head-h) + 8px);
     max-width: 54vw;
     font-size: 0.85em;
   }
   body.has-kp:not(.insp-params-open):not(.deriving) #pins,
   body.has-kp.lesson:not(.deriving) #pins {
-    top: calc(var(--bar-h) + 14px + var(--kp-h, 0px));
+    top: calc(var(--head-h) + 14px + var(--kp-h, 0px));
   }
   #teachRow, .teach-row {
     gap: 4px;

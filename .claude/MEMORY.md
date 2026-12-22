@@ -92,6 +92,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   `bfield`, `cannon`, `charges`, `collision2d`, `emwave`, `gfield`, `inertia`, `lorentz`, `potential`, `relative`, `rolling`, `sources`, `threebody`, `uniform`; ottica per scelta dell'utente.
   In lezione il riquadro dei cursori mostra quelli di `goal.only` (`pickKeyParams(exp, params, must)`), al posto di altri fermi: serve uno `short` leggibile.
 
+- **Striscia dei casi** (`js/core/cases.js`, 2026-12-22, scelta dell'utente): sotto la barra, sempre visibile, ogni situazione seguita dai suoi casi. Sparisce in lezione, dimostrazione, Spiega e sul
+  telefono col pannello aperto; lì torna `#scenarioBtn`. I pannelli partono da `--head-h` (non `--bar-h`) e la scena da `cam.padFn().top`, che comprende `casesHeight()`: niente quote fisse in alto.
+
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
   in un ciclo con attese di 16 ms, e fare lo screenshot subito dopo.
