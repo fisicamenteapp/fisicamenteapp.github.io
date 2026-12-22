@@ -616,7 +616,7 @@ export const ELEMENTARY = {
     expr: 'x',
     fn: x => x,
     invFn: y => y,
-    invTex: 'y',
+    invTex: 'x',
     invNote: 'Biiettiva su \\mathbb{R}',
     injective: true,
     defaultView: { xmin: -5, xmax: 5, ymin: -3.6, ymax: 3.6 },

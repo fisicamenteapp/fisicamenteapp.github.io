@@ -67,7 +67,7 @@ export default {
   params: [
     { key: 'rho', label: 'Densità del fluido ρ', unit: 'kg/m³', min: 500, max: 13600, step: 50, value: 1000, quick: true, short: 'ρ', tune: true },
     { key: 'H', label: 'Altezza iniziale H', unit: 'm', min: 0.5, max: 5.0, step: 0.05, value: 2.0, quick: true, short: 'H', refit: true, tune: true },
-    { key: 'h', label: 'Profondità foro / sonda h', unit: 'm', min: 0.1, max: 4.9, step: 0.05, value: 1.0, quick: true, short: 'h', live: true },
+    { key: 'h', label: 'Profondità foro / sonda h', unit: 'm', min: 0.1, max: 4.9, step: 0.05, value: 1.0, quick: true, short: 'h', live: true, snap: p => [p.H / 2], snapR: 0.05 },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'p0', label: 'Pressione atmosferica p₀', unit: 'kPa', min: 0, max: 300, step: 0.1, value: 101.3, live: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
@@ -442,12 +442,12 @@ export default {
   // Condizione mostrata sulla scena: la gittata x = 2√(h (H − h)) è massima con il foro a metà altezza.
   regime(s, p) {
     if (!p.openHole) return null;
-    const curH = s.curH ?? p.H, { hEff } = hydro(p, curH), h = `h=${uq('m', hEff)}`, half = `\\frac{H}{2}=${uq('m', curH / 2)}`;
+    const curH = s.curH ?? p.H, { hEff } = hydro(p, curH);
     if (hEff < 1e-3) return { key: 'dry', color: 'weight', title: '\\text{Il livello è sceso al foro}', why: 'h=0,\\ v=0' };
-    if (Math.abs(hEff - curH / 2) < 0.01 * curH) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: `${h}\\approx ${half}` };
+    if (Math.abs(hEff - curH / 2) < 0.01 * curH) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: 'h=\\frac{H}{2}' };
     return hEff < curH / 2
-      ? { key: 'high', color: 'vel', title: '\\text{Foro alto: getto lento, volo lungo}', why: `${h}<${half}` }
-      : { key: 'low', color: 'vel', title: '\\text{Foro basso: getto veloce, volo breve}', why: `${h}>${half}` };
+      ? { key: 'high', color: 'vel', title: '\\text{Foro alto: getto lento, volo lungo}', why: 'h<\\frac{H}{2}' }
+      : { key: 'low', color: 'vel', title: '\\text{Foro basso: getto veloce, volo breve}', why: 'h>\\frac{H}{2}' };
   },
 
   formulas(s, p) {
@@ -462,14 +462,16 @@ export default {
     const rows = [
       { h: 'Legge di Stevino' },
       { key: !p.openHole, tex: `${Pc('p')} = p_0 + \\rho ${Gc} ${Hc} = ${uq('kPa', h.pTot / 1000, 1)}` },
-      { key: true, tex: `${Pc('\\Delta p')} = \\rho ${Gc} ${Hc} = ${uq('kPa', h.dp / 1000, 2)}` },
+      { key: true, tex: `${Pc('\\Delta p')} = \\rho ${Gc} ${Hc}` },   // il valore è sulla scena, alla quota del foro
+      { tex: `${Pc('\\Delta p')} = ${uq('kPa', h.dp / 1000, 2)}` },
       { tex: `\\Delta p_{\\text{fondo}} = \\rho ${Gc} H = ${uq('kPa', dpBottomKPa, 2)}` },
     ];
 
     if (p.openHole) {
       rows.push(
         { h: 'Efflusso di Torricelli' },
-        { key: true, tex: `${Vc('v')} = \\sqrt{2 ${Gc} ${Hc}} = ${uq('m/s', h.v)}` },
+        { key: true, tex: `${Vc('v')} = \\sqrt{2 ${Gc} ${Hc}}` },
+        { tex: `${Vc('v')} = ${uq('m/s', h.v)}` },
         { tex: `t_{\\text{volo}} = \\sqrt{\\dfrac{2 y_f}{${Gc}}} = ${uq('s', h.tFlight)}` },
         { tex: p.drain
           ? `x_G = 2\\sqrt{${Hc}\\,y_f} = ${uq('m', h.xG)}`
@@ -503,12 +505,12 @@ export default {
       title: 'Teorema di Torricelli',
       steps: [
         { tex: CT('force', 'p_0') + ' + \\rho ' + CT('acc', 'g') + ' H = ' + CT('force', 'p_0') + ' + \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Bernoulli tra superficie libera (v₀ ≈ 0) e foro' },
-        { indicate: 'p_0', note: 'La pressione atmosferica p₀ agisce su entrambi i lati e si elide' },
+        { indicate: 'p_0', note: 'La pressione atmosferica p₀ agisce su entrambi i lati e si semplifica' },
         { tex: '\\rho ' + CT('acc', 'g') + ' H = \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Sottraiamo p₀ da entrambi i membri' },
         { indicate: '\\rho', note: 'La densità ρ compare in ogni termine e si semplifica' },
         { tex: CT('acc', 'g') + ' ' + CT('normal', 'h') + ' = \\frac{1}{2} ' + CT('vel', 'v^2'), note: 'Semplifichiamo ρ e gH: l’energia potenziale diventa cinetica' },
         { tex: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Ricaviamo la velocità di efflusso dal foro' },
-        { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Teorema di Torricelli: uguale alla caduta libera da altezza h!' },
+        { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Teorema di Torricelli: la stessa velocità di una caduta libera da altezza h' },
       ],
     };
   },
@@ -525,12 +527,12 @@ $$p = p_0 + \\rho g h \\qquad \\Delta p = p - p_0 = \\rho g h$$
 <h3>Teorema di Torricelli</h3>
 <p>Apriamo un piccolo foro sulla parete del serbatoio alla profondità $h$ (quota $y_f = H - h$ dal suolo). Applicando il teorema di Bernoulli tra un punto sulla superficie libera (pressione $p_0$, quota $H$, velocità trascurabile $v_0 \\approx 0$ perché $A_{\\text{serbatoio}} \\gg A_{\\text{foro}}$) e il getto in uscita dal foro (pressione atmosferica $p_0$, quota $H - h$, velocità $v$):</p>
 $$p_0 + \\rho g H = p_0 + \\frac{1}{2}\\rho v^2 + \\rho g(H - h) \\quad\\Longrightarrow\\quad v = \\sqrt{2 g h}$$
-<p>La velocità di efflusso coincide con quella di un corpo che cade liberamente nel vuoto da un'altezza $h$ e <b>non dipende dalla densità del fluido</b>: acqua e mercurio, a parità di $h$, escono alla stessa velocità (mentre la pressione al foro è 13,6 volte maggiore nel mercurio!).</p>
+<p>La velocità di efflusso coincide con quella di un corpo che cade liberamente nel vuoto da un'altezza $h$ e <b>non dipende dalla densità del fluido</b>: acqua e mercurio, a parità di $h$, escono alla stessa velocità (mentre la pressione al foro è 13,6 volte maggiore nel mercurio).</p>
 
 <h3>Gittata del getto e fori simmetrici</h3>
 <p>All'uscita il getto ha velocità orizzontale $v = \\sqrt{2gh}$ e cade da un'altezza $y_f = H - h$:</p>
 $$t_{\\text{volo}} = \\sqrt{\\frac{2(H - h)}{g}} \\qquad x_G = v\\,t_{\\text{volo}} = 2\\sqrt{h(H - h)}$$
-<p>Scambiando $h$ con $H - h$ il prodotto $h(H - h)$ non cambia: <b>due fori simmetrici rispetto a metà altezza hanno esattamente la stessa gittata</b>! Inoltre, completando il quadrato:</p>
+<p>Scambiando $h$ con $H - h$ il prodotto $h(H - h)$ non cambia: <b>due fori simmetrici rispetto a metà altezza hanno esattamente la stessa gittata</b>. Inoltre, completando il quadrato:</p>
 $$h(H - h) = \\frac{H^2}{4} - \\left(h - \\frac{H}{2}\\right)^2$$
 <p>la gittata è massima quando il secondo termine si annulla, cioè a <b>metà altezza</b> $h = H/2$, dove vale $x_{G,\\max} = H$.</p>
 

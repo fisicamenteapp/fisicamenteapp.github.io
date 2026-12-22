@@ -8,6 +8,7 @@
 import { clamp, niceStep, tn } from '../core/math.js';
 import { palette, isGrid2d, setGrid2d, drawPlaneGrid, drawPlaneAxes, tex, texWidth, reducedMotion } from '../core/manim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
+import { hint, sceneStrip, stripOf } from '../core/strip.js';
 import { compileExpr, exprToTex, sampleCurve, findRoots, findIntersections } from './functions-math.js';
 
 const stage = new Stage();
@@ -579,20 +580,6 @@ function drawDotS(ctx, M, sx, sy, color, r = 5.5, { active = false, halo = false
   ctx.restore();
 }
 
-function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = M.dark ? '#141418' : '#faf7f0';
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.45;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 8);
-  else ctx.rect(cx - w / 2, cy - h / 2, w, h);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
-
 function isMobileSheet() {
   return typeof document !== 'undefined'
     && document.body.classList.contains('insp-open')
@@ -616,32 +603,9 @@ function mobileTopClear(cam, fallback = 70) {
   return y;
 }
 
-function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
-  const { ctx, cam } = P;
-  const pad = cam.padFn?.() ?? { top: 70, left: 20, right: 20 };
-  if (cam.w <= 680) {
-    const maxW = cam.w - 20;
-    const cx = cam.w * 0.5;
-    const cy = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
-    let size = 10.4;
-    let tw = texWidth(P, textTex, size);
-    if (tw > maxW - 22) {
-      size = Math.max(8.2, size * (maxW - 22) / tw);
-      tw = texWidth(P, textTex, size);
-    }
-    const w = clamp(tw + 22, 120, maxW);
-    drawBadge(ctx, M, cx, cy, w, 28, borderCol, 0.99);
-    tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
-    return;
-  }
-  const freeW = cam.w - pad.left - pad.right;
-  const cx = pad.left + freeW * 0.5;
-  const cy = pad.top + 18;
-  const size = freeW < 580 ? 10.6 : 11.8;
-  const w = clamp(texWidth(P, textTex, size) + 28, 170, Math.max(180, freeW - 18));
-  drawBadge(ctx, M, cx, cy, w, 30, borderCol, 0.99);
-  tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
-}
+// Fascia in alto al centro, come in «Derivata e teoremi»: ciò che le formule chiave non dicono e che cosa muove ogni parametro.
+const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, document.body.classList.contains('guided') ? [] : hints, wipe);
+const ERR = (M, f = 'f(x)') => [{ tex: `\\text{Errore in } ${f}`, size: 16, color: M.pos }];
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
   const { ctx } = P;
@@ -884,13 +848,15 @@ const HIT = {
 let hoverKind = null;
 let dragKind = null;
 
-function computeDualLayout(cam) {
+// I due piani cominciano sotto cursori, formule chiave e fascia: niente li copre.
+function computeDualLayout(P) {
+  const { cam } = P;
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 72, left: 20 };
   if (cam.w <= 680) {
     const sheetOpen = isMobileSheet();
     const x = 10;
     const w = cam.w - 20;
-    const y0 = (sheetOpen ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 36;
+    const y0 = (sheetOpen ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 12;
     const availH = Math.max(180, cam.h - y0 - pad.bottom - 6);
     const gap = sheetOpen ? 10 : 12;
     const topH = Math.round(availH * (sheetOpen ? 0.54 : 0.56));
@@ -900,9 +866,9 @@ function computeDualLayout(cam) {
   const marginX = 14;
   const x = pad.left + marginX;
   const w = Math.max(260, cam.w - pad.left - pad.right - marginX * 2);
-  const badgeH = 42;
-  const y0 = pad.top + badgeH;
-  const availH = Math.max(260, cam.h - y0 - pad.bottom - 8);
+  const Z = stripOf(P, stage.snap);
+  const y0 = Z.narrow ? Z.clear + 12 : Math.max(Z.clear, Z.top + 84);
+  const availH = Math.max(230, cam.h - y0 - pad.bottom - 8);
   const topH = Math.round(availH * 0.56);
   const gap = Math.max(14, Math.round(availH * 0.045));
   const botH = Math.max(100, availH - topH - gap);
@@ -1098,33 +1064,15 @@ function drawDarboux(P, M, st, p) {
   drawPill(P, M, pAx, pyA, `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawPill(P, M, pBx, Math.abs(pAx - pBx) < 64 ? clamp(pyB + 26, pMinYD, Math.max(pMinYD, pMaxYD)) : pyB, `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
-  // Badge superiore live
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else if (method === 'darboux' && rs) {
-    const gap = Math.abs(rs.upper - rs.lower);
-    badgeCol = gap < 0.25 ? M.fy : M.vec.acc;
-    badgeTex = cam.w <= 680
-      ? `s=${tn(rs.lower, 2)} \\le I=${tn(exactI, 2)} \\le S=${tn(rs.upper, 2)}`
-      : `s(P) = ${tn(rs.lower, 2)} \\le I = ${tn(exactI, 3)} \\le ${tn(rs.upper, 2)} = S(P)\\quad (S - s = ${tn(gap, 2)})`;
-  } else if (rs) {
-    const In = activeMethodSum(rs, method);
-    const err = Math.abs(In - exactI);
-    const sym = method === 'left' ? 'L_n' : method === 'right' ? 'R_n' : method === 'mid' ? 'M_n' : 'T_n';
-    badgeCol = err < 0.08 ? M.fy : M.neg;
-    badgeTex = cam.w <= 680
-      ? `${sym}=${tn(In, 2)},\\ I=${tn(exactI, 2)},\\ |\\Delta|=${tn(err, 2)}`
-      : `${sym} = ${tn(In, 3)},\\quad I = ${tn(exactI, 3)},\\quad |${sym} - I| = ${tn(err, 3)}`;
-  } else {
-    badgeTex = `\\text{Definisci } f(x)`;
-    badgeCol = M.muted;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  // Quanto le somme distano dall'area (I è già tra le formule chiave)
+  const rows = !cf.ok ? ERR(M) : !rs ? [] : method === 'darboux'
+    ? [{ tex: `\\color{${M.neg}}{s(P)=${tn(rs.lower, 2)}}\\le I\\le\\color{${M.vec.acc}}{${tn(rs.upper, 2)}=S(P)}`, size: 16, key: 'sum' }]
+    : [{ tex: `${{ left: 'L_n', right: 'R_n', mid: 'M_n' }[method] ?? 'T_n'}=${tn(activeMethodSum(rs, method), 3)}`, size: 16, color: M.neg, key: 'sum' },
+      { tex: `\\text{errore }${tn(Math.abs(activeMethodSum(rs, method) - exactI), 3)}`, size: 13, key: 'err' }];
+  drawStrip(P, rows, [hint(P, 'n', M.vec.acc, 'in quante parti si divide [a, b]'), hint(P, 'a,\\ b', M.vec.acc, 'gli estremi dell’intervallo')], true);
 
   const pad = cam.padFn?.() ?? { right: 20, bottom: 72 };
-  if (cf.ok) {
+  if (cf.ok && stage.snap) {
     tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 14, `n = ${n},\\quad f(x) = ${exprToTex(p.exprF)}`, { size: 11.8, color: M.text, align: 'right', halo: M.bg });
   }
 }
@@ -1136,7 +1084,7 @@ function drawFTC(P, M, st, p) {
   const cf = getCompiledF(p.exprF);
   const fn = cf.ok ? cf.fn : (() => NaN);
   const topB = getTopBounds(p, fn);
-  const lay = computeDualLayout(cam);
+  const lay = computeDualLayout(P);
   const showGrid = isGrid2d() && p.grid !== false;
   const showStrip = p.showStrip !== false;
   const showProj = p.showProj !== false;
@@ -1224,7 +1172,7 @@ function drawFTC(P, M, st, p) {
     if (Number.isFinite(fx)) {
       const [px, py] = topPane.toS(xCur, fx);
       drawDotS(ctx, M, px, py, M.vec.acc, 6.2, { active: hoverKind === 'x' || dragKind === 'x', halo: true });
-      tex(P, px + (px > topPane.x + topPane.w - 110 ? -12 : 12), clamp(py - 12, topPane.y + 14, topPane.y + topPane.h - 14),
+      tex(P, px + (px > topPane.x + topPane.w - 110 ? -12 : 12), clamp(py + (fx < 0 ? 15 : -12), topPane.y + 14, topPane.y + topPane.h - 14),
         `f(${tn(xCur, 2)}) = ${tn(fx, 2)}`,
         { size: 10.8, color: M.vec.acc, align: px > topPane.x + topPane.w - 110 ? 'right' : 'left', halo: M.bg });
     }
@@ -1310,25 +1258,14 @@ function drawFTC(P, M, st, p) {
     }
   });
 
-  // Etichette negli angoli
-  if (cf.ok) {
+  // Etichette negli angoli: solo nelle istantanee, sullo schermo sono già tra le formule chiave
+  if (cf.ok && stage.snap) {
     tex(P, topPane.x + topPane.w - 14, topPane.y + 16, `f(t) = ${exprToTex(p.exprF)}`, { size: cam.w <= 680 ? 10.2 : 11.4, color: M.neg, align: 'right', halo: M.bg });
     tex(P, botPane.x + botPane.w - 14, botPane.y + 16, cam.w <= 680 ? `A'(x)=${tn(fx, 2)}` : `\\text{pendenza } A'(x) = f(x) = ${tn(fx, 2)}`, { size: cam.w <= 680 ? 10.0 : 10.8, color: M.vec.acc, align: 'right', halo: M.bg });
   }
 
-  // Badge superiore
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else {
-    badgeCol = M.fy;
-    const dACalc = Number.isFinite(fx) ? fx * dxStep : NaN;
-    badgeTex = cam.w <= 680
-      ? `A(${tn(xCur, 1)})=${tn(Acur, 2)}\\ |\\ A'=${tn(fx, 2)}\\ (dA\\approx${tn(dACalc, 2)})`
-      : `A(${tn(xCur, 2)}) = ${tn(Acur, 3)}\\quad|\\quad A'(${tn(xCur, 2)}) = f(${tn(xCur, 2)}) = ${tn(fx, 3)}\\quad (dA \\approx ${tn(dACalc, 3)})`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  drawStrip(P, cf.ok ? [] : ERR(M), [hint(P, 'x', M.vec.acc, 'fin dove si somma l’area'), hint(P, 'a', M.vec.acc, 'da dove si parte: lì A vale 0'),
+    { tex: `\\color{${M.vec.acc}}{dA\\approx f(x)\\,dx}\\text{: la striscia che si aggiunge}`, size: 13, key: 'h:dA' }]);
 }
 
 /* ================= Scenario 3: Teorema della media integrale ================= */
@@ -1445,19 +1382,10 @@ function drawMean(P, M, st, p) {
   drawPill(P, M, cam.w <= 680 ? clamp(haX, 32, cam.w - 32) : haX, clamp(haY + 24, pMinYM, Math.max(pMinYM, pMaxYM)), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawPill(P, M, cam.w <= 680 ? clamp(hbX, 32, cam.w - 32) : hbX, clamp(hbY + 24, pMinYM, Math.max(pMinYM, pMaxYM)), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
-  // Badge superiore
-  let badgeTex, badgeCol;
-  if (!cf.ok) {
-    badgeTex = `✗\\ \\text{Errore in } f(x)`;
-    badgeCol = M.pos;
-  } else {
-    badgeCol = M.fy;
-    const cList = cs.slice(0, 2).map(c => tn(c, 2)).join(',\\, ');
-    badgeTex = cam.w <= 680
-      ? `\\bar{f}=${tn(fBar, 2)}\\ |\\ f(${cList || 'c'})=\\bar{f}`
-      : `\\bar{f} = \\frac{1}{b-a}\\int_a^b f = ${tn(fBar, 3)}\\quad|\\quad f(${cList || 'c'}) = \\bar{f}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  const cList = cs.slice(0, 2).map(c => tn(c, 2)).join(';\\ ');
+  drawStrip(P, !cf.ok ? ERR(M) : [{ tex: '\\text{Rettangolo e grafico: stessa area con segno}', size: 16, color: M.fy, key: 'mean' },
+    ...(cList ? [{ tex: `f(c)=\\bar{f}\\quad\\text{per }c=${cList}`, size: 13, key: 'c' }] : [])],
+  [hint(P, 'a,\\ b', M.vec.acc, 'gli estremi dell’intervallo')], true);
 
   const pad = cam.padFn?.() ?? { right: 20, bottom: 72 };
   tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 14,
@@ -1556,18 +1484,8 @@ function drawArea2(P, M, st, p) {
   drawPill(P, M, cam.w <= 680 ? clamp(haX, 32, cam.w - 32) : haX, clamp(haY + 24, pMinYA2, Math.max(pMinYA2, pMaxYA2)), `a=${tn(a, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawPill(P, M, cam.w <= 680 ? clamp(hbX, 32, cam.w - 32) : hbX, clamp(hbY + 24, pMinYA2, Math.max(pMinYA2, pMaxYA2)), `b=${tn(bEnd, 1)}`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
 
-  // Badge superiore
-  let badgeTex, badgeCol;
-  if (!cf.ok || !cg.ok) {
-    badgeTex = `✗\\ \\text{Errore in } ${!cf.ok ? 'f(x)' : 'g(x)'}`;
-    badgeCol = M.pos;
-  } else {
-    badgeCol = M.fy;
-    badgeTex = cam.w <= 680
-      ? `\\text{Area}=${tn(res.area, 2)}\\ |\\ \\int(f-g)=${tn(res.signed, 2)}`
-      : `\\text{Area } = \\int_a^b |f - g|\\,dx = ${tn(res.area, 3)}\\quad|\\quad \\int_a^b (f - g)\\,dx = ${tn(res.signed, 3)}`;
-  }
-  drawTopBadge(P, M, badgeTex, badgeCol, badgeCol);
+  drawStrip(P, !cf.ok || !cg.ok ? ERR(M, !cf.ok ? 'f(x)' : 'g(x)') : [{ tex: `\\text{Con segno: }\\int_a^b(f-g)\\,dx=${tn(res.signed, 3)}`, size: 15, key: 'sgn' }],
+    [hint(P, 'a,\\ b', M.vec.acc, 'gli estremi dell’intervallo')], true);
 
   const pad = cam.padFn?.() ?? { right: 20, bottom: 72 };
   tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 14,
@@ -1636,6 +1554,9 @@ function hitTest(sx, sy, p) {
 
 /* ================= Esperimento esportato ================= */
 
+// Con seno e coseno i cursori si agganciano ai multipli di π/2.
+const ANG = p => (/sin|cos/.test(p.exprF ?? '') ? [-1, 0, 1, 2, 3, 4].map(k => k * Math.PI / 2) : [0]);
+
 export default {
   id: 'integrals',
   title: 'Integrale di Riemann e TFC',
@@ -1644,7 +1565,7 @@ export default {
 
   params: [
     { key: 'scene', type: 'select', label: 'Scenario', value: 'darboux', refit: true, options: [
-      { value: 'darboux', label: 'Somme di Darboux & Riemann' },
+      { value: 'darboux', label: 'Somme di Darboux e di Riemann' },
       { value: 'ftc', label: "Teorema Fondamentale (A'(x) = f(x))" },
       { value: 'mean', label: 'Teorema della media integrale' },
       { value: 'area2', label: 'Area tra due curve' },
@@ -1659,9 +1580,9 @@ export default {
       { value: 'trap', label: 'Trapezi (Tₙ)' },
     ] },
     { key: 'n', showIf: p => p.scene === 'darboux', label: 'Suddivisioni n', short: 'n', unit: '', min: 2, max: 60, step: 1, value: 8, quick: true, tune: true },
-    { key: 'a', label: 'Estremo sinistro a', short: 'a', unit: '', min: -4.0, max: 5.5, step: 0.05, value: 0.0, quick: true, tune: true },
-    { key: 'b', showIf: p => p.scene !== 'ftc', label: 'Estremo destro b', short: 'b', unit: '', min: -3.5, max: 6.8, step: 0.05, value: 3.0, quick: true, tune: true },
-    { key: 'xPos', showIf: p => p.scene === 'ftc', label: 'Estremo variabile x', short: 'x', unit: '', min: -3.5, max: 6.8, step: 0.02, value: 2.2, quick: true, tune: true },
+    { key: 'a', label: 'Estremo sinistro a', short: 'a', unit: '', min: -4.0, max: 5.5, step: 0.05, value: 0.0, quick: true, tune: true, snap: ANG },
+    { key: 'b', showIf: p => p.scene !== 'ftc', label: 'Estremo destro b', short: 'b', unit: '', min: -3.5, max: 6.8, step: 0.05, value: 3.0, quick: true, tune: true, snap: ANG },
+    { key: 'xPos', showIf: p => p.scene === 'ftc', label: 'Estremo variabile x', short: 'x', unit: '', min: -3.5, max: 6.8, step: 0.02, value: 2.2, quick: true, tune: true, snap: ANG },
     { key: 'dx', showIf: p => p.scene === 'ftc', label: 'Larghezza striscia dx', short: 'dx', unit: '', min: 0.05, max: 0.7, step: 0.01, value: 0.25, tune: true },
     { key: 'showExact', type: 'toggle', value: true, hidden: true, live: true },
     { key: 'showStrip', type: 'toggle', value: true, hidden: true, live: true },
@@ -1736,7 +1657,6 @@ export default {
     };
     body.appendChild(resetBtn);
 
-    body.appendChild(api.control(defs.scene, () => getP().scene, v => setField('scene', v, true)));
 
     // Campo libero f(x) = ...
     const makeExprBlock = (key, label, isG, placeholder, quickList) => {
@@ -1864,7 +1784,10 @@ export default {
   },
 
   view(p) {
-    return getBaseView(p);
+    const v = getBaseView(p);
+    // Nelle scene a piano unico: spazio in alto per cursori, fascia e formule chiave.
+    const flat = v.ymax - v.ymin < 0.55 * (v.xmax - v.xmin);
+    return p.scene === 'ftc' ? v : { ...v, ymax: v.ymax + (flat ? 0.7 : 0.25) * (v.ymax - v.ymin) };
   },
 
   drawBackground(ctx, cam, colors) {
@@ -2097,7 +2020,7 @@ export default {
         { key: true, tex: `${fTex},\\quad ${gTex}` },
         { key: true, tex: `\\text{Area} = \\int_{${tn(a, 2)}}^{${tn(b, 2)}} |f(x) - g(x)|\\,dx = ${Ccol('normal', Number.isFinite(res.area) ? tn(res.area, 3) : '—')}` },
         { tex: `\\int_{${tn(a, 2)}}^{${tn(b, 2)}} (f(x) - g(x))\\,dx = ${Ccol('weight', Number.isFinite(res.signed) ? tn(res.signed, 3) : '—')}` },
-        { tex: `[a,\\, b] = [${tn(a, 2)},\\, ${tn(b, 2)}]` },
+        { tex: `[a,\\, b] = [${tn(a, 2)};\\, ${tn(b, 2)}]` },
       ];
     }
 
@@ -2110,7 +2033,7 @@ export default {
     const In = rs ? activeMethodSum(rs, method) : NaN;
     const sym = method === 'left' ? 'L_n' : method === 'right' ? 'R_n' : method === 'mid' ? 'M_n' : method === 'trap' ? 'T_n' : 's(P)';
     return [
-      { h: 'Somme di Darboux & Riemann' },
+      { h: 'Somme di Darboux e di Riemann' },
       { key: true, tex: fTex },
       { key: true, tex: `I = \\int_{${tn(a, 2)}}^{${tn(b, 2)}} f(x)\\,dx = ${Ccol('normal', Number.isFinite(I) ? tn(I, 4) : '—')}` },
       ...(rs && method === 'darboux'
@@ -2139,12 +2062,12 @@ export default {
         title: "Dimostrazione del TFC: A'(x) = f(x)",
         result: res1,
         steps: [
-          { tex: `${aC} = \\int_{a}^{x} f(t)\\,dt`, note: 'Definiamo la funzione integrale come area con segno da a a x' },
+          { tex: `${aC} = \\int_{a}^{x} f(t)\\,dt`, note: 'La funzione integrale di f continua: l’area con segno da a a x' },
           { tex: `A(x + ${hC}) - ${aC} = \\int_{x}^{x + ${hC}} f(t)\\,dt`, note: 'La variazione d’area è la sola strisciolina compresa tra x e x + h' },
           { tex: `m_h \\cdot ${hC} \\le \\int_{x}^{x + ${hC}} f(t)\\,dt \\le M_h \\cdot ${hC}`, note: 'Inquadriamo la striscia tra il minimo m_h e il massimo M_h di f su [x, x+h]' },
           { tex: `m_h \\le \\frac{A(x + ${hC}) - ${aC}}{${hC}} \\le M_h`, note: 'Dividiamo per h (per h < 0 le disuguaglianze si invertono in modo analogo)' },
           { tex: `\\lim_{${hC} \\to 0} m_h = \\lim_{${hC} \\to 0} M_h = ${fC}`, note: 'Per continuità di f in x, sia il minimo sia il massimo convergono a f(x)' },
-          { box: res1, note: 'Per il teorema dei carabinieri, la derivata dell’area è proprio l’altezza f(x)!' },
+          { box: res1, note: 'Per il teorema dei carabinieri, la derivata dell’area è l’altezza f(x)' },
         ],
       },
       {
@@ -2155,20 +2078,20 @@ export default {
           { tex: `m \\le f(x) \\le M \\quad \\forall\\, x \\in [a, b]`, note: 'Per Weierstrass, f continua su [a, b] ammette minimo m e massimo M' },
           { tex: `m(b - a) \\le \\int_{a}^{b} f(x)\\,dx \\le M(b - a)`, note: 'Per monotonia dell’integrale confrontiamo con i due rettangoli estremi' },
           { tex: `m \\le \\frac{1}{b - a} \\int_{a}^{b} f(x)\\,dx \\le M`, note: 'Dividiamo per la lunghezza (b − a) > 0: il valore medio è tra m e M' },
-          { tex: `${barC} = \\frac{1}{b - a} \\int_{a}^{b} f(x)\\,dx`, note: 'Applichiamo il teorema dei valori intermedi (Bolzano–Darboux) a f' },
-          { box: res2, note: 'Esiste almeno un punto c in [a, b] in cui il rettangolo ha la stessa area!' },
+          { tex: `${barC} = \\frac{1}{b - a} \\int_{a}^{b} f(x)\\,dx`, note: 'Per il teorema dei valori intermedi f assume ogni valore tra m e M, quindi anche questo' },
+          { box: res2, note: 'Esiste almeno un punto c in [a, b] in cui il rettangolo di altezza f(c) ha la stessa area' },
         ],
       },
       {
         id: 'torricelli_barrow',
-        title: 'Formula fondamentale (Torricelli–Barrow)',
+        title: 'Formula fondamentale',
         result: res3,
         steps: [
           { tex: `${aC}' = ${fC} = F'(x)`, note: 'Sia F una qualsiasi primitiva di f: allora A(x) e F(x) hanno la stessa derivata' },
           { tex: `${aC} = F(x) + k`, note: 'Due funzioni con la stessa derivata su un intervallo differiscono di una costante k' },
           { tex: `A(a) = \\int_{a}^{a} f(t)\\,dt = 0 \\Rightarrow k = -F(a)`, note: 'Valutiamo in x = a dove l’area da a ad a è nulla' },
           { tex: `${aC} = F(x) - F(a)`, note: 'Otteniamo l’espressione esplicita della funzione integrale' },
-          { box: res3, note: 'Ponendo x = b si calcola l’integrale definito conoscendo una sola primitiva!' },
+          { box: res3, note: 'Ponendo x = b si calcola l’integrale definito conoscendo una sola primitiva' },
         ],
       },
     ];
@@ -2177,38 +2100,38 @@ export default {
   lesson: {
     base: { scene: 'darboux', exprF: 'x^2/2', method: 'darboux', a: 0, b: 3, n: 6, showExact: true, showProj: true, grid: true },
     steps: [
-      { title: 'La tenaglia di Darboux',
-        say: 'I rettangoli blu formano la somma inferiore $[vel s(P)] \\le I$; la banda gialla tratteggiata porta fino alla somma superiore $[acc S(P)] \\ge I$. L’integrale esatto è sempre imprigionato tra le due.' },
-      { title: 'Schiaccia l’errore crescendo n',
-        say: 'Aumenta le suddivisioni $n$ fino a $n \\ge 30$ (oppure premi Play) per osservare la banda gialla $S(P) - s(P)$ rimpicciolirsi fino a sparire nell’area esatta.',
-        goal: { ask: 'Prova tu: porta $n \\ge 30$.', only: ['n'],
+      { title: 'Somme inferiori e superiori',
+        say: 'I rettangoli blu formano la somma inferiore $[vel s(P)] \\le I$; la banda gialla tratteggiata porta fino alla somma superiore $[acc S(P)] \\ge I$. L’area sta sempre tra le due.' },
+      { title: 'Più suddivisioni, errore più piccolo',
+        say: 'La banda gialla vale $S(P) - s(P)$. Se dividiamo $[a, b]$ in più parti i rettangoli seguono meglio il grafico.',
+        goal: { ask: 'Prova tu: porta le suddivisioni ad almeno $30$ e guarda la banda.', only: ['n'],
           test: p => (p.n ?? 6) >= 30,
-          ok: 'Ottimo! Al crescere di $n$, sia $s(P)$ sia $S(P)$ convergono all’area esatta $I = 4{,}5$.' } },
+          ok: 'Al crescere di $n$ sia $s(P)$ sia $S(P)$ tendono all’area esatta $I = 4{,}5$: è la definizione di integrale.' } },
       { title: 'Dal grafico di f all’area A(x)', derive: 'ftc_proof',
         set: { scene: 'ftc', exprF: 'sin(x)', a: 1.57, b: 6.28, xPos: 3.14, dx: 0.28, showStrip: true, showTan: true, showProj: true },
-        say: 'Sopra vedi $f(t) = \\sin(t)$ con la strisciolina $[acc dA \\approx f(x)\\,dx]$; sotto vedi l’area accumulata $[normal A(x) = -\\cos(x)]$. La pendenza della tangente ad $A$ in ogni punto è esattamente l’altezza $f(x)$!' },
-      { title: 'Dove A(x) cambia pendenza',
+        say: 'Sopra c’è $f(t) = \\sin t$ con la striscia $[acc dA \\approx f(x)\\,dx]$, sotto l’area accumulata da $a = \\pi/2$, cioè $[normal A(x) = -\\cos x]$. La pendenza di $A$ in $x$ è l’altezza $f(x)$.' },
+      { title: 'Dove A(x) è massima',
         set: { scene: 'ftc', exprF: 'sin(x)', a: 1.57, b: 6.28, xPos: 2.2, dx: 0.28, showStrip: true, showTan: true, showProj: true },
-        say: 'Trascina la maniglia $x$ fino al punto in cui $\\sin(x) = 0$ (vicino a $x = 3{,}14 = \\pi$ oppure $x = 6{,}28$): lì la tangente ad $A(x)$ diventa orizzontale perché la funzione integrale tocca un massimo o minimo.',
-        goal: { ask: 'Prova tu: porta $x$ vicino a $\\pi \\approx 3{,}14$ (tra $2{,}95$ e $3{,}35$).', only: ['xPos'],
+        say: 'Finché $f$ è positiva l’area accumulata cresce, quando $f$ diventa negativa cala.',
+        goal: { ask: 'Prova tu: porta $x$ nel punto in cui $A(x)$ è massima.', only: ['xPos'],
           test: p => {
             const x = p.xPos ?? 0;
             return x >= 2.95 && x <= 3.35;
           },
-          ok: 'Esatto! Poiché $A\'(\\pi) = \\sin(\\pi) = 0$, la primitiva $-\\cos(x)$ raggiunge in $\\pi$ il massimo $+1$.' } },
-      { title: 'Media integrale e area tra curve', play: true, derive: 'torricelli_barrow',
+          ok: 'In $x = \\pi$ si ha $A\'(\\pi) = \\sin\\pi = 0$ e la tangente è orizzontale. Lì $A(x) = -\\cos x$ vale $1$, il suo massimo.' } },
+      { title: 'Il valor medio di una funzione', play: true, derive: 'torricelli_barrow',
         set: { scene: 'mean', exprF: 'x^2/2', a: 0, b: 3, showProj: true },
-        say: 'Premi Play per vedere l’area curva livellarsi nel rettangolo equivalente di altezza $\\bar{f} = 1{,}5$! Poi apri lo scenario «Area tra due curve» per provare con due funzioni libere $f(x)$ e $g(x)$.' },
+        say: 'L’area sotto la curva si livella in un rettangolo con la stessa base, alto $\\bar{f} = 1{,}5$. Se $f$ è continua, c’è almeno un punto in cui $f(c) = \\bar{f}$. La prossima tappa sono i metodi per le equazioni differenziali.' },
     ],
   },
 
   theory: `
-<h2>Integrale di Riemann e Teorema Fondamentale (Cap. 8)</h2>
+<h2>Integrale di Riemann e Teorema Fondamentale</h2>
 <p>L'<b>integrale definito</b> traduce l'idea intuitiva di <i>area con segno</i> sotto il grafico di $f(x)$ su $[a, b]$ come limite comune delle somme inferiori e superiori di Darboux.</p>
 
 <h3>Somme di Darboux e criterio di integrabilità</h3>
 <div class="box">$$s(P) = \\sum_{i=1}^{n} m_i\\,\\Delta x_i \\;\\le\\; \\int_{a}^{b} f(x)\\,dx \\;\\le\\; \\sum_{i=1}^{n} M_i\\,\\Delta x_i = S(P)$$
-Una funzione limitata è integrabile secondo Riemann su $[a, b]$ se $\\sup_P s(P) = \\inf_P S(P)$, cioè se la banda $S(P) - s(P)$ si può rendere piccola a piacere raffinando la partizione. Ogni funzione continua (o continua a tratti) è integrabile.</div>
+Una funzione limitata su $[a, b]$ è integrabile secondo Riemann se $\\sup_P s(P) = \\inf_P S(P)$, cioè se la banda $S(P) - s(P)$ si può rendere piccola a piacere raffinando la partizione. Ogni funzione continua su $[a, b]$ è integrabile, e così ogni funzione monotona.</div>
 
 <h3>Teorema della media integrale</h3>
 <p>Se $f$ è continua su $[a, b]$, esiste almeno un punto $c \\in [a, b]$ tale che il rettangolo di base $(b - a)$ e altezza $f(c)$ abbia la stessa area con segno:</p>
@@ -2217,7 +2140,7 @@ Una funzione limitata è integrabile secondo Riemann su $[a, b]$ se $\\sup_P s(P
 <h3>Teorema Fondamentale del Calcolo e Torricelli–Barrow</h3>
 <ul>
   <li><b>Derivata dell'area:</b> se $f$ è continua e $A(x) = \\int_a^x f(t)\\,dt$, allora $A$ è derivabile e $A'(x) = f(x)$. Geometricamente, un piccolo passo $dx$ aggiunge la striscia $dA \\approx f(x)\\,dx$.</li>
-  <li><b>Formula fondamentale:</b> data una qualsiasi primitiva $F$ di $f$ ($F' = f$), vale $\\int_a^b f(x)\\,dx = F(b) - F(a)$.</li>
+  <li><b>Formula fondamentale:</b> se $f$ è continua su $[a, b]$ e $F$ è una sua primitiva qualsiasi ($F' = f$), vale $\\int_a^b f(x)\\,dx = F(b) - F(a)$.</li>
   <li><b>Area tra due curve:</b> l'area geometrica compresa tra $f$ e $g$ su $[a, b]$ è $\\int_a^b |f(x) - g(x)|\\,dx$, spezzando l'integrale nei punti di intersezione dove $f - g$ cambia segno.</li>
 </ul>
 

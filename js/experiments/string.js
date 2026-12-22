@@ -44,6 +44,11 @@ function envelope(p, x) {
   return p.A * Math.hypot(re1 + re2, im1 + im2) / den;
 }
 
+// Frequenze proprie della corda: n v/2L con due estremi fissi, (2n − 1) v/4L con uno libero.
+const f1Of = p => (p.end === 'fixed' ? p.v / (2 * p.L) : p.v / (4 * p.L));
+const modes = p => (f1Of(p) < 0.12 ? [] : Array.from({ length: 12 }, (_, i) => f1Of(p) * (p.end === 'fixed' ? i + 1 : 2 * i + 1)));   // aggancio del cursore, se non sono troppo fitte
+const modeOf = p => { const n = p.end === 'fixed' ? p.f / f1Of(p) : (p.f / f1Of(p) + 1) / 2, k = Math.round(n); return k >= 1 && Math.abs(n - k) < 0.04 ? k : null; };
+
 function maxEnv(p) {
   if (p.mode === 'pulse') return p.A * 2;
   let m = 0;
@@ -64,7 +69,7 @@ export default {
     { key: 'end', type: 'select', label: 'Estremo destro', value: 'fixed',
       options: [{ label: 'Fisso', value: 'fixed' }, { label: 'Libero', value: 'free' }] },
     { key: 'v', label: 'Velocità dell\'onda v', unit: 'm/s', min: 0.5, max: 100, step: 0.1, value: 5, refit: true, tune: true },
-    { key: 'f', label: 'Frequenza f', unit: 'Hz', min: 0.05, max: 20, step: 0.01, value: 0.75, refit: true, tune: true },
+    { key: 'f', label: 'Frequenza f', unit: 'Hz', min: 0.05, max: 20, step: 0.01, value: 0.75, snap: modes, snapR: 0.04, refit: true, tune: true },
     { key: 'A', label: 'Ampiezza della sorgente A', unit: 'm', min: 0.01, max: 2, step: 0.01, value: 0.1, refit: true, tune: true },
     { key: 'tp', label: 'Durata dell\'impulso', unit: 's', min: 0.1, max: 2, step: 0.05, value: 0.4, tune: true },
     { key: 'L', label: 'Lunghezza della corda L', unit: 'm', min: 1, max: 100, step: 0.5, value: 10, refit: true, tune: true },
@@ -80,13 +85,13 @@ export default {
     { label: 'Impulso su estremo libero', values: { mode: 'pulse', end: 'free', v: 5, A: 0.3, tp: 0.4, L: 10, loss: 3 } },
     { label: 'Stazionaria, 2ª armonica', values: { mode: 'wave', end: 'fixed', v: 5, f: 0.5, A: 0.05, L: 10, loss: 8, showEnv: true } },
     { label: 'Stazionaria, 3ª armonica', values: { mode: 'wave', end: 'fixed', v: 5, f: 0.75, A: 0.05, L: 10, loss: 8, showEnv: true } },
-    { label: 'Estremo libero, 2ª armonica', values: { mode: 'wave', end: 'free', v: 5, f: 0.375, A: 0.05, L: 10, loss: 8, showEnv: true } },
+    { label: 'Estremo libero, 2º modo (3 quarti d’onda)', values: { mode: 'wave', end: 'free', v: 5, f: 0.375, A: 0.05, L: 10, loss: 8, showEnv: true } },
   ],
 
   view(p) {
     // Sotto la corda, se accesa, la traccia del punto segnato (alta quanto l'oscillazione più ampia).
     const h = Math.max(1.35 * maxEnv(p), 0.08 * p.L);
-    return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: p.showTrace ? -3.6 * h : -h, ymax: h * 1.25 };
+    return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: p.showTrace ? -3.6 * h : -h, ymax: Math.max(h * 1.25, 0.27 * p.L) };   // la corda sta sotto i cursori
   },
 
   init(p) { return { t: 0, tEnd: p.tMax }; },
@@ -171,11 +176,24 @@ export default {
     P.handle(xp, yp, ui.active === 'xp');
   },
 
+  // Condizione mostrata sulla scena: risonanza oppure no, e come torna l'impulso (solo dopo la riflessione).
+  regime(s, p) {
+    if (p.mode === 'pulse') {
+      if (s.t * p.v < p.L + p.v * p.tp / 2) return null;
+      return p.end === 'fixed'
+        ? { key: 'inv', color: 'weight', title: '\\text{Estremo fisso: torna capovolto}' }
+        : { key: 'same', color: 'normal', title: '\\text{Estremo libero: torna dritto}' };
+    }
+    const n = modeOf(p);
+    return n
+      ? { key: 'res', color: 'acc', title: '\\text{Risonanza: onda stazionaria ampia}', why: `f=f_{${n}}` }
+      : { key: 'off', title: '\\text{Fuori risonanza}', why: 'f\\ne f_n\\text{: ampiezza piccola}' };
+  },
+
   formulas(s, p) {
     const lam = p.v / p.f, T = 1 / p.f, fixed = p.end === 'fixed';
-    const f1 = fixed ? p.v / (2 * p.L) : p.v / (4 * p.L);
-    const nf = fixed ? p.f / f1 : (p.f / f1 + 1) / 2;   // armonica corrispondente (n-esima)
-    const onRes = p.mode === 'wave' && Math.abs(nf - Math.round(nf)) < 0.04 && Math.round(nf) >= 1;
+    const f1 = f1Of(p);
+    const nRes = p.mode === 'wave' ? modeOf(p) : null, onRes = nRes != null;
     const W = t => C('vel', t);
     return [
       { h: 'Onda' },
@@ -186,10 +204,9 @@ export default {
       fixed
         ? { key: p.mode === 'wave', tex: `f_n=n\\,\\dfrac{v}{2L}=n\\cdot${uq('Hz', f1, 3)}\\qquad L=n\\,\\dfrac{\\lambda}{2}` }
         : { key: p.mode === 'wave', tex: `f_n=(2n-1)\\,\\dfrac{v}{4L}=(2n-1)\\cdot${uq('Hz', f1, 3)}` },
-      p.mode === 'wave' && { tex: onRes ? `f=f_{${Math.round(nf)}}:\\ \\text{risonanza, onda stazionaria}` : `f\\neq f_n:\\ \\text{nessuna onda stazionaria}`, cls: onRes ? 'warn' : '' },
+      p.mode === 'wave' && { tex: onRes ? `f=f_{${nRes}}:\\ \\text{risonanza, onda stazionaria}` : `f\\neq f_n:\\ \\text{fuori risonanza, ampiezza più piccola}`, cls: onRes ? 'warn' : '' },
       { h: 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad ${C('weight', 'y')}(${tn(Math.min(p.xp, p.L), 1)})=${uq('m', disp(p, Math.min(p.xp, p.L), s.t))}` },
-      p.mode === 'pulse' && { tex: fixed ? `\\text{estremo fisso: l'impulso torna capovolto}` : `\\text{estremo libero: l'impulso torna dritto}` },
     ].filter(Boolean);
   },
 
@@ -211,17 +228,17 @@ $$v = \\lambda f \\qquad \\lambda = \\frac{v}{f}$$
 </ul>
 
 <h3>Sovrapposizione e onde stazionarie</h3>
-<p>Due onde che si incontrano si <b>sommano</b> punto per punto (principio di sovrapposizione), poi proseguono come se nulla fosse. L'onda che va e quella riflessa che torna si sovrappongono: per frequenze particolari il risultato è un'<b>onda stazionaria</b>, con punti sempre fermi (<b>nodi</b>) e punti che oscillano al massimo (<b>ventri</b>). Accendi «Inviluppo».</p>
+<p>Due onde che si incontrano si <b>sommano</b> punto per punto (principio di sovrapposizione), poi proseguono come se nulla fosse. L'onda che va e quella riflessa che torna si sovrappongono e danno un'<b>onda stazionaria</b>, con punti sempre fermi (<b>nodi</b>) e punti che oscillano al massimo (<b>ventri</b>). Per frequenze particolari ogni riflessione arriva in accordo con la precedente e l'ampiezza cresce molto: è la <b>risonanza</b>. Accendi «Inviluppo».</p>
 <p>Con due estremi fissi in ciascun estremo c'è un nodo, e nella corda devono stare un numero intero di mezze lunghezze d'onda:</p>
 $$L = n\\,\\frac{\\lambda}{2} \\qquad f_n = n\\,\\frac{v}{2L} \\qquad n = 1, 2, 3, \\dots$$
 <p>Con un estremo libero (un ventre) ci stanno un numero dispari di quarti d'onda: $f_n = (2n - 1)\\,v/(4L)$.</p>
-<div class="box">Le frequenze $f_n$ sono le <b>armoniche</b> della corda: sono quelle che suona una corda di chitarra. Due nodi consecutivi distano $\\lambda/2$.</div>
+<div class="box">Con due estremi fissi le $f_n$ sono le <b>armoniche</b> della corda, quelle che suona una corda di chitarra. Due nodi consecutivi distano $\\lambda/2$.</div>
 
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Manda un impulso su un estremo fisso e poi su uno libero: come torna?</li>
   <li>Raddoppia la frequenza: cosa succede a $\\lambda$? E alla velocità?</li>
-  <li>Con $v = 5$ m/s e $L = 10$ m, quali frequenze danno un'onda stazionaria? Verifica con l'inviluppo.</li>
+  <li>Con $v = 5$ m/s e $L = 10$ m, quali frequenze fanno risuonare la corda? Verifica con l'inviluppo.</li>
   <li>Metti il punto segnato su un nodo: cosa mostra il grafico?</li>
 </ol>
 

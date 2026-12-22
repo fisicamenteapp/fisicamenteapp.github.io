@@ -185,6 +185,21 @@ export default {
     p['vy' + k] = d > 1e-9 ? Math.round(v * dy / d * 1000) / 1000 : 0;
   },
 
+  // Condizione mostrata sulla scena: un corpo ha energia positiva rispetto agli altri due e si allontana da loro.
+  regime(s, p) {
+    const ms = [p.m1, p.m2, p.m3], st = s.st, G = scaleOf(p).G;
+    if (s.t === 0 || ms.some(m => !(m > 0))) return null;
+    for (let i = 0; i < 3; i++) {
+      const [j, k] = [0, 1, 2].filter(q => q !== i), M = ms[j] + ms[k];
+      const rel = c => st[4 * i + c] - (ms[j] * st[4 * j + c] + ms[k] * st[4 * k + c]) / M;
+      const d = (a, b) => Math.hypot(st[4 * a] - st[4 * b], st[4 * a + 1] - st[4 * b + 1], EPS);
+      const E = 0.5 * (rel(2) ** 2 + rel(3) ** 2) - G * (1 + ms[i] / M) * (ms[j] / d(i, j) + ms[k] / d(i, k));
+      if (E > 0 && Math.hypot(rel(0), rel(1)) > 1.5 * d(j, k) && rel(0) * rel(2) + rel(1) * rel(3) > 0)
+        return { key: 'esc' + i, color: KEYS[i], title: `\\text{Il corpo ${i + 1} lascia il sistema}`, why: `E_${i + 1}>0\\text{ rispetto agli altri due}` };
+    }
+    return null;
+  },
+
   // Ogni corpo per il diagramma di corpo libero: l'attrazione di ciascuno degli altri due.
   bodies(s, p, { size }) {
     const bs = bodiesOf(p), G = scaleOf(p).G, st = s.st, Mmax = Math.max(...bs.map(b => b.m));
@@ -229,7 +244,9 @@ export default {
         const v = Math.hypot(b.vx, b.vy);
         if (v > 1e-9) { const L = arrowPx(v, vref(p), VA) / sc; P.arrow(b.x, b.y, b.x + b.vx / v * L, b.y + b.vy / v * L, { color: KEYS[i], key: 'v' + i, width: 2.6 }); }
         const [a, c] = P.S(x, y);
-        tex(P, a, c + r + 14, `m_${i + 1}`, { size: 14, color: M.text, halo: M.bg });
+        // Due corpi vicini (Terra e Luna): il secondo nome va sopra.
+        const near = bs.some((o, j) => j < i && o.m > 0 && Math.hypot(o.x - b.x, o.y - b.y) * sc < 34);
+        tex(P, a, near ? c - r - 12 : c + r + 14, `m_${i + 1}`, { size: 14, color: M.text, halo: M.bg });
       }
     });
     if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
@@ -263,7 +280,7 @@ export default {
 </ul>
 
 <h3>Caos</h3>
-<p>Nella maggior parte dei casi il moto è <b>caotico</b>: una differenza minuscola nelle condizioni iniziali cresce fino a cambiare completamente l'esito. Con il «Problema pitagorico» (masse 3, 4, 5 ferme ai vertici di un triangolo rettangolo) i corpi si avvicinano, danzano, e alla fine uno viene espulso.</p>
+<p>Nella maggior parte dei casi il moto è <b>caotico</b>: una differenza minuscola nelle condizioni iniziali cresce fino a cambiare completamente l'esito. Con il «Problema pitagorico» (masse 3, 4, 5 ferme ai vertici di un triangolo rettangolo) i corpi si avvicinano più volte in modo irregolare e alla fine uno viene espulso.</p>
 
 <h3>Le eccezioni: orbite periodiche</h3>
 <ul>

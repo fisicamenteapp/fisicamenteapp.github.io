@@ -384,6 +384,16 @@ export default {
     for (const [src, col, key, [ex, ey]] of tips) lab(x, y, ex, ey, src, col, key);
   },
 
+  // Condizione mostrata sulla scena: come varia il modulo della velocità, e dove punta di conseguenza l'accelerazione.
+  regime(s, p) {
+    if (p.showProj) return null;   // in basso ci sono i grafici
+    if (s.stopped) return { key: 'stop', title: '\\text{Fermo}', why: 'v=0' };
+    if (p.at === 0) return p.v0 === 0 ? null : { key: 'uni', color: 'vel', title: '\\text{Moto uniforme}', why: '|\\vec v|\\text{ costante: }\\vec a\\text{ punta al centro}' };
+    return s.v * p.at < 0
+      ? { key: 'brake', color: 'friction', title: '\\text{Frena}', why: '\\vec a_t\\text{ è opposta a }\\vec v' }
+      : { key: 'acc', color: 'friction', title: '\\text{Accelera}', why: '\\vec a_t\\text{ ha il verso di }\\vec v' };
+  },
+
   formulas(s, p) {
     const k = kin(p, s.t > 0 ? s.b : null), tau = k.t0 > 0 ? '\\tau' : 't', u = x => `\\ \\mathrm{${x}}`;
     const v = Math.abs(s.v), w = Math.abs(s.w);
@@ -444,7 +454,7 @@ $$\\vec a = \\vec a_t + \\vec a_c \\qquad |\\vec a| = \\sqrt{a_t^2 + \\left(\\fr
 <h3>Legame con il moto armonico</h3>
 <p>Le proiezioni del punto sugli assi si muovono avanti e indietro lungo un diametro:</p>
 $$x(t) = R\\cos(\\omega t + \\theta_0) \\qquad y(t) = R\\sin(\\omega t + \\theta_0)$$
-<p>È il <b>moto armonico</b>, lo stesso di una massa attaccata a una molla, che studieremo nel modulo sulle oscillazioni. Attiva «Proiezioni su x e y» e guarda il grafico <i>Proiezioni</i>: compaiono due sinusoidi sfasate di un quarto di periodo.</p>
+<p>È il <b>moto armonico</b>, lo stesso di una massa attaccata a una molla, che studieremo nel modulo sulle oscillazioni. Attiva «Proiezioni e grafici x(t), y(t) sulla scena» e guarda il grafico <i>Proiezioni</i>: compaiono due sinusoidi sfasate di un quarto di periodo.</p>
 
 <h3>Chi fornisce l'accelerazione centripeta?</h3>
 <p>Per il secondo principio serve una forza risultante diretta verso il centro, $F_c = m v^2 / R$. Non è una forza nuova: è il ruolo che svolge una forza già presente, come la tensione di una fune, l'attrito tra pneumatici e asfalto, la reazione del cestello della centrifuga o la gravità per un satellite. Un'auto in curva su strada piana resta in traiettoria finché</p>

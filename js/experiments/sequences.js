@@ -55,7 +55,7 @@ const SEQ_DEFS = {
     env: x => (2 * x + 1) / (x + 1),
     yRange: [1.15, 2.75],
     threshold(eps) { return Math.max(1, Math.floor(1 / eps)); },
-    note: 'Crescendo si avvicina da sotto a L = 2 (si riscrive come 2 − 1/(n+1)).',
+    note: 'Si riscrive come 2 − 1/(n+1): cresce verso 2.',
   },
   alt: {
     name: 'Alternante smorzata',
@@ -86,7 +86,7 @@ const SEQ_DEFS = {
       }
       return Infinity;
     },
-    note: 'Strettamente crescente e limitata superiormente da e.',
+    note: 'Strettamente crescente e limitata (aₙ < 3): converge.',
   },
   osc: {
     name: 'Oscillante non regolare',
@@ -100,7 +100,7 @@ const SEQ_DEFS = {
     env: null,
     yRange: [-1.65, 1.65],
     threshold(eps) { return eps > 1 ? 1 : null; },
-    note: 'Limitata in [−1, 1] ma priva di limite: due estratte tendono a −1 e +1.',
+    note: 'Limitata ma senza limite: vale sempre −1 o 1.',
   },
 };
 
@@ -257,7 +257,7 @@ function plotRange(p) {
     const full = Math.pow(Math.abs(q), nMax);
     maxAbs = Math.min(35, Math.max(4, full * 1.08));
   }
-  const y0 = q < 0 ? -maxAbs : -0.18 * maxAbs;
+  const y0 = q < 0 ? -1.5 * maxAbs : -0.18 * maxAbs;
   const y1 = maxAbs;
   return { n0: -0.7, n1: nMax + 1.1, y0, y1, nMax };
 }
@@ -444,7 +444,7 @@ function drawPlotAxes(P, M, r, map, { xLabel = 'n', yLabel = 'a_n', zeroY = 0, s
 // Che cosa cambia ogni parametro: in alto al centro, solo se tra cursori e formule c'è posto.
 function drawHints(P, M, S, p) {
   const Z = freeStrip(P.cam, S.snap);
-  if (S.snap || Z.x1 - Z.x0 < 300 || document.body.classList.contains('clean-capture')) return;
+  if (S.snap || Z.x1 - Z.x0 < 300 || document.body.classList.contains('clean-capture') || document.body.classList.contains('guided')) return;
   const n = hint(P, 'N_{\\mathrm{max}}', M.muted, 'quanti termini si vedono');
   const rows = {
     limit: [hint(P, '\\varepsilon', M.fy, 'quanto è stretta la fascia attorno a L'), hint(P, 'N(\\varepsilon)', M.force, 'da qui in poi tutti i punti sono dentro'), n],
@@ -644,6 +644,7 @@ function drawLimitScene(P, M, st, p, still) {
   }
 
   // Badge formula corrente in basso a destra del plot
+  if (!stage.snap) return;   // sullo schermo è già la prima formula chiave
   const fw = Math.max(136, texWidth(P, def.tex, 12.2) + 28);
   const bx = sxR - fw / 2 - 4, by = syB - 20;
   drawBadge(ctx, M, bx, by, fw, 32, null, 0.88);
@@ -708,7 +709,7 @@ function drawSqueezeScene(P, M, st, p, still) {
   ctx.moveTo(sx0, syL); ctx.lineTo(sxR, syL);
   ctx.stroke();
   ctx.restore();
-  tex(P, sxR - 8, syL - 13, `L = ${def.LTex}`, { size: 12.5, color: M.fy, align: 'right', halo: M.bg });
+  tex(P, sxR - 34, syL - 13, `L = ${def.LTex}`, { size: 12.5, color: M.fy, align: 'right', halo: M.bg });
 
   // 2) Assi
   drawPlotAxes(P, M, r, map, { xLabel: 'n', yLabel: 'a_n', zeroY: 0 });
@@ -934,7 +935,8 @@ function drawGeomScene(P, M, st, p, still) {
     drawGlowDot(ctx, sx, sy, 4.9 * pop, regCol, M, localT);
   }
 
-  // Badge regime attuale in alto al centro (mai sopra formule chiave o ✦ Dimostra · ▶ Lezione)
+  // Regime attuale: sullo schermo lo scrive regime(), nelle istantanee resta qui
+  if (!stage.snap) return;
   drawBadge(ctx, M, badgeCx, badgeCy, bw, 28, regCol, 0.95);
   tex(P, badgeCx, badgeCy + 0.5, reg.badgeTex, { size: badgeSize, color: regCol, halo: null });
 }
@@ -1079,7 +1081,7 @@ function drawCobwebScene(P, M, st, p, still) {
   // Badge riassuntivo in alto a destra (centrato sotto HUD su mobile)
   const pad = cam.padFn?.() ?? { top: 76, right: 20 };
   const kShow = Math.min(vals.length - 1, Math.max(0, Math.floor(prog)));
-  const bTxt = `a_{${kShow}} = ${tn(vals[kShow], 3)}\\quad (${rd.fixedTex})`;
+  const bTxt = `a_{${kShow}} = ${tn(vals[kShow], 3)}`;
   if (cam.w <= 680) {
     const maxW = cam.w - 20;
     let bSize = 10.6;
@@ -1095,8 +1097,8 @@ function drawCobwebScene(P, M, st, p, still) {
     return;
   }
   const rx = cam.w - pad.right - 12;
-  const ry = freeStrip(cam, stage.snap).clear + 16;   // sotto le formule chiave
-  const bw = Math.max(180, texWidth(P, bTxt, 11.8) + 26);
+  const Z = freeStrip(cam, stage.snap), ry = Math.max(Z.clear + 16, Z.top + 64);   // sotto le formule chiave e le indicazioni
+  const bw = Math.max(110, texWidth(P, bTxt, 11.8) + 26);
   drawBadge(ctx, M, rx - bw / 2, ry, bw, 28, M.fy, 0.92);
   tex(P, rx - bw / 2, ry + 0.5, bTxt, { size: 11.8, color: M.text, halo: null });
 }
@@ -1173,10 +1175,11 @@ export default {
   view(p) {
     if (p.scene === 'cobweb') {
       if (p.recType === 'logistic') return { xmin: -0.18, xmax: 1.18, ymin: -0.16, ymax: 1.14 };
-      if (p.recType === 'cos') return { xmin: -0.22, xmax: 1.78, ymin: -0.22, ymax: 1.32 };
+      if (p.recType === 'cos') return { xmin: -0.22, xmax: 1.78, ymin: -0.22, ymax: 1.5 };
       return { xmin: -0.35, xmax: 3.65, ymin: -0.35, ymax: 3.15 };
     }
-    return { xmin: -4.95, xmax: 4.95, ymin: -2.15, ymax: 3.35 };   // spazio in alto per cursori e formule chiave
+    if (document.body.classList.contains('guided')) return { xmin: -4.95, xmax: 4.95, ymin: -2.15, ymax: 4.1 };   // la didascalia spinge tutto in su
+    return { xmin: -4.95, xmax: 4.95, ymin: -2.65, ymax: 3.35 };   // spazio in alto per cursori e formule chiave
   },
 
   drawBackground(ctx, cam, colors) {
@@ -1318,6 +1321,12 @@ export default {
 
   // Condizione mostrata sulla scena: il comportamento della mappa logistica al variare di r.
   regime(st, p) {
+    if (p.scene === 'geom') {
+      const g = geomRegime(p.q ?? 0.78), osc = g.key === 'conv' && p.q < 0, one = Math.abs(p.q + 1) <= 1e-9;
+      const [title, why] = { conv: ['Converge a 0', osc ? '-1<q<0' : '|q|<1'], const: ['Costante', 'q=1'], div: ['Diverge a +∞', 'q>1'], irr: ['Non ha limite', one ? 'q=-1' : 'q<-1'] }[g.key];
+      const note = osc ? '\\text{, cambiando segno}' : g.key === 'irr' ? (one ? '\\text{: oscilla tra }1\\text{ e }-1' : '\\text{: oscilla e }|q^n|\\text{ cresce}') : '';
+      return { key: g.key + osc + one, up: document.body.classList.contains('guided') ? 0 : 62, color: { conv: 'normal', const: 'vel', div: 'acc', irr: 'weight' }[g.key], title: `\\text{${title}}`, why: why + note };
+    }
     if (p.scene !== 'cobweb' || p.recType !== 'logistic') return null;
     const r = `r=${tn(p.r, 2)}`;
     if (p.r <= 1) return { key: 'zero', up: 62, color: 'weight', title: '\\text{Si spegne: tende a }0', why: `${r}\\le 1` };
@@ -1355,7 +1364,6 @@ export default {
         { key: true, tex: `a_n = q^n \\qquad (q = ${tn(q, 2)})` },
         { key: true, tex: `L = \\lim_{n\\to\\infty} q^n = ${Ccol(col, reg.LTex)}` },
         { tex: `a_{${k}} = (${tn(q, 2)})^{${k}} = ${Math.abs(ak) > 9999 ? tn(ak, 2) : tn(ak, 4)}` },
-        { tex: `\\text{Regime: } ${Ccol(col, `\\text{${reg.label}}`)}` },
       ];
     }
 
@@ -1425,7 +1433,7 @@ export default {
           { tex: `0 < |q| < 1 \\Longrightarrow |q| = \\frac{1}{1 + h}`, note: 'Poniamo h = 1/|q| − 1 > 0' },
           { tex: `(1 + h)^n \\ge 1 + nh`, note: 'Disuguaglianza di Bernoulli (per ogni n ≥ 1)' },
           { tex: `|q^n| = \\frac{1}{(1 + h)^n} \\le \\frac{1}{1 + nh} < \\frac{1}{nh}`, note: 'Invertendo il verso della disuguaglianza' },
-          { tex: `\\frac{1}{nh} < ${eps} \\Leftrightarrow n > \\frac{1}{h\\,${eps}}`, note: 'Basta scegliere n oltre la soglia di Archimede' },
+          { tex: `\\frac{1}{nh} < ${eps} \\Leftrightarrow n > \\frac{1}{h\\,${eps}}`, note: 'Un n così grande esiste sempre (proprietà archimedea)' },
           { tex: res, note: 'Per il teorema del confronto (o carabinieri)' },
           { box: res, note: 'Se invece q > 1 si ottiene qⁿ ≥ 1 + nh → +∞' },
         ],
@@ -1442,8 +1450,8 @@ export default {
             { tex: `a_{n+1} = r\\,a_n(1 - a_n)`, note: 'Se la successione converge a L, si passa al limite' },
             { tex: `L = r\\,L(1 - L)`, note: 'Equazione di punto fisso (intersezione con y = x)' },
             { tex: `L = 0 \\quad \\text{oppure} \\quad 1 = r(1 - L)`, note: 'Per L ≠ 0 dividiamo entrambi i membri per L' },
-            { tex: res, note: 'Punto fisso non banale (stabile per 1 < r < 3)' },
-            { box: res, note: 'Oltre r = 3 si sdoppia in un ciclo periodico!' },
+            { tex: res, note: 'La successione ci arriva davvero per 1 < r ≤ 3' },
+            { box: res, note: 'Oltre r = 3 il punto fisso c’è ancora, ma la successione oscilla tra più valori' },
           ],
         };
       }
@@ -1455,9 +1463,9 @@ export default {
           steps: [
             { tex: `a_{n+1} = \\cos(a_n)`, note: 'Il coseno è una funzione continua' },
             { tex: `L = \\cos L`, note: 'Al limite a_{n+1} e a_n coincidono col punto fisso L' },
-            { tex: `|\\sin x| \\le \\sin(1) \\approx 0{,}84 < 1`, note: 'Su [0, 1] a ogni passo la distanza dal punto fisso si riduce: è una contrazione' },
-            { tex: res, note: 'Unico punto fisso attrattivo (numero di Dottie)' },
-            { box: res, note: 'La ragnatela a spirale converge per qualsiasi a₀' },
+            { tex: `|\\cos x - \\cos L| = 2\\left|\\sin\\frac{x+L}{2}\\,\\sin\\frac{x-L}{2}\\right| \\le \\sin(1)\\,|x-L|`, note: 'Prostaferesi su [0, 1]: a ogni passo la distanza da L si riduce, perché sin(1) ≈ 0,84' },
+            { tex: res, note: 'La distanza tende a 0: la successione converge a L' },
+            { box: res, note: 'Vale per qualsiasi a₀: dopo due passi si è già in [0, 1]' },
           ],
         };
       }
@@ -1466,12 +1474,12 @@ export default {
         id: 'heron_fix',
         title: 'Limite della successione di Erone',
         steps: [
-          { tex: `a_{n+1} = \\frac{1}{2}\\left(a_n + \\frac{2}{a_n}\\right)`, note: 'Ricorsione di Erone (metodo di Newton per x² = 2)' },
+          { tex: `a_{n+1} = \\frac{1}{2}\\left(a_n + \\frac{2}{a_n}\\right)`, note: 'Con a₀ > 0, da a₁ in poi aₙ ≥ √2 e la successione decresce: il limite esiste' },
           { tex: `L = \\frac{1}{2}\\left(L + \\frac{2}{L}\\right)`, note: 'Passando al limite (con L > 0)' },
           { tex: `2L = L + \\frac{2}{L} \\Longrightarrow L = \\frac{2}{L}`, note: 'Moltiplichiamo per 2 e sottraiamo L' },
           { tex: `L^2 = 2 \\Longrightarrow L = \\sqrt{2}`, note: 'Escludendo la radice negativa perché a_n > 0' },
-          { tex: res, note: 'Convergenza quadratica: raddoppia le cifre esatte a ogni passo!' },
-          { box: res, note: 'Stesso punto fisso di y = g(x) con la bisettrice y = x' },
+          { tex: res, note: 'Vicino al limite le cifre esatte circa raddoppiano a ogni passo' },
+          { box: res, note: 'Sul grafico è il punto in cui y = g(x) incontra la bisettrice' },
         ],
       };
     }
@@ -1486,7 +1494,7 @@ export default {
           { tex: `\\left|\\frac{2n+1}{n+1} - 2\\right| < ${eps}`, note: 'Definizione di limite con L = 2' },
           { tex: `\\left|\\frac{-1}{n+1}\\right| = \\frac{1}{n+1} < ${eps}`, note: 'Portiamo al denominatore comune n + 1' },
           { tex: `n + 1 > \\frac{1}{${eps}} \\Leftrightarrow n > \\frac{1}{${eps}} - 1`, note: 'Isoliamo l’indice naturale n' },
-          { tex: res, note: 'È il primo intero n maggiore di 1/ε − 1' },
+          { tex: res, note: 'È il primo intero maggiore di 1/ε − 1 (almeno 1, perché n parte da 1)' },
           { box: res, note: 'Stringendo ε, la linea gialla N(ε) si sposta a destra' },
         ],
       };
@@ -1513,26 +1521,27 @@ export default {
       { title: 'Stringi la banda fino a ε = 0,10', derive: 'inv_eps',
         say: 'Osserva dove si sposta la linea verticale gialla mentre riduci $[normal \\varepsilon]$ per $a_n = 1/n$.',
         goal: { ask: 'Prova tu: stringi la banda (con la maniglia sul bordo superiore o lo slider) fino a $\\varepsilon \\le 0{,}10$.', only: ['eps'], test: p => p.eps <= 0.105,
-          ok: 'Perfetto! Per $\\varepsilon = 0{,}10$ si ha $N(\\varepsilon) = \\lfloor 1/0{,}10 \\rfloor + 1 = 11$: dal termine $a_{11}$ in poi sono tutti dentro!' } },
+          ok: 'Per $\\varepsilon = 0{,}10$ si ha $N(\\varepsilon) = \\lfloor 1/0{,}10 \\rfloor + 1 = 11$: dal termine $a_{11}$ in poi sono tutti dentro.' } },
       { title: 'Una successione non regolare', set: { scene: 'limit', seqType: 'osc', eps: 0.50, nMax: 20, showBand: true },
-        say: 'La successione $a_n = (-1)^n$ è limitata tra $-1$ e $1$, ma con $\\varepsilon < 1$ la banda diventa rossa: metà dei punti resta sempre fuori, quindi $[weight N(\\varepsilon)]$ non esiste.' },
+        say: 'La successione $a_n = (-1)^n$ è limitata tra $-1$ e $1$, ma salta sempre dall’uno all’altro. Una banda con $\\varepsilon < 1$, ovunque la si centri, non può contenere tutti e due i valori: $[weight N(\\varepsilon)]$ non esiste.' },
       { title: 'Teorema dei carabinieri', play: true, set: { scene: 'squeeze', sqType: 'sin', nMax: 26, showBand: true },
-        say: 'Premi Play per vedere $a_n = \\sin(n)/n$ nascere dentro l’imbuto blu–ambra tra $-1/n$ e $+1/n$: non potendo uscire, è costretta a convergere a $0$.' },
-      { title: 'Fai convergere la geometrica', set: { scene: 'geom', q: 1.18, nMax: 22, showEnv: true },
+        say: 'I punti $a_n = \\sin(n)/n$ restano sempre tra $-1/n$ e $1/n$. Le due curve tendono a $0$, quindi anche $a_n$ tende a $0$.' },
+      { title: 'La successione geometrica', set: { scene: 'geom', q: 1.18, nMax: 22, showEnv: true },
         say: 'Per $q > 1$ la successione $q^n$ diverge a $+\\infty$.',
-        goal: { ask: 'Prova tu: sposta la ragione $q$ nell’intervallo $|q| < 1$ finché la successione converge a $0$.', only: ['q'], test: p => Math.abs(p.q) < 0.99,
-          ok: 'Ottimo! Appena $|q| < 1$ il termine $q^n$ si schiaccia verso $0$ (oscillando se $q < 0$, monotono se $q > 0$).' } },
+        goal: { ask: 'Prova tu: sposta la ragione $q$ finché la successione converge a $0$.', only: ['q'], test: p => Math.abs(p.q) < 0.99,
+          ok: 'Per $|q| < 1$ il termine $q^n$ tende a $0$: decrescendo se $0 < q < 1$, cambiando segno se $q < 0$. La prossima tappa è Limiti e continuità.' } },
     ],
   },
 
   theory: `
-<h2>Successioni numeriche (Cap. 5)</h2>
+<h2>Successioni numeriche</h2>
 <p>Una <b>successione reale</b> è una funzione $a : \\mathbb{N} \\to \\mathbb{R}$, indicata con $(a_n)_{n\\ge 1}$. A differenza delle funzioni di variabile reale, il suo grafico è formato da punti isolati $(n, a_n)$.</p>
 
 <h3>Definizione di limite finito (ε – N)</h3>
 <div class="box">$$\\lim_{n \\to \\infty} a_n = L \\iff \\forall\\,\\varepsilon &gt; 0 \\;\\exists\\,N(\\varepsilon) \\in \\mathbb{N} : \\forall\\,n \\ge N(\\varepsilon), \\quad |a_n - L| &lt; \\varepsilon$$
 Più piccola è la banda $(L-\\varepsilon,\\, L+\\varepsilon)$, più in là può trovarsi la soglia $N(\\varepsilon)$, ma da quel punto in poi <b>tutti</b> i termini restano dentro la banda.</div>
-<p>Se il limite non esiste finito né infinito la successione si dice <b>irregolare</b> (o indeterminata), come $(-1)^n$: è limitata in $[-1, 1]$ ma non regolare.</p>
+<p>Una successione che ha limite, finito o infinito, si dice <b>regolare</b>: <b>convergente</b> se il limite è finito, <b>divergente</b> se è $\\pm\\infty$. Altrimenti è <b>non regolare</b> (o irregolare), come $(-1)^n$: limitata, ma senza limite.</p>
+<p><b>Regolarità delle successioni monotone:</b> ogni successione monotona ha limite; se è anche limitata, converge.</p>
 
 <h3>Teorema dei carabinieri (del confronto)</h3>
 <p>Se definitivamente $b_n \\le a_n \\le c_n$ e $\\lim_{n\\to\\infty} b_n = \\lim_{n\\to\\infty} c_n = L$, allora anche $\\lim_{n\\to\\infty} a_n = L$. Un esempio classico è $-\\frac{1}{n} \\le \\frac{\\sin n}{n} \\le \\frac{1}{n} \\implies \\lim_{n\\to\\infty} \\frac{\\sin n}{n} = 0$.</p>
@@ -1552,6 +1561,6 @@ Più piccola è la banda $(L-\\varepsilon,\\, L+\\varepsilon)$, più in là può
 <details><summary>2. Calcola $\\lim_{n\\to\\infty} \\left(2 + \\frac{\\cos n}{n}\\right)$ giustificando il passaggio.</summary>
 <p>Poiché $-1 \\le \\cos n \\le 1$, per ogni $n \\ge 1$ si ha $2 - \\frac{1}{n} \\le 2 + \\frac{\\cos n}{n} \\le 2 + \\frac{1}{n}$. Entrambe le successioni esterne tendono a $2$, quindi per il teorema dei carabinieri il limite vale $2$.</p></details>
 <details><summary>3. Trova il limite positivo della ricorsiva di Erone $a_{n+1} = \\frac{1}{2}\\left(a_n + \\frac{2}{a_n}\\right)$.</summary>
-<p>Imponendo il punto fisso $L = \\frac{1}{2}\\left(L + \\frac{2}{L}\\right)$ si ottiene $2L = L + \\frac{2}{L} \\implies L^2 = 2$. Poiché $a_n &gt; 0$, il limite è $L = \\sqrt{2} \\approx 1{,}414$.</p></details>
+<p>Da $a_1$ in poi la successione è decrescente e $a_n \\ge \\sqrt{2}$, quindi converge. Imponendo il punto fisso $L = \\frac{1}{2}\\left(L + \\frac{2}{L}\\right)$ si ottiene $2L = L + \\frac{2}{L} \\implies L^2 = 2$. Poiché $a_n &gt; 0$, il limite è $L = \\sqrt{2} \\approx 1{,}414$.</p></details>
 `,
 };

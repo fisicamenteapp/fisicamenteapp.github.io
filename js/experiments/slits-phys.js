@@ -6,6 +6,7 @@ import { tn, clamp } from '../core/math.js';
 import { tex } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, symVal, brace, angleMark } from '../core/annot.js';
+import { freeStrip } from '../core/strip.js';
 import { scopeTrace } from '../core/osc.js';
 
 const TWO_PI = 2 * Math.PI;
@@ -237,7 +238,7 @@ export function makeSlits(n) {
         P.line([[p.L + 0.35, VIEW.ymin], [p.L + 0.35, VIEW.ymax]], { color: 'muted', width: 1, alpha: 0.5 * gs });
         P.line(pts, { color: cI, width: 2.4, alpha: gs });
         const [la, lb] = P.S(p.L + 0.35 + amp * 0.5, VIEW.ymax - 0.7);
-        tex(P, la, lb, 'I(y)', { size: 16, color: cI, halo: M.bg, alpha: gs });
+        tex(P, la, Math.max(lb, freeStrip(P.cam, ui.snapshot).clear + 14), 'I(y)', { size: 16, color: cI, halo: M.bg, alpha: gs });
         // Distanza L in basso.
         brace(P, [0, VIEW.ymin + 0.4], [p.L, VIEW.ymin + 0.4], symVal(P, 'L', uq('m', p.L)), { side: 1, color: M.text, grow: gs, gap: 4, size: 15 });
       }

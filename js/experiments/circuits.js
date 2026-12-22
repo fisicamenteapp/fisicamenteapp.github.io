@@ -314,14 +314,16 @@ function drawGenerator2D(P, M, c, showPot) {
     const posNow = c.Vterm >= 0;
     const lblOff = compact ? r + 7 : r + 10;
     tex(P, cx + (compact ? 14 : 18), ty + (compact ? 6 : 8), posNow ? '+' : '-', { size: compact ? 12 : 14, color: posNow ? M.pos : M.neg, halo: M.bg });
-    tex(P, cx - lblOff, cy - (c.ri > 1e-6 ? 15 : 8), `\\varepsilon_0=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
+    // La frequenza sta già nel pannello del generatore (che sul telefono non c'è). L'etichetta resta sotto i cursori.
+    const yE = compact ? cy - (c.ri > 1e-6 ? 15 : 8) : Math.max(cy - (c.ri > 1e-6 ? 8 : 0), dockBottom(P.cam, cx - lblOff - 90) + 16);
+    tex(P, cx - lblOff, yE, `\\varepsilon_0=${tn(c.emf, 1)}\\ \\mathrm{V}`, {
       size: compact ? 11.5 : 15, color: M.text, halo: M.bg, align: 'right',
     });
-    tex(P, cx - lblOff, cy + (c.ri > 1e-6 ? 1 : 9), `f=${tn(c.freq, 2)}\\ \\mathrm{Hz}`, {
+    if (compact) tex(P, cx - lblOff, cy + (c.ri > 1e-6 ? 1 : 9), `f=${tn(c.freq, 2)}\\ \\mathrm{Hz}`, {
       size: compact ? 10.5 : 13.5, color: M.pos, halo: M.bg, align: 'right',
     });
     if (c.ri > 1e-6) {
-      tex(P, cx - lblOff, cy + 17, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: compact ? 10 : 13, color: M.vec.friction, halo: M.bg, align: 'right' });
+      tex(P, cx - lblOff, compact ? cy + 17 : yE + 18, `r_i=${tn(c.ri, 1)}\\ \\Omega`, { size: compact ? 10 : 13, color: M.vec.friction, halo: M.bg, align: 'right' });
     }
     return;
   }
@@ -729,7 +731,9 @@ function drawPhysical3D(P, V, st, p, sol, M, still) {
           tex(P, sx, sy, `${c.label}=${tn(c.R, 0)}\\ \\Omega`, { size: 14, color: M.text, halo: M.bg, alpha: k, align: 'left' });
         }
       } else if (c.type === 'capacitor') {
-        const [sx, sy] = V.S(P, ...to3D(c.x + 0.56, c.y + 0.62, 1.24));
+        const [sx, sy0] = V.S(P, ...to3D(c.x + 0.56, c.y + 0.62, 1.24));
+        const row = P.cam.w > 680 ? document.getElementById('teachRow')?.getBoundingClientRect() : null;
+        const sy = row?.height > 4 && sx + 60 > row.left && sy0 > row.top - 20 ? Math.max(sy0, row.bottom + 22) : sy0;   // sotto «Dimostra»
         tex(P, sx, sy - 10, `C=${tn(c.C_F * 1e6, 0)}\\ \\mu\\mathrm{F}`, { size: 14.5, color: M.text, halo: M.bg, alpha: k });
         tex(P, sx, sy + 9, `V_C=${tn(c.VC, 2)}\\ \\mathrm{V}`, { size: 13.5, color: M.vec.vel, halo: M.bg, alpha: k });
         const absF = c.Qinf > 1e-12 ? Math.abs(c.q / c.Qinf) : 0;
@@ -786,7 +790,7 @@ function drawProbes(P, M, st, sol, showKirchhoff = false) {
       ? Math.min(px, nx) - bw * 0.5 - 24
       : (px + nx) * 0.5;
     vMidY = isVerticalPair
-      ? (py + ny) * 0.5
+      ? py + (ny - py) * (sol.scene === 'mixed' ? 0.76 : sol.scene === 'parallel' ? 0.2 : 0.5)   // nel misto a metà altezza c'è già l'etichetta di R₂
       : Math.min(py, ny) - (showKirchhoff && sol.kirchhoff.nodes.length ? 64 : 50);
   }
 
@@ -946,7 +950,7 @@ function drawEnergyPanel(P, M, st, sol) {
   ctx.fill(); ctx.stroke();
 
   const isDcPower = sol.scene !== 'rc';
-  const barBot = syBot - 36, barTop = syTop + (isDcPower ? 50 : 36), barH = Math.max(24, barBot - barTop);
+  const barBot = syBot - 36, barTop = syTop + 50, barH = Math.max(24, barBot - barTop);
   const bw = Math.min(34, W * 0.22);
   const xBar1 = sx0 + W * 0.27 - bw / 2, xBar2 = sx0 + W * 0.72 - bw / 2;
   const lblSize = W < 148 ? 11.5 : 13;
@@ -1205,13 +1209,22 @@ function drawHUD(P, M, st, p, sol) {
   ctx.restore();
 }
 
+// Bordo inferiore del pannello dei cursori, se sta sopra la colonna a sinistra di x (px): lì sotto comincia lo spazio libero.
+function dockBottom(cam, x) {
+  const el = typeof document !== 'undefined' ? document.getElementById('keyParams') : null;
+  if (!el || el.classList.contains('hidden')) return 0;
+  const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+  if (cs.visibility === 'hidden' || Number(cs.opacity) < 0.05 || r.width < 4 || r.right < x || r.top > cam.h * 0.5) return 0;
+  return r.bottom;
+}
+
 function drawPotLegend(P, M, emf, bipolar = false) {
   const { ctx, cam } = P;
   if (cam.w <= 680) return;
   const pad = cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
   const [gx] = P.S(-3.2, 0);
-  const [worldX, syTop] = P.S(-5.35, 1.35), [, syBot] = P.S(-5.35, -1.35);
-  const sx = Math.min(worldX, gx - 110);
+  const [worldX, syTop0] = P.S(-5.35, 1.35), [, syBot] = P.S(-5.35, -1.35);
+  const sx = Math.min(worldX, gx - 110), syTop = Math.max(syTop0, dockBottom(cam, sx) + 28);
   const H = syBot - syTop;
   if (H < 60 || sx < pad.left + 20) return;
   ctx.save();
@@ -1444,7 +1457,7 @@ const CIRCUITS = {
       };
     }
     const xmax = p.showEnergy ? 8.05 : 5.05;
-    const xmin = p.showPot ? -5.85 : -4.75;
+    const xmin = p.showPot ? -6.6 : -5.5;   // il ramo del generatore resta a destra dei cursori
     const ymin = (hasCap(p) && p.showTrace) ? -4.75 : -2.45;
     const ymax = 3.55;
     return { xmin, xmax, ymin, ymax };
@@ -1700,9 +1713,10 @@ const CIRCUITS = {
       const phiCDeg = (sol.phiC * 180) / Math.PI;
       return [
         { h: 'Circuito RC in alternata (AC)' },
-        { key: true, tex: `X_C = \\frac{1}{\\omega C} = ${tn(sol.XC, 1)}\\ \\Omega\\qquad f_c = \\frac{1}{2\\pi R_{\\text{tot}} C} = ${tn(sol.fc, 2)}\\ \\mathrm{Hz}` },
+        { key: true, tex: `f_c = \\frac{1}{2\\pi R_{\\text{tot}} C} = ${tn(sol.fc, 2)}\\ \\mathrm{Hz}` },
         { key: true, tex: `Z = \\sqrt{R_{\\text{tot}}^2 + X_C^2} = ${tn(sol.Z, 1)}\\ \\Omega` },
-        { key: true, tex: `\\varphi_C = -${tn(Math.abs(phiCDeg), 1)}^\\circ\\qquad \\varphi_I = +${tn(phiIDeg, 1)}^\\circ` },
+        { tex: `X_C = \\frac{1}{\\omega C} = ${tn(sol.XC, 1)}\\ \\Omega` },
+        { tex: `\\varphi_C = -${tn(Math.abs(phiCDeg), 1)}^\\circ\\qquad \\varphi_I = +${tn(phiIDeg, 1)}^\\circ` },
         { tex: `${Ic('I_0')} = \\frac{\\varepsilon_0}{Z} = ${uElec(sol.I0, 'A', 2)}\\qquad ${Vc('V_{C,0}')} = ${tn(sol.VC0, 2)}\\ \\mathrm{V}` },
         { tex: `P_{\\text{med}} = \\tfrac{1}{2}\\varepsilon_0 I_0 \\cos\\varphi_I = ${uElec(sol.Pmed, 'W', 2)}` },
         { h: 'Valori istantanei' },
@@ -1717,8 +1731,11 @@ const CIRCUITS = {
       return [
         { h: `Transitorio RC (${modeName})` },
         { key: true, tex: `\\tau = ${sol.ri > 1e-6 && sol.rcMode === 'charge' ? '(R+r_i)C' : 'RC'} = ${uElec(sol.tau, 's', 2)}` },
-        { key: true, tex: `${Vc('V_C')} = \\frac{q}{C} = ${tn(sol.VC, 2)}\\ \\mathrm{V}\\quad (${tn(pct, 1)}\\%)` },
-        { key: true, tex: `${Ic('I')} = ${uElec(sol.I, 'A', 2)}\\qquad q = ${uElec(sol.q, 'C', 2)}` },
+        // Le letture sono già sul circuito: in vista restano le leggi.
+        { key: true, tex: `${Vc('V_C')} = \\frac{q}{C}` },
+        { key: true, tex: `${Ic('I')} = ${sol.rcMode === 'open' ? '0' : sol.rcMode === 'discharge' ? `-\\frac{${Vc('V_C')}}{R}` : `\\frac{\\varepsilon - ${Vc('V_C')}}{${sol.ri > 1e-6 ? 'R + r_i' : 'R'}}`}` },
+        { tex: `${Vc('V_C')} = ${tn(sol.VC, 2)}\\ \\mathrm{V}\\quad (${tn(pct, 1)}\\%)` },
+        { tex: `${Ic('I')} = ${uElec(sol.I, 'A', 2)}\\qquad q = ${uElec(sol.q, 'C', 2)}` },
         { tex: `Q_\\infty = C\\varepsilon = ${uElec(sol.Qinf, 'C', 2)}\\qquad t / \\tau = ${tn(sol.tau > 0 ? (st.t - (st.tMode ?? 0)) / sol.tau : 0, 2)}${st.tMode > 0 ? '\\ \\text{(dal cambio)}' : ''}` },
         { h: 'Bilancio energetico' },
         { tex: `U_C = \\tfrac{1}{2}CV_C^2 = ${uElec(sol.UC, 'J', 2)}` },

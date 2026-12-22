@@ -511,7 +511,7 @@ function drawPaneAxes(P, M, pane, { xLabel = 'n', yLabel = 'y', yColor = M.axis,
         if (intX && gx < 0) continue;
         if (Math.abs(gx) < 1e-7) continue;
         const sx = pane.toX(gx);
-        if (sx < pane.x + 22 || sx > pane.x + pane.w - 34) continue;
+        if (sx < pane.x + 22 || sx > pane.x + pane.w - (xLabel.length > 1 ? 48 : 34)) continue;
         const ly = altTick && Math.round(gx) % 2 === 0 ? lyAbove : lyBelow;
         tex(P, sx, ly, formatTick(gx), { size: 10.0, color: M.muted, halo: M.bg });
       }
@@ -605,7 +605,7 @@ function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
   ctx.restore();
 }
 
-const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, hints, wipe);
+const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, document.body.classList.contains('guided') ? [] : hints, wipe);
 
 function drawPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
   const { ctx } = P;
@@ -1253,7 +1253,7 @@ function drawGeom(P, M, st, p) {
   const [title, why, col] = conv ? ['\\text{Converge}', `-1 < ${Q} < 1\\quad S = ${tn(S, 3)},\\ \\text{manca ancora } ${few.replace('=', '')}`, M.fy]
     : Math.abs(q + 1) < 1e-6 ? ['\\text{Indeterminata: le somme saltano tra 1 e 0}', 'q = -1', M.pos]
       : q >= 1 ? ['\\text{Diverge a }+\\infty', `${Q} \\ge 1`, M.pos]
-        : ['\\text{Irregolare: oscilla sempre più}', `${Q} < -1`, M.pos];
+        : ['\\text{Indeterminata: oscilla sempre più}', `${Q} < -1`, M.pos];
   drawStrip(P, [{ tex: title, size: 18, color: col }, { tex: why, size: 14, key: 'why' }], [
     hint(P, 'q', M.neg, 'ogni barra è q volte la precedente'),
     hint(P, 'N', M.vec.acc, 'quante barre si sommano'),
@@ -1737,7 +1737,6 @@ export default {
     };
     body.appendChild(resetBtn);
 
-    body.appendChild(api.control(defs.scene, () => getP().scene, v => setField('scene', v, true)));
 
     // Campo libero f(x) = ... per lo scenario Taylor
     const fBox = document.createElement('div');
@@ -2077,7 +2076,7 @@ export default {
         { key: true, tex: `S_{${N}} = ${Ccol('acc', tn(s, 4))}\\quad (q = ${tn(q, 2)})` },
         ...(conv
           ? [{ tex: `S = \\frac{1}{1 - q} = ${Ccol('normal', tn(lim, 4))},\\quad |S - S_{${N}}| = ${tn(Math.abs(lim - s), 4)}` }]
-          : [{ tex: `${Ccol('weight', Math.abs(q + 1) < 1e-6 ? '\\text{Indeterminata } (q = -1)' : '\\text{Diverge } (|q| \\ge 1)')}` }]),
+          : [{ tex: `${Ccol('weight', q < 0 ? '\\text{Indeterminata } (q \\le -1)' : '\\text{Diverge a } +\\infty\\ (q \\ge 1)')}` }]),
       ];
     }
 
@@ -2145,7 +2144,7 @@ export default {
     const qC = CT('acc', 'q');
     const sC = CT('normal', 'S_n');
     const res1 = `c_k = \\frac{${fC}^{(k)}(x_0)}{k!}`;
-    const res2 = `${sC} = \\frac{1 - ${qC}^{n+1}}{1 - ${qC}} \\;\\xrightarrow{\\;n\\to\\infty\\;}\\; \\frac{1}{1 - ${qC}} \\quad (|${qC}| < 1)`;
+    const res2 = `${sC} = \\frac{1 - ${qC}^{n+1}}{1 - ${qC}} \\to \\frac{1}{1 - ${qC}} \\quad (|${qC}| < 1)`;
     const res3 = `\\sum_{k=1}^{\\infty} \\frac{1}{k} = +\\infty`;
     return [
       {
@@ -2157,7 +2156,7 @@ export default {
           { tex: `${tC}(x_0) = c_0 = ${fC}(x_0)`, note: 'Valutando in x₀ tutti i termini con (x − x₀) si annullano' },
           { tex: `${tC}'(x_0) = c_1 = ${fC}'(x_0),\\quad ${tC}''(x_0) = 2\\,c_2 = ${fC}''(x_0)`, note: 'Derivando due volte, la potenza (x − x₀)² fa scendere il fattore 2' },
           { tex: `${tC}^{(k)}(x_0) = k!\\,c_k = ${fC}^{(k)}(x_0)`, note: 'Alla derivata k-esima il fattore che scende è k! = k(k−1)…1' },
-          { box: res1, note: 'Dividendo per k! si ottengono i coefficienti univoci di Taylor!' },
+          { box: res1, note: 'Dividendo per k! si ottengono i coefficienti: ce n’è una sola scelta' },
         ],
       },
       {
@@ -2167,9 +2166,9 @@ export default {
         steps: [
           { tex: `${sC} = 1 + ${qC} + ${qC}^2 + \\cdots + ${qC}^n`, note: 'Scriviamo la somma parziale dei primi n + 1 termini' },
           { tex: `${qC}\\,${sC} = ${qC} + ${qC}^2 + \\cdots + ${qC}^n + ${qC}^{n+1}`, note: 'Moltiplichiamo entrambi i membri per la ragione q' },
-          { tex: `(1 - ${qC})\\,${sC} = 1 - ${qC}^{n+1}`, note: 'Sottraiamo membro a membro: i termini centrali si cancellano a telescopio' },
+          { tex: `(1 - ${qC})\\,${sC} = 1 - ${qC}^{n+1}`, note: 'Sottraiamo membro a membro: i termini centrali si cancellano' },
           { tex: `${sC} = \\frac{1 - ${qC}^{n+1}}{1 - ${qC}} \\quad (${qC} \\ne 1)`, note: 'Per |q| < 1 si ha q^(n+1) → 0 quando n → ∞' },
-          { box: res2, note: 'La serie geometrica converge se e solo se |q| < 1!' },
+          { box: res2, note: 'La serie geometrica converge se e solo se |q| < 1' },
         ],
       },
       {
@@ -2177,11 +2176,11 @@ export default {
         title: 'Divergenza della serie armonica (Oresme)',
         result: res3,
         steps: [
-          { tex: `S = 1 + \\frac{1}{2} + \\left(\\frac{1}{3} + \\frac{1}{4}\\right) + \\left(\\frac{1}{5} + \\frac{1}{6} + \\frac{1}{7} + \\frac{1}{8}\\right) + \\cdots`, note: 'Raggruppiamo i termini in blocchi di lunghezza 2, 4, 8, … (potenze di 2)' },
+          { tex: `S = 1 + \\frac{1}{2} + \\left(\\frac{1}{3} + \\frac{1}{4}\\right) + \\left(\\frac{1}{5} + \\frac{1}{6} + \\frac{1}{7} + \\frac{1}{8}\\right) + \\cdots`, note: 'Raggruppiamo i termini in blocchi di 2, 4, 8, …' },
           { tex: `\\frac{1}{3} + \\frac{1}{4} > \\frac{1}{4} + \\frac{1}{4} = \\frac{1}{2}`, note: 'Sostituiamo ogni termine del blocco con l’ultimo, che è il più piccolo' },
           { tex: `\\frac{1}{5} + \\frac{1}{6} + \\frac{1}{7} + \\frac{1}{8} > 4 \\cdot \\frac{1}{8} = \\frac{1}{2}`, note: 'Anche il blocco successivo (e ogni blocco da 2ᵐ termini) supera 1/2' },
-          { tex: `S_{2^m} > 1 + \\frac{m}{2} \\;\\xrightarrow{\\;m\\to\\infty\\;}\\; +\\infty`, note: 'Sommando infiniti contributi ≥ 1/2 la somma cresce senza limite' },
-          { box: res3, note: 'Anche se 1/k → 0, la serie armonica diverge!' },
+          { tex: `S_{2^m} \\ge 1 + \\frac{m}{2} \\to +\\infty`, note: 'Sommando infiniti contributi ≥ 1/2 la somma cresce senza limite' },
+          { box: res3, note: 'Il termine generale tende a 0, ma non basta: la serie armonica diverge' },
         ],
       },
     ];
@@ -2191,49 +2190,49 @@ export default {
     base: { scene: 'taylor', exprF: 'sin(x)', x0: 0, x1: 2.2, n: 1, showRem: true, showRadius: true, showProj: true, grid: true },
     steps: [
       { title: 'Approssimazione lineare di sin(x)',
-        say: 'Con grado $n = 1$, il polinomio di Taylor $[acc T_1(x) = x]$ è solo la retta tangente in $[normal x_0 = 0]$. Lontano da $0$ la fascia rossa del resto $|R_1(x)|$ cresce subito.' },
-      { title: 'Incolla il polinomio alla curva',
-        say: 'Alza il grado $n$ fino a $n \\ge 5$ (oppure premi Play): ogni termine dispari in più piega il polinomio attorno a $[vel \\sin(x)]$ e schiaccia il resto in $x_1 = 2{,}2$.',
+        say: 'Con grado $n = 1$, il polinomio di Taylor $[acc T_1(x) = x]$ è la retta tangente in $[normal x_0 = 0]$. Lontano da $0$ la fascia rossa del resto $|R_1(x)|$ cresce subito.' },
+      { title: 'Alzare il grado',
+        say: 'Di $\\sin x$ contano solo i termini dispari: ognuno piega il polinomio verso $[vel \\sin(x)]$ e riduce il resto in $x_1 = 2{,}2$.',
         goal: { ask: 'Prova tu: porta $n \\ge 5$ su $\\sin(x)$.', only: ['n'],
           test: p => (p.n ?? 1) >= 5,
-          ok: 'Perfetto! Con $T_5(x) = x - x^3/6 + x^5/120$ l’errore scende sotto $0{,}04$ anche a $x_1 = 2{,}2$.' } },
-      { title: 'Il muro del raggio di convergenza',
+          ok: 'Con $T_5(x) = x - x^3/6 + x^5/120$ l’errore in $x_1 = 2{,}2$ è circa $0{,}05$; con $n = 1$ era $1{,}39$.' } },
+      { title: 'Il raggio di convergenza',
         set: { scene: 'taylor', exprF: 'ln(1+x)', x0: 0, x1: 1.35, n: 7, showRem: true, showRadius: true, showProj: true },
-        say: 'Su $\\ln(1+x)$ centrato in $0$ c’è un asintoto a $x = -1$: il raggio è $R = 1$. Oltre $x = +1$ il polinomio diverge esplodendo anche se la funzione è liscia!' },
+        say: 'La funzione $\\ln(1+x)$ ha un asintoto in $x = -1$, a distanza $1$ dal centro: il raggio è $R = 1$. Oltre $x = 1$ la funzione continua regolare, ma i polinomi se ne allontanano sempre di più.' },
       { title: 'Serie geometrica: quando converge?', play: true, derive: 'geom_sum',
         set: { scene: 'geom', q: 0.6, N: 12, showTerms: true },
-        say: 'Quando $|q| < 1$ i termini si rimpiccioliscono in fretta e le somme parziali $[acc S_n]$ si adagiano su $[normal S = 1/(1-q)]$. Prova poi $q = 1{,}1$ o $q = -1$!' },
-      { title: 'La soglia critica p = 1',
+        say: 'Con $|q| < 1$ i termini diventano sempre più piccoli e le somme parziali $[acc S_n]$ tendono a $[normal S = 1/(1-q)]$. Con $q = 1{,}1$ o $q = -1$ non succede.' },
+      { title: 'Serie armonica generalizzata',
         set: { scene: 'pseries', pExp: 1.0, N: 15, showIntegral: true },
-        say: 'Per $p = 1$ (serie armonica) l’area sotto $1/x$ è $\\ln(N+1) \\to +\\infty$, quindi la serie diverge. Porta $p \\ge 2$ per vederla fermarsi sotto $\\pi^2/6 \\approx 1{,}645$!',
-        goal: { ask: 'Prova tu: porta $p \\ge 2$ nella serie armonica.', only: ['pExp'],
-          test: p => (p.pExp ?? 1.0) >= 2.0,
-          ok: 'Ottimo! Per $p = 2$ (problema di Basilea) la serie converge esattamente a $\\pi^2/6 \\approx 1{,}6449$.' } },
+        say: 'Per $p = 1$ la somma supera l’area sotto $1/x$, cioè $\\ln(N+1)$, che cresce senza limite: la serie armonica diverge. Con un esponente diverso i termini calano più o meno in fretta.',
+        goal: { ask: 'Prova tu: trova un esponente $p$ con cui la serie converge.', only: ['pExp'],
+          test: p => (p.pExp ?? 1.0) > 1.05,
+          ok: 'La serie converge per ogni $p > 1$. Con $p = 2$ la somma è $\\pi^2/6 \\approx 1{,}645$. La prossima tappa sono i Numeri complessi.' } },
     ],
   },
 
   theory: `
-<h2>Serie numeriche e polinomi di Taylor (Cap. 9)</h2>
+<h2>Serie numeriche e polinomi di Taylor</h2>
 <p>Un <b>polinomio di Taylor</b> approssima localmente una funzione regolare $f$ attorno a un centro $x_0$ facendo coincidere il valore e le prime $n$ derivate:</p>
 <div class="box">$$T_n(x) = \\sum_{k=0}^{n} \\frac{f^{(k)}(x_0)}{k!}\\,(x - x_0)^k, \\qquad f(x) = T_n(x) + R_n(x)$$
-Per il <b>resto di Peano</b> si ha $R_n(x) = o((x - x_0)^n)$ per $x \\to x_0$; per il <b>resto di Lagrange</b> esiste $\\xi$ tra $x_0$ e $x$ tale che $R_n(x) = \\frac{f^{(n+1)}(\\xi)}{(n+1)!}(x - x_0)^{n+1}$.</div>
+<b>Resto di Peano:</b> se $f$ è derivabile $n$ volte in $x_0$, $R_n(x) = o((x - x_0)^n)$ per $x \\to x_0$. <b>Resto di Lagrange:</b> se $f$ è derivabile $n+1$ volte in un intervallo che contiene $x_0$ e $x$, esiste $\\xi$ tra $x_0$ e $x$ tale che $R_n(x) = \\frac{f^{(n+1)}(\\xi)}{(n+1)!}(x - x_0)^{n+1}$.</div>
 
 <h3>Raggio di convergenza</h3>
-<p>Una serie di potenze $\\sum c_k (x - x_0)^k$ converge assolutamente nell'intervallo $(x_0 - R,\\, x_0 + R)$ e diverge all'esterno. Per $\\ln(1+x)$ e $\\frac{1}{1-x}$ centrate in $0$ il raggio è $R = 1$; anche per $\\frac{1}{1+x^2}$ (liscia su tutto $\\mathbb{R}$) vale $R = 1$ a causa dei poli complessi in $\\pm i$.</p>
+<p>Una serie di potenze $\\sum c_k (x - x_0)^k$ converge assolutamente nell'intervallo $(x_0 - R,\\, x_0 + R)$ e non converge all'esterno; agli estremi si controlla caso per caso. Per $\\ln(1+x)$ e $\\frac{1}{1-x}$ centrate in $0$ il raggio è $R = 1$; anche per $\\frac{1}{1+x^2}$, regolare su tutto $\\mathbb{R}$, vale $R = 1$: è la somma della geometrica di ragione $-x^2$, che converge solo per $x^2 &lt; 1$.</p>
 
 <h3>Serie notevoli e criteri</h3>
 <ul>
-  <li><b>Serie geometrica:</b> $\\sum_{k=0}^{\\infty} q^k$ converge a $\\frac{1}{1-q}$ se e solo se $|q| &lt; 1$; diverge per $q \\ge 1$, è indeterminata per $q = -1$ e irregolare per $q &lt; -1$.</li>
-  <li><b>Serie armonica generalizzata (criterio integrale):</b> $\\sum_{n=1}^{\\infty} \\frac{1}{n^p}$ ha lo stesso carattere di $\\int_1^{\\infty} x^{-p}\\,dx$, dunque <b>converge se e solo se $p &gt; 1$</b>. Per $p = 2$ converge a $\\frac{\\pi^2}{6}$.</li>
-  <li><b>Criterio di Leibniz:</b> se $a_n \\ge 0$ è decrescente e tende a $0$, la serie $\\sum (-1)^{n-1} a_n$ converge a un limite $S$ con stima d'errore garantita $|S - S_n| \\le a_{n+1}$.</li>
+  <li><b>Serie geometrica:</b> $\\sum_{k=0}^{\\infty} q^k$ converge a $\\frac{1}{1-q}$ se e solo se $|q| &lt; 1$; diverge a $+\\infty$ per $q \\ge 1$ ed è indeterminata per $q \\le -1$.</li>
+  <li><b>Serie armonica generalizzata (criterio integrale):</b> $\\sum_{n=1}^{\\infty} \\frac{1}{n^p}$ si confronta con l'area sotto $x^{-p}$, positiva e decrescente: le due restano limitate insieme, dunque <b>converge se e solo se $p &gt; 1$</b>. Per $p = 2$ converge a $\\frac{\\pi^2}{6}$.</li>
+  <li><b>Criterio di Leibniz:</b> se $a_n \\ge 0$ è decrescente e tende a $0$, la serie $\\sum (-1)^{n-1} a_n$ converge a una somma $S$, con errore $|S - S_n| \\le a_{n+1}$.</li>
 </ul>
 
 <h3>Esercizi</h3>
 <details><summary>1. Scrivi $T_5(x)$ di $\\sin(x)$ centrato in $x_0 = 0$ e stima l'errore in $x = 1$.</summary>
-<p>$T_5(x) = x - \\frac{x^3}{6} + \\frac{x^5}{120}$. Poiché la derivata sesta è $-\\sin(x)$ (limitata da $1$), il resto di Lagrange dà $|R_5(1)| \\le \\frac{1}{6!} = \\frac{1}{720} \\approx 0{,}0014$ (l'errore reale è circa $0{,}00019$).</p></details>
+<p>$T_5(x) = x - \\frac{x^3}{6} + \\frac{x^5}{120}$. Poiché la derivata sesta è $-\\sin(x)$ (limitata da $1$), il resto di Lagrange dà $|R_5(1)| \\le \\frac{1}{6!} = \\frac{1}{720} \\approx 0{,}0014$. Si può fare meglio: $T_6 = T_5$, quindi vale anche $|R_5(1)| \\le \\frac{1}{7!} \\approx 0{,}0002$, che è circa l'errore vero.</p></details>
 <details><summary>2. Calcola la somma della serie $\\sum_{k=0}^{\\infty} \\left(\\frac{3}{5}\\right)^k$ e quanti termini servono per errore $&lt; 10^{-3}$.</summary>
-<p>Con $q = 0{,}6 &lt; 1$ la somma è $S = \\frac{1}{1 - 0{,}6} = 2{,}5$. Il resto è $|S - S_n| = \\frac{0{,}6^{n+1}}{0{,}4} &lt; 10^{-3} \\Rightarrow 0{,}6^{n+1} &lt; 4 \\cdot 10^{-4} \\Rightarrow n \\ge 15$.</p></details>
+<p>Con $q = 0{,}6 &lt; 1$ la somma è $S = \\frac{1}{1 - 0{,}6} = 2{,}5$. Il resto è $|S - S_n| = \\frac{0{,}6^{n+1}}{0{,}4} &lt; 10^{-3} \\Rightarrow 0{,}6^{n+1} &lt; 4 \\cdot 10^{-4} \\Rightarrow n \\ge 15$, cioè $16$ termini.</p></details>
 <details><summary>3. Perché la serie $\\sum_{k=1}^{\\infty} \\frac{(-1)^{k-1}}{k}$ converge anche se $\\sum \\frac{1}{k}$ diverge?</summary>
-<p>Non converge assolutamente, ma $a_k = \\frac{1}{k}$ è positiva, decrescente e tende a $0$: per il <b>criterio di Leibniz</b> le somme parziali oscillano a zig-zag restringendosi attorno a $\\ln 2 \\approx 0{,}6931$ (convergenza condizionata).</p></details>
+<p>Non converge assolutamente, ma $a_k = \\frac{1}{k}$ è positiva, decrescente e tende a $0$: per il <b>criterio di Leibniz</b> le somme parziali stanno a turno sopra e sotto $\\ln 2 \\approx 0{,}693$, sempre più vicine.</p></details>
 `,
 };

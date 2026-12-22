@@ -92,7 +92,7 @@ export default {
       return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25 };
     }
     const top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
-    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2), ymin: p.showTrace ? -1.25 * top : -0.3, ymax: top };
+    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
   },
 
   init(p) { return { t: 0, x: p.x0, v: p.v0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },

@@ -394,7 +394,9 @@ export default {
     if ((V.k ?? 0) > 0.001) draw3D(P, V, p); else DRAW[p.scene](P, S, p, ui);
   },
 
-  regime(s, p) {
+  // Senza simulazione «Annota» sta più in alto: la scritta sale di altrettanto.
+  regime(s, p) { const c = this.note(p); return c && { up: document.body.classList.contains('guided') ? 0 : 30, ...c }; },
+  note(p) {
     if (isP(p)) {
       const cs = chargesOf(p), x = p.xp / 100, y = p.yp / 100, V = potPoints(cs, x, y), E = Math.hypot(...fieldPoints(cs, x, y)), Z = scaleAt(cs, x, y), w = `V=${volt(V)}\\quad E=${vm(E)}`;
       if (!Z.v) return { key: 'none', title: T('Nessuna carica: niente campo'), why: w };

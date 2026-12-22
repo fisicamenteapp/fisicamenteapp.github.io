@@ -45,7 +45,7 @@ const FN_DEFS = {
     maxDelta(eps) {
       return Math.sqrt(2 * (0.5 + eps)) - 1.0;
     },
-    note: 'Continua in x₀ = 1: per ogni ε > 0 esiste δ = √(1 + 2ε) − 1.',
+    note: 'Continua in x₀ = 1: per ogni ε basta δ = √(1 + 2ε) − 1.',
   },
   hole: {
     id: 'hole',
@@ -63,7 +63,7 @@ const FN_DEFS = {
     maxDelta(eps) {
       return eps;
     },
-    note: 'Discontinuità eliminabile: f(1) non esiste, ma il limite è L = 2 (conta x ≠ x₀).',
+    note: 'Discontinuità eliminabile (III specie): f non è definita in 1, ma il limite è 2.',
   },
   cubic: {
     id: 'cubic',
@@ -93,7 +93,7 @@ const FN_DEFS = {
       }
       return lo;
     },
-    note: 'Continua vicino a un minimo locale: in x₀ = 1,6 la curva si appiattisce leggermente.',
+    note: 'Continua in x₀ = 1,6: il limite coincide con f(1,6) = 0,424.',
   },
   jump: {
     id: 'jump',
@@ -111,7 +111,7 @@ const FN_DEFS = {
     maxDelta(eps) {
       return eps > 0.5001 ? Infinity : 0;
     },
-    note: 'Salto di ampiezza 1: per ε ≤ 0,5 nessun δ > 0 può contenere sia 0,5 sia 1,5.',
+    note: 'Discontinuità di I specie: salto di ampiezza 1. Una banda con ε ≤ 0,5 non contiene sia 0,5 sia 1,5, qualunque sia L.',
   },
   osc: {
     id: 'osc',
@@ -128,7 +128,7 @@ const FN_DEFS = {
     maxDelta(eps) {
       return eps > 1.0001 ? Infinity : 0;
     },
-    note: 'Oscilla infinite volte tra −1 e +1 in ogni intorno (0 − δ, 0 + δ): il limite non esiste.',
+    note: 'Discontinuità di II specie: in ogni intorno di 0 oscilla infinite volte tra −1 e 1.',
   },
 };
 
@@ -144,7 +144,7 @@ const BOLZ_DEFS = {
     fn: x => x * x * x - x - 1.0,
     view: { xmin: -0.45, xmax: 2.75, ymin: -2.25, ymax: 6.2 },
     exactRoot: 1.324717957244746,
-    note: 'Continua su [a, b] con cambio di segno: la bisezione restringe l’intervallo a c ≈ 1,325.',
+    note: 'La bisezione stringe l’intervallo attorno a c ≈ 1,325.',
   },
   cosx: {
     id: 'cosx',
@@ -155,9 +155,9 @@ const BOLZ_DEFS = {
     defB: 1.5,
     dom: [-0.3, 1.95],
     fn: x => Math.cos(x) - x,
-    view: { xmin: -0.45, xmax: 2.1, ymin: -1.55, ymax: 1.55 },
+    view: { xmin: -0.45, xmax: 2.1, ymin: -1.55, ymax: 2.2 },
     exactRoot: 0.7390851332151607,
-    note: 'Punto fisso del coseno (numero di Dottie): f(0) = 1 > 0, f(1,5) < 0.',
+    note: 'Lo zero è il punto fisso del coseno: cos c = c, con c ≈ 0,739.',
   },
   expx: {
     id: 'expx',
@@ -170,13 +170,13 @@ const BOLZ_DEFS = {
     fn: x => Math.exp(x) - 3 * x,
     view: { xmin: -0.35, xmax: 1.95, ymin: -1.25, ymax: 1.85 },
     exactRoot: 0.6190612867359451,
-    note: 'Equazione trascendente: la bisezione trova c ≈ 0,619 con errore (b − a) / 2ᵏ.',
+    note: 'L’equazione non si risolve con le formule elementari: la bisezione trova c ≈ 0,619.',
   },
   jump: {
     id: 'jump',
     name: 'Controesempio a salto',
     tex: 'f(x) = \\begin{cases} -1 + 0{,}4(x-1) & x < 1 \\\\ 1 + 0{,}4(x-1) & x \\ge 1 \\end{cases}',
-    canvasTex: 'f(x) = \\pm 1 + 0{,}4(x-1)',
+    canvasTex: 'f(x) = 0{,}4(x-1) \\mp 1\\ (x<1,\\ x \\ge 1)',
     continuous: false,
     jumpX: 1.0,
     defA: 0.2,
@@ -185,14 +185,14 @@ const BOLZ_DEFS = {
     fn: x => (x < 1.0 ? -1.0 + 0.4 * (x - 1.0) : 1.0 + 0.4 * (x - 1.0)),
     view: { xmin: -0.25, xmax: 2.25, ymin: -1.9, ymax: 1.9 },
     exactRoot: null,
-    note: 'Ipotesi di continuità violata in x = 1: f(a) < 0 e f(b) > 0 ma nessuno zero!',
+    note: 'In x = 1 manca la continuità: la funzione passa da −1 a 1 senza annullarsi.',
   },
 };
 
 const WEIER_DEFS = {
   poly: {
     id: 'poly',
-    name: 'Polinomio con max e min interni',
+    name: 'Polinomio con minimo interno',
     tex: 'f(x) = 0{,}3x^3 - 0{,}9x^2 + 0{,}1x + 1{,}8',
     continuous: true,
     defA: -0.4,
@@ -200,7 +200,7 @@ const WEIER_DEFS = {
     dom: [-1.0, 3.6],
     fn: x => 0.3 * x * x * x - 0.9 * x * x + 0.1 * x + 1.8,
     view: { xmin: -1.2, xmax: 3.8, ymin: -0.55, ymax: 3.05 },
-    note: 'Continua sul compatto [a, b]: per Weierstrass assume sempre massimo M e minimo m.',
+    note: 'Continua: su ogni intervallo chiuso e limitato ha massimo M e minimo m.',
   },
   sinmix: {
     id: 'sinmix',
@@ -212,7 +212,7 @@ const WEIER_DEFS = {
     dom: [-0.6, 4.2],
     fn: x => Math.sin(1.8 * x) + 0.25 * x + 1.1,
     view: { xmin: -0.8, xmax: 4.4, ymin: -0.45, ymax: 3.25 },
-    note: 'Estremi raggiunti sia in punti stazionari interni sia eventualmente agli estremi a, b.',
+    note: 'Massimo e minimo possono cadere in punti interni oppure in a o in b.',
   },
   disc: {
     id: 'disc',
@@ -226,14 +226,14 @@ const WEIER_DEFS = {
     dom: [0.0, 3.2],
     fn: x => (x < 1.5 ? 0.6 + 1.2 * x : 0.8 + 0.4 * (x - 1.5)),
     view: { xmin: -0.35, xmax: 3.35, ymin: -0.35, ymax: 3.05 },
-    note: 'Salto in x = 1,5: il valore sup = 2,4 non è mai raggiunto da f(x).',
+    note: 'Salto in x = 1,5: se l’intervallo lo contiene, l’estremo superiore 2,4 non è raggiunto.',
   },
 };
 
 const UNIF_DEFS = {
   quad: {
     id: 'quad',
-    name: 'x² (NON unif. continua su ℝ)',
+    name: 'x² (non unif. continua su ℝ)',
     tex: 'f(x) = x^2',
     uniform: false,
     defEps: 0.55,
@@ -243,7 +243,7 @@ const UNIF_DEFS = {
     xMax: 2.35,
     fn: x => x * x,
     view: { xmin: -1.1, xmax: 3.3, ymin: -0.55, ymax: 5.55 },
-    note: 'La pendenza 2x cresce senza limite: per qualsiasi δ > 0, prima o poi la curva taglia sopra/sotto.',
+    note: 'La curva è sempre più ripida: fissato ε, ogni δ smette di bastare per x₀ abbastanza grande.',
   },
   sqrt: {
     id: 'sqrt',
@@ -257,11 +257,11 @@ const UNIF_DEFS = {
     xMax: 5.4,
     fn: x => (x < 0 ? NaN : Math.sqrt(x)),
     view: { xmin: -0.45, xmax: 6.1, ymin: -0.55, ymax: 3.25 },
-    note: 'La pendenza è massima in x = 0: se δ < ε², la scatola 2δ × 2ε resta sempre verde su [0, +∞).',
+    note: 'Il punto più ripido è x = 0: se δ ≤ ε² la scatola 2δ × 2ε regge su tutto [0, +∞).',
   },
   inv: {
     id: 'inv',
-    name: '1/x su (0, +∞) (NON unif. continua)',
+    name: '1/x su (0, +∞) (non unif. continua)',
     tex: 'f(x) = \\frac{1}{x}',
     uniform: false,
     defEps: 0.50,
@@ -271,9 +271,18 @@ const UNIF_DEFS = {
     xMax: 3.6,
     fn: x => (x <= 1e-4 ? NaN : 1 / x),
     view: { xmin: -0.35, xmax: 4.15, ymin: -0.35, ymax: 3.85 },
-    note: 'Avvicinandosi a 0 la curva si impenna: nessuna coppia (ε, δ) regge vicino all’asintoto.',
+    note: 'Vicino a 0 la curva è sempre più ripida: fissato ε, nessun δ basta per tutti i punti.',
   },
 };
+
+// Nota lunga → righe corte: nel pannello un \\text non va a capo da solo.
+function noteLines(s, n = 40) {
+  const out = [''];
+  for (const w of s.split(' ')) {
+    if ((out[out.length - 1] + w).length > n) out.push(w); else out[out.length - 1] += (out[out.length - 1] ? ' ' : '') + w;
+  }
+  return out.map(t => ({ tex: `\\text{${t}}` }));
+}
 
 /* ================= Helper geometrici e calcolo ================= */
 
@@ -396,6 +405,12 @@ function analyzeWeierstrass(def, a, b, domainType) {
     if (y < yMin) { yMin = y; xMin = x; }
     if (y > yMax) { yMax = y; xMax = x; }
   }
+  // Il valore nel punto di salto è assunto: il campionamento da solo lo sfiora soltanto.
+  if (!def.continuous && def.jumpX != null && def.jumpX > a && def.jumpX < b) {
+    const y = def.fn(def.jumpX);
+    if (y < yMin) { yMin = y; xMin = def.jumpX; }
+    if (y > yMax) { yMax = y; xMax = def.jumpX; }
+  }
   // Controlla se l'estremo superiore cade su un buco o estremo aperto
   let supMissing = false, infMissing = false;
   let supPt = { x: xMax, y: yMax }, infPt = { x: xMin, y: yMin };
@@ -442,20 +457,6 @@ function evalUniformBox(def, x0, eps, delta) {
 }
 
 /* ================= Helper di disegno Manim ================= */
-
-function drawBadge(ctx, M, cx, cy, w, h, borderCol, alpha = 0.94) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = M.dark ? '#141418' : '#faf7f0';
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 8);
-  else ctx.rect(cx - w / 2, cy - h / 2, w, h);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
 
 function drawDashed(P, x0, y0, x1, y1, color, alpha = 0.7, dash = [5, 5], width = 1.4) {
   const { ctx } = P;
@@ -598,33 +599,6 @@ function mobileTopClear(cam, fallback = 76) {
     }
   }
   return y;
-}
-
-function drawTopBadge(P, M, textTex, borderCol, color = M.text) {
-  const { ctx, cam } = P;
-  const pad = cam.padFn?.() ?? { top: 76, left: 24, right: 24 };
-  if (cam.w <= 680) {
-    const maxW = cam.w - 20;
-    const cx = cam.w * 0.5;
-    const cy = (isMobileSheet() ? Math.max(60, pad.top) : mobileTopClear(cam, pad.top)) + 16;
-    let size = 10.4;
-    let tw = texWidth(P, textTex, size);
-    if (tw > maxW - 22) {
-      size = Math.max(8.2, size * (maxW - 22) / tw);
-      tw = texWidth(P, textTex, size);
-    }
-    const w = clamp(tw + 22, 120, maxW);
-    drawBadge(ctx, M, cx, cy, w, 28, borderCol, 0.95);
-    tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
-    return;
-  }
-  const freeW = cam.w - pad.left - pad.right;
-  const cx = pad.left + freeW * 0.5;
-  const cy = pad.top + 20;
-  const size = freeW < 560 ? 11.2 : 12.2;
-  const w = clamp(texWidth(P, textTex, size) + 28, 180, freeW - 18);
-  drawBadge(ctx, M, cx, cy, w, 31, borderCol, 0.94);
-  tex(P, cx, cy + 0.5, textTex, { size, color, halo: null });
 }
 
 function drawAxisPill(P, M, cx, cy, label, bgCol, textCol = M.bg, active = false) {
@@ -885,21 +859,9 @@ function drawEpsDelta(P, M, st, p) {
     drawAxisPill(P, M, epsX, isMobE ? clamp(ety, minYE, Math.max(minYE, maxYE)) : ety, `L+\\varepsilon`, M.fy, M.dark ? '#0b0b0d' : '#fff', eActive);
   }
 
-  // 7) Badge stato live
-  const badgeTex = ev.valid
-    ? (cam.w <= 680
-      ? `✓\\ |f(x)-L|<\\varepsilon\\ \\text{in } (x_0\\pm\\delta)`
-      : `✓\\ |f(x) - L| < \\varepsilon\\ \\text{per ogni } x ∈ (x_0 - \\delta,\\, x_0 + \\delta) ∖ \\{x_0\\}`)
-    : !ev.existsDelta
-      ? `✗\\ \\text{Nessun } \\delta > 0 \\text{ funziona!}`
-      : (cam.w <= 680
-        ? `✗\\ \\delta\\ \\text{troppo grande (esce da } L\\pm\\varepsilon)`
-        : `✗\\ \\delta \\text{ troppo grande: l’immagine esce da } (L - \\varepsilon,\\, L + \\varepsilon)`);
-  drawTopBadge(P, M, badgeTex, statusCol, ev.valid ? M.fy : M.pos);
-
-  // Etichetta funzione in basso a destra
+  // Etichetta della funzione: solo nelle istantanee, sullo schermo è già tra le formule chiave
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, `${def.canvasTex ?? def.tex}`, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
+  if (stage.snap) tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, `${def.canvasTex ?? def.tex}`, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 2: Teorema di Bolzano e bisezione ================= */
@@ -1002,20 +964,8 @@ function drawBolzano(P, M, st, p) {
   drawDot(P, M, bEnd, 0, M.vec.acc, 6.0, { active: bAct, halo: true });
   drawAxisPill(P, M, cam.w <= 680 ? clamp(haX, 24, cam.w - 24) : haX, clamp(axisY + 26, padTopB + 46, Math.max(padTopB + 46, cam.h - padBotB - 14)), `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawAxisPill(P, M, cam.w <= 680 ? clamp(hbX, 24, cam.w - 24) : hbX, clamp(axisY + 26, padTopB + 46, Math.max(padTopB + 46, cam.h - padBotB - 14)), `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
-
-  // 6) Badge superiore
-  const ok = def.continuous && bis.opposite;
-  const badgeTex = !def.continuous
-    ? (cam.w <= 680 ? `✗\\ \\text{Discontinua: nessuno zero}` : `✗\\ \\text{Funzione discontinua: } f(a)f(b)<0 \\text{ ma nessuno zero!}`)
-    : !bis.opposite
-      ? (cam.w <= 680 ? `✗\\ f(a)f(b)\\ge 0:\\ \\text{sposta } a\\text{ o } b` : `✗\\ f(a) \\cdot f(b) \\ge 0 :\\ \\text{sposta } a \\text{ o } b \\text{ per cambiare segno}`)
-      : (cam.w <= 680
-        ? `✓\\ k=${k}:\\ [${tn(cur.a, 2)},${tn(cur.b, 2)}]\\ \\Delta=${tn(cur.b - cur.a, 2)}`
-        : `✓\\ k = ${k}:\\ [a_{${k}},\\, b_{${k}}] = [${tn(cur.a, 3)},\\, ${tn(cur.b, 3)}]\\quad \\text{ampiezza } = ${tn(cur.b - cur.a, 3)}`);
-  drawTopBadge(P, M, badgeTex, ok ? M.fy : M.pos, ok ? M.fy : M.pos);
-
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
+  if (stage.snap) tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 3: Teorema di Weierstrass ================= */
@@ -1111,20 +1061,8 @@ function drawWeierstrass(P, M, st, p) {
   }
   drawAxisPill(P, M, cam.w <= 680 ? clamp(haX, 24, cam.w - 24) : haX, clamp(haY + 26, minYW, Math.max(minYW, maxYW)), `a`, M.vec.acc, M.dark ? '#111' : '#fff', aAct);
   drawAxisPill(P, M, cam.w <= 680 ? clamp(hbX, 24, cam.w - 24) : hbX, clamp(hbY + 26, minYW, Math.max(minYW, maxYW)), `b`, M.vec.acc, M.dark ? '#111' : '#fff', bAct);
-
-  // 5) Badge stato
-  const ok = !res.supMissing && !res.infMissing;
-  const badgeTex = ok
-    ? (cam.w <= 680
-      ? `✓\\ M=${tn(res.yMax, 2)},\\ m=${tn(res.yMin, 2)}\\ \\text{raggiunti}`
-      : `✓\\ \\text{Massimo } M = ${tn(res.yMax, 2)}\\ \\text{e minimo } m = ${tn(res.yMin, 2)}\\ \\text{raggiunti}`)
-    : !def.continuous
-      ? (cam.w <= 680 ? `✗\\ \\text{Discontinua: estremo mancante}` : `✗\\ \\text{Discontinuità: estremo non raggiunto (pallino vuoto)}`)
-      : (cam.w <= 680 ? `✗\\ (a,b)\\ \\text{aperto: estremo escluso}` : `✗\\ \\text{Intervallo aperto } (a, b):\\ \\text{estremo escluso!}`);
-  drawTopBadge(P, M, badgeTex, ok ? M.fy : M.pos, ok ? M.fy : M.pos);
-
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
+  if (stage.snap) tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.canvasTex ?? def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Scenario 4: Continuità uniforme vs semplice ================= */
@@ -1200,21 +1138,8 @@ function drawUniform(P, M, st, p) {
   HIT.x0 = { x: hx, y: hy };
   const active = hoverKind === 'x0' || dragKind === 'x0';
   drawDot(P, M, x0, ev.y0, boxCol, 6.6, { active, halo: true });
-
-  // Badge superiore
-  const badgeTex = ev.valid
-    ? (cam.w <= 680
-      ? (def.uniform ? `✓\\ \\text{Scatola verde (} x_0=${tn(x0, 2)} \\text{)}` : `✓\\ \\text{Regge in } x_0=${tn(x0, 2)}\\ \\text{(trascina } x_0\\text{)}`)
-      : (def.uniform
-        ? `✓\\ \\text{Scatola verde: la curva esce solo dai lati (} x_0 = ${tn(x0, 2)} \\text{)}`
-        : `✓\\ \\text{Qui regge (} x_0 = ${tn(x0, 2)} \\text{), ma trascina } x_0 \\text{ per romperla!}`))
-    : (cam.w <= 680
-      ? `✗\\ \\text{Taglia sopra/sotto (} x_0=${tn(x0, 2)} \\text{)}`
-      : `✗\\ \\text{La curva taglia sopra/sotto in } x_0 = ${tn(x0, 2)} :\\ \\delta \\text{ non basta!}`);
-  drawTopBadge(P, M, badgeTex, boxCol, boxCol);
-
   const pad = cam.padFn?.() ?? { right: 24, bottom: 24 };
-  tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
+  if (stage.snap) tex(P, cam.w - pad.right - 16, cam.h - pad.bottom - 20, def.tex, { size: cam.w <= 680 ? 11.0 : 12.6, color: M.neg, align: 'right', halo: M.bg });
 }
 
 /* ================= Hit testing per trascinamento diretto ================= */
@@ -1247,12 +1172,12 @@ function hitTest(sx, sy, p) {
 export default {
   id: 'limits',
   title: 'Limiti e continuità',
-  subtitle: 'Definizione ε–δ viva, Bolzano con bisezione, Weierstrass e continuità uniforme',
+  subtitle: 'Definizione ε–δ, Bolzano con bisezione, Weierstrass e continuità uniforme',
   timeUnit: '',
 
   params: [
     { key: 'scene', type: 'select', label: 'Scenario', value: 'epsdelta', refit: true, options: [
-      { value: 'epsdelta', label: 'Definizione ε–δ viva' },
+      { value: 'epsdelta', label: 'Definizione ε–δ' },
       { value: 'bolzano', label: 'Bolzano e bisezione' },
       { value: 'weierstrass', label: 'Teorema di Weierstrass' },
       { value: 'uniform', label: 'Continuità uniforme' },
@@ -1305,7 +1230,7 @@ export default {
 
   buildPanel(body, api) {
     const getP = () => lastParams ?? { scene: 'epsdelta', fnType: 'quad', eps: 0.45, delta: 0.55, bolzType: 'cubic', bisectK: 0, weierType: 'poly', domainType: 'closed', a: 0.5, b: 2.0, unifType: 'quad', x0: 1.45, showBand: true, grid: true };
-    const defs = this.params.filter(d => d.type !== 'toggle');
+    const defs = this.params.filter(d => d.type !== 'toggle' && d.key !== 'scene');   // la situazione si sceglie solo nel menu in alto
     const rows = [];
     const syncVis = () => {
       const p = getP();
@@ -1345,10 +1270,12 @@ export default {
   },
 
   view(p) {
-    if (p.scene === 'bolzano') return (BOLZ_DEFS[p.bolzType] ?? BOLZ_DEFS.cubic).view;
-    if (p.scene === 'weierstrass') return (WEIER_DEFS[p.weierType] ?? WEIER_DEFS.poly).view;
-    if (p.scene === 'uniform') return (UNIF_DEFS[p.unifType] ?? UNIF_DEFS.quad).view;
-    return (FN_DEFS[p.fnType] ?? FN_DEFS.quad).view;
+    const v = (p.scene === 'bolzano' ? BOLZ_DEFS[p.bolzType] ?? BOLZ_DEFS.cubic
+      : p.scene === 'weierstrass' ? WEIER_DEFS[p.weierType] ?? WEIER_DEFS.poly
+      : p.scene === 'uniform' ? UNIF_DEFS[p.unifType] ?? UNIF_DEFS.quad
+      : FN_DEFS[p.fnType] ?? FN_DEFS.quad).view;
+    // Spazio in basso per la condizione attuale, sotto l'asse e le sue maniglie.
+    return { ...v, ymin: v.ymin - (v.ymax - v.ymin) * 0.27 };
   },
 
   drawBackground(ctx, cam, colors) {
@@ -1362,6 +1289,7 @@ export default {
     const st = { t: 0, deltaAnimActive: true, bisectAnimActive: true, x0AnimActive: true };
     lastState = st;
     lastParams = p;
+    this._panelSync?.();
     return st;
   },
 
@@ -1528,6 +1456,38 @@ export default {
     else drawEpsDelta(P, M, st, p);
   },
 
+  // La condizione attuale, in basso a sinistra: che cosa regge e che cosa manca.
+  regime(st, p) {
+    const up = document.body.classList.contains('guided') ? 0 : 66, T = t => `\\text{${t}}`;
+    const mk = (key, color, title, why) => ({ key: `${p.scene}:${key}`, up, color, title: T(title), why });
+    if (p.scene === 'bolzano') {
+      const { def, a, b } = getBolzInterval(p), k = activeBisectK(st, p), B = computeBisection(def, a, b, k);
+      if (!B.opposite) return mk('same', 'weight', 'Nessun cambio di segno', T('sposta a o b finché f(a) e f(b) hanno segni opposti'));
+      if (!def.continuous) return mk('jump', 'weight', 'Cambia segno, ma non ha zeri', T('manca la continuità: Bolzano non si applica'));
+      return mk('ok', 'normal', 'Lo zero sta nell’intervallo', `[a_{${k}},\\,b_{${k}}]=[${tn(B.cur.a, 3)};\\,${tn(B.cur.b, 3)}]`);
+    }
+    if (p.scene === 'weierstrass') {
+      const { def, a, b } = getWeierInterval(p), r = analyzeWeierstrass(def, a, b, p.domainType ?? 'closed');
+      const why = T(!def.continuous ? 'f non è continua' + (r.closed ? '' : ' e l’intervallo è aperto') : r.closed ? 'f continua su un intervallo chiuso e limitato' : 'l’intervallo è aperto');
+      if (r.supMissing && r.infMissing) return mk('none', 'weight', 'Mancano massimo e minimo', why);
+      if (r.supMissing) return mk('nomax', 'weight', 'Manca il massimo', why);
+      if (r.infMissing) return mk('nomin', 'weight', 'Manca il minimo', why);
+      return mk('ok', 'normal', 'Massimo e minimo raggiunti', def.continuous && r.closed ? why : T('qui sì, ma il teorema non lo garantisce'));
+    }
+    if (p.scene === 'uniform') {
+      const def = UNIF_DEFS[p.unifType] ?? UNIF_DEFS.quad;
+      const ev = evalUniformBox(def, getUnifX0(st, p), clamp(p.eps ?? def.defEps, 0.08, 1.2), clamp(p.delta ?? def.defDelta, 0.04, 1.2));
+      return ev.valid ? mk('in', 'normal', 'In questo punto δ basta', T('la curva esce solo dai lati della scatola'))
+        : mk('out', 'weight', 'In questo punto δ non basta', T('la curva esce sopra o sotto la scatola'));
+    }
+    const def = FN_DEFS[p.fnType] ?? FN_DEFS.quad, ev = evalEpsDelta(def, clamp(p.eps ?? 0.45, 0.05, 1.20), activeDelta(st, p));
+    if (ev.valid) return def.hasLimit
+      ? mk('ok', 'normal', 'Per questo ε, δ va bene', '0<|x-x_0|<\\delta\\Longrightarrow |f(x)-L|<\\varepsilon')
+      : mk('wide', 'acc', 'Regge solo perché ε è grande', T('il limite chiede un δ per ogni ε, anche piccolo'));
+    return ev.existsDelta ? mk('big', 'weight', 'δ è troppo grande', T('l’immagine esce dalla banda verde'))
+      : mk('none', 'weight', 'Nessun δ funziona', T(def.id === 'jump' ? 'a destra e a sinistra di 0 i valori restano a distanza 1' : 'vicino a 0 la funzione torna sempre a 1 e a −1'));
+  },
+
   formulas(st, p) {
     if (p.scene === 'bolzano') {
       const { def, a, b } = getBolzInterval(p);
@@ -1537,27 +1497,27 @@ export default {
       const col = def.continuous && bis.opposite ? 'normal' : 'weight';
       return [
         { h: 'Teorema di Bolzano e bisezione' },
-        { key: true, tex: def.tex },
+        { key: true, tex: def.canvasTex ?? def.tex },
         { key: true, tex: `f(a) = ${tn(fa, 2)},\\quad f(b) = ${tn(fb, 2)} \\quad (a=${tn(a, 2)},\\, b=${tn(b, 2)})` },
         { tex: def.continuous && bis.opposite
           ? `k = ${k}:\\quad m_{${k}} = ${Ccol('acc', tn(bis.cur.m, 4))},\\quad b_{${k}} - a_{${k}} = ${tn(bis.cur.b - bis.cur.a, 4)}`
-          : Ccol('weight', def.continuous ? '\\text{Serve } f(a) \\cdot f(b) < 0' : '\\text{Discontinuità: Bolzano non vale}') },
+          : Ccol('weight', def.continuous ? '\\text{Serve } f(a) \\cdot f(b) < 0' : '\\text{Discontinua: Bolzano non si applica}') },
         { tex: `\\text{Errore max bisezione: } \\frac{b - a}{2^{${k}}} = ${Ccol(col, tn((b - a) / Math.pow(2, k), 4))}` },
-        { tex: `\\text{${def.note}}` },
+        ...noteLines(def.note),
       ];
     }
 
     if (p.scene === 'weierstrass') {
       const { def, a, b } = getWeierInterval(p);
       const res = analyzeWeierstrass(def, a, b, p.domainType ?? 'closed');
-      const domTex = res.closed ? `[${tn(a, 2)},\\, ${tn(b, 2)}]` : `(${tn(a, 2)},\\, ${tn(b, 2)})`;
+      const domTex = res.closed ? `[${tn(a, 2)};\\, ${tn(b, 2)}]` : `(${tn(a, 2)};\\, ${tn(b, 2)})`;
       return [
         { h: 'Teorema di Weierstrass' },
-        { key: true, tex: def.tex },
+        { key: true, tex: def.canvasTex ?? def.tex },
         { key: true, tex: `I = ${Ccol('acc', domTex)}` },
         { tex: `${res.supMissing ? '\\sup' : 'M'} = ${Ccol('weight', tn(res.yMax, 3))}\\quad (x = ${tn(res.supPt.x, 2)})${res.supMissing ? '\\ \\text{non raggiunto}' : ''}` },
         { tex: `${res.infMissing ? '\\inf' : 'm'} = ${Ccol('normal', tn(res.yMin, 3))}\\quad (x = ${tn(res.infPt.x, 2)})${res.infMissing ? '\\ \\text{non raggiunto}' : ''}` },
-        { tex: `\\text{${def.note}}` },
+        ...noteLines(def.note),
       ];
     }
 
@@ -1570,11 +1530,12 @@ export default {
       const col = ev.valid ? 'normal' : 'weight';
       return [
         { h: 'Continuità uniforme (Heine–Cantor)' },
-        { key: true, tex: def.tex },
-        { key: true, tex: `∀\\,\\varepsilon > 0\\;∃\\,\\delta(\\varepsilon) > 0 :\\ |x - x_0| < \\delta \\Longrightarrow |f(x) - f(x_0)| < \\varepsilon` },
+        { key: true, tex: def.canvasTex ?? def.tex },
+        { key: true, tex: `\\forall\\,\\varepsilon > 0\\ \\exists\\,\\delta > 0:\\ \\forall\\,x, x_0 \\in I` },
+        { key: true, tex: `|x - x_0| < \\delta \\Longrightarrow |f(x) - f(x_0)| < \\varepsilon` },
         { tex: `x_0 = ${Ccol('acc', tn(x0, 2))}\\quad \\varepsilon = ${Ccol('normal', tn(eps, 2))}\\quad \\delta = ${Ccol('acc', tn(delta, 2))}` },
-        { tex: `\\text{Stato scatola: } ${Ccol(col, ev.valid ? '\\text{dentro i bordi laterali}' : '\\text{taglia sopra o sotto!}')}` },
-        { tex: `\\text{${def.note}}` },
+        { tex: `\\text{Stato scatola: } ${Ccol(col, ev.valid ? '\\text{dentro i bordi laterali}' : '\\text{taglia sopra o sotto}')}` },
+        ...noteLines(def.note),
       ];
     }
 
@@ -1590,11 +1551,11 @@ export default {
       : Number.isFinite(dMax) ? Ccol('acc', tn(dMax, 3)) : '\\text{qualsiasi}';
     return [
       { h: `Definizione ε–δ — ${def.name}` },
-      { key: true, tex: def.tex },
+      { key: true, tex: def.canvasTex ?? def.tex },
       { key: true, tex: `\\lim_{x \\to ${def.x0Tex}} f(x) = ${def.hasLimit ? Ccol('normal', def.LTex) : Ccol('weight', '\\text{non esiste}')}` },
       { key: true, tex: `\\varepsilon = ${Ccol('normal', tn(eps, 2))}\\quad \\delta = ${Ccol('acc', tn(delta, 2))}\\quad \\delta_{\\max}(\\varepsilon) = ${dMaxTex}` },
       { tex: `\\text{Immagine su } (x_0\\pm\\delta)\\setminus\\{x_0\\}:\\ ${Ccol(col, ev.valid ? '\\text{contenuta in } (L-\\varepsilon, L+\\varepsilon)' : '\\text{esce dalla banda } \\varepsilon')}` },
-      { tex: `\\text{${def.note}}` },
+      ...noteLines(def.note),
     ];
   },
 
@@ -1613,9 +1574,9 @@ export default {
           { tex: `\\left|\\frac{x^2}{2} - \\frac{1}{2}\\right| < ${eps}`, note: 'Richiediamo che f(x) stia nella banda verde (L − ε, L + ε)' },
           { tex: `\\frac{1}{2}|x^2 - 1| < ${eps} \\Leftrightarrow 1 - 2${eps} < x^2 < 1 + 2${eps}`, note: 'Moltiplichiamo per 2 ed esplicitiamo il valore assoluto' },
           { tex: `x > 0 :\\ \\sqrt{1 - 2${eps}} < x < \\sqrt{1 + 2${eps}}`, note: 'Vicino a x₀ = 1 abbiamo x > 0 (assumendo ε < 1/2)' },
-          { tex: `${del} = \\min\\left(1 - \\sqrt{1 - 2${eps}},\\; \\sqrt{1 + 2${eps}} - 1\\right)`, note: 'Per concavità verso l’alto il ramo destro è il più stretto' },
+          { tex: `${del} = \\min\\left(1 - \\sqrt{1 - 2${eps}},\\; \\sqrt{1 + 2${eps}} - 1\\right)`, note: 'Dei due lati il destro è il più stretto' },
           { tex: res1, note: 'Per ogni |x − 1| < δ si ottiene |x²/2 − 1/2| < ε' },
-          { box: res1, note: 'Esiste per ogni ε > 0: il limite è dimostrato!' },
+          { box: res1, note: 'Un δ così esiste per ogni ε > 0: il limite è dimostrato' },
         ],
       },
       {
@@ -1623,11 +1584,11 @@ export default {
         title: 'Dimostrazione di Bolzano per bisezione',
         result: res2,
         steps: [
-          { tex: `f(a_0) < 0, \\quad f(b_0) > 0, \\quad m_k = \\frac{a_k + b_k}{2}`, note: 'Si dimezza l’intervallo mantenendo sempre segno opposto agli estremi' },
-          { tex: `b_k - a_k = \\frac{b_0 - a_0}{2^k} \\to 0`, note: 'L’ampiezza si dimezza a ogni passo: successioni incapsulate' },
+          { tex: `f(a_0) < 0, \\quad f(b_0) > 0, \\quad m_k = \\frac{a_k + b_k}{2}`, note: 'Si dimezza l’intervallo e si tiene la metà con segni opposti agli estremi (se f(mₖ) = 0 abbiamo finito)' },
+          { tex: `b_k - a_k = \\frac{b_0 - a_0}{2^k} \\to 0`, note: 'L’ampiezza si dimezza a ogni passo' },
           { tex: `a_0 \\le a_k \\le b_k \\le b_0`, note: 'a_k è crescente e limitata, b_k è decrescente e limitata' },
-          { tex: res2, note: 'Per completezza di ℝ convergono allo stesso numero c ∈ [a, b]' },
-          { box: res2, note: 'Per continuità f(c) ≤ 0 e f(c) ≥ 0, dunque f(c) = 0!' },
+          { tex: res2, note: 'Monotone e limitate, convergono; la distanza tende a 0, quindi il limite c è lo stesso' },
+          { box: res2, note: 'Per continuità f(c) ≤ 0 e f(c) ≥ 0, dunque f(c) = 0' },
         ],
       },
       {
@@ -1636,11 +1597,11 @@ export default {
         result: res3,
         steps: [
           { tex: `\\lim_{x \\to x_0} f(x) = L > 0`, note: 'Ipotesi: supponiamo il limite strettamente positivo (caso L < 0 analogo)' },
-          { tex: `${eps} = \\frac{L}{2} > 0`, note: 'Scegliamo un raggio ε pari esattamente alla metà di L' },
+          { tex: `${eps} = \\frac{L}{2} > 0`, note: 'Scegliamo ε pari alla metà di L' },
           { tex: `∃\\,${del} > 0 :\\ L - \\frac{L}{2} < f(x) < L + \\frac{L}{2}`, note: 'Dalla definizione ε–δ sull’intorno bucato di x₀' },
           { tex: `f(x) > \\frac{L}{2} > 0`, note: 'La banda verde resta interamente sopra l’asse x' },
           { tex: res3, note: 'In tutto l’intorno bucato la funzione conserva il segno del limite' },
-          { box: res3, note: 'Stesso argomento per dimostrare l’unicità del limite' },
+          { box: res3, note: 'Se f è continua in x₀ vale anche nel punto x₀' },
         ],
       },
     ];
@@ -1650,42 +1611,42 @@ export default {
     base: { scene: 'epsdelta', fnType: 'quad', eps: 0.40, delta: 0.85, showBand: true, grid: true },
     steps: [
       { title: 'La banda verde ε e l’intorno giallo δ',
-        say: 'Vogliamo costringere l’immagine evidenziata di $[neg f(x)]$ (barra verticale sull’asse $y$) dentro la banda verde $[normal (L-\\varepsilon,\\, L+\\varepsilon)]$. Adesso $\\delta = 0{,}85$ è troppo grande: il tratto rosso esce!' },
+        say: 'La barra sull’asse $y$ è l’immagine di $f$ per le $x$ a distanza minore di $\\delta$ da $x_0$. Deve stare tutta nella banda verde $[normal (L-\\varepsilon,\\, L+\\varepsilon)]$. Con $\\delta = 0{,}85$ non ci sta: la parte rossa esce.' },
       { title: 'Riduci δ finché diventa verde', derive: 'eps_delta_quad',
-        say: 'Trascina la maniglia gialla $x_0 + \\delta$ (o usa lo slider $\\delta$) finché l’intera curva dentro la fascia resta verde.',
+        say: 'La maniglia gialla $x_0 + \\delta$ allarga e stringe l’intorno. Dentro la fascia, i tratti rossi della curva sono quelli fuori dalla banda.',
         goal: { ask: 'Prova tu: stringi $\\delta$ fino a far entrare tutta l’immagine dentro $(L - \\varepsilon, L + \\varepsilon)$.', only: ['delta'],
           test: p => evalEpsDelta(FN_DEFS[p.fnType] ?? FN_DEFS.quad, p.eps ?? 0.40, p.delta ?? 0.85).valid,
-          ok: 'Perfetto! Per $\\varepsilon = 0{,}40$ ogni $\\delta \\le \\sqrt{1{,}8} - 1 \\approx 0{,}342$ verifica la definizione!' } },
+          ok: 'Per $\\varepsilon = 0{,}40$ va bene ogni $\\delta \\le \\sqrt{1{,}8} - 1 \\approx 0{,}342$. Il limite vale $0{,}5$ perché un $\\delta$ così esiste per ogni $\\varepsilon$.' } },
       { title: 'Perché conta x ≠ x₀', set: { scene: 'epsdelta', fnType: 'hole', eps: 0.45, delta: 0.38, showBand: true },
-        say: 'In $f(x) = (x^2 - 1)/(x - 1)$ il punto $x_0 = 1$ ha un buco: $f(1)$ non esiste! Ma il limite esiste ed è $L = 2$, perché la definizione controlla solo l’intorno bucato $(x_0 - \\delta,\\, x_0 + \\delta) \\setminus \\{x_0\\}$.' },
+        say: 'In $f(x) = (x^2 - 1)/(x - 1)$ la funzione non è definita in $x_0 = 1$. Il limite esiste lo stesso ed è $L = 2$, perché la definizione guarda solo l’intorno bucato $(x_0 - \\delta,\\, x_0 + \\delta) \\setminus \\{x_0\\}$.' },
       { title: 'Esistenza degli zeri (Bolzano)', play: true, derive: 'bolzano_bisect', set: { scene: 'bolzano', bolzType: 'cubic', a: 0.5, b: 2.0, bisectK: 0 },
-        say: 'Premi Play per vedere la bisezione chiudersi a tenaglia sullo zero $c \\approx 1{,}325$ di $x^3 - x - 1$: l’errore si dimezza a ogni passo $k$.' },
-      { title: 'Continuità uniforme: rompi la scatola di x²', set: { scene: 'uniform', unifType: 'quad', eps: 0.55, delta: 0.25, x0: 0.35 },
-        say: 'La scatola $2\\delta \\times 2\\varepsilon$ è verde vicino a $x_0 = 0{,}35$, perché $x^2$ ha pendenza bassa.',
-        goal: { ask: 'Prova tu: trascina $x_0$ verso destra (o usa lo slider) finché $x^2$ taglia i bordi superiore e inferiore della scatola.', only: ['x0'],
+        say: 'La funzione $x^3 - x - 1$ è continua, vale meno di zero in $a$ e più di zero in $b$ quindi si annulla in un punto intermedio. La bisezione tiene ogni volta la metà in cui cambia segno e stringe lo zero $c \\approx 1{,}325$.' },
+      { title: 'Continuità uniforme: la scatola di x²', set: { scene: 'uniform', unifType: 'quad', eps: 0.55, delta: 0.25, x0: 0.35 },
+        say: 'La scatola $2\\delta \\times 2\\varepsilon$ regge in $x_0 = 0{,}35$: la curva esce solo dai lati. Continuità uniforme vuol dire che la stessa scatola regge in ogni punto.',
+        goal: { ask: 'Prova tu: trascina $x_0$ verso destra (o usa lo slider) finché la curva esce dal bordo superiore o inferiore.', only: ['x0'],
           test: p => !evalUniformBox(UNIF_DEFS.quad, p.x0 ?? 0.35, p.eps ?? 0.55, p.delta ?? 0.25).valid,
-          ok: 'Esatto! Per $x^2$ nessun $\\delta$ vale su tutto $\\mathbb{R}$: serve restringersi a un compatto o scegliere una funzione come $\\sqrt{x}$.' } },
+          ok: 'Per $x^2$ nessun $\\delta$ basta su tutto $\\mathbb{R}$. Su un intervallo chiuso e limitato invece sì, per ogni funzione continua. La prossima tappa è la Derivata.' } },
     ],
   },
 
   theory: `
-<h2>Limiti e continuità (Cap. 6)</h2>
+<h2>Limiti e continuità</h2>
 <p>I limiti formalizzano il comportamento di $f(x)$ quando $x$ si avvicina a $x_0$ <b>senza necessariamente coincidere con $x_0$</b>.</p>
 
 <h3>Definizione ε–δ di limite finito</h3>
 <div class="box">$$\\lim_{x \\to x_0} f(x) = L \\iff \\forall\\,\\varepsilon &gt; 0\\;\\exists\\,\\delta &gt; 0 :\\ 0 &lt; |x - x_0| &lt; \\delta \\implies |f(x) - L| &lt; \\varepsilon$$
 Geometricamente: per qualsiasi banda orizzontale $(L-\\varepsilon,\\, L+\\varepsilon)$ esiste una striscia verticale $(x_0-\\delta,\\, x_0+\\delta)$ tale che l'immagine dell'intorno bucato cada interamente nella banda.</div>
-<p>Una funzione è <b>continua in $x_0$</b> se $\\lim_{x \\to x_0} f(x) = f(x_0)$: sparisce il requisito $x \\neq x_0$.</p>
+<p>Una funzione è <b>continua in un punto $x_0$ del suo dominio</b> se $\\lim_{x \\to x_0} f(x) = f(x_0)$.</p>
 
 <h3>Teoremi sulle funzioni continue su $[a, b]$</h3>
 <ul>
   <li><b>Bolzano (esistenza degli zeri):</b> se $f$ è continua su $[a, b]$ e $f(a)\\cdot f(b) &lt; 0$, esiste $c \\in (a, b)$ tale che $f(c) = 0$. Il metodo di bisezione riduce l'errore come $(b-a)/2^k$.</li>
-  <li><b>Valori intermedi:</b> $f$ assume tutti i valori compresi tra $f(a)$ e $f(b)$.</li>
+  <li><b>Valori intermedi:</b> se $f$ è continua su $[a, b]$, assume tutti i valori compresi tra il suo minimo $m$ e il suo massimo $M$.</li>
   <li><b>Weierstrass:</b> se $f$ è continua su un intervallo <i>chiuso e limitato</i> $[a, b]$, assume massimo assoluto $M$ e minimo assoluto $m$.</li>
 </ul>
 
 <h3>Continuità uniforme (Heine–Cantor)</h3>
-<p>Una funzione è <b>uniformemente continua</b> su $D$ se il $\\delta$ dipende solo da $\\varepsilon$ e non dal punto $x_0$: una scatola $2\\delta \\times 2\\varepsilon$ scorre lungo tutto il grafico uscendo solo dai lati destro e sinistro. Su un compatto $[a, b]$ ogni funzione continua è uniformemente continua.</p>
+<p>Una funzione è <b>uniformemente continua</b> su $D$ se per ogni $\\varepsilon &gt; 0$ esiste un $\\delta &gt; 0$ che va bene in tutti i punti: $|x - x'| &lt; \\delta \\implies |f(x) - f(x')| &lt; \\varepsilon$ per ogni $x, x' \\in D$. Una scatola $2\\delta \\times 2\\varepsilon$ scorre lungo tutto il grafico e la curva esce solo dai lati. <b>Teorema di Cantor:</b> ogni funzione continua su un intervallo chiuso e limitato $[a, b]$ è uniformemente continua.</p>
 
 <h3>Esercizi</h3>
 <details><summary>1. Per $f(x) = x^2/2$ in $x_0 = 1$, trova il massimo $\\delta$ per $\\varepsilon = 0{,}40$.</summary>
@@ -1693,6 +1654,6 @@ Geometricamente: per qualsiasi banda orizzontale $(L-\\varepsilon,\\, L+\\vareps
 <details><summary>2. Quanti passi di bisezione servono su $[0{,}5;\\, 2{,}0]$ per avere errore minore di $0{,}01$?</summary>
 <p>Serve $\\frac{1{,}5}{2^k} &lt; 0{,}01 \\iff 2^k &gt; 150$. Poiché $2^7 = 128$ e $2^8 = 256$, occorrono $k = 8$ passi.</p></details>
 <details><summary>3. Perché $f(x) = x^2$ non è uniformemente continua su $\\mathbb{R}$, mentre lo è $\\sqrt{x}$ su $[0, +\\infty)$?</summary>
-<p>Per $x^2$ la pendenza $2x$ diverge: fissato $\\delta &gt; 0$, scegliendo $x_0$ abbastanza grande l'incremento $|f(x_0+\\delta) - f(x_0)| = 2x_0\\delta + \\delta^2$ supera qualsiasi $\\varepsilon$. Per $\\sqrt{x}$ vale $|\\sqrt{x}-\\sqrt{x_0}| \\le \\sqrt{|x-x_0|}$, quindi basta $\\delta = \\varepsilon^2$ ovunque.</p></details>
+<p>Per $x^2$, fissato $h$ con $0 &lt; h &lt; \\delta$, scegliendo $x_0$ abbastanza grande l'incremento $f(x_0+h) - f(x_0) = 2x_0h + h^2$ supera qualsiasi $\\varepsilon$. Per $\\sqrt{x}$ vale $|\\sqrt{x}-\\sqrt{x_0}| \\le \\sqrt{|x-x_0|}$, quindi basta $\\delta = \\varepsilon^2$ ovunque.</p></details>
 `,
 };

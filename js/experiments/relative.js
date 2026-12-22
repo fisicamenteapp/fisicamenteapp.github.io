@@ -490,6 +490,8 @@ export default {
       if (strong) return { key: 'strong', color: 'friction', title: '\\text{Corrente troppo forte}', why: `v'=${uq('m/s', p.vp)}\\le|V|=${uq('m/s', Math.abs(p.V))}` };
       return { key: up ? 'up' : 'dn', color: 'vel', title: `\\text{Arriva più a ${up ? 'monte' : 'valle'}}`, why: `v'_x+V=${uq('m/s', u)}` };
     }
+    // Lanciata all'indietro alla velocità del treno: per chi è a terra cade e basta.
+    if (Math.abs(p.V) > 0.02 && Math.abs(m.vpx + p.V) < 0.02) return { key: 'drop', color: 'vel', title: '\\text{Da terra: moto verticale}', why: "v_x=v'_x+V=0" };
     if (m.vpy <= 1e-9) return null;
     const x = m.vpx * m.tEnd - 0.5 * p.A * m.tEnd ** 2, X = `x'=${uq('m', x)}`;
     if (Math.abs(x) > CAR) return { key: 'out', color: 'weight', title: '\\text{Cade fuori dal carro}', why: `|x'|>${uq('m', CAR, 0)}` };

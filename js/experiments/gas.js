@@ -67,6 +67,15 @@ function makeSubPainter(P, worldBox, screenRect) {
   };
 }
 
+// Riquadro di un pannello del DOM se è visibile e copre la parte alta della scena (cursori, pulsanti della lezione).
+function topPanel(id, cam) {
+  const el = typeof document !== 'undefined' ? document.getElementById(id) : null;
+  if (!el || el.classList.contains('hidden')) return null;
+  const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+  if (cs.visibility === 'hidden' || Number(cs.opacity) < 0.05 || r.width < 4 || r.height < 4 || r.top > cam.h * 0.5) return null;
+  return r;
+}
+
 // Geometria fissa del cilindro 2D in coordinate mondo (m)
 const CYL = {
   cx: -2.65,
@@ -600,7 +609,10 @@ function drawThermometer2D(P, M, cur, p, ui, compact = false) {
   }
   ctx.restore();
 
-  tex(P, compact ? sx + 10 : sx, syTop - (compact ? 14 : 18), `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: compact ? 10.0 : 13.5, align: compact ? 'right' : 'center', color: col, halo: M.bg });
+  // Il valore resta sotto il pannello dei cursori anche quando la scena sale (lezione).
+  const dock = compact ? null : topPanel('keyParams', P.cam);
+  const yT = dock && dock.right > sx - 30 && dock.bottom < syTop ? Math.max(syTop - 18, dock.bottom + 11) : syTop - (compact ? 14 : 18);
+  tex(P, compact ? sx + 10 : sx, yT, `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: compact ? 10.0 : 13.5, align: compact ? 'right' : 'center', color: col, halo: M.bg });
   if (!compact) {
     tex(P, sx, syBot + 31, `(${tn(toC(cur.T), 0)}^\\circ\\mathrm{C})`, { size: 11.5, color: M.muted, halo: M.bg });
   } else {
@@ -809,7 +821,7 @@ function drawPVChart(P, M, cur, p, rect, { card = false, compact = false } = {})
     const vMid = (A.V + cur.V) * 0.5;
     const pMid = curveCur[Math.floor(curveCur.length / 2)].p;
     if (Math.abs(sx(cur.V) - sx(A.V)) > 48 && sy(0) - sy(pMid) > 26) {
-      tex(P, sx(vMid), (sy(0) + sy(pMid)) * 0.52, `W=${texJ(cur.W, 0)}`, { size: 12.2, color: wCol, halo: M.bg });
+      tex(P, sx(vMid), (sy(0) + sy(pMid)) * 0.52, p.showEnergy && !compact ? 'W' : `W=${texJ(cur.W, 0)}`, { size: 12.2, color: wCol, halo: M.bg });
     }
   }
 
@@ -1248,6 +1260,8 @@ function drawGas3D(P, V, st, p, cur, M, k3, still, snap) {
           ty = Math.max(ty, kr.bottom + 38);
         }
       }
+      const row = topPanel('teachRow', P.cam);
+      if (row) ty = Math.max(ty, row.bottom + 40);
       const maxCardBottom = energyRect ? (energyRect.y0 - 54) : (P.cam.h - pad.bottom - 52);
       const cardH = clamp(Math.min(freeH * 0.48, maxCardBottom - ty), 145, 232);
       const by = ty + cardH;
@@ -1305,8 +1319,8 @@ export default {
     { label: 'Compressione isoterma (2V₀ → V₀)', values: { scene: 'isothermal', gasType: 'mono', n: 1.0, V0: 20, T0: 300, Vtarget: 10 } },
     { label: 'Riscaldamento isobaro', values: { scene: 'isobaric', gasType: 'di', n: 1.0, V0: 8, T0: 300, Vtarget: 18 } },
     { label: 'Riscaldamento isocoro', values: { scene: 'isochoric', gasType: 'mono', n: 1.0, V0: 12, T0: 300, Ttarget: 600 } },
-    { label: 'Espansione adiabatica (si raffredda!)', values: { scene: 'adiabatic', gasType: 'mono', n: 1.0, V0: 8, T0: 500, Vtarget: 22 } },
-    { label: 'Compressione adiabatica (Diesel!)', values: { scene: 'adiabatic', gasType: 'di', n: 1.0, V0: 22, T0: 300, Vtarget: 6 } },
+    { label: 'Espansione adiabatica (si raffredda)', values: { scene: 'adiabatic', gasType: 'mono', n: 1.0, V0: 8, T0: 500, Vtarget: 22 } },
+    { label: 'Compressione adiabatica (motore Diesel)', values: { scene: 'adiabatic', gasType: 'di', n: 1.0, V0: 22, T0: 300, Vtarget: 6 } },
   ],
 
   view(p) {
@@ -1532,12 +1546,20 @@ export default {
 
     // Vista 2D Manim (desktop / iPad)
     drawThermometer2D(P, M, cur, p, ui);
-    drawCylinder2D(P, M, cur, p, st, ui, still);
-    drawManometer2D(P, M, cur);
+    // Il cilindro (con il manometro) scivola a destra quanto basta per non finire sotto i cursori.
+    const [cylL, cylTop] = P.S(CYL.cx - CYL.halfW, CYL.yBot + CYL.hMax + 0.16);
+    const dock = S.snap ? null : topPanel('keyParams', P.cam);
+    const dx = dock && dock.bottom + 8 > cylTop ? Math.max(0, dock.right + 14 - cylL) : 0;
+    const Q = dx ? { ...P, S: (x, y) => { const [a, b] = P.S(x, y); return [a + dx, b]; } } : P;
+    drawCylinder2D(Q, M, cur, p, st, ui, still);
+    drawManometer2D(Q, M, cur);
 
     if (p.showPV) {
-      const [lx, ty] = P.S(PV_BOX.x0, PV_BOX.y1);
+      const [lx0, ty0] = P.S(PV_BOX.x0, PV_BOX.y1);
       const [rx, by] = P.S(PV_BOX.x1, PV_BOX.y0);
+      const lx = Math.max(lx0, Q.S(-0.82, 0)[0] + 88);   // manometro e numeri dell'asse p
+      const row = S.snap ? null : topPanel('teachRow', P.cam);
+      const ty = row && row.left < rx ? Math.max(ty0, row.bottom + 34) : ty0;
       drawPVChart(P, M, cur, p, { lx, rx, ty, by }, { card: false });
     }
 
@@ -1564,11 +1586,11 @@ export default {
     const Qc = s => Ccol(cur.Q >= 0 ? 'weight' : 'vel', s);
     const Wc = s => Ccol(cur.W >= 0 ? 'normal' : 'friction', s);
 
-    const laws = {
-      isothermal: `T = \\text{cost} \\implies p V = n R T`,
-      isobaric: `p = \\text{cost} \\implies \\frac{V}{T} = \\frac{V_0}{T_0}`,
-      isochoric: `V = \\text{cost} \\implies \\frac{p}{T} = \\frac{p_0}{T_0}`,
-      adiabatic: `Q = 0 \\implies p V^{\\gamma} = \\text{cost},\\quad \\gamma = ${g.gammaTex}`,
+    const legge = {
+      isothermal: `p\\,V = nR${Ccol('acc', 'T_0')}\\ \\text{(T costante)}`,
+      isobaric: `\\frac{V}{${Ccol('acc', 'T')}} = \\frac{V_0}{${Ccol('acc', 'T_0')}}\\ \\text{(p costante)}`,
+      isochoric: `\\frac{p}{${Ccol('acc', 'T')}} = \\frac{p_0}{${Ccol('acc', 'T_0')}}\\ \\text{(V costante)}`,
+      adiabatic: `p\\,V^{${g.gammaTex}} = p_0\\,V_0^{${g.gammaTex}}\\ \\text{(Q = 0)}`,
     };
 
     const pAtm = cur.p / KPA_PER_ATM;
@@ -1576,20 +1598,20 @@ export default {
 
     return [
       { h: `Stato attuale (${g.label}, f = ${g.fTex})` },
-      { key: true, tex: `p = ${Pc(tn(cur.p, cur.p >= 100 ? 0 : 1) + '\\ \\mathrm{kPa}')}\\ \\ (${tn(pAtm, 2)}\\ \\mathrm{atm})` },
-      { key: true, tex: `V = ${tn(cur.V, 1)}\\ \\mathrm{L}\\qquad T = ${Tc(tn(cur.T, 0) + '\\ \\mathrm{K}')}\\ \\ (${tn(T_C, 0)}^\\circ\\mathrm{C})` },
+      { tex: `p = ${Pc(tn(cur.p, cur.p >= 100 ? 0 : 1) + '\\ \\mathrm{kPa}')}\\ \\ (${tn(pAtm, 2)}\\ \\mathrm{atm})` },
+      { tex: `V = ${tn(cur.V, 1)}\\ \\mathrm{L}\\qquad T = ${Tc(tn(cur.T, 0) + '\\ \\mathrm{K}')}\\ \\ (${tn(T_C, 0)}^\\circ\\mathrm{C})` },
       { h: 'Legge della trasformazione' },
-      { tex: laws[p.scene] },
+      { key: true, tex: legge[p.scene] },
       { tex: `n = ${tn(p.n, 1)}\\ \\mathrm{mol}\\qquad R = 8{,}314\\ \\mathrm{J/(mol\\cdot K)}` },
       { h: 'Primo Principio (da A allo stato attuale)' },
-      { key: true, tex: `W = ${Wc(texJ(cur.W, 0))}` },
-      { key: true, tex: `\\Delta U = ${Ccol('vel', texJ(cur.dU, 0))}` },
-      { key: true, tex: `Q = ${Qc(texJ(cur.Q, 0))}` },
+      { tex: `W = ${Wc(texJ(cur.W, 0))}` },
+      { tex: `\\Delta U = ${Ccol('vel', texJ(cur.dU, 0))}` },
+      { tex: `Q = ${Qc(texJ(cur.Q, 0))}` },
       { tex: `\\Delta U = Q - W \\quad (${tn(cur.dU, 0)} = ${tn(cur.Q, 0)} - ${tn(cur.W, 0)})` },
-      p.scene === 'isothermal' && { tex: `W = nRT_0\\ln\\left(\\frac{V}{V_0}\\right) = nRT_0\\ln\\left(${tn(cur.V / A.V, 2)}\\right)` },
-      p.scene === 'isobaric' && { tex: `W = p_0(V - V_0)\\qquad Q = c_p n\\Delta T` },
-      p.scene === 'isochoric' && { tex: `W = 0 \\implies Q = \\Delta U = c_V n\\Delta T` },
-      p.scene === 'adiabatic' && { tex: `Q = 0 \\implies W = -\\Delta U = -\\frac{${g.fTex}}{2}nR(T - T_0)` },
+      p.scene === 'isothermal' && { key: true, tex: `${Ccol('normal', 'W')} = ${Ccol('weight', 'Q')} = nR${Ccol('acc', 'T_0')}\\ln\\left(\\frac{V}{V_0}\\right)` },
+      p.scene === 'isobaric' && { key: true, tex: `${Ccol('normal', 'W')} = p_0(V - V_0)\\qquad ${Ccol('weight', 'Q')} = c_p n\\Delta ${Ccol('acc', 'T')}` },
+      p.scene === 'isochoric' && { key: true, tex: `${Ccol('normal', 'W')} = 0\\qquad ${Ccol('weight', 'Q')} = c_V n\\Delta ${Ccol('acc', 'T')}` },
+      p.scene === 'adiabatic' && { key: true, tex: `${Ccol('normal', 'W')} = -\\Delta U = -\\frac{${g.fTex}}{2}nR(${Ccol('acc', 'T')} - ${Ccol('acc', 'T_0')})` },
     ].filter(Boolean);
   },
 
@@ -1674,15 +1696,15 @@ export default {
       { title: 'Raddoppia il volume', set: { scene: 'isothermal', V0: 8, Vtarget: 8 },
         say: 'Anche da fermo puoi vedere la curva sul piano $p$-$V$ prima di avviare il moto.',
         goal: { ask: 'Prova tu: porta il volume finale $V_B$ a 24 L (slider o trascina il pistone).', only: ['Vtarget'], test: p => Math.abs(p.Vtarget - 24) <= 1,
-          ok: 'Perfetto! Triplicare il volume a T costante riduce la pressione a un terzo.' } },
+          ok: 'Triplicare il volume a T costante riduce la pressione a un terzo.' } },
       { title: 'Isocora: pistone bloccato', play: true, set: { scene: 'isochoric', V0: 12, T0: 300, Ttarget: 600 },
         say: 'Con il pistone bloccato dai fermi meccanici il volume non cambia: $[normal W] = 0$. Tutto il calore $[weight Q]$ fa crescere energia interna e pressione.' },
       { title: 'Adiabatica: senza scambio di calore', play: true, set: { scene: 'adiabatic', V0: 8, T0: 500, Vtarget: 22 }, derive: 'adiabatic',
         say: 'Con pareti isolanti $[weight Q] = 0$. Il gas espandendosi compie lavoro a spese della propria energia interna: la curva è più ripida di un’isoterma e $[acc T]$ scende.' },
       { title: 'Monoatomico vs biatomico', set: { scene: 'adiabatic', gasType: 'mono', V0: 22, T0: 300, Vtarget: 6 },
-        say: 'In una compressione adiabatica (come nel motore Diesel) il gas si scalda moltissimo.',
+        say: 'In una compressione adiabatica (come nel motore Diesel) il gas si scalda: da 300 K arriva oltre i 700 K.',
         goal: { ask: 'Prova tu: cambia il tipo di gas in «Biatomico» e osserva come varia γ.', only: ['gasType'], test: p => p.gasType === 'di',
-          ok: 'Ottimo! Un gas biatomico ha $f=5$ gradi di libertà ($\\gamma = 7/5 = 1{,}4$): si scalda molto meno di un monoatomico a parità di compressione.' } },
+          ok: 'Un gas biatomico ha $f=5$ gradi di libertà ($\\gamma = 7/5 = 1{,}4$): si scalda molto meno di un monoatomico a parità di compressione.' } },
     ],
   },
 

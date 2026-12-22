@@ -677,7 +677,7 @@ function mobileTopClear(cam, fallback = 76) {
   return y;
 }
 
-const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, hints, wipe);
+const drawStrip = (P, rows, hints, wipe = null) => sceneStrip(P, stage, rows, document.body.classList.contains('guided') ? [] : hints, wipe);
 const T = t => `\\text{${t}}`;
 const ERR = M => [{ tex: '\\text{Errore in } f(x)', size: 16, color: M.pos }];
 
@@ -1321,7 +1321,7 @@ function drawLagrange(P, M, st, p) {
       if (Number.isFinite(by)) {
         const [kx, ky] = P.S(res.badX, by);
         drawHollowDotS(ctx, M, kx, ky, M.pos, 8.2, 2.6);
-        tex(P, kx, ky - 20, '\\text{ipotesi violata!}', { size: 13, color: M.pos, halo: M.bg });
+        tex(P, kx, ky - 20, T(res.reason === 'discont' ? 'qui è discontinua' : 'qui non è derivabile'), { size: 13, color: M.pos, halo: M.bg });
       }
     }
 
@@ -1349,7 +1349,7 @@ function drawLagrange(P, M, st, p) {
 
   // Condizione: Rolle, Lagrange oppure quale ipotesi manca
   let rows = ERR(M);
-  if (cf.ok && !res.valid) rows = [{ tex: T(res.reason === 'discont' ? 'Funzione discontinua: il teorema non vale' : 'Non derivabile: il teorema non vale'), size: 17, color: M.pos },
+  if (cf.ok && !res.valid) rows = [{ tex: T(res.reason === 'discont' ? 'Discontinua: il teorema non si applica' : 'Non derivabile: il teorema non si applica'), size: 17, color: M.pos },
     ...(res.badX != null ? [{ tex: `x \\approx ${tn(res.badX, 2)}`, size: 14, key: 'why' }] : [])];
   else if (cf.ok) rows = [{ tex: T(res.isRolle ? 'Rolle: in c la tangente è orizzontale' : 'Lagrange: in c la tangente è parallela ad AB'), size: 17, color: M.fy },
     { tex: res.isRolle ? "f(a) = f(b)\\ \\Rightarrow\\ f'(c) = 0" : `f'(c) = m_{AB} = ${tn(res.mAB, 2)}`, size: 14, key: 'why' }];
@@ -1566,7 +1566,7 @@ export default {
       { value: 'h', label: 'Chiudi secante (h → 0)' },
       { value: 'sweep', label: "Spazza x₀ (dipingi f'(x))" },
     ] },
-    { key: 'x0', showIf: p => p.scene !== 'lagrange', label: 'Punto x₀', short: 'x₀', unit: '', min: -4.0, max: 4.0, step: 0.02, value: 1.0, quick: true, tune: true },
+    { key: 'x0', showIf: p => p.scene !== 'lagrange', label: 'Punto x₀', short: 'x₀', unit: '', min: -4.0, max: 4.0, step: 0.02, value: 1.0, quick: true, tune: true, snap: [-1, 0, 1] },
     { key: 'h', showIf: p => p.scene === 'tangent', label: 'Incremento h', short: 'h', unit: '', min: -2.0, max: 2.0, step: 0.01, value: 1.2, quick: true, tune: true },
     { key: 'zoom', showIf: p => p.scene === 'microscope', label: 'Ingrandimento lente', short: 'zoom', unit: '×', min: 1, max: 40, step: 0.5, value: 1, quick: true, tune: true },
     { key: 'a', showIf: p => p.scene === 'lagrange', label: 'Estremo sinistro a', short: 'a', unit: '', min: -4.0, max: 3.5, step: 0.05, value: -1.5, quick: true, tune: true },
@@ -1600,7 +1600,7 @@ export default {
   presets: [
     { label: 'Secante → Tangente su x²', values: { scene: 'tangent', exprF: 'x^2', x0: 1.0, h: 1.2, animMode: 'h' } },
     { label: "Cubica x³ − 3x: estremi e f'(x)", values: { scene: 'tangent', exprF: 'x^3 - 3x', x0: 0.2, h: 0.9, animMode: 'sweep' } },
-    { label: 'Microscopio: liscia (sin x)', values: { scene: 'microscope', exprF: 'sin(x)', x0: 0.6, zoom: 1 } },
+    { label: 'Microscopio: curva liscia (x³ − 3x)', values: { scene: 'microscope', exprF: 'x^3 - 3x', x0: 0.6, zoom: 1 } },
     { label: 'Punto angoloso (|x| in 0)', values: { scene: 'microscope', exprF: '|x|', x0: 0.0, zoom: 1 } },
     { label: 'Lagrange su x³ − 3x', values: { scene: 'lagrange', exprF: 'x^3 - 3x', a: -1.5, b: 1.8 } },
     { label: 'Rolle su x² − 2 ([−2, 2])', values: { scene: 'lagrange', exprF: 'x^2 - 2', a: -2.0, b: 2.0 } },
@@ -1643,7 +1643,6 @@ export default {
     body.appendChild(resetBtn);
 
     // Scenario
-    body.appendChild(api.control(defs.scene, () => getP().scene, v => setField('scene', v, true)));
 
     // Campo libero f(x) = ... + chip rapidi
     const exprBox = document.createElement('div');
@@ -1956,7 +1955,7 @@ export default {
         { h: res.isRolle ? 'Teorema di Rolle' : 'Teorema di Lagrange (valor medio)' },
         { tex: fTex },
         { key: true, tex: `m_{AB} = \\frac{f(b) - f(a)}{b - a} = ${Ccol('friction', Number.isFinite(res.mAB) ? tn(res.mAB, 3) : '—')}` },
-        { tex: `[a,\\, b] = [${tn(a, 2)},\\, ${tn(b, 2)}],\\quad f(a) = ${Number.isFinite(res.fa) ? tn(res.fa, 2) : '—'},\\quad f(b) = ${Number.isFinite(res.fb) ? tn(res.fb, 2) : '—'}` },
+        { tex: `[a,\\, b] = [${tn(a, 2)};\\, ${tn(b, 2)}],\\quad f(a) = ${Number.isFinite(res.fa) ? tn(res.fa, 2) : '—'},\\quad f(b) = ${Number.isFinite(res.fb) ? tn(res.fb, 2) : '—'}` },
         { tex: res.valid
           ? `\\text{Punto/i } c :\\ ${Ccol('normal', res.cs.map(c => tn(c, 3)).join(',\\; ') || '—')}`
           : Ccol('weight', '\\text{Ipotesi non verificata su } [a, b]') },
@@ -1975,7 +1974,7 @@ export default {
         { key: true, tex: d0.ok
           ? `f'(${tn(x0, 2)}) = ${Ccol('normal', tn(d0.d, 3))}`
           : d0.kind === 'corner'
-            ? Ccol('weight', `\\text{Angoloso: } f'_- = ${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)} = f'_+`)
+            ? Ccol('weight', `f'(${tn(x0, 2)})\\text{ non esiste}`)
             : Ccol('weight', d0.kind === 'cusp' ? '\\text{Cuspide (non derivabile)}' : '\\text{Tangente verticale / non derivabile}') },
         { tex: `f(x) = f(x_0) + f'(x_0)(x - x_0) + o(x - x_0)` },
       ];
@@ -2006,7 +2005,7 @@ export default {
         ? `f'(${tn(x0, 2)}) = ${Ccol('normal', tn(d0.d, 3))}`
         : Ccol('weight', d0.kind === 'corner' ? `f'_-=${tn(d0.dL, 2)} \\neq ${tn(d0.dR, 2)}=f'_+` : '\\text{non derivabile}') },
       { tex: `x_0 = ${Ccol('acc', tn(x0, 2))},\\quad h = ${Ccol('acc', tn(h, 2))}` },
-      { tex: d0.ok ? `\\text{Tangente: } y = ${tn(d0.y, 2)} + ${tn(d0.d, 2)}(x - ${tn(x0, 2)})` : '\\text{Nessuna tangente unica in } x_0' },
+      { tex: d0.ok ? `\\text{Tangente: } y = ${tn(d0.y, 2)} ${d0.d < 0 ? '-' : '+'} ${tn(Math.abs(d0.d), 2)}\\,(x ${x0 < 0 ? '+' : '-'} ${tn(Math.abs(x0), 2)})` : '\\text{Nessuna tangente unica in } x_0' },
     ];
   },
 
@@ -2027,7 +2026,7 @@ export default {
           { tex: `= \\frac{x^2 + 2x${hC} + ${hC}^2 - x^2}{${hC}}`, note: 'Sviluppiamo il quadrato del binomio' },
           { tex: `= \\frac{${hC}(2x + ${hC})}{${hC}} = 2x + ${hC}`, note: 'Per h ≠ 0 semplifichiamo h al numeratore e denominatore' },
           { tex: `\\lim_{${hC} \\to 0} (2x + ${hC}) = 2x`, note: 'Facendo tendere h a 0 la secante diventa la tangente' },
-          { box: res1, note: 'La derivata di x² è esattamente 2x in ogni punto reale!' },
+          { box: res1, note: 'Vale in ogni punto x: la derivata di x² è 2x' },
         ],
       },
       {
@@ -2038,7 +2037,7 @@ export default {
           { tex: `f'_+(0) = \\lim_{${hC} \\to 0^+} \\frac{|${hC}| - 0}{${hC}} = \\lim_{${hC} \\to 0^+} \\frac{${hC}}{${hC}} = +1`, note: 'A destra di 0 si ha |h| = h, pendenza costante +1' },
           { tex: `f'_-(0) = \\lim_{${hC} \\to 0^-} \\frac{|${hC}| - 0}{${hC}} = \\lim_{${hC} \\to 0^-} \\frac{-${hC}}{${hC}} = -1`, note: 'A sinistra di 0 si ha |h| = −h, pendenza costante −1' },
           { tex: `f'_-(0) = -1 \\neq +1 = f'_+(0)`, note: 'I due limiti unilaterali esistono finiti ma sono diversi' },
-          { box: res2, note: 'In x = 0 c’è un punto angoloso: lo spigolo non si raddrizza mai al microscopio' },
+          { box: res2, note: 'In x = 0 c’è un punto angoloso: al microscopio lo spigolo resta uno spigolo' },
         ],
       },
       {
@@ -2046,12 +2045,12 @@ export default {
         title: 'Dimostrazione di Lagrange via Rolle',
         result: res3,
         steps: [
-          { tex: `${mC} = \\frac{f(b) - f(a)}{b - a}`, note: 'Definiamo la pendenza costante della corda secante AB' },
-          { tex: `g(x) = f(x) - f(a) - ${mC}(x - a)`, note: 'g(x) misura la distanza verticale tra la curva e la corda AB' },
+          { tex: `${mC} = \\frac{f(b) - f(a)}{b - a}`, note: 'Ipotesi: f continua su [a, b] e derivabile in (a, b). Questa è la pendenza della corda AB' },
+          { tex: `g(x) = f(x) - f(a) - ${mC}(x - a)`, note: 'g(x) è la differenza in verticale tra la curva e la corda AB' },
           { tex: `g(a) = 0, \\quad g(b) = f(b) - f(a) - (f(b) - f(a)) = 0`, note: 'g è continua su [a, b], derivabile su (a, b) e g(a) = g(b)' },
           { tex: `\\text{Per Rolle } \\exists\\, c \\in (a, b) :\\ g'(c) = 0`, note: 'Esiste almeno un punto interno dove g ha tangente orizzontale' },
           { tex: `g'(c) = f'(c) - ${mC} = 0`, note: 'Deriviamo g(x) e valutiamola in c' },
-          { box: res3, note: 'In c la tangente alla curva è parallela alla corda AB!' },
+          { box: res3, note: 'In c la tangente alla curva è parallela alla corda AB' },
         ],
       },
     ];
@@ -2063,35 +2062,36 @@ export default {
       { title: 'Dalla secante alla tangente',
         say: 'Il triangolo giallo–verde misura $[acc h] = \\Delta x$ e $[normal \\Delta y] = f(x_0+h)-f(x_0)$. La retta tratteggiata oro è la secante: la sua pendenza è il rapporto incrementale.' },
       { title: 'Chiudi h fino alla tangente', derive: 'diff_quad',
-        say: 'Trascina il punto $x_0+h$ verso $x_0$ (oppure muovi lo slider $h$) finché $|h| \\le 0{,}15$ per osservare la secante adagiarsi sulla retta tangente verde.',
+        say: 'Se il secondo punto si avvicina a $x_0$, la secante si appoggia sulla retta tangente verde.',
         goal: { ask: 'Prova tu: porta $|h| \\le 0{,}15$.', only: ['h'],
           test: p => Math.abs(p.h ?? 1.2) <= 0.15,
-          ok: 'Perfetto! Quando $h \\to 0$ il rapporto incrementale converge a $f\'(1) = 2$.' } },
+          ok: 'Per $h \\to 0$ il rapporto incrementale tende a $f\'(1) = 2$.' } },
       { title: 'Trova un punto stazionario', set: { scene: 'tangent', exprF: 'x^3 - 3x', x0: -0.2, h: 0.7, animMode: 'sweep' },
-        say: 'Guarda i due piani sincronizzati: dove $f(x) = x^3 - 3x$ ha un massimo o minimo relativo, la derivata $[normal f\'(x)]$ nel piano inferiore attraversa lo zero!',
-        goal: { ask: 'Prova tu: sposta $x_0$ su un massimo o minimo relativo ($x = -1$ oppure $x = 1$).', only: ['x0'],
+        say: 'Sopra c’è $f(x) = x^3 - 3x$, sotto la sua derivata $[normal f\'(x)]$. Guarda quanto vale la derivata nei punti in cui il grafico di $f$ smette di salire o di scendere.',
+        goal: { ask: 'Prova tu: sposta $x_0$ su un massimo o minimo relativo di $f$.', only: ['x0'],
           test: p => {
             const x = p.x0 ?? 0;
             const d = analyzeDeriv(getCompiledF(p.exprF).fn, x);
             return d.ok && Math.abs(d.d) < 0.7 && Math.abs(x) > 0.45;
           },
-          ok: 'Esatto! Per il teorema di Fermat, nei massimi e minimi interni derivabili si ha $f\'(c) = 0$.' } },
+          ok: 'In $x = -1$ e in $x = 1$ la derivata si annulla. È il teorema di Fermat: in un massimo o minimo relativo interno, se $f$ è derivabile, $f\'(c) = 0$.' } },
       { title: 'Al microscopio: il punto angoloso |x|', play: true, derive: 'abs_nondiff',
         set: { scene: 'microscope', exprF: '|x|', x0: 0, zoom: 1, showTan: true },
-        say: 'Premi Play per ingrandire $|x|$ in $x_0 = 0$ fino a $40\\times$: una curva liscia diventerebbe una retta, ma lo spigolo resta spezzato con $f\'_- = -1 \\neq +1 = f\'_+$.' },
-      { title: 'Teorema di Lagrange in azione', play: true, derive: 'lagrange_rolle',
+        say: 'Ingrandita fino a $40\\times$, una curva derivabile sembra una retta. Lo spigolo di $|x|$ in $0$ invece resta uno spigolo: $f\'_- = -1$ a sinistra, $f\'_+ = 1$ a destra.' },
+      { title: 'Teorema di Lagrange', play: true, derive: 'lagrange_rolle',
         set: { scene: 'lagrange', exprF: 'x^3 - 3x', a: -1.5, b: 1.8, showProj: true },
-        say: 'Una parallela alla corda $AB$ trasla dolcemente fino a tangere la curva in $c \\in (a, b)$: in quel punto $f\'(c) = m_{AB}$. Prova poi a trascinare $a$ e $b$ per ottenere Rolle!' },
+        say: 'Una parallela alla corda $AB$ si sposta fino a toccare la curva in $c \\in (a, b)$: lì $f\'(c) = m_{AB}$. Se $f(a) = f(b)$ la corda è orizzontale ed è il teorema di Rolle. La prossima tappa sono le derivate di $e^x$, $\\ln x$ e $\\sin x$.' },
     ],
   },
 
   theory: `
-<h2>Derivata e teoremi del calcolo differenziale (Cap. 7)</h2>
+<h2>Derivata e teoremi del calcolo differenziale</h2>
 <p>La <b>derivata</b> misura il tasso di variazione istantaneo di $f(x)$ in $x_0$ e, geometricamente, è il coefficiente angolare della retta tangente al grafico.</p>
 
 <h3>Definizione e linearità locale</h3>
 <div class="box">$$f'(x_0) = \\lim_{h \\to 0} \\frac{f(x_0 + h) - f(x_0)}{h}$$
-Una funzione è derivabile in $x_0$ se e solo se, ingrandendone il grafico attorno a $(x_0, f(x_0))$, la curva <b>si raddrizza</b> nella retta $y = f(x_0) + f'(x_0)(x - x_0)$.</div>
+La funzione è derivabile in $x_0$ se questo limite esiste ed è finito.</div>
+<p>In altre parole: è derivabile in $x_0$ se e solo se, ingrandendone il grafico attorno a $(x_0, f(x_0))$, la curva <b>si raddrizza</b> nella retta $y = f(x_0) + f'(x_0)(x - x_0)$, non verticale. Una funzione derivabile in $x_0$ è continua in $x_0$; il viceversa non vale ($|x|$ in $0$).</p>
 
 <h3>Punti di non derivabilità</h3>
 <ul>
@@ -2104,11 +2104,11 @@ Una funzione è derivabile in $x_0$ se e solo se, ingrandendone il grafico attor
 <ul>
   <li><b>Fermat:</b> se $c$ è un estremo relativo interno e $f$ è derivabile in $c$, allora $f'(c) = 0$.</li>
   <li><b>Rolle:</b> se $f$ è continua su $[a, b]$, derivabile su $(a, b)$ e $f(a) = f(b)$, esiste $c \\in (a, b)$ con $f'(c) = 0$.</li>
-  <li><b>Lagrange:</b> nelle stesse ipotesi di regolarità, esiste $c \\in (a, b)$ tale che $f'(c) = \\frac{f(b) - f(a)}{b - a}$ (tangente parallela alla corda $AB$).</li>
+  <li><b>Lagrange:</b> se $f$ è continua su $[a, b]$ e derivabile su $(a, b)$, esiste $c \\in (a, b)$ tale che $f'(c) = \\frac{f(b) - f(a)}{b - a}$ (tangente parallela alla corda $AB$).</li>
 </ul>
 
 <h3>Derivata seconda, concavità e flessi</h3>
-<p>Dove $f''(x) &gt; 0$ la funzione è <b>convessa</b> (concavità verso l'alto, tangente sotto il grafico); dove $f''(x) &lt; 0$ è <b>concava</b> (tangente sopra). I punti in cui $f''$ cambia segno in modo continuo sono <b>punti di flesso</b>.</p>
+<p>Su un intervallo in cui $f''(x) &gt; 0$ la funzione è <b>convessa</b> (concavità verso l'alto, tangente sotto il grafico); dove $f''(x) &lt; 0$ è <b>concava</b> (tangente sopra). Un punto in cui la concavità cambia è un <b>flesso</b>. Se lì $f''$ esiste, vale $0$; ma $f''(x_0) = 0$ da solo non basta (per esempio $x^4$ in $0$).</p>
 
 <h3>Esercizi</h3>
 <details><summary>1. Applica il teorema di Lagrange a $f(x) = x^3 - 3x$ su $[0, 2]$.</summary>

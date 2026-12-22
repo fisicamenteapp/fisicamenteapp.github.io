@@ -100,7 +100,7 @@ export default {
     }
     const m = Math.max(2, 0.12 * (b - a)), w = Math.max(b - a + 2 * m, 12);
     const c = (a + b) / 2;
-    return { xmin: c - w / 2, xmax: c + w / 2, ymin: p.showTrace ? -0.55 * w : -0.15 * w, ymax: 0.22 * w };
+    return { xmin: c - w / 2, xmax: c + w / 2, ymin: p.showTrace ? -0.36 * w : -0.15 * w, ymax: p.showTrace ? 0.41 * w : 0.22 * w };   // il suolo sta sotto i cursori e le formule
   },
 
   follow(s, p) {
@@ -266,7 +266,7 @@ export default {
       tex(P, mx, my - 10, `t^*=${tn(mt.t, 1)}\\,\\mathrm{s}`, { size: 13, color: M.vec.normal, halo: M.bg });
     }
 
-    // Posizioni a intervalli di 1 s (nel MRUA la spaziatura cresce linearmente!).
+    // Posizioni a intervalli di 1 s (nel MRUA la spaziatura cresce linearmente).
     if (p.strobe && !fresh) {
       for (const xs of s.strobe) P.circle(xs, rW, 3.5, { fill: M.body.red, alpha: 0.55 });
       if (pair) for (const xs of s.strobeB) P.circle(xs, yB, 3.5, { fill: M.body.blue, alpha: 0.55 });
@@ -397,7 +397,7 @@ export default {
       { key: true, tex: acc ? `${X('x(t)')}=x_0+v_0\\,t+\\tfrac12 ${Aa}\\,t^2` : `${X('x(t)')}=x_0+${Vv}\\,t` },
       !s.tuned && { tex: lawTeX(X('x(t)'), p.x0, p.v, p.a) },
       acc
-        ? { key: true, tex: `${Vv}(t)=v_0+${Aa}\\,t\\qquad ${Aa}=${uq('m/s²', p.a, 1)}` }
+        ? { key: true, tex: `${Vv}(t)=v_0+${Aa}\\,t` }
         : { key: true, tex: `${Vv}=\\dfrac{\\Delta x}{\\Delta t}=${uq('m/s', p.v, 1)}\\qquad a=0` },
       acc && { tex: `v^2=v_0^2+2\\,${Aa}\\,\\Delta x` },
       tStop != null && { h: 'Frenata e inversione' },
@@ -416,11 +416,11 @@ export default {
 
 <h3>Moto rettilineo uniforme ($a = 0$)</h3>
 $$x(t) = x_0 + v\\,t \\qquad v = \\frac{\\Delta x}{\\Delta t} = \\text{costante}$$
-<p>Il grafico di $x(t)$ è una <b>retta</b> di pendenza $v$; i punti ogni secondo sono equidistanti.</p>
+<p>Il grafico di $x(t)$ è una <b>retta</b> di pendenza $v$; i punti ogni secondo sono equidistanti. Sulla scena il tempo scende verso il basso, così $x$ resta allineata al corpo.</p>
 
 <h3>Moto uniformemente accelerato ($a = \\text{cost.}$)</h3>
 $$v(t) = v_0 + a\\,t \\qquad x(t) = x_0 + v_0\\,t + \\tfrac12 a\\,t^2 \\qquad v^2 = v_0^2 + 2 a\\,\\Delta x$$
-<p>Il grafico di $x(t)$ è una <b>parabola</b> (concavità verso l'alto se $a &gt; 0$, verso il basso se $a &lt; 0$). Partendo da fermo, gli spazi percorsi in secondi successivi stanno come $1 : 3 : 5 : 7\\dots$ (legge dei numeri dispari di Galileo).</p>
+<p>Il grafico di $x(t)$ è una <b>parabola</b> (nella scheda Grafici: concavità verso l'alto se $a &gt; 0$, verso il basso se $a &lt; 0$). Partendo da fermo, gli spazi percorsi in secondi successivi stanno come $1 : 3 : 5 : 7\\dots$ (legge dei numeri dispari di Galileo).</p>
 <div class="box">Se $v_0$ e $a$ hanno segno opposto, il corpo <b>frena</b> fino a fermarsi all'istante $t_{\\text{stop}} = -v_0/a$, dopo uno spazio di frenata $s_{\\text{fren}} = v_0^2 / (2|a|)$, e poi inverte il verso del moto.</div>
 
 <h3>Incontro e sorpasso di due corpi</h3>
@@ -443,6 +443,6 @@ $$v(t) = v_0 + a\\,t \\qquad x(t) = x_0 + v_0\\,t + \\tfrac12 a\\,t^2 \\qquad v^
 <details><summary>2. A parte da $x_0 = -10$ m a 4 m/s; B parte da 14 m a −2 m/s. Quando e dove si incontrano?</summary>
 <p>$-10 + 4t = 14 - 2t \\Rightarrow 6t = 24 \\Rightarrow t^* = 4$ s; $x^* = 6$ m.</p></details>
 <details><summary>3. Un camion passa a 6 m/s proprio quando un'auto parte da ferma con $a = 2$ m/s². Quando lo raggiunge e a che velocità?</summary>
-<p>$\\tfrac12 \\cdot 2 t^2 = 6t \\Rightarrow t^* = 6$ s; in quel momento l'auto ha velocità $v = a t^* = 12$ m/s (il doppio del camion!).</p></details>
+<p>$\\tfrac12 \\cdot 2 t^2 = 6t \\Rightarrow t^* = 6$ s; in quel momento l'auto ha velocità $v = a t^* = 12$ m/s (il doppio del camion).</p></details>
 `,
 };

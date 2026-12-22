@@ -737,9 +737,9 @@ const PARAM_DEFS = [
     hidden: true,
     tune: true,
   },
-  { key: 'cLevel', label: 'Quota taglio z = c', short: 'c', unit: '', min: -2.5, max: 2.5, step: 0.05, value: 0.5, quick: true, live: true, tune: true },
-  { key: 'x0', label: 'Punto x₀', short: 'x₀', unit: '', min: -3, max: 3, step: 0.05, value: 1.0, quick: true, live: true, tune: true },
-  { key: 'y0', label: 'Punto y₀', short: 'y₀', unit: '', min: -3, max: 3, step: 0.05, value: 0.8, quick: true, live: true, tune: true },
+  { key: 'cLevel', label: 'Quota taglio z = c', short: 'c', unit: '', min: -2.5, max: 2.5, step: 0.05, value: 0.5, quick: true, live: true, tune: true, snap: [0] },
+  { key: 'x0', label: 'Punto x₀', short: 'x₀', unit: '', min: -3, max: 3, step: 0.05, value: 1.0, quick: true, live: true, tune: true, snap: [0] },
+  { key: 'y0', label: 'Punto y₀', short: 'y₀', unit: '', min: -3, max: 3, step: 0.05, value: 0.8, quick: true, live: true, tune: true, snap: [0] },
   { key: 'opacity', label: 'Opacità superficie', short: 'α', unit: '', min: 0.25, max: 1.0, step: 0.01, value: 0.86, live: true, tune: true },
   { key: 'range', label: 'Dominio [-R, R]', short: 'R', unit: '', min: 2, max: 6, step: 0.25, value: 3.5, live: true, tune: true },
   // Toggle memorizzati in p (esposti in quickbar e in #btn3d)
@@ -826,16 +826,6 @@ export default {
       api.refresh();
       S.panelSync?.();
     };
-
-    // Scenario
-    const scRow = api.control(byKey.scene, () => getP().scene ?? 'graph', v => {
-      const p = getP();
-      applyScenarioToParams(p, v);
-      getCompiled(p.expr);
-      api.refresh();
-      S.panelSync?.();
-    });
-    body.appendChild(scRow);
 
     // Input espressione f(x, y)
     const box = el('div', 'sf-expr-box');
@@ -1039,6 +1029,13 @@ export default {
     return S.is3 ? 'grab' : null;
   },
 
+  // Gradiente nullo in P: il piano tangente diventa orizzontale.
+  regime(_st, p) {
+    const cf = getCompiled(p.expr), pt = cf.ok ? partials(cf.fn, Number(p.x0) || 0, Number(p.y0) || 0) : null;
+    if (!pt?.ok || !(pt.gradNorm < 0.01)) return null;
+    return { key: 'stat', up: document.body.classList.contains('guided') ? 0 : 82, color: 'applied', title: '\\text{Punto stazionario}', why: '\\nabla f=(0,\\,0)\\text{: piano tangente orizzontale}' };
+  },
+
   formulas(_st, p) {
     const cf = getCompiled(p.expr);
     const x0 = Number(p.x0) || 0;
@@ -1052,7 +1049,7 @@ export default {
       { key: true, tex: `z = f(x, y) = ${fTex}` },
       {
         key: true,
-        tex: `f(${tn(x0, 2)},\\, ${tn(y0, 2)}) = ${Number.isFinite(pt.z0) ? Ccol('force', tn(pt.z0, 3)) : '—'}`,
+        tex: `f(${tn(x0, 2)};\\, ${tn(y0, 2)}) = ${Number.isFinite(pt.z0) ? Ccol('force', tn(pt.z0, 3)) : '—'}`,
       },
       {
         key: true,
@@ -1071,7 +1068,7 @@ export default {
       const sfy = pt.fy >= 0 ? '+' : '-';
       out.push({ h: 'Piano tangente in P' });
       out.push({
-        tex: `z = ${tn(pt.z0, 2)} ${sfx} ${tn(Math.abs(pt.fx), 2)}(x - ${tn(x0, 2)}) ${sfy} ${tn(Math.abs(pt.fy), 2)}(y - ${tn(y0, 2)})`,
+        tex: `z = ${tn(pt.z0, 2)} ${sfx} ${tn(Math.abs(pt.fx), 2)}(x ${x0 < 0 ? '+' : '-'} ${tn(Math.abs(x0), 2)}) ${sfy} ${tn(Math.abs(pt.fy), 2)}(y ${y0 < 0 ? '+' : '-'} ${tn(Math.abs(y0), 2)})`,
       });
     }
     return out;
@@ -1089,10 +1086,10 @@ export default {
         title: 'Equazione del piano tangente',
         result: planeEq,
         steps: [
-          { tex: 'z = f(x_0, y_0) + a(x - x_0) + b(y - y_0)', note: 'Un piano passante per P(x₀, y₀, f(x₀, y₀)) ha due pendenze a e b' },
+          { tex: 'z = f(x_0, y_0) + a(x - x_0) + b(y - y_0)', note: 'Se f è differenziabile in (x₀, y₀), il piano tangente passa per P e ha due pendenze a e b' },
           { tex: `y = y_0 \\to \\frac{\\partial z}{\\partial x} = a = ${fx}(x_0, y_0)`, note: 'Sezionando con y = y₀ otteniamo la derivata parziale rispetto a x' },
           { tex: `x = x_0 \\to \\frac{\\partial z}{\\partial y} = b = ${fy}(x_0, y_0)`, note: 'Sezionando con x = x₀ otteniamo la derivata parziale rispetto a y' },
-          { tex: planeEq, note: 'Sostituiamo a e b: ecco la migliore approssimazione lineare di f' },
+          { tex: planeEq, note: 'Sostituiamo a e b: è la migliore approssimazione lineare di f vicino a P' },
           { box: planeEq, note: 'Piano tangente al grafico di f nel punto P' },
         ],
       },
@@ -1101,12 +1098,12 @@ export default {
         title: 'Gradiente ortogonale alle curve di livello',
         result: orthoEq,
         steps: [
-          { tex: 'f(\\gamma(t)) = c', note: 'Sia γ(t) = (x(t), y(t)) una curva contenuta nel livello z = c' },
+          { tex: 'f(\\gamma(t)) = c', note: 'f differenziabile; γ(t) = (x(t), y(t)) è una curva derivabile dentro il livello c' },
           { tex: '\\frac{\\mathrm{d}}{\\mathrm{d}t} f(\\gamma(t)) = 0', note: 'Derivando entrambi i membri rispetto a t la costante si annulla' },
           { tex: `${fx}\\,x'(t) + ${fy}\\,y'(t) = 0`, note: 'Applichiamo la regola della catena in due variabili' },
           { tex: `${grad}(\\gamma(t)) \\cdot \\gamma'(t) = 0`, note: 'Il primo membro è il prodotto scalare tra gradiente e tangente' },
           { tex: orthoEq, note: 'Prodotto scalare nullo significa ortogonalità' },
-          { box: orthoEq, note: 'Il gradiente punta nella direzione di massima crescita, ⊥ alla curva di livello' },
+          { box: orthoEq, note: 'Se ∇f ≠ 0 è perpendicolare alla curva di livello e indica la direzione di massima crescita' },
         ],
       },
     ];
@@ -1117,30 +1114,30 @@ export default {
     steps: [
       {
         title: 'Leggere la superficie in 3D',
-        say: 'Il colore codifica la quota $z$: dal blu profondo ai picchi in oro e corallo. Le linee sul piano base sono le **curve di livello** $f(x, y) = c$ proiettate dall’alto.',
+        say: 'Il colore codifica la quota $z$: dal blu in basso all’oro e al corallo in alto. Le linee sul piano base sono le **curve di livello** $f(x, y) = c$ proiettate dall’alto.',
       },
       {
-        title: 'Taglia la sella con il piano z = c',
+        title: 'Tagliare la sella con il piano z = c',
         set: { ...SCENARIO_DEFAULTS.contours, scene: 'contours', show3d: true },
-        say: 'Nella sella $z = (x^2 - y^2)/3$ l’intersezione col piano orizzontale oro forma rami di iperbole. Muovi lo slider $c$ per vedere le iperboli ruotare di $90^\\circ$ quando $c$ cambia segno!',
+        say: 'Nella sella $z = (x^2 - y^2)/3$ l’intersezione con il piano orizzontale $z = c$ è un’iperbole. Con $c > 0$ i due rami si aprono lungo l’asse $x$.',
         goal: {
-          ask: 'Prova tu: porta la quota $c$ sotto $-0{,}4$.',
+          ask: 'Prova tu: porta la quota $c$ sotto $-0{,}4$ e guarda da che parte si aprono i rami.',
           only: ['cLevel'],
           test: p => (p.cLevel ?? 0) <= -0.4,
-          ok: 'Perfetto! Per $c < 0$ i rami si spostano lungo l’asse $y$, per $c > 0$ lungo l’asse $x$.',
+          ok: 'Per $c < 0$ i rami si aprono lungo l’asse $y$. Per $c = 0$ l’iperbole diventa una coppia di rette, $y = \\pm x$.',
         },
       },
       {
         title: 'Piano tangente e sezioni parziali',
         derive: 'tangent_plane',
         set: { ...SCENARIO_DEFAULTS.tangent, scene: 'tangent', show3d: true },
-        say: 'Le sezioni $x = x_0$ (ciano) e $y = y_0$ (verde) fissano una variabile alla volta: le loro pendenze in $P$ sono le derivate parziali $\\partial f/\\partial x$ e $\\partial f/\\partial y$ che determinano il piano tangente.',
+        say: 'Si fissa una variabile alla volta. La sezione $y = y_0$ (verde) ha in $P$ pendenza $\\partial f/\\partial x$, la sezione $x = x_0$ (ciano) ha pendenza $\\partial f/\\partial y$: insieme determinano il piano tangente.',
       },
       {
         title: 'Gradiente ∇f sulla mappa 2D',
         derive: 'grad_ortho',
         set: { ...SCENARIO_DEFAULTS.tangent, scene: 'tangent', show3d: false },
-        say: 'Passando al 2D vedi chiaramente che il vettore $[applied \\nabla f]$ esce da $P$ **perpendicolare** alla curva di livello tratteggiata e punta verso i valori più alti. Trascina $P$ sulla mappa!',
+        say: 'Dall’alto si vede che il vettore $[applied \\nabla f]$ esce da $P$ perpendicolare alla curva di livello tratteggiata e punta verso i valori più alti. Trascina $P$ sulla mappa: succede in ogni punto in cui $\\nabla f \\neq 0$.',
       },
     ],
   },
@@ -1151,12 +1148,12 @@ export default {
 
 <h3>Curve di livello</h3>
 <div class="box">$$\\Gamma_c = \\{(x, y) \\in D : f(x, y) = c\\}$$
-Geometricamente, $\\Gamma_c$ è la proiezione sul piano $xy$ dell’intersezione tra la superficie e il piano orizzontale $z = c$. Dove le curve sono più fitte, la superficie è più ripida.</div>
+Geometricamente, $\\Gamma_c$ è la proiezione sul piano $xy$ dell’intersezione tra la superficie e il piano orizzontale $z = c$. Se i livelli $c$ sono equidistanti, dove le curve sono più fitte la superficie è più ripida.</div>
 
 <h3>Derivate parziali e gradiente</h3>
 <p>Fissando $y = y_0$ si ottiene la sezione $x \\mapsto f(x, y_0)$, la cui derivata in $x_0$ è $\\frac{\\partial f}{\\partial x}$. Analogamente, fissando $x = x_0$ si ottiene $\\frac{\\partial f}{\\partial y}$. I due valori formano il <b>vettore gradiente</b>:</p>
 <div class="box">$$\\nabla f(x_0, y_0) = \\left(\\frac{\\partial f}{\\partial x}(x_0, y_0),\\; \\frac{\\partial f}{\\partial y}(x_0, y_0)\\right)$$
-Il gradiente è <b>ortogonale</b> alla curva di livello passante per $(x_0, y_0)$ e indica la direzione di massima crescita di $f$ (con pendenza pari a $\\|\\nabla f\\|$).</div>
+Se $f$ è differenziabile e $\\nabla f \\neq 0$, il gradiente è <b>ortogonale</b> alla curva di livello passante per $(x_0, y_0)$ e indica la direzione di massima crescita di $f$ (con pendenza pari a $\\|\\nabla f\\|$).</div>
 
 <h3>Piano tangente</h3>
 <p>Se $f$ è differenziabile in $(x_0, y_0)$, il piano tangente alla superficie in $P(x_0, y_0, f(x_0, y_0))$ ha equazione:</p>

@@ -147,7 +147,7 @@ const INCLINE = {
 
   view(p) {
     const g = geom(p);
-    const xmin = isPulley(p) ? -2.0 : -0.8;
+    const xmin = isPulley(p) ? -2.0 : -Math.max(0.8, 0.26 * g.B[0]);   // la cima del piano resta a destra dei cursori
     const ymax = Math.max(g.T[1], 3) + (isPulley(p) ? 2.2 : 1.8);
     const w = g.B[0] - xmin + 0.8;
     if (p.showTrace) return { xmin, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
@@ -443,7 +443,9 @@ const INCLINE = {
   },
 
   // Condizione mostrata sulla scena: chi vince tra spinta lungo il piano e attrito.
-  regime(st, p) {
+  // Un po' più in alto del solito: in basso passa la linea del suolo.
+  regime(st, p) { return { up: 26, ...this.condition(st, p) }; },
+  condition(st, p) {
     const lim = p.mus * st.N, F = Math.abs(st.Fdrive), free = !isForce(p) && !isPulley(p), tan = Math.tan(p.alpha * deg);
     const drive = free ? 'P_{\\parallel}' : isPulley(p) ? '|P_{1\\parallel}-P_2|' : '|P_{\\parallel}-F_{\\parallel}|';
     if (st.lift) return { key: 'lift', color: 'normal', title: '\\text{Il blocco si stacca dal piano}', why: 'N=0' };
@@ -575,7 +577,7 @@ const INCLINE = {
         { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d N') + ' = m ' + CT('acc', 'a'), note: 'Sostituiamo la componente del peso e l’attrito dinamico' },
         { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d m g \\cos\\alpha') + ' = m ' + CT('acc', 'a'), note: 'Sul piano la reazione normale vale N = mg cos α' },
         { indicate: 'm', note: 'La massa m compare in tutti i termini e si semplifica' },
-        { tex: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'L’accelerazione non dipende dalla massa!' },
+        { tex: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'L’accelerazione non dipende dalla massa' },
         { box: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'Legge del moto lungo il piano inclinato' },
       ],
     };
@@ -596,7 +598,7 @@ $$\\text{discesa: } a = g(\\sin\\alpha - \\mu_d\\cos\\alpha) \\qquad \\text{sali
 <h3>Forza applicata (parallela o orizzontale)</h3>
 <ul>
   <li><b>Parallela al piano</b>: non cambia $N = mg\\cos\\alpha$; per tirare su il blocco a velocità costante serve $F = mg(\\sin\\alpha + \\mu_d\\cos\\alpha)$.</li>
-  <li><b>Orizzontale</b> (verso il piano): si scompone in $F_{\\parallel} = F\\cos\\alpha$ lungo il piano e $F_{\\perp} = F\\sin\\alpha$ contro il piano, quindi la normale <b>aumenta</b>: $N = mg\\cos\\alpha + F\\sin\\alpha$, e con essa cresce anche l'attrito $\\mu N$!</li>
+  <li><b>Orizzontale</b> (verso il piano): si scompone in $F_{\\parallel} = F\\cos\\alpha$ lungo il piano e $F_{\\perp} = F\\sin\\alpha$ contro il piano, quindi la normale <b>aumenta</b>: $N = mg\\cos\\alpha + F\\sin\\alpha$, e con essa cresce anche l'attrito $\\mu N$.</li>
 </ul>
 
 <h3>Carrucola e massa appesa $m_2$</h3>

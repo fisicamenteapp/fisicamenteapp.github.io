@@ -118,7 +118,7 @@ const ARCHIMEDES = {
     { label: 'Iceberg in mare (917 vs 1025)', values: { rhoc: 917, rhof: 1025, L: 0.45, H0: 1.15, y0: 0.80, g: 9.81 } },
     { label: 'Equilibrio indifferente (ρc = ρf)', values: { rhoc: 1000, rhof: 1000, L: 0.40, H0: 1.15, y0: 0.25, g: 9.81 } },
     { label: 'Ferro in acqua (affonda)', values: { rhoc: 7800, rhof: 1000, L: 0.35, H0: 1.10, y0: 0.90, g: 9.81 } },
-    { label: 'Ferro nel mercurio (galleggia!)', values: { rhoc: 7800, rhof: 13600, L: 0.35, H0: 1.00, y0: 0.85, g: 9.81 } },
+    { label: 'Ferro nel mercurio (galleggia)', values: { rhoc: 7800, rhof: 13600, L: 0.35, H0: 1.00, y0: 0.85, g: 9.81 } },
   ],
 
   view(p) {
@@ -436,7 +436,7 @@ const ARCHIMEDES = {
     if (p.showForces && ui.sel !== 'block') {
       const cy = y + L / 2;
       const ref = Math.max(ev.P, p.rhof * fs.V * p.g, 1);
-      const sep = ev.N > 1e-4 ? Math.min(0.08 * L, 11 / sc) : 0;
+      const sep = ev.N > 1e-4 ? Math.min(0.2 * L, 17 / sc) : 0;
 
       // Peso P dal baricentro verso il basso.
       const lP = arrowPx(ev.P, ref, { min: 32, max: 96 }) / sc;

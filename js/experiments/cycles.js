@@ -34,7 +34,7 @@ const PV_BOX = {
   x0: -1.25,
   x1: 2.65,
   y0: -1.25,
-  y1: 1.75,
+  y1: 2.45,
 };
 
 // Schema flussi termici (Sankey semplificato) a destra
@@ -138,6 +138,26 @@ function safeBottomCardRect(P, desiredY, preferredCenterX, maxW, h = 68) {
   const cx = clamp(preferredCenterX, leftBound + w / 2, rightBound - w / 2);
   y0 = clamp(y0, pad.top + 8, Math.max(pad.top + 8, P.cam.h - pad.bottom - h - 6));
   return { x0: cx - w / 2, y0, w, h, cx };
+}
+
+// Riquadro di un pannello del DOM se è visibile e copre la parte alta della scena (cursori, pulsanti della lezione).
+function topPanel(id, cam) {
+  const el = typeof document !== 'undefined' ? document.getElementById(id) : null;
+  if (!el || el.classList.contains('hidden')) return null;
+  const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+  if (cs.visibility === 'hidden' || Number(cs.opacity) < 0.05 || r.width < 4 || r.height < 4 || r.top > cam.h * 0.5) return null;
+  return r;
+}
+
+// Cilindro sotto il pannello dei cursori: se in alto non c'è posto scende e, quando non basta, rimpicciolisce.
+function cylinderPainter(P, yMaxPx) {
+  const top = CYL.yBot + CYL.hMax + 0.14 + 0.56, [sL] = P.S(CYL.cx - CYL.halfW - 0.3, 0), [cx, base] = P.S(CYL.cx, CYL.yBot);
+  const dock = topPanel('keyParams', P.cam);
+  if (!dock || dock.right < sL) return P;
+  const lim = dock.bottom + 42, hPx = (top - CYL.yBot) * P.cam.scale;   // 0,56 m e 42 px: fase in corso, T e p
+  if (base - hPx >= lim) return P;
+  const b = Math.max(base, Math.min(yMaxPx - 0.28 * P.cam.scale - 28, lim + hPx)), scale = P.cam.scale * clamp((b - lim) / hPx, 0.45, 1);
+  return { ...P, cam: { ...P.cam, scale }, S: (x, y) => [cx + (x - CYL.cx) * scale, b - (y - CYL.yBot) * scale] };
 }
 
 /* ================= Disegno 2D Manim ================= */
@@ -256,11 +276,10 @@ function drawThermalBase2D(P, M, cyc, ev, st, still, compact = false) {
     ctx.globalAlpha = 1;
   }
 
-  const label = hot
-    ? `T_H = ${tn(cyc.TH, 0)}\\ \\mathrm{K}`
-    : `T_C = ${tn(cyc.TC, 0)}\\ \\mathrm{K}`;
-  const sub = compact ? '' : (ev.branch.Q >= 0 ? '\\ (Q > 0)' : '\\ (Q < 0)');
-  tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), label + sub, { size: compact ? 10.2 : 11.6, color: strokeCol, halo: M.bg });
+  // Nel ciclo rettangolare la temperatura cambia lungo il ramo: non c'è una sola sorgente, resta il segno di Q.
+  const sign = ev.branch.Q >= 0 ? 'Q > 0' : 'Q < 0';
+  const label = cyc.scene === 'rect' ? sign : (hot ? 'T_H' : 'T_C') + (compact ? '' : `\\ (${sign})`);
+  tex(P, (sxL + sxR) / 2, syB + (compact ? 12 : 15), label, { size: compact ? 10.2 : 11.6, color: strokeCol, halo: M.bg });
   ctx.restore();
 }
 
@@ -575,8 +594,8 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
   // 1) Isoterme tratteggiate di riferimento T_H (rossa) e T_C (blu)
   if (p.showCarnot) {
     const isoSpecs = [
-      [cyc.TH, M.pos, `T_H=${tn(cyc.TH, 0)} K`],
-      [cyc.TC, M.neg, `T_C=${tn(cyc.TC, 0)} K`],
+      [cyc.TH, M.pos, cyc.scene === 'rect' ? 'T_{\\max}' : 'T_H'],
+      [cyc.TC, M.neg, cyc.scene === 'rect' ? 'T_{\\min}' : 'T_C'],
     ];
     const isoLabels = [];
     ctx.setLineDash([4, 4]);
@@ -621,19 +640,7 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
       }
     }
     if (isoLabels.length > 0) {
-      ctx.font = '600 9.5px -apple-system, system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      ctx.lineJoin = 'round';
-      for (const it of isoLabels) {
-        ctx.globalAlpha = 0.92;
-        ctx.strokeStyle = M.bg;
-        ctx.lineWidth = 3.2;
-        ctx.strokeText(it.lbl, it.x, it.y);
-        ctx.globalAlpha = M.dark ? 0.85 : 0.78;
-        ctx.fillStyle = it.col;
-        ctx.fillText(it.lbl, it.x, it.y);
-      }
+      for (const it of isoLabels) tex(P, it.x, it.y - 6, it.lbl, { size: 11, color: it.col, align: 'right', halo: M.bg, alpha: 0.9 });
     }
     ctx.globalAlpha = 1;
   }
@@ -657,9 +664,7 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
   // Valore lavoro W: centrato nel rettangolo, oppure callout pulito per Carnot/Frigo (zero collisioni coi rami)
   const wBox = sx(cyc.vMax) - sx(cyc.vMin);
   if (wBox > 70 && !compact) {
-    const lbl = cyc.clockwise
-      ? `W = ${texJ(cyc.Wnet, 0)}`
-      : `|W| = ${texJ(Math.abs(cyc.Wnet), 0)}`;
+    const lbl = cyc.clockwise ? 'W' : '|W|';   // il valore è nello schema dei flussi e nelle formule
     if (cyc.scene === 'rect') {
       const cxA = (sx(cyc.vMin) + sx(cyc.vMax)) * 0.5;
       const cyA = (sy(cyc.pMin) + sy(cyc.pMax)) * 0.5;
@@ -678,7 +683,7 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
       ctx.lineWidth = 1.15;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.moveTo(bxLbl - 32, byLbl + 8);
+      ctx.moveTo(bxLbl - 14, byLbl + 9);
       ctx.lineTo(anchorX, anchorY);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -686,7 +691,7 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
       ctx.globalAlpha = 0.85;
       ctx.beginPath(); ctx.arc(anchorX, anchorY, 2.5, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      drawPillBadge(ctx, M, bxLbl, byLbl, 84, 22, 0.92, 999);
+      drawPillBadge(ctx, M, bxLbl, byLbl, 38, 22, 0.92, 999);
       tex(P, bxLbl, byLbl, lbl, { size: 10.9, color: wCol });
     }
   }
@@ -757,7 +762,7 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
   const dirLbl = compact
     ? (cyc.clockwise ? '\\text{↻ orario}' : '\\text{↺ frigo}')
     : (cyc.clockwise ? '\\text{↻ orario (motore)}' : '\\text{↺ antiorario (frigo)}');
-  tex(P, rx, ty - (compact ? 11 : 13), dirLbl, { size: compact ? 10.0 : 11.4, color: wCol, align: 'right', halo: M.bg });
+  tex(P, rx - (compact ? 0 : 14), ty - (compact ? 11 : 13), dirLbl, { size: compact ? 10.0 : 11.4, color: wCol, align: 'right', halo: M.bg });
 
   // Vertici A, B, C, D posizionati verso l'esterno rispetto al centroide
   const cX = cyc.verts.reduce((a, v) => a + sx(v.V), 0) / 4;
@@ -794,10 +799,10 @@ function drawPVChart(P, M, cyc, ev, p, rect, { card = false, compact = false } =
 }
 
 // Schema a flussi termici semplificato (Sankey Manim): T_H ↔ Macchina ↔ T_C e freccia laterale W.
-function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null) {
+function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null, minTop = 0) {
   const { ctx } = P;
   const cx = compactRect ? compactRect.cx : P.S(FLOW_BOX.cx, FLOW_BOX.yTop)[0];
-  const syTop = compactRect ? compactRect.y0 : P.S(FLOW_BOX.cx, FLOW_BOX.yTop)[1];
+  const syTop = compactRect ? compactRect.y0 : Math.max(minTop, P.S(FLOW_BOX.cx, FLOW_BOX.yTop)[1]);
   const syBot = compactRect ? compactRect.y1 : P.S(FLOW_BOX.cx, FLOW_BOX.yBot)[1];
   const H = syBot - syTop;
   if (H < (compactRect ? 95 : 120)) return;
@@ -859,7 +864,7 @@ function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null) {
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(cx - boxW / 2, syTop, boxW, boxH, 7); else ctx.rect(cx - boxW / 2, syTop, boxW, boxH);
   ctx.fill(); ctx.stroke();
-  tex(P, cx, hotY, `T_H = ${tn(cyc.TH, 0)}\\ \\mathrm{K}`, { size: 11.4, color: M.pos });
+  tex(P, cx, hotY, `${cyc.scene === 'rect' ? 'T_{\\max}' : 'T_H'} = ${tn(cyc.TH, 0)}\\ \\mathrm{K}`, { size: 11.4, color: M.pos });
 
   // Sorgente fredda T_C (in basso)
   ctx.fillStyle = M.dark ? '#1c2b3d' : '#dce8f2';
@@ -868,7 +873,7 @@ function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null) {
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(cx - boxW / 2, syBot - boxH, boxW, boxH, 7); else ctx.rect(cx - boxW / 2, syBot - boxH, boxW, boxH);
   ctx.fill(); ctx.stroke();
-  tex(P, cx, coldY, `T_C = ${tn(cyc.TC, 0)}\\ \\mathrm{K}`, { size: 11.4, color: M.neg });
+  tex(P, cx, coldY, `${cyc.scene === 'rect' ? 'T_{\\min}' : 'T_C'} = ${tn(cyc.TC, 0)}\\ \\mathrm{K}`, { size: 11.4, color: M.neg });
 
   // Frecce Q_H e Q_C (spessore proporzionale all'energia!)
   const hotActive = ev.branch.reservoir === 'hot';
@@ -918,7 +923,7 @@ function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null) {
   ctx.restore();
 }
 
-// Card rendimento η vs η_Carnot (o COP frigorifero/pompa).
+// Ciclo rettangolare: rendimento accanto al limite di Carnot. Negli altri cicli η e COP sono già nelle formule chiave.
 function drawEfficiencyCard(P, M, cyc, rect) {
   const { ctx } = P;
   const { x0, y0, w, h } = rect;
@@ -930,38 +935,13 @@ function drawEfficiencyCard(P, M, cyc, rect) {
   if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, 12); else ctx.rect(x0, y0, w, h);
   ctx.fill(); ctx.stroke();
 
-  if (cyc.scene === 'fridge') {
-    ctx.fillStyle = M.muted;
-    ctx.font = '600 10px -apple-system, system-ui, sans-serif';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(w < 400 ? 'PRESTAZIONE' : 'PRESTAZIONE (CARNOT INVERSO)', x0 + 14, y0 + 15);
-    tex(P, x0 + w - 14, y0 + 15, `|Q_H| = |Q_C| + |W|`, { size: w < 400 ? 10.2 : 11.2, color: M.muted, align: 'right' });
-
-    const midX = x0 + w * 0.5;
-    tex(P, x0 + (w * 0.25), y0 + 43, `\\mathrm{COP}_{\\text{frigo}} = ${tn(cyc.copFridge, 2)}`, { size: 13.0, color: M.neg });
-    ctx.strokeStyle = M.dark ? 'rgba(255,255,255,0.10)' : 'rgba(35,33,28,0.10)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(midX, y0 + 28); ctx.lineTo(midX, y0 + h - 10); ctx.stroke();
-    tex(P, x0 + (w * 0.75), y0 + 43, `\\mathrm{COP}_{\\text{pompa}} = ${tn(cyc.copPump, 2)}`, { size: 13.0, color: M.pos });
-    ctx.restore();
-    return;
-  }
-
   // Motore: confronto barra η vs limite teorico η_Carnot
   const pct = cyc.eta * 100;
   const pctC = cyc.etaCarnot * 100;
   ctx.fillStyle = M.muted;
   ctx.font = '600 10px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  const cardTitle = w < 400
-    ? (cyc.scene === 'carnot' ? 'RENDIMENTO' : 'CONFRONTO')
-    : (cyc.scene === 'carnot' ? 'RENDIMENTO DI CARNOT' : 'CONFRONTO CON CARNOT');
-  ctx.fillText(cardTitle, x0 + 14, y0 + 15);
-
-  const badge = cyc.scene === 'carnot'
-    ? `\\eta = \\eta_{\\text{Carnot}} = ${tn(pctC, 1)}\\%`
-    : (w < 400 ? `\\eta=${tn(pct, 1)}\\% < ${tn(pctC, 1)}\\%` : `\\eta = ${tn(pct, 1)}\\% < \\eta_{\\text{Carnot}} = ${tn(pctC, 1)}\\%`);
-  tex(P, x0 + w - 14, y0 + 15, badge, { size: w < 400 ? 10.2 : 11.4, color: cyc.scene === 'carnot' ? M.vec.normal : M.vec.acc, align: 'right' });
+  ctx.fillText('CONFRONTO CON CARNOT', x0 + 14, y0 + 15);
 
   // Doppia barra comparativa su scala 0..100%
   const bL = x0 + 14, bR = x0 + w - 14, bW = bR - bL;
@@ -1150,14 +1130,15 @@ function drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, snap) {
           ty = Math.max(ty, kr.bottom + 36);
         }
       }
-      const effH = 68;
+      const tr = topPanel('teachRow', P.cam);
+      if (tr) ty = Math.max(ty, tr.bottom + 40);
+      const effH = isRect(p) ? 68 : 0;
       const maxCardBot = P.cam.h - pad.bottom - effH - 54;
       const cardH = clamp(Math.min(freeH * 0.46, maxCardBot - ty), 135, 220);
       const by = ty + cardH;
       drawPVChart(P, M, cyc, ev, p, { lx, rx, ty, by }, { card: true, compact: true });
 
-      const effRect = safeBottomCardRect(P, by + 48, (lx + rx) * 0.5, Math.min(340, cardW + 46), effH);
-      drawEfficiencyCard(P, M, cyc, effRect);
+      if (isRect(p)) drawEfficiencyCard(P, M, cyc, safeBottomCardRect(P, by + 48, (lx + rx) * 0.5, Math.min(340, cardW + 46), effH));
     }
   }
 }
@@ -1180,7 +1161,7 @@ export default {
       { value: 'di', label: 'Biatomico (f = 5, γ = 7/5)' },
     ] },
     { key: 'n', label: 'Numero di moli n', unit: 'mol', min: 0.2, max: 4.0, step: 0.1, value: 1.0, tune: true },
-    { key: 'TH', showIf: isCarnotOrFridge, label: 'Temperatura calda T_H', short: 'T_H', unit: 'K', min: 300, max: 950, step: 5, value: 600, quick: true, tune: true },
+    { key: 'TH', showIf: isCarnotOrFridge, label: 'Temperatura calda T_H', short: 'T_H', unit: 'K', min: 290, max: 950, step: 5, value: 600, quick: true, tune: true },
     { key: 'TC', showIf: isCarnotOrFridge, label: 'Temperatura fredda T_C', short: 'T_C', unit: 'K', min: 150, max: 550, step: 5, value: 300, quick: true, tune: true },
     { key: 'rIso', showIf: isCarnotOrFridge, label: 'Rapporto espansione V_B/V_A', short: 'r_iso', unit: '', min: 1.4, max: 4.5, step: 0.1, value: 2.5, quick: true, tune: true },
     { key: 'V1', showIf: isRect, label: 'Volume minimo V₁', short: 'V₁', unit: 'L', min: 3, max: 18, step: 0.5, value: 8, quick: true, tune: true },
@@ -1213,8 +1194,8 @@ export default {
     return {
       xmin: -4.70,
       xmax: p.showFlows ? 5.95 : 3.05,
-      ymin: -2.75,
-      ymax: 2.45,
+      ymin: isRect(p) ? -2.4 : -1.85,
+      ymax: isRect(p) ? 3.1 : 3.5,
     };
   },
 
@@ -1327,7 +1308,7 @@ export default {
       }
 
       // Smartphone normale: p-V in alto full-width, cilindro + Sankey sotto, card rendimento/COP in basso
-      const showEff = !S.snap && availH >= 360;
+      const showEff = isRect(p) && !S.snap && availH >= 360;
       const effH = showEff ? 66 : 0;
       const effGap = showEff ? 10 : 0;
       const pvTy = topY + 22;
@@ -1359,17 +1340,18 @@ export default {
     }
 
     // 2D Manim: Cilindro a sinistra, Piano p-V al centro, Sankey a destra (desktop / iPad)
-    drawCylinder2D(P, M, cyc, ev, p, st, still);
+    const ink = S.snap ? null : document.getElementById('inkDock')?.getBoundingClientRect();
+    drawCylinder2D(S.snap ? P : cylinderPainter(P, ink?.height ? ink.top : P.cam.h - 130), M, cyc, ev, p, st, still);
 
     const [lx, ty] = P.S(PV_BOX.x0, PV_BOX.y1);
     const [rx, by] = P.S(PV_BOX.x1, PV_BOX.y0);
     drawPVChart(P, M, cyc, ev, p, { lx, rx, ty, by }, { card: false });
 
     if (p.showFlows) {
-      drawSankeyFlows2D(P, M, cyc, ev);
+      drawSankeyFlows2D(P, M, cyc, ev, null, S.snap ? 0 : (topPanel('teachRow', P.cam)?.bottom ?? 0) + 14);
     }
 
-    if (!S.snap) {
+    if (isRect(p) && !S.snap) {
       const [, yBaseBot] = P.S(0, CYL.yBot - 0.30);
       const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 112, left: 24 };
       const yDesired = Math.max(by + 42, yBaseBot + 32);
@@ -1393,8 +1375,8 @@ export default {
 
     const head = [
       { h: `Stato istantaneo — ramo ${br.from.name}→${br.to.name} (${KIND_LABEL[br.kind]})` },
-      { key: true, tex: `p = ${Pc(tn(ev.p, ev.p >= 100 ? 0 : 1) + '\\ \\mathrm{kPa}')}\\qquad V = ${tn(ev.V, 2)}\\ \\mathrm{L}` },
-      { key: true, tex: `T = ${Tc(tn(ev.T, 0) + '\\ \\mathrm{K}')}\\ \\ (${tn(toC(ev.T), 0)}^\\circ\\mathrm{C})` },
+      { tex: `p = ${Pc(tn(ev.p, ev.p >= 100 ? 0 : 1) + '\\ \\mathrm{kPa}')}\\qquad V = ${tn(ev.V, 2)}\\ \\mathrm{L}` },
+      { tex: `T = ${Tc(tn(ev.T, 0) + '\\ \\mathrm{K}')}\\ \\ (${tn(toC(ev.T), 0)}^\\circ\\mathrm{C})` },
       { tex: `\\text{Gas } ${g.label}\\ (f=${g.fTex},\\ \\gamma=${g.gammaTex}),\\ n=${tn(g.n, 1)}\\ \\mathrm{mol}` },
     ];
 
@@ -1455,7 +1437,7 @@ export default {
             { tex: `\\frac{|${QC}|}{|${QH}|} = \\frac{${T}_C}{${T}_H}`, note: 'Condizione reversibile di Carnot (ΔS = 0)' },
             { tex: `\\mathrm{COP}_{\\text{frigo}} = \\frac{|${QC}|}{|${QH}| - |${QC}|} = \\frac{1}{|${QH}|/|${QC}| - 1}`, note: 'Dividiamo numeratore e denominatore per |Q_C|' },
             { tex: resFrigo, note: 'Sostituiamo |Q_H|/|Q_C| = T_H/T_C' },
-            { box: resFrigo, note: 'Più T_C è vicina a T_H, maggiore è il COP!' },
+            { box: resFrigo, note: 'Più T_C è vicina a T_H, maggiore è il COP' },
           ],
         },
         {
@@ -1464,7 +1446,7 @@ export default {
           result: resPompa,
           steps: [
             { tex: `\\mathrm{COP}_{\\text{pompa}} = \\frac{|${QH}|}{|${W}|} = \\frac{|${QH}|}{|${QH}| - |${QC}|}`, note: 'Calore ceduto all’ambiente caldo diviso lavoro speso' },
-            { tex: `\\mathrm{COP}_{\\text{pompa}} = \\frac{${T}_H}{${T}_H - ${T}_C} = \\mathrm{COP}_{\\text{frigo}} + 1`, note: 'È sempre maggiore di 1: conviene rispetto a una stufa elettrica!' },
+            { tex: `\\mathrm{COP}_{\\text{pompa}} = \\frac{${T}_H}{${T}_H - ${T}_C} = \\mathrm{COP}_{\\text{frigo}} + 1`, note: 'È sempre maggiore di 1: a parità di lavoro scalda più di una stufa elettrica' },
             { box: resPompa, note: 'Con ΔT = 27 K si ottengono COP teorici oltre 10' },
           ],
         },
@@ -1495,7 +1477,7 @@ export default {
         { tex: `${QH} = nR${T}_H\\ln\\left(\\frac{V_B}{V_A}\\right)`, note: 'Espansione isoterma reversibile A → B' },
         { tex: `|${QC}| = nR${T}_C\\ln\\left(\\frac{V_C}{V_D}\\right)`, note: 'Compressione isoterma reversibile C → D' },
         { tex: `${T}_H V_B^{\\gamma-1} = ${T}_C V_C^{\\gamma-1},\\quad ${T}_H V_A^{\\gamma-1} = ${T}_C V_D^{\\gamma-1}`, note: 'Leggi adiabatiche sui rami B → C e D → A' },
-        { tex: `\\frac{V_B}{V_A} = \\frac{V_C}{V_D} \\Longrightarrow \\frac{|${QC}|}{${QH}} = \\frac{${T}_C}{${T}_H}`, note: 'Dividendo le due relazioni i logaritmi si elidono!' },
+        { tex: `\\frac{V_B}{V_A} = \\frac{V_C}{V_D} \\Longrightarrow \\frac{|${QC}|}{${QH}} = \\frac{${T}_C}{${T}_H}`, note: 'Dividendo le due relazioni i logaritmi si semplificano' },
         { tex: res, note: 'Teorema di Carnot: dipende solo dalle due temperature' },
         { box: res, note: 'Nessuna macchina tra T_H e T_C può superarlo' },
       ],
@@ -1512,13 +1494,13 @@ export default {
       { title: 'Raggiungi il 60% di rendimento', set: { scene: 'carnot', TH: 600, TC: 300 },
         say: 'Con $T_H = 600\\ \\mathrm{K}$ e $T_C = 300\\ \\mathrm{K}$ il rendimento è $50\\%$.',
         goal: { ask: 'Prova tu: porta il rendimento $\\eta_{\\text{Carnot}}$ almeno al $60\\%$ alzando $T_H$ (con $T_C = 300\\ \\mathrm{K}$).', only: ['TH'], test: p => (1 - p.TC / p.TH) >= 0.599,
-          ok: 'Perfetto! Per arrivare al 60% con $T_C = 300\\ \\mathrm{K}$ serve almeno $T_H = 750\\ \\mathrm{K}$.' } },
+          ok: 'Per arrivare al 60% con $T_C = 300\\ \\mathrm{K}$ serve almeno $T_H = 750\\ \\mathrm{K}$.' } },
       { title: 'Carnot inverso: il frigorifero', play: true, set: { scene: 'fridge', TH: 305, TC: 275 },
         say: 'Invertendo il verso (antiorario) il ciclo assorbe calore $|Q_C|$ dalla sorgente fredda grazie al lavoro esterno $|W|$ e cede $|Q_H| = |Q_C| + |W|$ all’ambiente.' },
       { title: 'Confronta con il ciclo rettangolare', set: { scene: 'rect', V1: 8, V2: 16, p1: 200, p2: 400 },
-        say: 'Nel ciclo rettangolare (2 isocore + 2 isobare) il lavoro è immediato: $W = (p_2 - p_1)(V_2 - V_1)$. Nota quanto $\\eta$ resti lontano dal limite di Carnot!',
-        goal: { ask: 'Prova tu: raddoppia la pressione superiore portando $p_2$ a $600\\ \\mathrm{kPa}$ e osserva come sale il rendimento.', only: ['p2'], test: p => Math.abs(p.p2 - 600) <= 15,
-          ok: 'Ottimo! Aumentando il salto di pressione il lavoro cresce più in fretta del calore assorbito, ma $\\eta$ resta sempre inferiore a $\\eta_{\\text{Carnot}}$.' } },
+        say: 'Nel ciclo rettangolare (2 isocore + 2 isobare) il lavoro è immediato: $W = (p_2 - p_1)(V_2 - V_1)$. Nota quanto $\\eta$ resti lontano dal limite di Carnot.',
+        goal: { ask: 'Prova tu: porta la pressione superiore $p_2$ da $400$ a $600\\ \\mathrm{kPa}$ e osserva il rendimento.', only: ['p2'], test: p => Math.abs(p.p2 - 600) <= 15,
+          ok: 'Aumentando il salto di pressione il lavoro cresce più in fretta del calore assorbito, ma $\\eta$ resta sempre inferiore a $\\eta_{\\text{Carnot}}$.' } },
     ],
   },
 
@@ -1550,6 +1532,6 @@ $$\\mathrm{COP}_{\\text{frigo}} = \\frac{|Q_C|}{|W|} = \\frac{T_C}{T_H - T_C} \\
 <details><summary>2. Un frigorifero ideale mantiene $275\\ \\mathrm{K}$ in una cucina a $305\\ \\mathrm{K}$. Qual è il suo $\\mathrm{COP}$ massimo?</summary>
 <p>$\\mathrm{COP}_{\\text{frigo}} = \\frac{275}{305 - 275} = \\frac{275}{30} \\approx 9{,}17$. Per ogni joule di lavoro elettrico sottrae oltre $9\\ \\mathrm{J}$ di calore dalla cella.</p></details>
 <details><summary>3. Un ciclo rettangolare su una mole di gas monoatomico ha $V_1 = 8\\ \\mathrm{L}, V_2 = 16\\ \\mathrm{L}, p_1 = 200\\ \\mathrm{kPa}, p_2 = 400\\ \\mathrm{kPa}$. Calcola $W$ e il rendimento $\\eta$.</summary>
-<p>$W = (400 - 200)(16 - 8) = 1600\\ \\mathrm{J}$. I calori assorbiti sono $Q_{AB} = \\frac{3}{2}V_1(p_2-p_1) = 2400\\ \\mathrm{J}$ e $Q_{BC} = \\frac{5}{2}p_2(V_2-V_1) = 8000\\ \\mathrm{J}$, quindi $Q_{\\text{ass}} = 10{,}4\\ \\mathrm{kJ}$ e $\\eta = 1600/10400 \\approx 15{,}4\\%$ (contro $\\eta_{\\text{Carnot}} = 75\\%$ fra $T_{\\min}$ e $T_{\\max}$!).</p></details>
+<p>$W = (400 - 200)(16 - 8) = 1600\\ \\mathrm{J}$. I calori assorbiti sono $Q_{AB} = \\frac{3}{2}V_1(p_2-p_1) = 2400\\ \\mathrm{J}$ e $Q_{BC} = \\frac{5}{2}p_2(V_2-V_1) = 8000\\ \\mathrm{J}$, quindi $Q_{\\text{ass}} = 10{,}4\\ \\mathrm{kJ}$ e $\\eta = 1600/10400 \\approx 15{,}4\\%$ (contro $\\eta_{\\text{Carnot}} = 75\\%$ fra $T_{\\min}$ e $T_{\\max}$).</p></details>
 `,
 };

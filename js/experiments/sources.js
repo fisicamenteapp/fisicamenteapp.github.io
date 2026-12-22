@@ -78,7 +78,7 @@ function place(p, i, wx, wy) {
 
 // Valori di partenza comuni ai casi: ogni caso cambia solo ciò che lo distingue.
 const Z = { look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, dir1: 0, vs2: 0, dir2: 180, on2: true, showLines: false,
-  cx: 0, cy: 0, ang: 0, px: 3, py: 4 };
+  cx: 0, cy: 0, ang: 0, px: 3, py: 2.5 };
 
 let buf = null;   // canvas fuori schermo per il campo
 
@@ -106,7 +106,7 @@ export default {
     { key: 'showLines', type: 'toggle', label: 'Linee nodali', value: false, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Segnale nella sonda', short: 'Segnale sonda', icon: 'probe', value: true, live: true },
     { key: 'px', label: 'Sonda x', unit: 'm', min: -40, max: 40, step: 0.1, value: 3, live: true, hidden: true },
-    { key: 'py', label: 'Sonda y', unit: 'm', min: -40, max: 40, step: 0.1, value: 4, live: true, hidden: true },
+    { key: 'py', label: 'Sonda y', unit: 'm', min: -40, max: 40, step: 0.1, value: 2.5, live: true, hidden: true },
     { key: 'cx', label: 'Punto medio x', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true, tune: true },
     { key: 'cy', label: 'Punto medio y', unit: 'm', min: -30, max: 30, step: 0.05, value: 0, hidden: true, tune: true },
     { key: 'ang', label: 'Direzione S₁S₂', unit: '°', min: -180, max: 180, step: 0.1, value: 0, hidden: true, tune: true },
@@ -120,13 +120,13 @@ export default {
     { label: 'Sorgenti vicine (d < λ)', values: { ...Z, d: 1.2, showLines: true } },
     { label: 'Sorgenti su una diagonale', values: { ...Z, d: 6, ang: 45, showLines: true } },
     { label: 'Onda stazionaria (sorgenti lontane)', values: { ...Z, d: 30, px: 0.5, py: 0, showLines: true } },
-    { label: 'Onde quasi piane che si incrociano', values: { ...Z, d: 28.3, cx: -10, cy: -10, ang: -45, px: 0, py: 0, showLines: false } },
+    { label: 'Onde quasi piane che si incrociano', values: { ...Z, d: 28.3, cx: -10, cy: -7, ang: -45, px: 0, py: 3, showLines: false } },
     { label: 'Battimenti', values: { ...Z, f2: 1.15, d: 0.6 } },
     { label: 'Battimenti nello spazio', values: { ...Z, f2: 1.1, d: 6, showLines: false } },
     { label: 'Effetto Doppler', values: { ...Z, look: 'fronts', d: 6, vs: 1, on2: false } },
     { label: 'Quasi onda d\'urto (v_s ≈ v)', values: { ...Z, look: 'fronts', d: 6, cx: -6, vs: 1.85, on2: false, px: 6, py: 0 } },
     { label: 'Doppler in diagonale', values: { ...Z, look: 'fronts', d: 6, cx: 3, cy: 3, vs: 1, dir1: -135, on2: false, px: -4, py: -3 } },
-    { label: 'Due sorgenti che si incrociano', values: { ...Z, look: 'fronts', d: 10, vs: 0.8, dir1: 0, vs2: 0.8, dir2: 180 } },
+    { label: 'Due sorgenti che si incrociano', values: { ...Z, look: 'fronts', d: 10, vs: 0.8, dir1: 0, vs2: 0.8, dir2: 180, py: -3 } },
   ],
 
   view(p) {

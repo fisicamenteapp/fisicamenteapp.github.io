@@ -185,7 +185,7 @@ export default {
     const pipeBot = Math.min(p.h1 - p.d1 / 2, p.h2 - p.d2 / 2);
     const hMaxVis = Math.min(Math.max(s1.H_tot, s1.z_p, s2.z_p), pipeTop + 3.0);
     const ymax = p.showPiezo
-      ? Math.max(pipeTop + 1.05, hMaxVis + 0.72)
+      ? Math.max(pipeTop + 1.05, hMaxVis + 1.5)   // i menischi restano sotto i cursori e le formule
       : pipeTop + 0.95;
     const barTop = Math.min(-0.38, pipeBot - 0.38);
     const ymin = p.showBars ? barTop - 1.55 : Math.min(-0.65, pipeBot - 0.65);
@@ -480,10 +480,11 @@ export default {
           }
           // Valore della pressione accanto al piezometro (sempre abbastanza alto sopra la parete per non toccare v).
           const labelY = Math.min(Math.max(zDraw, yWall + 36 / sc), tTop - 0.12);
-          const [px, py] = P.S(idx === 1 ? xSec - halfW : xSec + halfW, labelY);
-          tex(P, idx === 1 ? px - 10 : px + 10, py,
-            `p_${idx}=${uq('kPa', sSec.pkPa, 1)}`,
-            { size: 14, color: M.vec.friction, align: idx === 1 ? 'right' : 'left', halo: M.bg, alpha: gp });
+          // Sempre a destra del tubo (a sinistra ci sono i cursori) e, per il primo, sotto lo scarto cinetico.
+          const [px, py0] = P.S(xSec + halfW + (idx === 1 ? 0.12 : 0), labelY);
+          const py = idx === 1 && zPx - hPx > 16 ? Math.max(py0, (zPx + hPx) / 2 + 30) : Math.max(py0, hPx + 18);
+          tex(P, px + 10, py, `p_${idx}=${uq('kPa', sSec.pkPa, 1)}`,
+            { size: 14, color: M.vec.friction, align: 'left', halo: M.bg, alpha: gp });
         } else {
           // Depressione (p < 0 relativa): colonna vuota con freccia di suzione nel tubo ed etichette pulite a sinistra.
           const cav = sSec.pPa < -P_ATM;
@@ -497,7 +498,7 @@ export default {
           const [tx, ty] = P.S(xSec - halfW, labelY);
           tex(P, tx - 10, ty - 9, `p_${idx}=${uq('kPa', sSec.pkPa, 1)}`,
             { size: 14, color: M.vec.weight, align: 'right', halo: M.bg, alpha: gp });
-          tex(P, tx - 10, ty + 10, cav ? '\\text{cavitazione!}' : '\\text{depressione}',
+          tex(P, tx - 10, ty + 10, cav ? '\\text{cavitazione}' : '\\text{depressione}',
             { size: 13, color: M.vec.weight, align: 'right', halo: M.bg, alpha: gp });
         }
       }
@@ -708,7 +709,7 @@ $$p + \\frac{1}{2}\\rho v^2 + \\rho g h = B = \\text{costante}$$
 
 <h3>Effetto Venturi</h3>
 <p>In un condotto orizzontale ($h_1 = h_2$), dove la sezione si restringe la velocità aumenta: affinché il fluido acceleri entrando nella strozzatura, deve esserci una spinta maggiore alle sue spalle che davanti, cioè $p_1 &gt; p_2$. Perciò <b>dove il fluido corre più veloce, la pressione statica è minore</b>.</p>
-<div class="box">Attenzione: la pressione diminuisce non per magia, ma perché la differenza di pressione $p_1 - p_2$ è proprio ciò che accelera le particelle verso la strozzatura!</div>
+<div class="box">La differenza di pressione $p_1 - p_2$ è ciò che accelera il fluido verso la strozzatura: nel tratto stretto la pressione deve quindi essere minore.</div>
 
 <h3>Carico idraulico e piezometri</h3>
 <p>Dividendo il trinomio per $\\rho g$ si ottengono grandezze espresse in <b>metri di colonna fluida</b>:</p>
@@ -726,7 +727,7 @@ $$H_{\\text{tot}} = h + \\frac{p}{\\rho g} + \\frac{v^2}{2g} = \\text{costante}$
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Apri il preset <i>Tubo di Venturi orizzontale</i> e dimezza $d_2$ rispetto a $d_1$: verifica che $v_2$ quadruplica e che nei grafici i tre termini di $B$ si scambiano mantenendo costante la somma.</li>
-  <li>Con <i>Condotto in salita</i> ($d_1 = d_2$), osserva che $v_1 = v_2$ e la differenza $p_1 - p_2$ coincide esattamente con $\\rho g(h_2 - h_1)$ (legge di Stevino!).</li>
+  <li>Con <i>Condotto in salita</i> ($d_1 = d_2$), osserva che $v_1 = v_2$ e la differenza $p_1 - p_2$ coincide esattamente con $\\rho g(h_2 - h_1)$ (legge di Stevino).</li>
   <li>Prova il <i>Diffusore</i>: allargando il tubo il fluido rallenta e la pressione <b>aumenta</b> lungo il moto.</li>
   <li>Prova <i>Depressione / Cavitazione</i> e guarda come nel grafico del trinomio il termine negativo $p_2 &lt; 0$ compensa l'eccesso di energia cinetica per conservare $B$.</li>
 </ol>

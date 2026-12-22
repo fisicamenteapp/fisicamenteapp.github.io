@@ -8,6 +8,7 @@
 import { clamp, fmt, tn } from '../core/math.js';
 import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, tex, texWidth, arrowS, glowStroke, reducedMotion } from '../core/manim.js';
 import { Stage, C as Ccol } from '../core/annot.js';
+import { freeStrip } from '../core/strip.js';
 import {
   compileExpr,
   exprToTex,
@@ -60,13 +61,6 @@ const DEFAULT_VIEWS = {
   elemCustom: { xmin: -5.4, xmax: 5.4, ymin: -3.8, ymax: 3.8 },
   invCustom: { xmin: -4.8, xmax: 4.8, ymin: -3.8, ymax: 3.8 },
 };
-
-const SCENARIO_TABS = [
-  ['grapher', 'Grafici'],
-  ['elem', 'Trasform.'],
-  ['inverse', 'Inversa'],
-  ['compose', 'Composta'],
-];
 
 const QUICK_CHIPS = [
   ['x^2', 'x²'],
@@ -122,6 +116,9 @@ const INV_NOTE_CLEAN = {
   tan: '\\text{su } (-\\pi/2,\\,\\pi/2)',
 };
 
+// Restrizione su cui le elementari non iniettive diventano invertibili.
+const INV_RESTR = { quad: 'x\\ge 0', abs: 'x\\ge 0', sin: '|x|\\le \\pi/2', cos: '0\\le x\\le \\pi', tan: '|x|<\\pi/2' };
+
 /* ================= Normalizzazione e riconoscimento elementari ================= */
 
 function normalizeKey(raw) {
@@ -173,33 +170,6 @@ function ensurePanelStyle() {
   const st = document.createElement('style');
   st.id = 'fn-panel-style';
   st.textContent = `
-    .fn-scen-bar {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
-      padding: 3px;
-      margin: 0 0 10px;
-      border: 1px solid var(--panel-border);
-      border-radius: 11px;
-      background: var(--ui-hover);
-    }
-    .fn-scen-btn {
-      border: 0;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--c-muted);
-      font: 600 12px/1.15 var(--ui-font);
-      min-height: 44px;
-      padding: 4px 2px;
-      cursor: pointer;
-      transition: background 140ms ease, color 140ms ease;
-    }
-    .fn-scen-btn:hover { color: var(--c-text); }
-    .fn-scen-btn.on {
-      background: var(--c-bg);
-      color: var(--c-text);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
-    }
     .fn-expr-box { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
     .fn-expr-box.is-off .fn-inp-wrap { opacity: .48; }
     .fn-expr-row { display: flex; align-items: stretch; gap: 6px; }
@@ -435,7 +405,9 @@ function drawBisector(P, M, { x0, x1, y0, y1 }) {
   const hi = Math.min(x1, y1) + 0.2;
   if (!(hi > lo)) return;
   drawDashedSeg(P, lo, lo, hi, hi, M.muted, 0.72, [7, 6], 1.5);
-  const lx = clamp(hi - 0.65, lo + 0.4, hi - 0.2);
+  const Z = freeStrip(P.cam, stage.snap);
+  const top = (P.S(hi - 0.65, 0)[0] > Z.x1 ? Z.clear : P.cam.padFn?.().top ?? 72) + 26;   // sotto la barra e le formule chiave
+  const lx = clamp(Math.min(hi - 0.65, P.cam.toWorld(0, top)[1]), lo + 0.4, hi - 0.2);
   const [sx, sy] = P.S(lx, lx);
   tex(P, sx - 16, sy - 16, 'y = x', { size: 13.5, color: M.muted, align: 'right', halo: M.bg });
 }
@@ -572,6 +544,8 @@ function drawGrapher(P, M, st, p) {
     const intersG = hasG ? findIntersections(cf.fn, cg.fn, x0, x1, { max: 12 }).filter(pt => pt.y >= y0 - 0.5 && pt.y <= y1 + 0.5) : [];
     const intersH = hasH ? findIntersections(cf.fn, ch.fn, x0, x1, { max: 12 }).filter(pt => pt.y >= y0 - 0.5 && pt.y <= y1 + 0.5) : [];
     const placed = [];
+    // Niente etichette per i punti finiti sotto la barra o sotto i cursori.
+    const Z = freeStrip(cam, stage.snap), covered = (sx, sy) => sy < Z.top || (sy < Z.clear && (sx < Z.x0 || sx > Z.x1));
     // Prenota uno spazio attorno a tutti i pallini per evitare etichette appoggiate sopra i punti
     for (const rx of roots) { const [sx, sy] = P.S(rx, 0); placed.push([sx - 8, sy - 8, sx + 8, sy + 8]); }
     for (const pt of intersG) { const [sx, sy] = P.S(pt.x, pt.y); placed.push([sx - 9, sy - 9, sx + 9, sy + 9]); }
@@ -609,6 +583,7 @@ function drawGrapher(P, M, st, p) {
       drawDot(P, M, rx, 0, M.field, 5.0);
       if (roots.length <= 5) {
         const [sx, sy] = P.S(rx, 0);
+        if (covered(sx, sy)) continue;
         const lbl = tn(rx, 2);
         const [lx, ly] = placeLabel(sx, sy, lbl, 11.5, 19);
         tex(P, lx, ly, lbl, { size: 11.5, color: M.field, halo: M.bg });
@@ -618,6 +593,7 @@ function drawGrapher(P, M, st, p) {
       drawDot(P, M, pt.x, pt.y, M.pos, 5.8, { ring: true });
       if (intersG.length <= 4) {
         const [sx, sy] = P.S(pt.x, pt.y);
+        if (covered(sx, sy)) continue;
         const lbl = coordLabel(pt.x, pt.y, 2);
         const [lx, ly] = placeLabel(sx, sy, lbl, 11.5, -20);
         tex(P, lx, ly, lbl, { size: 11.5, color: M.pos, halo: M.bg });
@@ -627,6 +603,7 @@ function drawGrapher(P, M, st, p) {
       drawDot(P, M, pt.x, pt.y, hIntCol, 5.4, { ring: true });
       if (intersH.length <= 4) {
         const [sx, sy] = P.S(pt.x, pt.y);
+        if (covered(sx, sy)) continue;
         const lbl = coordLabel(pt.x, pt.y, 2);
         const [lx, ly] = placeLabel(sx, sy, lbl, 11.2, 22);
         tex(P, lx, ly, lbl, { size: 11.2, color: hIntCol, halo: M.bg });
@@ -666,9 +643,12 @@ function drawGrapher(P, M, st, p) {
     }
     ly += 21;
   };
-  legendRow('f', p.exprF, cf, showF, M.neg);
-  legendRow('g', p.exprG, cg, showG, M.fy);
-  legendRow('h', p.exprH, ch, showH, M.force);
+  // Con i pannelli sullo schermo le espressioni si leggono già nei campi e nelle formule chiave.
+  if (stage.snap) {
+    legendRow('f', p.exprF, cf, showF, M.neg);
+    legendRow('g', p.exprG, cg, showG, M.fy);
+    legendRow('h', p.exprH, ch, showH, M.force);
+  }
 }
 
 function drawElem(P, M, st, p) {
@@ -716,6 +696,7 @@ function drawElem(P, M, st, p) {
 
   // Badge formula trasformata in alto a sinistra
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
+  if (!stage.snap) return;
   if (ok || elMatch) {
     tex(P, pad.left + 14, pad.top + 16, transformTex(elMatch, p), { size: 15, color: M.neg, align: 'left', halo: M.bg });
     const baseTex = elMatch ? elMatch.shortTex : exprToTex(baseRaw);
@@ -795,7 +776,9 @@ function drawInverse(P, M, st, p) {
   ctx.restore();
 
   // Pillola maniglia della retta orizzontale (bersaglio ≥ 44 px)
-  const pillX = pad.left + 64;
+  // In alto la maniglia si sposta a destra dei cursori, senza salti.
+  const Z = freeStrip(cam, stage.snap), u = clamp((Z.clear + 60 - lyPx) / 40, 0, 1);
+  const pillX = pad.left + 64 + (Z.x0 + 52 - pad.left - 64) * u * u * (3 - 2 * u);
   drawBadge(ctx, M, pillX, lyPx, 92, 26, lineCol, 0.95);
   tex(P, pillX, lyPx + 0.5, `y = ${tn(yLine, 2)}`, { size: 12.2, color: lineCol, halo: null });
   HIT.y0 = { x: pillX, y: lyPx, x0: lx0, x1: lx1 };
@@ -833,19 +816,8 @@ function drawInverse(P, M, st, p) {
     }
   }
 
-  // Badge diagnostico iniettività in alto a destra
-  const bTxt = pre.length >= 2
-    ? `${pre.length}\\text{ controimmagini} \\to \\text{non iniettiva!}`
-    : pre.length === 1
-      ? '\\text{1 controimmagine (iniettiva qui)}'
-      : '\\text{0 controimmagini nel piano}';
-  const rx = cam.w - pad.right - 14;
-  const ry = pad.top + 18;
-  const bw = Math.max(220, texWidth(P, bTxt, 12.2) + 26);
-  drawBadge(ctx, M, rx - bw / 2, ry, bw, 28, lineCol, 0.94);
-  tex(P, rx - bw / 2, ry + 0.5, bTxt, { size: 12.2, color: lineCol, halo: null });
-
-  // Legenda curve in alto a sinistra
+  // Legenda curve in alto a sinistra (solo nelle istantanee, senza pannelli)
+  if (!stage.snap) return;
   const fTex = elMatch ? elMatch.shortTex : exprToTex(raw);
   tex(P, pad.left + 14, pad.top + 16, `f(x) = ${fTex}`, { size: 14, color: M.neg, align: 'left', halo: M.bg });
   if (p.showInv !== false) {
@@ -930,6 +902,7 @@ function drawCompose(P, M, st, p) {
 
   // Legenda compatta in alto a sinistra
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
+  if (!stage.snap) return;
   const lx = pad.left + 14;
   tex(P, lx, pad.top + 16, `f(x) = ${hasF ? exprToTex(p.exprF) : '?'}`, { size: 13.5, color: M.neg, align: 'left', halo: M.bg });
   tex(P, lx, pad.top + 37, `g(x) = ${hasG ? exprToTex(p.exprG) : '?'}`, { size: 13.5, color: M.fy, align: 'left', halo: M.bg });
@@ -1119,7 +1092,7 @@ export default {
     { key: 'onF', hidden: true, value: true, live: true },
     { key: 'onG', hidden: true, value: true, live: true },
     { key: 'onH', hidden: true, value: true, live: true },
-    { key: 'invExpr', hidden: true, value: 'exp(x)', live: true },
+    { key: 'invExpr', hidden: true, value: 'x^3', live: true },
     { key: 'elemExpr', hidden: true, value: 'x^2', live: true },
     { key: 'elemType', type: 'select', label: 'Funzione elementare', value: 'quad', refit: true, tune: true,
       showIf: p => p.scene === 'elem',
@@ -1158,13 +1131,13 @@ export default {
 
   presets: [
     { label: 'Grafici: parabola e retta (intersezioni)', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true } },
-    { label: 'Grafici: 3 curve (x²−2, x, sin(x))', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: 'sin(x)', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true } },
-    { label: 'Grafici: sin(x) e x/2', values: { scene: 'grapher', exprF: 'sin(x)', exprG: 'x/2', exprH: '', onF: true, onG: true, onH: true, x0: 1.4, showZeros: true, showProj: true } },
-    { label: 'Trasformazioni: 2sin(x − 1) + 0,5', values: { scene: 'elem', elemType: 'sin', elemExpr: 'sin(x)', a: 2, b: 1, c: 1, d: 0.5 } },
-    { label: 'Inversa: eˣ ↔ ln(x)', values: { scene: 'inverse', elemType: 'exp', invExpr: 'exp(x)', y0: 1.5, x0: 0.6, showInv: true } },
+    { label: 'Grafici: una parabola e due rette', values: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '2 - x', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true } },
+    { label: 'Grafici: cubica e retta (3 intersezioni)', values: { scene: 'grapher', exprF: 'x^3 - 3x', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.4, showZeros: true, showProj: true } },
+    { label: 'Trasformazioni: −2|x − 1| + 3', values: { scene: 'elem', elemType: 'abs', elemExpr: '|x|', a: -2, b: 1, c: 1, d: 3 } },
+    { label: 'Inversa: x³ ↔ radice cubica', values: { scene: 'inverse', elemType: 'cubic', invExpr: 'x^3', y0: 1.5, x0: 1.3, showInv: true } },
     { label: 'Non iniettiva: x² (test retta orizzontale)', values: { scene: 'inverse', elemType: 'quad', invExpr: 'x^2', y0: 1.8, x0: 1.2, showInv: true } },
     { label: 'Inversa libera: 2x − 1', values: { scene: 'inverse', elemType: 'linear', invExpr: '2x - 1', y0: 1.0, x0: 1.2, showInv: true } },
-    { label: 'Composizione: sin(x²)', values: { scene: 'compose', exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true } },
+    { label: 'Composizione: √(x² − 1) e il suo dominio', values: { scene: 'compose', exprF: 'x^2 - 1', exprG: 'sqrt(x)', x0: 1.5, showComp: true } },
   ],
 
   buildPanel(body, api) {
@@ -1193,24 +1166,6 @@ export default {
     };
 
     const defs = Object.fromEntries(this.params.map(d => [d.key, d]));
-
-    // Selettore scenario a 4 tab sempre visibili in cima al pannello
-    const scenBar = document.createElement('div');
-    scenBar.className = 'fn-scen-bar';
-    scenBar.setAttribute('role', 'tablist');
-    scenBar.setAttribute('aria-label', 'Scenario');
-    const scenBtns = new Map();
-    for (const [val, label] of SCENARIO_TABS) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'fn-scen-btn';
-      b.setAttribute('role', 'tab');
-      b.textContent = label;
-      b.onclick = () => setField('scene', val, true);
-      scenBar.appendChild(b);
-      scenBtns.set(val, b);
-    }
-    body.appendChild(scenBar);
 
     let activeInp = null;
     const onFocusInp = inp => { activeInp = inp; };
@@ -1380,11 +1335,6 @@ export default {
     const syncVis = () => {
       const p = getP();
       const sc = p.scene;
-      for (const [val, b] of scenBtns) {
-        const on = val === sc;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-selected', String(on));
-      }
       multiBox.hidden = !(sc === 'grapher' || sc === 'compose');
       hField.el.hidden = sc !== 'grapher';
       invBox.hidden = sc !== 'inverse';
@@ -1608,6 +1558,19 @@ export default {
     void fmt;
   },
 
+  // Quante controimmagini ha y₀: il conto decide l'iniettività.
+  regime(st, p) {
+    if (p.scene !== 'inverse') return null;
+    const m = matchElementary(effectiveInvExpr(p)), c = getCompiled('inv', effectiveInvExpr(p), true);
+    const fn = m ? m.fn : (!c.empty && c.ok ? c.fn : null);
+    if (!fn) return null;
+    const b = curCam?.bounds?.() ?? DEFAULT_VIEWS.invCustom, n = findPreimages(fn, p.y0 ?? 1.5, b.x0 ?? b.xmin, b.x1 ?? b.xmax, { max: 12 }).length;
+    const up = document.body.classList.contains('guided') ? 0 : 66;
+    if (n >= 2) return { key: 'multi', up, color: 'weight', title: '\\text{Non è iniettiva}', why: `\\text{la retta } y=y_0\\text{ taglia il grafico in }${n}\\text{ punti}` + (INV_RESTR[m?.id] ? `\\text{: serve }${INV_RESTR[m.id]}` : '') };
+    if (n === 1) return { key: 'one', up, color: 'normal', title: '\\text{Una sola controimmagine}', why: '' };
+    return { key: 'none', up, title: '\\text{Nessuna controimmagine}', why: '\\text{nella parte di piano visibile}' };
+  },
+
   formulas(st, p) {
     const x = activeX0(st, p);
     const bounds = curCam?.bounds?.() ?? DEFAULT_VIEWS.grapher;
@@ -1657,7 +1620,7 @@ export default {
         { tex: pre.length >= 2
           ? Ccol('weight', `\\text{${pre.length} controimmagini: non iniettiva su } \\mathbb{R}`)
           : pre.length === 1
-            ? Ccol('normal', '\\text{1 controimmagine: iniettiva qui}')
+            ? Ccol('normal', '\\text{Una sola controimmagine}')
             : '\\text{Nessuna controimmagine nel piano visibile}' },
         { tex: Number.isFinite(fx)
           ? `(${tn(x, 2)};\\,${tn(fx, 2)}) \\leftrightarrow (${tn(fx, 2)};\\,${tn(x, 2)})`
@@ -1723,7 +1686,7 @@ export default {
         id: 'trans_shift',
         title: 'Perché f(x − c) trasla verso destra?',
         steps: [
-          { tex: 'y = f(x)', note: 'Supponiamo che la curva base passi per (0, f(0))' },
+          { tex: 'y = f(x)', note: 'La curva base passa per (0, f(0)), se 0 è nel dominio' },
           { tex: 'u = x - c', note: 'Sostituiamo x con x − c nell’argomento di f' },
           { tex: 'u = 0 \\Leftrightarrow x = c', note: 'Per ritrovare lo stesso valore f(0) serve x = c' },
           { tex: res, note: 'Se c > 0 il grafico si sposta di c unità verso destra' },
@@ -1733,13 +1696,13 @@ export default {
     }
 
     if (p.scene === 'inverse') {
-      const res = '(x, y) \\leftrightarrow (y, x)';
+      const res = '(x,\\, y) \\to (y,\\, x)';
       return {
         id: 'inv_sym',
         title: 'Simmetria della funzione inversa',
         steps: [
           { tex: 'y = f(x)', note: 'Un punto (x, y) appartiene al grafico di f' },
-          { tex: 'x = f^{-1}(y)', note: 'Se f è biiettiva applichiamo l’inversa a entrambi i membri' },
+          { tex: 'x = f^{-1}(y)', note: 'Se f è iniettiva, a ogni y dell’immagine corrisponde un solo x' },
           { tex: res, note: 'Scambiando le variabili, (y, x) sta sul grafico di f⁻¹' },
           { tex: 'M = \\left(\\frac{x+y}{2},\\, \\frac{x+y}{2}\\right)', note: 'Il punto medio tra (x, y) e (y, x) sta sulla bisettrice y = x' },
           { box: res, note: 'Il segmento è perpendicolare a y = x: i grafici sono speculari' },
@@ -1757,7 +1720,7 @@ export default {
           { tex: 'y_1 \\to y_2 = g(y_1)', note: 'Secondo passo: l’uscita y₁ deve stare nel dominio di g' },
           { tex: 'f(x) \\text{ nel dominio di } g', note: 'Condizione di esistenza della funzione composta' },
           { tex: res, note: 'La composizione in generale non è commutativa: g∘f ≠ f∘g' },
-          { box: res, note: 'La bisettrice y = x riporta l’uscita y₁ sull’asse delle ascisse' },
+          { box: res, note: 'Sul grafico: la bisettrice y = x riporta l’uscita y₁ sull’asse delle ascisse' },
         ],
       };
     }
@@ -1765,13 +1728,13 @@ export default {
     const res = 'f(x) - g(x) = 0';
     return {
       id: 'inter_zero',
-      title: 'Zeri e intersezioni col metodo di bisezione',
+      title: 'Intersezioni e zeri: retta e parabola',
       steps: [
-        { tex: 'f(x) = g(x)', note: 'Cerchiamo le ascisse dei punti comuni tra i due grafici' },
-        { tex: res, note: 'Riduciamo il problema alla ricerca degli zeri di d(x) = f(x) − g(x)' },
-        { tex: 'd(a) \\cdot d(b) < 0', note: 'Teorema degli zeri: se d è continua e cambia segno su [a, b]…' },
-        { tex: 'm = \\frac{a + b}{2}', note: '…dimezziamo l’intervallo conservando la metà col cambio di segno' },
-        { box: res, note: 'Dopo 40 iterazioni l’errore scende sotto 10⁻¹¹' },
+        { tex: 'y = f(x),\\quad y = g(x)', note: 'Un punto comune ai due grafici soddisfa entrambe le equazioni' },
+        { tex: res, note: 'Le ascisse dei punti comuni sono gli zeri della differenza f − g' },
+        { tex: 'x^2 - 2 - (mx + q) = 0', note: 'Esempio: la parabola y = x² − 2 e una retta y = mx + q' },
+        { tex: '\\Delta = m^2 + 4(q + 2)', note: 'Discriminante di x² − mx − (q + 2) = 0' },
+        { box: '\\Delta > 0:\\ 2 \\qquad \\Delta = 0:\\ 1 \\qquad \\Delta < 0:\\ 0', note: 'Numero di intersezioni; con Δ = 0 la retta è tangente' },
       ],
     };
   },
@@ -1780,24 +1743,24 @@ export default {
     base: { scene: 'grapher', exprF: 'x^2 - 2', exprG: 'x', exprH: '', onF: true, onG: true, onH: true, x0: 1.0, showZeros: true, showProj: true },
     steps: [
       { title: 'Graficatore libero e intersezioni',
-        say: 'Puoi scrivere fino a tre funzioni libere $[vel f(x)]$, $[normal g(x)]$ e $[acc h(x)]$ con toggle rapido: i pallini arancioni sono gli zeri $f(x)=0$, i pallini rossi le intersezioni $f(x)=g(x)$.' },
+        say: 'Nei campi in alto puoi scrivere fino a tre funzioni, $[vel f(x)]$, $[normal g(x)]$ e $[acc h(x)]$. I pallini arancioni sono gli zeri $f(x)=0$, quelli rossi le intersezioni $f(x)=g(x)$.' },
       { title: 'Trasla la parabola a destra', set: { scene: 'elem', elemType: 'quad', elemExpr: 'x^2', a: 1, b: 1, c: 0, d: 0 },
-        say: 'In $y = a\\,f(b(x - c)) + d$, puoi trasformare sia le elementari sia una $f(x)$ libera. Il parametro $[acc c]$ sposta il grafico lungo l’asse $x$.',
+        say: 'In $y = a\\,f(b(x - c)) + d$ ogni parametro cambia il grafico in un modo solo. Il parametro $[acc c]$ lo sposta lungo l’asse $x$.',
         goal: { ask: 'Prova tu: trascina il vertice giallo (o lo slider $c$) fino a $c \\ge 2$.', only: ['c'], test: p => p.c >= 1.95,
-          ok: 'Perfetto! Con $c = 2$ la parabola diventa $(x - 2)^2$: il vertice si è spostato di $2$ unità a destra.' } },
+          ok: 'Con $c = 2$ la parabola diventa $(x - 2)^2$: il vertice si è spostato di $2$ unità a destra.' } },
       { title: 'Test della retta orizzontale', derive: 'inv_sym', set: { scene: 'inverse', elemType: 'quad', invExpr: 'x^2', y0: -0.8, x0: 1.2, showInv: true },
-        say: 'Una funzione è iniettiva se ogni retta orizzontale $y = y_0$ incontra il grafico al massimo una volta. Puoi scrivere qualsiasi $f(x)$ da testare e riflettere su $y = x$.',
-        goal: { ask: 'Prova tu: trascina la retta orizzontale sopra l’asse $x$ ($y_0 \\ge 0{,}5$) per trovare 2 controimmagini.', only: ['y0'], test: p => p.y0 >= 0.5,
-          ok: 'Esatto! Per $y_0 > 0$ ci sono due controimmagini $\\pm\\sqrt{y_0}$, quindi $x^2$ non è iniettiva su $\\mathbb{R}$: serve restringerla a $x \\ge 0$.' } },
-      { title: 'Esponenziale e logaritmo', set: { scene: 'inverse', elemType: 'exp', invExpr: 'exp(x)', y0: 1.5, x0: 0.6, showInv: true },
-        say: 'La funzione $e^x$ è strettamente crescente su tutto $\\mathbb{R}$: la sua inversa $\\ln x$ è il riflesso esatto rispetto alla bisettrice $y = x$.' },
-      { title: 'Composizione g(f(x))', play: true, set: { scene: 'compose', exprF: 'x^2', exprG: 'sin(x)', x0: 1.1, showComp: true },
-        say: 'Premi Play per seguire le 3 frecce: da $x_0$ si sale a $[vel f(x_0)]$, si rimbalza sulla bisettrice $y = x$ e si entra in $[normal g]$ ottenendo la curva oro $[acc g(f(x))]$.' },
+        say: 'Una funzione è iniettiva se ogni retta orizzontale $y = y_0$ incontra il grafico al massimo una volta. Qui la retta sta sotto la parabola $y = x^2$ e non la incontra.',
+        goal: { ask: 'Prova tu: sposta la retta finché incontra il grafico in due punti.', only: ['y0'], test: p => p.y0 >= 0.1,
+          ok: 'Per $y_0 > 0$ ci sono due controimmagini $\\pm\\sqrt{y_0}$, quindi $x^2$ non è iniettiva su $\\mathbb{R}$: serve restringerla a $x \\ge 0$.' } },
+      { title: 'Il grafico dell’inversa', set: { scene: 'inverse', elemType: 'cubic', invExpr: 'x^3', y0: 1.5, x0: 1.3, showInv: true },
+        say: 'La funzione $x^3$ è strettamente crescente su tutto $\\mathbb{R}$, quindi iniettiva. La sua inversa è la radice cubica: il grafico è il riflesso rispetto alla bisettrice $y = x$.' },
+      { title: 'Composizione g(f(x))', play: true, set: { scene: 'compose', exprF: 'x^2 - 1', exprG: 'sqrt(x)', x0: 1.5, showComp: true },
+        say: 'Segui le tre frecce: da $x_0$ si sale a $[vel f(x_0)]$, la bisettrice $y = x$ riporta quel valore sull’asse $x$, poi si applica $[normal g]$. Dove $f(x) < 0$ la radice non esiste e la curva $[acc g(f(x))]$ si interrompe. La prossima tappa è Esponenziali e logaritmi.' },
     ],
   },
 
   theory: `
-<h2>Funzioni, trasformazioni e composizione (Cap. 3–4)</h2>
+<h2>Funzioni, trasformazioni e composizione</h2>
 <p>Una <b>funzione</b> $f : D \\to \\mathbb{R}$ associa a ogni elemento $x \\in D$ (il <i>dominio</i>) uno e un solo numero reale $y = f(x)$ (l'<i>immagine</i>).</p>
 
 <h3>Trasformazioni elementari del grafico</h3>
@@ -1806,11 +1769,11 @@ export default {
   <li><b>$c$:</b> traslazione orizzontale ($c &gt; 0$ verso destra).</li>
   <li><b>$d$:</b> traslazione verticale ($d &gt; 0$ verso l'alto).</li>
   <li><b>$a$:</b> dilatazione verticale (e ribaltamento rispetto all'asse $x$ se $a &lt; 0$).</li>
-  <li><b>$b$:</b> compressione orizzontale di fattore $1/|b|$ (e simmetria rispetto all'asse $y$ se $b &lt; 0$).</li>
+  <li><b>$b$:</b> dilatazione orizzontale di fattore $1/|b|$, cioè compressione se $|b| &gt; 1$ (e ribaltamento orizzontale se $b &lt; 0$).</li>
 </ul></div>
 
 <h3>Iniettività e funzione inversa</h3>
-<p>Una funzione è <b>iniettiva</b> se $f(x_1) = f(x_2) \\implies x_1 = x_2$, cioè se ogni retta orizzontale $y = y_0$ interseca il grafico in <i>al più un punto</i>. In tal caso esiste la funzione inversa $f^{-1}$, il cui grafico è simmetrico di quello di $f$ rispetto alla bisettrice $y = x$.</p>
+<p>Una funzione è <b>iniettiva</b> se $f(x_1) = f(x_2) \\implies x_1 = x_2$, cioè se ogni retta orizzontale $y = y_0$ interseca il grafico in <i>al più un punto</i>. In tal caso è invertibile sulla sua immagine: la funzione inversa $f^{-1} : f(D) \\to D$ associa a ogni $y$ l'unico $x$ con $f(x) = y$. Il suo grafico è simmetrico di quello di $f$ rispetto alla bisettrice $y = x$. Una funzione strettamente monotona è sempre iniettiva; il viceversa non vale (per esempio $1/x$).</p>
 
 <h3>Composizione di funzioni</h3>
 <p>Date $f$ e $g$, la funzione composta $(g \\circ f)(x) = g(f(x))$ è definita per le $x \\in D_f$ tali che $f(x) \\in D_g$. In generale la composizione non è commutativa ($g \\circ f \\neq f \\circ g$).</p>
@@ -1819,8 +1782,8 @@ export default {
 <details><summary>1. Trova le intersezioni tra $f(x) = x^2 - 2$ e $g(x) = x$.</summary>
 <p>Si risolve $x^2 - 2 = x \\implies x^2 - x - 2 = 0 \\implies (x - 2)(x + 1) = 0$. I punti sono $(-1;\\,-1)$ e $(2;\\,2)$.</p></details>
 <details><summary>2. Perché $f(x) = x^2$ non ammette inversa su $\\mathbb{R}$, ma sì su $[0, +\\infty)$?</summary>
-<p>Perché per ogni $y_0 &gt; 0$ l'equazione $x^2 = y_0$ ha due soluzioni opposte $\\pm\\sqrt{y_0}$, violando l'iniettività. Restringendo il dominio a $[0, +\\infty)$, l'inversa è $f^{-1}(x) = \\sqrt{x}$.</p></details>
-<details><summary>3. Determina il dominio di $h(x) = \\ln(x^2 - 1)$ vista come composizione $g(f(x))$.</summary>
-<p>Con $f(x) = x^2 - 1$ (definita su $\\mathbb{R}$) e $g(u) = \\ln u$ (definita per $u &gt; 0$), occorre $x^2 - 1 &gt; 0$, quindi $x &lt; -1$ oppure $x &gt; 1$.</p></details>
+<p>Perché per ogni $y_0 &gt; 0$ l'equazione $x^2 = y_0$ ha due soluzioni opposte $\\pm\\sqrt{y_0}$, violando l'iniettività. Restringendo il dominio a $[0, +\\infty)$, l'inversa è $f^{-1}(x) = \\sqrt{x}$, definita su $[0, +\\infty)$.</p></details>
+<details><summary>3. Determina il dominio di $h(x) = \\sqrt{x^2 - 4}$ vista come composizione $g(f(x))$.</summary>
+<p>Con $f(x) = x^2 - 4$ (definita su $\\mathbb{R}$) e $g(u) = \\sqrt{u}$ (definita per $u \\ge 0$), occorre $x^2 - 4 \\ge 0$, quindi $x \\le -2$ oppure $x \\ge 2$.</p></details>
 `,
 };

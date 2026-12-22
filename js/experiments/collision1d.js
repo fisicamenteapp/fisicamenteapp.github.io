@@ -5,6 +5,7 @@ import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, brace, angleMark, symVal, degTeX } from '../core/annot.js';
 import { contact, slowmo, momentumRows, kBars, panelBg } from '../core/collide.js';
 import { coilSpring, wallM } from '../core/osc.js';
+import { freeStrip } from '../core/strip.js';
 
 const stage = new Stage();
 const V = { min: 34, max: 120 };              // frecce delle velocità (px)
@@ -294,9 +295,9 @@ export default {
       // Bilancio di p e K (si vede chiaramente che p si conserva nell'urto mentre K crolla!).
       if (p.showBal) {
         const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
-        const kp = document.body.classList.contains('has-kp') ? 40 : 0;
+        const Z = freeStrip(P.cam, ui.snapshot);   // accanto ai cursori, prima delle formule chiave
         const P0 = p.m1 * id.v1, K0 = 0.5 * p.m1 * id.v1 * id.v1;
-        const x0 = pad.left + 70, w = 220, y0 = pad.top + 50 + kp;
+        const x0 = Math.max(pad.left + 70, Z.x0 + 50), w = 220, y0 = pad.top + 50;
         panelBg(P, x0 - 64, y0 - 44, w + 64 + 130, 145, g);
         const ks = 120 / Math.max(P0, 1e-6);
         const pCur = s.stuck ? (p.m1 + p.m2) * s.w * p.L * Math.cos(s.th) : P0;
@@ -351,10 +352,10 @@ export default {
 
     if (p.showBal) {
       const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
-      const id = ideal(p), kp = document.body.classList.contains('has-kp') ? 40 : 0;
+      const id = ideal(p), Z = freeStrip(P.cam, ui.snapshot), tight = Z.x0 > pad.left + 40;   // accanto ai cursori il bilancio si stringe
       const p0a = isRecoil(p) ? 0 : p.v1, p0b = isRecoil(p) ? 0 : p.v2;
       const pmax = Math.max(Math.abs(p.m1 * p0a) + Math.abs(p.m2 * p0b), Math.abs(p.m1 * id.u1) + Math.abs(p.m2 * id.u2), 1e-6);
-      const ks = 150 / pmax, x0 = pad.left + 70, w = 300, oX = x0 + w / 2, y0 = pad.top + 50 + kp;
+      const w = tight ? 200 : 300, ks = w / 2 / pmax, x0 = Math.max(pad.left + 70, Z.x0 + 50), oX = x0 + w / 2, y0 = pad.top + 50;
       panelBg(P, x0 - 64, y0 - 44, w + 64 + 150, 150, g);
       const row = (label, v1, v2, y) => ({ label, origin: [oX, y], labelAt: [x0 - 4, y], sumOffset: [0, 9],
         vecs: [{ x: p.m1 * v1 * ks, y: 0, color: c1 }, { x: p.m2 * v2 * ks, y: 0, color: c2 }] });
@@ -366,13 +367,13 @@ export default {
       kBars(P, [
         { label: '\\text{prima}', parts: isRecoil(p) ? [{ v: Uel0, color: M.vec.spring }] : [{ v: K10, color: c1 }, { v: K20, color: c2 }] },
         { label: '\\text{ora}', parts: [{ v: 0.5 * p.m1 * s.v1 ** 2, color: c1 }, { v: 0.5 * p.m2 * s.v2 ** 2, color: c2 }, { v: UelNow, color: M.vec.spring }] },
-      ], K10 + K20 + Uel0, { x: x0 + w + 40, yBase: y0 + 82, h: 105, w: 18, gap: 22, alpha: g });
+      ], K10 + K20 + Uel0, { x: x0 + w + (tight ? 28 : 40), yBase: y0 + 82, h: 105, w: 18, gap: 22, alpha: g });
     }
 
     const ts = this.timeScale(s, p);
     if (ts < 0.97 && ui.api?.running) {
       const pad = P.cam.padFn?.() ?? { top: 70 };
-      tex(P, P.cam.w / 2, pad.top + 20, '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
+      tex(P, P.cam.w / 2, pad.top + (p.showBal ? 172 : 20), '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
     }
 
     if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
@@ -488,7 +489,7 @@ $$\\frac{K_1}{K_2} = \\frac{m_2}{m_1}$$
 
 <h3>Esercizi</h3>
 <details><summary>1. Un proiettile di 0,2 kg a 30 m/s si conficca in un blocco sospeso di 1,8 kg. A che altezza sale il pendolo?</summary>
-<p>$v' = 0{,}2 \\cdot 30 / 2{,}0 = 3$ m/s; $h_{\\max} = 3^2 / (2 \\cdot 9{,}81) \\approx 0{,}46$ m (il 90% di $K$ va perso nell'urto!).</p></details>
+<p>$v' = 0{,}2 \\cdot 30 / 2{,}0 = 3$ m/s; $h_{\\max} = 3^2 / (2 \\cdot 9{,}81) \\approx 0{,}46$ m (il 90% di $K$ va perso nell'urto).</p></details>
 <details><summary>2. Una molla con $E_{\\text{el}} = 12$ J separa due carrelli fermi di 1 kg e 3 kg. Quanta energia riceve ciascuno?</summary>
 <p>$K_1 / K_2 = 3 / 1$ con $K_1 + K_2 = 12$ J $\\Rightarrow K_1 = 9$ J (75%), $K_2 = 3$ J (25%).</p></details>
 <details><summary>3. Urto elastico: 1 kg a 4 m/s contro 3 kg fermo. Velocità dopo l'urto?</summary>

@@ -26,7 +26,7 @@ export default {
   timeScale: () => 10,
 
   params: [
-    { key: 'v', label: 'Velocità di sparo v', unit: 'km/s', min: 0.5, max: 30, step: 0.05, value: 6.5 },
+    { key: 'v', label: 'Velocità di sparo v', unit: 'km/s', min: 0.5, max: 30, step: 0.05, value: 6.5, snap: p => [vCirc(p), Math.SQRT2 * vCirc(p)], snapR: 0.09 },
     { key: 'h', label: 'Altezza della montagna h', unit: 'km', min: 10, max: 20000, step: 10, value: 600, refit: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 'min', min: 30, max: 2000, step: 10, value: 300 },
     { key: 'keepShots', type: 'toggle', label: 'Colpi precedenti', value: true, live: true },
@@ -183,14 +183,13 @@ export default {
 
   // Condizione mostrata sulla scena: la velocità di sparo contro quella circolare e quella di fuga.
   regime(s, p) {
-    const vc = vCirc(p), vf = Math.SQRT2 * vc, el = elements(0, r0(p), p.v * 60, 0, GM);
-    const v = `v=${tn(p.v, 2)}`, c = `v_c=${uq('km/s', vc, 2)}`, f = `v_f=${uq('km/s', vf, 2)}`;
-    if (!el.bound) return { key: 'esc', color: 'applied', title: '\\text{Sfugge alla Terra}', why: `${v}\\ge ${f}` };
-    if (Math.abs(p.v - vc) / vc < 0.005) return { key: 'circ', color: 'acc', title: '\\text{Orbita circolare}', why: `${v}\\approx ${c}` };
-    if (p.v > vc) return { key: 'ell', color: 'acc', title: '\\text{Orbita ellittica}', why: `${tn(vc, 2)}<${v}<${f}` };
+    const vc = vCirc(p), el = elements(0, r0(p), p.v * 60, 0, GM);
+    if (!el.bound) return { key: 'esc', color: 'applied', title: '\\text{Sfugge alla Terra}', why: 'v\\ge v_f' };
+    if (Math.abs(p.v - vc) / vc < 0.005) return { key: 'circ', color: 'acc', title: '\\text{Orbita circolare}', why: 'v\\approx v_c' };
+    if (p.v > vc) return { key: 'ell', color: 'acc', title: '\\text{Orbita ellittica}', why: 'v_c<v<v_f' };
     return el.a * (1 - el.e) < RE
-      ? { key: 'fall', color: 'weight', title: '\\text{Ricade a terra}', why: `${v}<${c}` }
-      : { key: 'low', color: 'acc', title: '\\text{Orbita ellittica, più bassa dall’altro lato}', why: `${v}<${c}` };
+      ? { key: 'fall', color: 'weight', title: '\\text{Ricade a terra}', why: 'v<v_c' }
+      : { key: 'low', color: 'acc', title: '\\text{Orbita ellittica, più bassa dall’altro lato}', why: 'v<v_c' };
   },
 
   formulas(s, p) {

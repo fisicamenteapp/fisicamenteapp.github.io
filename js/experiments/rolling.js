@@ -5,6 +5,7 @@ import { uq } from '../core/units.js';
 import { Stage, C, angleMark, symVal, degTeX, brace } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, cylinder, sphere } from '../core/view3d.js';
 import { space3d } from '../core/space3d.js';
+import { freeStrip } from '../core/strip.js';
 
 const stage = new Stage();
 let CAM = null;   // camera dell'ultima scena (per i corpi selezionabili)
@@ -202,7 +203,7 @@ export default {
     }
 
     // Tabellone in alto a destra: corpo, momento d'inerzia, tempo all'arrivo; sotto, la divisione dell'energia.
-    const pad = P.cam.padFn?.() ?? { top: 70, right: 20 }, x0 = P.cam.w - pad.right - 300, y0 = pad.top + (x0 < 440 ? 78 : 26);
+    const pad = P.cam.padFn?.() ?? { top: 70, right: 20 }, x0 = P.cam.w - pad.right - 300, y0 = Math.max(pad.top + (x0 < 440 ? 78 : 26), freeStrip(P.cam, ui.snapshot).clear + 18);   // sotto le formule chiave
     const gT = S.grow('board', 0.7);
     let row = 0;
     for (const b of BODIES) {
@@ -227,8 +228,8 @@ export default {
       row++;
     }
     if (p.showEnergy && row) {
-      tex(P, x0 + 212, y0 + row * 30 - 6, '\\text{traslazione}', { size: 12, color: M.muted, halo: M.bg, align: 'left', alpha: gT });
-      tex(P, x0 + 212, y0 + row * 30 + 10, '\\text{rotazione (velata)}', { size: 12, color: M.muted, halo: M.bg, align: 'left', alpha: gT });
+      tex(P, x0 + 292, y0 + row * 30 - 6, '\\text{traslazione}', { size: 12, color: M.muted, halo: M.bg, align: 'right', alpha: gT });
+      tex(P, x0 + 292, y0 + row * 30 + 10, '\\text{rotazione (velata)}', { size: 12, color: M.muted, halo: M.bg, align: 'right', alpha: gT });
     }
     axes3d(P, V, { origin: [-1, 0, 0], lx: 8, ly: 3.4, lz: 1.6 });
     if (!ui.snapshot && s.t === 0) {
@@ -247,6 +248,8 @@ export default {
       { h: 'Energia' },
       { tex: `m g h=\\tfrac12 m v^2+\\tfrac12 I\\omega^2=\\tfrac12 m v^2\\,(1+k)` },
       { tex: `h=${uq('m', h)}` },
+      // Senza abbastanza attrito striscerebbero: la simulazione suppone che ce ne sia.
+      { tex: `\\text{non strisciano se }\\mu_s\\ge\\dfrac{k}{1+k}\\tan\\alpha\\text{: per l'anello }${tn(Math.tan(a) / 2, 2)}` },
       { h: 'In gara' },
       ...rows,
       { tex: `\\text{la massa e il raggio non contano: conta solo } k`, cls: 'warn' },
@@ -269,7 +272,7 @@ $$a = \\frac{g \\sin\\alpha}{1 + k}$$
 <div class="box">Nel tabellone le barre mostrano la divisione dell'energia: piena la parte di traslazione, velata quella di rotazione. Per l'anello metà e metà.</div>
 
 <h3>Perché rotola?</h3>
-<p>A far ruotare il corpo è l'<b>attrito statico</b> nel punto di contatto, l'unica forza con un momento rispetto al centro. È statico perché il punto di contatto non scivola: per questo non dissipa energia.</p>
+<p>A far ruotare il corpo è l'<b>attrito statico</b> nel punto di contatto, l'unica forza con un momento rispetto al centro. È statico perché il punto di contatto non scivola: per questo non dissipa energia. Vale $f = \\dfrac{k}{1+k}\\,m g\\sin\\alpha$ e non può superare $\\mu_s m g\\cos\\alpha$: su un piano troppo ripido il corpo comincia a strisciare. Qui l'attrito è sempre sufficiente.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

@@ -65,7 +65,7 @@ function figure(P, x, h, color, { virtual = false, label, key, alpha = 1, grow =
   const [a, b] = P.S(x, h * grow), [, b0] = P.S(x, 0), len = Math.abs(b - b0);
   if (len > 3) P.arrow(x, 0, x, h * grow, { color, width: 4, head: Math.min(13, len * 0.45), dash: virtual ? [6, 5] : null, alpha, key });
   else P.circle(x, 0, 4, { fill: color, alpha });
-  if (label) formula(P, a, below ? b0 + (h > 0 ? 18 : -18) : b + (h >= 0 ? -16 : 18), label, { size: 14, color, alpha: alpha * rate01(grow) });
+  if (label) formula(P, a, below ? b0 + (h > 0 ? 36 : -36) : b + (h >= 0 ? -16 : 18), label, { size: 14, color, alpha: alpha * rate01(grow) });
 }
 // Quota orizzontale con graffa, tagliata al bordo dell'area visibile (a: estremo che può uscire).
 function span(P, xa, xb, y, lab, color, grow, side) {
@@ -358,10 +358,10 @@ export default {
   ],
 
   view: p => ({
-    thin: { xmin: -0.5, xmax: 0.44, ymin: -0.187, ymax: 0.253 },
-    mirror: { xmin: -0.56, xmax: 0.3, ymin: -0.195, ymax: 0.24 },
+    thin: { xmin: -0.5, xmax: 0.44, ymin: -0.24, ymax: 0.253 },
+    mirror: { xmin: -0.56, xmax: 0.3, ymin: -0.24, ymax: 0.24 },
     maker: { xmin: -0.22, xmax: 0.42, ymin: -0.115, ymax: 0.175 },
-    two: { xmin: -0.28, xmax: 0.78, ymin: -0.17, ymax: 0.35 },
+    two: { xmin: -0.28, xmax: 0.78, ymin: -0.23, ymax: 0.35 },
   })[p.scene],
 
   init(p) { sync(p); return { t: 0 }; },
@@ -401,7 +401,9 @@ export default {
     DRAW[p.scene](P, S, p, q, ui);
   },
 
-  regime(s, p) {
+  // Senza simulazione «Annota» sta più in alto: la scritta sale di altrettanto.
+  regime(s, p) { const c = this.note(p); return c && { up: document.body.classList.contains('guided') ? 0 : 28, ...c }; },
+  note(p) {
     if (isM(p)) return NOTE.maker(p);
     if (isW(p)) return NOTE.two(p);
     if (isT(p)) return p.kind === 'conv' ? NOTE.conv(p.so, p.f, false) : { key: 'div', color: K.mid, title: T('Lente divergente: immagine sempre virtuale'), why: `f=${cm(-p.f)}<0` };

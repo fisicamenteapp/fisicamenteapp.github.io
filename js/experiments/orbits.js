@@ -50,8 +50,8 @@ export default {
     { key: 'M', label: 'Massa centrale M', unit: '', min: 0.01, max: 1000, step: 0.1, value: 1, refit: true, tune: true },
     { key: 'mp', label: 'Massa del pianeta (masse terrestri o unità)', unit: '', min: 0.001, max: 1000, step: 0.001, value: 1, tune: true },
     { key: 'r0', label: 'Distanza iniziale r₀', unit: '', min: 0.05, max: 100, step: 0.01, value: 1, refit: true },
-    { key: 'k', label: 'Velocità iniziale (in v circolari)', unit: '', min: 0, max: 3, step: 0.01, value: 1, refit: true },
-    { key: 'phi', label: 'Angolo tra v₀ e il raggio', unit: '°', min: 0, max: 180, step: 1, value: 90, refit: true },
+    { key: 'k', label: 'Velocità iniziale (in v circolari)', unit: '', min: 0, max: 3, step: 0.01, value: 1, snap: [1, Math.SQRT2], snapR: 0.012, refit: true },
+    { key: 'phi', label: 'Angolo tra v₀ e il raggio', unit: '°', min: 0, max: 180, step: 1, value: 90, snap: [90], snapR: 1.5, refit: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: '', min: 1, max: 2000, step: 1, value: 20 },
     { key: 'showAreas', type: 'toggle', label: 'Aree in tempi uguali (II legge)', value: true, live: true },
     { key: 'showConic', type: 'toggle', label: 'Orbita prevista', value: true, live: true },
@@ -279,15 +279,15 @@ export default {
 
   // Condizione mostrata sulla scena: la forma dell'orbita, decisa dall'energia.
   regime(s, p) {
-    const e = el0(p, s), rm = e.h * e.h / mu(p) / (1 + e.e), E = `E=${tn(e.E, 2)}`, ec = `e=${tn(e.e, 2)}`;
+    const e = el0(p, s), rm = e.h * e.h / mu(p) / (1 + e.e), ec = `e=${tn(e.e, 2)}`;
     const q = (s.t > 0 && s.b) || init0(p), inward = q.x * q.vx + q.y * q.vy < 0;
     if (s.hit || (rm < rStar(p) && (e.bound || inward))) return { key: 'fall', color: 'weight', title: '\\text{Precipita sulla stella}', why: `r_{min}<R` };
     if (!e.bound) return Math.abs(e.E) < 1e-6 * mu(p) / p.r0
       ? { key: 'par', color: 'friction', title: '\\text{Parabola: velocità di fuga}', why: 'E=0' }
-      : { key: 'hyp', color: 'applied', title: '\\text{Iperbole: se ne va per sempre}', why: `${E}>0` };
+      : { key: 'hyp', color: 'applied', title: '\\text{Iperbole: se ne va per sempre}', why: 'E>0' };
     return e.e < 0.01
-      ? { key: 'circ', color: 'vel', title: '\\text{Orbita circolare}', why: `${ec},\\ ${E}<0` }
-      : { key: 'ell', color: 'vel', title: '\\text{Ellisse: orbita legata}', why: `${ec},\\ ${E}<0` };
+      ? { key: 'circ', color: 'vel', title: '\\text{Orbita circolare}', why: 'E<0,\\ v=v_c' }
+      : { key: 'ell', color: 'vel', title: '\\text{Ellisse: orbita legata}', why: `E<0,\\ ${ec}` };
   },
 
   formulas(s, p) {
@@ -302,7 +302,7 @@ export default {
       { tex: `F=\\dfrac{G M m}{r^2}\\qquad G=${p.scale === 'solar' ? '4\\pi^2\\ \\mathrm{UA^3/(anni^2\\,M_\\odot)}' : '1'}` },
       { h: `Orbita: ${kind}` },
       !s.b && { tex: `v_0=${tn(p.k, 2)}\\,v_c=${uq(vu, p.k * vCirc(p))}\\qquad v_c=\\sqrt{\\dfrac{${GM}}{r_0}}\\qquad v_f=\\sqrt2\\,v_c` },
-      { key: true, tex: `${C('friction', 'E')}=\\tfrac12 ${C('vel', 'v')}^2-\\dfrac{${GM}}{r}=${tn(e.E, 3)}\\ \\Rightarrow\\ \\text{${e.bound ? 'orbita chiusa (E < 0)' : 'orbita aperta (E ≥ 0)'}}` },
+      { key: true, tex: `\\dfrac{${C('friction', 'E')}}{m}=\\tfrac12 ${C('vel', 'v')}^2-\\dfrac{${GM}}{r}=${tn(e.E, 3)}\\ \\Rightarrow\\ \\text{${e.bound ? 'legata' : 'aperta'}}` },
       { tex: `e=${tn(e.e, 3)}` + (e.bound ? `\\qquad a=${uq(L, e.a, 3)}` : '') },
       e.bound && { tex: `r_{\\min}=${uq(L, e.a * (1 - e.e), 3)}\\qquad r_{\\max}=${uq(L, e.a * (1 + e.e), 3)}` },
       { h: 'Leggi di Keplero' },

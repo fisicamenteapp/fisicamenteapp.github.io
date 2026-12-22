@@ -550,7 +550,7 @@ $$t_{\\text{volo}} = \\frac{2 v_0 \\sin\\theta}{g} \\qquad h_{\\max} = \\frac{v_
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Scegli «Superare un muro» e trascina la cima del muro verso l'alto fino a farlo colpire dal proiettile.</li>
-  <li>Con «Angoli complementari (30° e 60°)» osserva che i due proiettili atterrano nello stesso punto in tempi diversi; poi aggiungi un po' d'aria ($k = 0{,}01$): la simmetria si rompe!</li>
+  <li>Con «Angoli complementari (30° e 60°)» osserva che i due proiettili atterrano nello stesso punto in tempi diversi; poi aggiungi un po' d'aria ($k = 0{,}01$): la simmetria si rompe.</li>
   <li>Prova «Lancio verso il basso (−30°)» e confronta il tempo di volo con quello del lancio orizzontale dalla stessa altezza.</li>
 </ol>
 
@@ -560,6 +560,6 @@ $$t_{\\text{volo}} = \\frac{2 v_0 \\sin\\theta}{g} \\qquad h_{\\max} = \\frac{v_
 <details><summary>2. Un sasso è lanciato verso il basso a $-30^\\circ$ con $v_0 = 14$ m/s da $h_0 = 25$ m. Dopo quanto tempo tocca terra?</summary>
 <p>$v_{0y} = -7$ m/s; $t_{\\text{volo}} = (-7 + \\sqrt{49 + 2 \\cdot 9{,}81 \\cdot 25})/9{,}81 \\approx 1{,}66$ s.</p></details>
 <details><summary>3. Con $v_0 = 20$ m/s da $h_0 = 0$, confronta $h_{\\max}$ e $R$ per 30° e 60°.</summary>
-<p>Entrambi danno $R \\approx 35{,}3$ m; a 30° $h_{\\max} \\approx 5{,}1$ m, a 60° $h_{\\max} \\approx 15{,}3$ m (il triplo!).</p></details>
+<p>Entrambi danno $R \\approx 35{,}3$ m; a 30° $h_{\\max} \\approx 5{,}1$ m, a 60° $h_{\\max} \\approx 15{,}3$ m (il triplo).</p></details>
 `,
 };

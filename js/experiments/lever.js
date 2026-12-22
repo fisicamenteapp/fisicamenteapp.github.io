@@ -8,7 +8,18 @@ import { space3d } from '../core/space3d.js';
 const stage = new Stage();
 const G = 9.81, LB = 4, H = 1.3, TH = 0.12;     // lunghezza dell'asta, altezza del fulcro, spessore dell'asta (m)
 // L'asta ruota finché l'estremità che scende tocca il suolo: θ massimo dalla geometria (fulcro alto H).
-const limits = p => [Math.asin(Math.min(1, H / Math.max(1e-6, LB / 2 + p.xf))), Math.asin(Math.min(1, H / Math.max(1e-6, LB / 2 - p.xf)))];
+// Anche una massa appesa può arrivare a terra per prima (fune di 0,45 m più il blocco).
+const blockSize = m => 0.22 * Math.cbrt(m);
+function limits(p) {
+  const lim = (free, arm) => Math.asin(Math.min(1, Math.max(0, free) / Math.max(1e-6, arm)));
+  let up = lim(H, LB / 2 + p.xf), dn = lim(H, LB / 2 - p.xf);
+  for (const [m, d] of [[p.m1, p.d1], [p.m2, p.d2]]) {
+    if (m <= 0 || Math.abs(d - p.xf) < 0.05) continue;
+    const a = lim(H - 0.45 - blockSize(m), Math.abs(d - p.xf));
+    if (d < p.xf) up = Math.min(up, a); else dn = Math.min(dn, a);
+  }
+  return [up, dn];
+}
 const FREF = 40, FA = { min: 34, max: 120 };      // scala della freccia della forza applicata
 let SC = 60, V = null;                            // px per metro e camera dell'ultima scena (per le maniglie)
 const deg = Math.PI / 180;
@@ -69,14 +80,14 @@ export default {
     { label: 'Forza obliqua', values: { m1: 3, d1: -1, m2: 0, F: 30, dF: 2, phi: 135, xf: 0, mb: 2 } },
   ],
 
-  view() { return { xmin: -3.2, xmax: 3.2, ymin: -0.4, ymax: 3.6 }; },
+  view() { return { xmin: -3.2, xmax: 3.2, ymin: -1, ymax: 3.6 }; },
 
   init(p) { return { t: 0, th: 0, w: 0, ground: false, tEnd: p.tMax }; },
 
   step(s, dt, p) {
     const tau = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0), I = inertia(p);
     s.w += (tau / I - 0.4 * s.w) * dt;   // un po' d'attrito nel perno
-    s.th += s.w * dt;
+    s.th += s.w * dt; s.ground = false;
     const [up, dn] = limits(p);
     if (s.th > up) { s.th = up; s.w = 0; s.ground = true; }
     if (s.th < -dn) { s.th = -dn; s.w = 0; s.ground = true; }
@@ -178,6 +189,7 @@ export default {
     // Forze, linee d'azione, bracci e versi di rotazione.
     const fs = forces(p), [pa, pb] = W.S(P, p.xf, H, 0);
     let ring = 0;
+    const stack = {};   // graffe dalla stessa parte del fulcro: una sotto l'altra
     for (const f of fs) {
       const [x, y] = at(f.u), Fm = Math.hypot(f.fx, f.fy), col = f.color === 'muted' ? M.muted : M.vec[f.color];
       const L = arrowPx(Fm, Math.max(FREF, ...fs.map(q => Math.hypot(q.fx, q.fy))), FA) / sc, ux = f.fx / Fm, uy = f.fy / Fm;
@@ -192,8 +204,10 @@ export default {
       W.line(P, [[x - ux * ext, y - uy * ext, 0], [x + ux * ext, y + uy * ext, 0]], { color: col, width: 1, dash: [4, 5], alpha: 0.5 * (1 - 0.6 * tilt) });
       if (arm * sc > 14) {
         W.line(P, [[piv[0], piv[1], 0], [fx, fy, 0]], { color: col, width: 1.2, dash: [2, 4], alpha: 0.8 * (1 - 0.6 * tilt) });
+        const side = fy < piv[1] ? 1 : -1, sk = `${side}|${fx < piv[0]}`;
+        if (tilt < 0.05) stack[sk] = (stack[sk] ?? -1) + 1;
         if (tilt < 0.05) brace(P, [fx, fy], piv, symVal(P, `b_{${f.id === 'F' ? 'F' : f.id === 'b' ? 'a' : f.id}}`, uq('m', arm)),
-          { side: fy < piv[1] ? 1 : -1, gap: 5, size: 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha: 0.85 });
+          { side, gap: 5 + 32 * stack[sk], size: 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha: 0.85 });
       }
       // Arco: antiorario se il momento è positivo. In 3D si attenua, lasciando la scena ai vettori τ.
       ring++;
@@ -241,12 +255,12 @@ export default {
 
   // Condizione mostrata sulla scena: il segno del momento totale.
   regime(s, p) {
-    const net = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0), T = `\\sum\\tau=${uq('N·m', net, 2)}`;
-    if (s.ground) return { key: 'ground', color: 'normal', title: '\\text{L’asta è appoggiata a terra}', why: T };
+    const net = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0);
+    if (s.ground) return { key: 'ground', color: 'normal', title: '\\text{La leva è arrivata a terra}', why: '\\sum\\tau\\ne 0\\text{: la sostiene il suolo}' };
     if (Math.abs(net) < 0.05) return { key: 'eq', color: 'normal', title: '\\text{Equilibrio}', why: '\\sum\\tau=0' };
     return net > 0
-      ? { key: 'ccw', color: 'vel', title: '\\text{Ruota in verso antiorario}', why: `${T}>0` }
-      : { key: 'cw', color: 'weight', title: '\\text{Ruota in verso orario}', why: `${T}<0` };
+      ? { key: 'ccw', color: 'vel', title: '\\text{Ruota in verso antiorario}', why: '\\sum\\tau>0' }
+      : { key: 'cw', color: 'weight', title: '\\text{Ruota in verso orario}', why: '\\sum\\tau<0' };
   },
 
   formulas(s, p) {
@@ -267,7 +281,7 @@ export default {
       { h: 'Dinamica della rotazione' },
       { tex: `I=${uq('kg·m²', I, 2)}\\qquad \\alpha=\\dfrac{\\sum\\tau}{I}=${uq('rad/s²', net / I, 2)}` },
       { tex: `\\theta=${tn(s.th / deg, 1)}°` },
-      s.ground && { tex: `\\text{l'asta è appoggiata a terra}`, cls: 'warn' },
+      s.ground && { tex: `\\text{la leva è arrivata a terra: la sostiene il suolo}`, cls: 'warn' },
     ].filter(Boolean);
   },
 
