@@ -77,7 +77,7 @@ export default {
     { key: 'tp', label: 'Durata dell\'impulso', unit: 's', min: 0.1, max: 2, step: 0.05, value: 0.4, tune: true },
     { key: 'L', label: 'Lunghezza della corda L', unit: 'm', min: 1, max: 100, step: 0.5, value: 10, refit: true, tune: true },
     { key: 'loss', label: 'Smorzamento (per lunghezza)', unit: '%', min: 0, max: 50, step: 1, value: 8, refit: true, tune: true },
-    { key: 'xp', label: 'Punto segnato', unit: 'm', min: 0, max: 100, step: 0.1, value: 6, live: true },
+    { key: 'xp', label: 'Punto segnato', short: 'Punto', unit: 'm', min: 0, max: 100, step: 0.1, value: 6, live: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 60 },
     { key: 'showEnv', type: 'toggle', label: 'Inviluppo (nodi e ventri)', value: false, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Traccia del punto segnato', value: true, live: true, refit: true },

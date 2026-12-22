@@ -66,13 +66,13 @@ export default {
 
   params: [
     { key: 'm1', label: 'Massa appesa 1  m₁', unit: 'kg', min: 0, max: 100, step: 0.1, value: 2, tune: true },
-    { key: 'd1', label: 'Posizione di m₁', unit: 'm', min: -2, max: 2, step: 0.05, value: -1, snap: snapD('m1', 'm2', 'd2'), snapR: 0.08, tune: true },
+    { key: 'd1', label: 'Posizione di m₁', short: 'x₁', unit: 'm', min: -2, max: 2, step: 0.05, value: -1, snap: snapD('m1', 'm2', 'd2'), snapR: 0.08, tune: true },
     { key: 'm2', label: 'Massa appesa 2  m₂', unit: 'kg', min: 0, max: 100, step: 0.1, value: 1, tune: true },
-    { key: 'd2', label: 'Posizione di m₂', unit: 'm', min: -2, max: 2, step: 0.05, value: 1.5, snap: snapD('m2', 'm1', 'd1'), snapR: 0.08, tune: true },
+    { key: 'd2', label: 'Posizione di m₂', short: 'x₂', unit: 'm', min: -2, max: 2, step: 0.05, value: 1.5, snap: snapD('m2', 'm1', 'd1'), snapR: 0.08, tune: true },
     { key: 'F', label: 'Forza applicata F', unit: 'N', min: 0, max: 1000, step: 0.5, value: 0, tune: true },
     { key: 'dF', label: 'Punto di applicazione di F', unit: 'm', min: -2, max: 2, step: 0.05, value: 2, tune: true },
-    { key: 'phi', label: 'Direzione di F', unit: '°', min: -180, max: 180, step: 1, value: 90, tune: true },
-    { key: 'xf', label: 'Posizione del fulcro', unit: 'm', min: -2, max: 2, step: 0.05, value: 0, snap: snapX, snapR: 0.08, tune: true },
+    { key: 'phi', label: 'Direzione di F', short: 'φ', unit: '°', min: -180, max: 180, step: 1, value: 90, tune: true },
+    { key: 'xf', label: 'Posizione del fulcro', short: 'Fulcro', unit: 'm', min: -2, max: 2, step: 0.05, value: 0, snap: snapX, snapR: 0.08, tune: true },
     { key: 'mb', label: 'Massa dell\'asta', unit: 'kg', min: 0, max: 100, step: 0.1, value: 2, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 6 },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D: il momento come vettore', value: false, live: true },

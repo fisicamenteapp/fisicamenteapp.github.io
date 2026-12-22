@@ -49,9 +49,9 @@ export default {
   params: [
     scaleParam('solar'),
     { key: 'M', label: 'Massa centrale M', unit: '', min: 0.01, max: 1000, step: 0.1, value: 1, refit: true, tune: true },
-    { key: 'mp', label: 'Massa del pianeta (masse terrestri o unità)', unit: '', min: 0.001, max: 1000, step: 0.001, value: 1, tune: true },
+    { key: 'mp', label: 'Massa del pianeta (masse terrestri o unità)', short: 'm', unit: '', min: 0.001, max: 1000, step: 0.001, value: 1, tune: true },
     { key: 'r0', label: 'Distanza iniziale r₀', unit: '', min: 0.05, max: 100, step: 0.01, value: 1, refit: true },
-    { key: 'k', label: 'Velocità iniziale (in v circolari)', unit: '', min: 0, max: 3, step: 0.01, value: 1, snap: [1, Math.SQRT2], snapR: 0.012, refit: true },
+    { key: 'k', label: 'Velocità iniziale (in v circolari)', short: 'v₀/v_c', unit: '', min: 0, max: 3, step: 0.01, value: 1, snap: [1, Math.SQRT2], snapR: 0.012, refit: true },
     { key: 'phi', label: 'Angolo tra v₀ e il raggio', unit: '°', min: 0, max: 180, step: 1, value: 90, snap: [90], snapR: 1.5, refit: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: '', min: 1, max: 2000, step: 1, value: 20 },
     { key: 'showAreas', type: 'toggle', label: 'Aree in tempi uguali (II legge)', value: true, live: true },

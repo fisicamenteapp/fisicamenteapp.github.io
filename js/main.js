@@ -537,7 +537,7 @@ function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [
 let kpSig = '';
 let kpSyncs = [];
 function refreshKeyParams(force = false) {
-  const kps = pickKeyParams(app.exp, app.params);
+  const kps = pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined);
   const textKps = pickTextParams(app.exp, app.params);
   const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',');
   if (force || sig !== kpSig) {

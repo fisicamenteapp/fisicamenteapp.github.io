@@ -90,7 +90,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 
 - **Lezioni guidate** (2026-12-22): aggiunte a `incline`, `spring`, `pendulum`, `circular`, `collision1d`, `orbits`, `stevin`, `archimedes`, `string`, `lever`. Senza lezione: `angmom`, `bernoulli`,
   `bfield`, `cannon`, `charges`, `collision2d`, `emwave`, `gfield`, `inertia`, `lorentz`, `potential`, `relative`, `rolling`, `sources`, `threebody`, `uniform`; ottica per scelta dell'utente.
-  Proposta aperta: in lezione il riquadro dei cursori dovrebbe mostrare quelli di `goal.only` (`keyparams.js`).
+  In lezione il riquadro dei cursori mostra quelli di `goal.only` (`pickKeyParams(exp, params, must)`), al posto di altri fermi: serve uno `short` leggibile.
 
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`

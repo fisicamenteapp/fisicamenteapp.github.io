@@ -18,10 +18,17 @@ export function shortParamName(def) {
 
 // Sceglie i 2–3 parametri più importanti di un esperimento: quelli marcati `quick: true`,
 // altrimenti i primi 3 parametri numerici visibili.
-export function pickKeyParams(exp, params = null) {
+// must: chiavi che devono esserci comunque (in lezione, quelle della prova): entrano al posto degli ultimi non richiesti,
+// che la prova tiene fermi; così il riquadro non si allunga sulla scena.
+export function pickKeyParams(exp, params = null, must = []) {
   const nums = (exp?.params ?? []).filter(d => !d.hidden && !d.type && (!params || !d.showIf || d.showIf(params)));
   const flagged = nums.filter(d => d.quick);
-  return (flagged.length ? flagged : nums.slice(0, 3)).slice(0, 4);
+  const base = (flagged.length ? flagged : nums.slice(0, 3)).slice(0, 4);
+  const extra = nums.filter(d => must.includes(d.key) && !base.includes(d));
+  if (!extra.length) return base;
+  const asked = base.filter(d => must.includes(d.key)).length, room = Math.max(0, base.length - extra.length - asked);
+  let kept = 0;
+  return [...base.filter(d => must.includes(d.key) || kept++ < room), ...extra];
 }
 
 // Campi espressione (es. f(x), g(x)) da esporre fuori dal pannello destro in cima al Dock flottante.
