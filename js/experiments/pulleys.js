@@ -129,7 +129,7 @@ function drawPair(P, S, s, p, ui) {
   if (mo) P.line([[g.b1[0], g.yc], [g.b1[0], g.b1[1] + g.h1 / 2]], { color: M.solidEdge, width: 3 });
   drawRope(P, g.rope);
   g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3], {}));
-  if (at && p.Mp > 0) lab(P, 0, AT.y, 'M', M.text, 0, -16, { size: 15 });
+  if (at && p.Mp > 0) lab(P, 0, AT.y, 'M', M.vec.friction, 0, -16, { size: 15 });
   body(P, S, p, 'm1', g.b1, g.h1, 'blue', 'm_1', ui); body(P, S, p, 'm2', g.b2, g.h2, 'red', 'm_2', ui);
   // Quanto si è spostato ciascuno, dalla posizione di partenza.
   if (mo && moved && !p.showF) for (const [k, sg, col, l] of [['b1', -1, 'vel', 'h'], ['b2', 1, 'weight', '2h']]) {

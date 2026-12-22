@@ -132,10 +132,21 @@ export { degTeX };
 
 export const rate01 = g => rate.smooth(Math.min(1, Math.max(0, (g - 0.55) / 0.45)));
 
+// Un colore per grandezza: il simbolo che si trascina nella formula ha lo stesso colore nella quota sulla scena.
+// La formula trascinabile (law.js) registra { simbolo TeX: chiave del colore }; vale solo per le quote lasciate nel colore del testo,
+// non nelle anteprime (canvas fuori pagina) né in «Dimostra», che ha i suoi colori. x prende il colore di x_0, da cui parte.
+let symCols = {};
+export const setSymColors = map => { symCols = map; };
+function symColor(P, M, label, color) {
+  if (!label || (color && color !== M.text) || !P.ctx.canvas.isConnected || document.body.classList.contains('deriving')) return color ?? M.text;
+  const s = label.split(/\\color|=/)[0].replace(/[{}\s]/g, ''), k = symCols[s] ?? symCols[s + '_0'];
+  return M.vec[k] ?? M[k] ?? M.text;
+}
+
 // Parentesi graffa tra i punti mondo a e b, sul lato side (+1: a sinistra andando da a verso b), con etichetta TeX.
 // grow ∈ [0, 1] la fa crescere dal centro (GrowFromCenter); alpha la sfuma.
 export function brace(P, a, b, label, { side = 1, gap = 8, color, alpha = 1, grow = 1, size = 16 } = {}) {
-  const M = P.M ?? palette(P.c), ctx = P.ctx, col = color ?? M.text;
+  const M = P.M ?? palette(P.c), ctx = P.ctx, col = symColor(P, M, label, color);
   let [ax, ay] = P.S(a[0], a[1]), [bx, by] = P.S(b[0], b[1]);
   const mx = (ax + bx) / 2, my = (ay + by) / 2;
   ax = mx + (ax - mx) * grow; ay = my + (ay - my) * grow; bx = mx + (bx - mx) * grow; by = my + (by - my) * grow;
@@ -166,7 +177,7 @@ export function brace(P, a, b, label, { side = 1, gap = 8, color, alpha = 1, gro
 // Arco d'angolo attorno al punto mondo (x, y), raggio r px, dagli angoli a0 ad a1 (rad, antiorari da +x),
 // con l'etichetta TeX (per esempio "\theta = 50°") a metà arco. grow traccia l'arco da a0.
 export function angleMark(P, x, y, r, a0, a1, label, { color, alpha = 1, grow = 1, size = 16, labelR } = {}) {
-  const M = P.M ?? palette(P.c), ctx = P.ctx, col = color ?? M.text, [cx, cy] = P.S(x, y);
+  const M = P.M ?? palette(P.c), ctx = P.ctx, col = symColor(P, M, label, color), [cx, cy] = P.S(x, y);
   const e = a0 + (a1 - a0) * grow;
   if (Math.abs(e - a0) < 1e-3 || alpha <= 0) return;
   ctx.save();

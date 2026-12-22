@@ -12,7 +12,8 @@ const rad = d => d * Math.PI / 180;
 const lawT = (x, x0, v, a, on) => `${x}=<${x0}>+<${v}>\\,<t>${on ? `+\\tfrac12<${a}>\\,<t|t^2>` : ''}`;
 const no = { no: true }, keep = { keep: true };
 
-// Colori che la grandezza ha sulla scena, dove le formule dell'esperimento non li dicono già (chiavi di M.vec o della palette).
+// Colori che la grandezza ha sulla scena (chiavi di M.vec o della palette): vincono su quelli delle formule. Anche p => colori, se cambiano con la situazione.
+// Quote e archi d'angolo sulla scena li riprendono da soli (symColor in annot.js). Con due corpi il colore è quello del corpo.
 export const HUES = {
   derivatives: { x0: 'acc', h: 'acc', a: 'acc', b: 'acc' }, integrals: { a: 'acc', b: 'acc', xPos: 'acc' },
   taylor: { n: 'acc', x0: 'fy', N: 'acc', q: 'neg' }, sequences: { eps: 'normal' }, limits: { eps: 'normal', delta: 'acc' },
@@ -20,7 +21,11 @@ export const HUES = {
   explog: { u: 'normal', v: 'applied' }, lenses: { so: 'acc', s1: 'acc', f: 'weight', f1: 'weight' }, mirrors: { so: 'acc', R: 'weight' },
   refraction: { i: 'acc' }, stevin: { h: 'normal', g: 'acc' }, archimedes: { rhof: 'field', rhoc: 'weight' }, bernoulli: { v1: 'vel' },
   gas: { T0: 'acc', Ttarget: 'acc' }, cycles: { TH: 'weight', TC: 'vel', p1: 'weight', p2: 'weight' }, lorentz: { B: 'tension', v0: 'vel' },
-  pulleys: { m1: 'vel', m2: 'weight' }, incline: { mus: 'friction' },
+  pulleys: { m1: 'vel', m2: 'weight', Mp: 'friction' }, incline: { m: 'vel', m2: 'weight', mus: 'friction', alpha: 'spring' },
+  uniform: p => (p.scene === 'pair' ? { x0: 'weight', v: 'weight', a: 'acc', x0b: 'vel', vb: 'vel', ab: 'acc' } : { x0: 'normal', v: 'vel', a: 'acc' }),
+  relative: { phi: 'spring', V: 'friction', t: 'tension' }, lever: { m1: 'vel', d1: 'vel', m2: 'weight', d2: 'weight', xf: 'normal' },
+  masscenter: { m1: 'vel', m2: 'weight', m3: 'normal', mp: 'vel', mb: 'weight', d: 'normal' }, spring: { m: 'vel' }, pendulum: { L: 'friction' }, sources: { v: 'normal', f1: 'vel', vs: 'vel' },
+  slit1: { a: 'normal', lam: 'vel', L: 'tension' }, slit2: { d: 'normal', lam: 'vel', L: 'tension' },
   collision1d: { m1: 'vel', v1: 'vel', m2: 'weight', v2: 'weight', e: 'tension' }, collision2d: { m1: 'vel', m2: 'weight' }, potential: { q0: 'applied', U: 'tension' },
 };
 

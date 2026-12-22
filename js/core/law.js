@@ -14,6 +14,7 @@ import { palette, isDark, reducedMotion } from './manim.js';
 import { setUnit, unit, unitView, unitDec } from './units.js';
 import { store } from './store.js';
 import { decimalsOf } from './math.js';
+import { setSymColors } from './annot.js';
 import { LAWS, HUES as SCENE } from '../experiments/laws.js';
 
 const RAD = Math.PI / 180, RW = 190, RH = 42, LINGER = 2600;
@@ -79,6 +80,39 @@ const HUES = { kg: 'weight', m: 'normal', cm: 'normal', '°': 'friction', 'm/s':
 const SPARE = ['vel', 'friction', 'normal', 'applied', 'tension', 'weight'];
 // Formula senza graffe, spazi e colori: serve a riconoscere quale formula chiave una riga sostituisce.
 const bare = t => t.replace(/\\(text)?color\{#\w+\}/g, '').replace(/\\(mathrm|text|left|right)(?![a-z])/g, m => (m === '\\left' || m === '\\right' ? m : '')).replace(/\\[ ,;:!]/g, '').replace(/[{}\s]/g, '');
+// Colora le altre volte in cui un simbolo trascinabile compare in una formula (P⊥ = mg cosα): wrap(s, colore) lo avvolge.
+// Restano come sono i pezzi già colorati, i testi, le unità, i vettori, le variazioni (Δt), la x delle funzioni, gli altri indici (m₂ non è m) e gli accenti (v₁′ non è v₁).
+function tint(tex, syms, wrap) {
+  const esc = x => x.replace(/[\\^$.*+?()[\]|]/g, '\\$&');
+  const list = Object.values(syms).filter(s => !/[\^']|^x$/.test(s.tex)).sort((a, b) => b.tex.length - a.tex.length).map(s => {
+    const [b, sub] = s.tex.split('_'), n = sub?.replace(/[{}]/g, '');
+    return [new RegExp(`^${esc(b)}${sub ? `_(?:\\{${esc(n)}\\}|${esc(n)}${n.length > 1 ? '(?!)' : ''})` : ''}(?!\\s*[_'])${/^\\/.test(b) && !sub ? '(?![A-Za-z])' : ''}`), s];
+  });
+  const group = i => { let d = 0; do { d += tex[i] === '{' ? 1 : tex[i] === '}' ? -1 : 0; i++; } while (d && i < tex.length); return i; };
+  let out = '', i = 0;
+  while (i < tex.length) {
+    const r = tex.slice(i), last = tex[i - 1];
+    if (last === '_' && !/\\int_$/.test(tex.slice(0, i))) { const j = r[0] === '{' ? group(i) : r[0] === '\\' ? i + r.match(/^\\[A-Za-z]+/)[0].length : i + 1; out += tex.slice(i, j); i = j; continue; }
+    const s = !(r[0] === 't' && last === '(' && r[1] === ')') && list.find(([re]) => re.test(r));
+    if (s) { const m = r.match(s[0])[0]; out += /[\^_]/.test(last ?? '') ? `{${wrap(m, s[1])}}` : wrap(m, s[1]); i += m.length; continue; }
+    const cmd = r.match(/^\\([A-Za-z]+|.)/);
+    if (!cmd) { out += tex[i++]; continue; }
+    let j = i + cmd[0].length;
+    if (/^(text|mathrm|operatorname|begin|end|vec|hat|bar|dot|ddot|Delta|textcolor|color|htmlData)$/.test(cmd[1])) {
+      for (let n = /^(textcolor|color|htmlData)$/.test(cmd[1]) ? 2 : 1; n--;) {
+        while (tex[j] === ' ') j++;
+        if (tex[j] === '{') j = group(j);
+        else if (/^(vec|hat|bar|dot|ddot|Delta)$/.test(cmd[1])) j += (tex.slice(j).match(/^\\[A-Za-z]+/)?.[0] ?? ' ').length;
+      }
+      if (/^(vec|hat|bar|dot|ddot)$/.test(cmd[1])) { const q = tex.slice(j).match(/^_(\w|\{[^}]*\})/); if (q) j += q[0].length;
+        // Un vettore ha il colore del suo simbolo: \vec v_1 come v_1.
+        const v = tex.slice(i + cmd[0].length, j).replace(/[{}\s]/g, ''), o = cmd[1] === 'vec' && tex[j] !== "'" && list.find(([, x]) => x.tex.replace(/[{}\s]/g, '') === v);
+        if (o) { out += wrap(tex.slice(i, j), o[1]); i = j; continue; } }
+    } else if (/^[dt]?frac$|^sqrt$/.test(cmd[1])) while (/[^{\s[]/.test(tex[j] ?? '{')) j++;   // argomenti senza graffe: \frac12
+    out += tex.slice(i, j); i = j;
+  }
+  return out;
+}
 // La coda «= numero unità» di una formula chiave, se c'è.
 function tail(t) {
   let d = 0, at = -1;
@@ -126,7 +160,7 @@ export class Law {
   setExperiment(exp) {
     this.flags(false);
     this.exp = exp.law || LAWS[exp.id] ? exp : null;
-    this.own = !!exp.law; this.spc = exp.law ?? { rows: [], syms: {} }; this.shape = ''; this.hues = {};
+    this.own = !!exp.law; this.spc = exp.law ?? { rows: [], syms: {} }; this.shape = ''; this.hues = {}; setSymColors({});
     this.el.innerHTML = ''; this.toks = []; this.rows = []; this.sig = ''; this.theme = '';
     if (this.exp && window.katex) this.build();
     this.tick();
@@ -138,7 +172,8 @@ export class Law {
     this.src = lines.map(l => ({ tex: l.tex, bare: bare(l.tex) })); this.all = all;
     if (!lawState.on || this.own) return lines;
     this.resolve();
-    return lines.filter((l, i) => !this.src[i].used);
+    const M = lawColors();
+    return lines.filter((l, i) => !this.src[i].used).map(l => (l.tex ? { ...l, tex: tint(l.tex, this.spc.syms, (x, s) => `\\textcolor{${M.vec[s.col] ?? M[s.col]}}{${x}}`) } : l));
   }
   def(k) { return this.exp.params?.find(d => d.key === k); }
   isT(k) { return k === 't' && !this.def('t'); }
@@ -170,7 +205,8 @@ export class Law {
     const held = this.g || this.stopDemo || this.sliding, shape = rows.map(r => r.tex).join('\n');
     if (shape !== this.shape && !(held && this.rows.length)) {
       this.shape = shape; this.spc = { rows, syms: {} };
-      for (const r of rows) for (const [k, tex] of r.keys) this.spc.syms[k] ??= this.isT(k) ? { dim: 'time', col: 'applied', tex: 't' } : { ...autoSym(this.def(k), tex), col: this.hue(k, tex) };
+      for (const r of rows) for (const [k, tex] of r.keys) this.spc.syms[k] ??= this.isT(k) ? { dim: 'time', col: this.scene('t') ?? 'applied', tex: 't' } : { ...autoSym(this.def(k), tex), col: this.hue(k, tex) };
+      setSymColors(Object.fromEntries(Object.values(this.spc.syms).map(s => [s.tex.replace(/[{}\s]/g, ''), s.col])));
       this.el.innerHTML = ''; this.toks = []; this.rows = []; this.theme = '';
       this.closeRuler(); this.build();
       if (lawState.on) this.flags(true);
@@ -178,7 +214,10 @@ export class Law {
     } else if (shape === this.shape) rows.forEach((r, i) => { this.rows[i].def = r; });
   }
   // Colore: quello che la grandezza ha già nelle formule dell'esperimento, altrimenti uno per tipo di grandezza.
+  scene(k) { const h = SCENE[this.exp.id]; return (typeof h === 'function' ? h(this.host.params()) : h)?.[k]; }
   hue(k, tex) {
+    const fixed = this.scene(k);
+    if (fixed) return (this.hues[k] = fixed);
     if (this.hues[k]) return this.hues[k];
     const M = lawColors(), flat = x => x.replace(/\\vec|[{}\s]|_[xy]$|\^[2n]$/g, ''), t = flat(tex);
     // Pezzi colorati delle formule: [colore, contenuto]. Prima quello identico, poi quello che comincia così o lo contiene («m₁v₁»).
@@ -188,9 +227,9 @@ export class Law {
       return [x.slice(0, x.indexOf('}')), flat(x.slice(a, i))];
     });
     const hex = (bits.find(b => b[1] === t) ?? (t.length > 1 ? bits.find(b => b[1].startsWith(t)) ?? bits.find(b => b[1].includes(t)) : null))?.[0];
-    const own = SCENE[this.exp.id]?.[k] ?? (hex && (Object.keys(M.vec).find(c => M.vec[c] === hex) ?? Object.keys(M).find(c => M[c] === hex)));
+    const own = hex && (Object.keys(M.vec).find(c => M.vec[c] === hex) ?? Object.keys(M).find(c => M[c] === hex));
     const taken = Object.values(this.hues), u = this.def(k).unit ?? '';
-    return (this.hues[k] = own ?? HUES[u] ?? SPARE.find(c => !taken.includes(c)) ?? 'vel');
+    return (this.hues[k] = own || (k !== 'g' && u === 'm/s²' ? 'acc' : HUES[u]) || SPARE.find(c => !taken.includes(c)) || 'vel');
   }
 
   sym(k) { return this.spc.syms[k]; }
@@ -251,7 +290,7 @@ export class Law {
   buildTeX(r, row) {
     row.classList.add('eq');
     const eq = row.appendChild(document.createElement('span')); eq.className = 'tx';
-    window.katex.render(r.tex, eq, { throwOnError: false, trust: true, strict: false });
+    window.katex.render(tint(r.tex, this.spc.syms, (x, s) => `\\htmlData{c=${s.col}}{${x}}`), eq, { throwOnError: false, trust: true, strict: false });
     const now = row.appendChild(document.createElement('span')); now.className = 'now';
     r.keys.forEach(([k, tex], i) => {
       const el = row.appendChild(document.createElement('button')); el.type = 'button'; el.className = 'tok x'; el.dataset.k = k;
@@ -468,6 +507,8 @@ export class Law {
     if (theme !== this.theme) {
       this.theme = theme; this.sig = '';
       for (const t of this.toks) { t.el.style.color = this.col(t.k); if (t.at) t.at.style.color = this.col(t.k); }
+      const M = lawColors();
+      this.el.querySelectorAll('[data-c]').forEach(e => { e.style.color = M.vec[e.dataset.c] ?? M[e.dataset.c]; });
       if (this.sym('t')) document.body.style.setProperty('--c-time', this.col('t'));
     }
     const keys = this.host.goalKeys(), p = this.host.params();
