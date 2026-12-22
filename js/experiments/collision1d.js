@@ -2,7 +2,7 @@ import { rk4, tn, clamp, deg } from '../core/math.js';
 import { blockM, ballM, tex } from '../core/manim.js';
 import { crate } from '../core/shapes.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, arrowMag, brace, angleMark, symVal, degTeX } from '../core/annot.js';
+import { Stage, C, CT, arrowPx, arrowMag, brace, angleMark, symVal, degTeX } from '../core/annot.js';
 import { contact, slowmo, momentumRows, kBars, panelBg } from '../core/collide.js';
 import { coilSpring, wallM } from '../core/osc.js';
 import { freeStrip } from '../core/strip.js';
@@ -14,6 +14,8 @@ const REC_COMP = 0.16, REC_REST = 0.72;       // molla compressa -> rilassata ne
 const Y_BAL = 0.85, R_BUL = 0.12;             // quota a riposo del blocco e raggio del proiettile nel pendolo balistico
 let SC = 60;
 
+const guided = () => document.body.classList.contains('guided');
+const deriving = () => document.body.classList.contains('deriving');
 const isCarts = p => p.scene === 'carts';
 const isRecoil = p => p.scene === 'recoil';
 const isBall = p => p.scene === 'ballistic';
@@ -71,6 +73,7 @@ export default {
   title: 'Urti in una dimensione',
   subtitle: 'Elastici, anelastici, rinculo con molla e pendolo balistico',
   dt: 1 / 2000,
+  gridLabels: () => !guided() && !deriving(),   // lì passano la condizione o le formule
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'carts', refit: true, options: [
@@ -82,7 +85,7 @@ export default {
     { key: 'm2', label: 'Massa 2  m₂ (o blocco)', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
     { key: 'v1', showIf: p => !isRecoil(p), label: 'Velocità iniziale v₁', unit: 'm/s', min: -50, max: 50, step: 0.1, value: 2 },
     { key: 'v2', showIf: isCarts, label: 'Velocità iniziale v₂', unit: 'm/s', min: -20, max: 20, step: 0.1, value: 0 },
-    { key: 'E0', showIf: isRecoil, label: 'Energia della molla E_el', unit: 'J', min: 1, max: 200, step: 1, value: 12 },
+    { key: 'E0', showIf: isRecoil, label: 'Energia della molla E_el', short: 'E_el', unit: 'J', min: 1, max: 200, step: 1, value: 12 },
     { key: 'L', showIf: isBall, label: 'Lunghezza della sospensione L', unit: 'm', min: 0.6, max: 5, step: 0.1, value: 2.0, refit: true },
     { key: 'x1', label: 'Posizione del carrello 1', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: -3, hidden: true },
     { key: 'x2', label: 'Posizione del carrello 2', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: 1, hidden: true },
@@ -106,6 +109,7 @@ export default {
   view(p) {
     if (isBall(p)) {
       const top = Y_BAL + p.L + 0.85, span = Math.max(3.6, p.L * 1.35);
+      if (guided() && !deriving()) return { xmin: -span - 1.1, xmax: span - 0.2, ymin: -0.2 * top, ymax: 1.4 * top };   // in lezione il soffitto sta sotto il bilancio e la condizione sotto il suolo
       return { xmin: -span - 1.1, xmax: span - 0.2, ymin: -0.35, ymax: top };
     }
     return { xmin: -5, xmax: 5, ymin: -0.8, ymax: 3.4 };
@@ -288,12 +292,12 @@ export default {
       // Proiettile m₁ prima dell'impatto (con freccia v₁).
       if (!s.stuck) {
         ballM(P, M, s.x1, Y_BAL, { r: R_BUL, color: 'blue', grow: S.born('bul') });
-        const Lv = arrowPx(s.v1, Math.max(s.v1, 10), { min: 45, max: 110 }) / sc;
+        const Lv = arrowPx(s.v1, Math.max(s.v1, 10), { min: 45, max: deriving() ? 55 : 110 }) / sc;
         P.arrow(s.x1, Y_BAL + R_BUL + 0.14, s.x1 + Lv, Y_BAL + R_BUL + 0.14, { color: 'vel', key: 'vbul', width: 3.2, label: 'v_1' });
       }
 
       // Bilancio di p e K (si vede chiaramente che p si conserva nell'urto mentre K crolla!).
-      if (p.showBal) {
+      if (p.showBal && !deriving()) {
         const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
         const Z = freeStrip(P.cam, ui.snapshot);   // accanto ai cursori, prima delle formule chiave
         const P0 = p.m1 * id.v1, K0 = 0.5 * p.m1 * id.v1 * id.v1;
@@ -330,7 +334,7 @@ export default {
 
     for (const [i, x, , m, col] of bodies) {
       blockM(P, M, x, height(m) / 2, { w: width(m), h: height(m), color: col, grow: S.born('c' + i) });
-      tex(P, ...P.S(x, height(m) / 2), `m_${i}`, { size: 16, color: M.text, halo: M.bg, alpha: 0.9 });
+      tex(P, ...P.S(x, height(m) * (guided() ? 0.76 : 0.5)), `m_${i}`, { size: 16, color: M.text, halo: M.bg, alpha: 0.9 });
     }
 
     const r = vref(p);
@@ -350,7 +354,7 @@ export default {
       P.arrow(xc, y, xc - L, y, { color: 'applied', key: 'F12', width: 3, label: 'F_{21}' });
     }
 
-    if (p.showBal) {
+    if (p.showBal && !(isRecoil(p) && deriving())) {   // nella dimostrazione del rinculo il bilancio toccherebbe i carrelli
       const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
       const id = ideal(p), Z = freeStrip(P.cam, ui.snapshot), tight = Z.x0 > pad.left + 40;   // accanto ai cursori il bilancio si stringe
       const p0a = isRecoil(p) ? 0 : p.v1, p0b = isRecoil(p) ? 0 : p.v2;
@@ -390,7 +394,7 @@ export default {
       if (id.hmax >= 2.5 * p.L) return { key: 'loop', color: 'normal', title: '\\text{Giro completo}', why: `${h}\\ge\\frac{5}{2}L` };
       if (id.loop) return { key: 'rod', color: 'tension', title: '\\text{Gira solo con una sospensione rigida}', why: `2L\\le ${h}<\\frac{5}{2}L` };
       if (id.hmax > p.L) return { key: 'over', color: 'tension', title: '\\text{Supera l’orizzontale: un filo si affloscerebbe}', why: `${h}>L` };
-      return { key: 'swing', color: 'normal', title: '\\text{Risale e torna indietro}', why: `${h}\\le L` };
+      return { key: 'swing', color: 'normal', title: '\\text{Risale e torna indietro}', why: guided() ? null : `${h}\\le L` };
     }
     if (id.miss) return { key: 'miss', color: 'weight', title: '\\text{I carrelli non si toccano}', why: `v_1=${uq('m/s', p.v1)}\\le v_2=${uq('m/s', p.v2)}` };
     if (p.e === 0) return { key: 'stick', color: 'friction', title: '\\text{Restano attaccati}', why: `e=0:\\ v_1'=v_2'=${uq('m/s', id.u1)}` };
@@ -413,7 +417,7 @@ export default {
         { key: true, tex: `${A('m_1 v_1\'')}+${B('m_2 v_2\'')}=0\\qquad K_1+K_2=${C('spring', 'E_{\\mathrm{el}}')}=${uq('J', p.E0)}` },
         { key: true, tex: `${A("v_1'")}=${uq('m/s', id.u1)}\\qquad ${B("v_2'")}=${uq('m/s', id.u2)}` },
         { h: 'Ripartizione dell\'energia' },
-        { key: true, tex: `\\dfrac{K_1}{K_2}=\\dfrac{m_2}{m_1}=${tn(p.m2 / p.m1, 2)}` },
+        { key: !guided(), tex: `\\dfrac{K_1}{K_2}=\\dfrac{m_2}{m_1}=${tn(p.m2 / p.m1, 2)}` },
         { tex: `${A('K_1')}=${uq('J', K1)}\\ (${tn(100 * K1 / p.E0, 0)}\\%)\\qquad ${B('K_2')}=${uq('J', K2)}\\ (${tn(100 * K2 / p.E0, 0)}\\%)` },
         { h: 'Istante attuale' },
         { tex: `t=${uq('s', s.t, 3)}\\qquad ${A('v_1')}=${uq('m/s', s.v1)}\\qquad ${B('v_2')}=${uq('m/s', s.v2)}` },
@@ -459,6 +463,75 @@ export default {
       { tex: `P=${uq('kg·m/s', Pnow)}\\qquad K=${uq('J', K)}` },
       force(s, p) > 0 && { tex: `F=${uq('N', force(s, p), 1)}\\ \\ \\text{(azione e reazione)}`, cls: 'warn' },
     ].filter(Boolean);
+  },
+
+  derivation(p) {
+    const v1 = CT('vel', 'v_1'), u1 = CT('vel', "v_1'"), v2 = CT('weight', 'v_2'), u2 = CT('weight', "v_2'");
+    if (isRecoil(p)) return [{
+      id: 'rec', title: 'Rinculo: le velocità dopo la spinta', anchor: [0, -0.1], side: 'below', rows: 2,
+      steps: [
+        { tex: `m_1${u1} + m_2${u2} = 0`, note: 'I carrelli partono fermi: la quantità di moto totale è zero e resta zero' },
+        { tex: `m_1${u1} = -m_2${u2}`, note: 'Le due quantità di moto sono uguali e opposte' },
+        { tex: `\\frac{${u1}}{${u2}} = -\\frac{m_2}{m_1}`, note: 'Dividiamo per la massa del carrello 1 e per la velocità del carrello 2' },
+        { box: `\\frac{${u1}}{${u2}} = -\\frac{m_2}{m_1}`, note: 'Il carrello più leggero va più veloce, in verso opposto' },
+      ],
+    }];
+    if (isBall(p)) {
+      const h = CT('normal', 'h_{max}');
+      return [{
+        id: 'bal', title: 'La velocità del proiettile', anchor: [0, -0.1], side: 'below', rows: 2,
+        steps: [
+          { tex: `m_1${v1} = (m_1 + m_2)v'`, note: 'Nell’urto si conserva la quantità di moto' },
+          { tex: `\\frac{1}{2}(m_1 + m_2)v'^2 = (m_1 + m_2)g${h}`, note: 'Nella salita si conserva l’energia meccanica' },
+          { tex: `v' = \\sqrt{2g${h}}`, note: 'La massa totale si semplifica' },
+          { tex: `${v1} = \\frac{m_1 + m_2}{m_1}\\sqrt{2g${h}}`, note: 'Sostituiamo nella prima equazione' },
+          { box: `\\frac{m_1 + m_2}{m_1}\\sqrt{2g${h}}`, note: 'Dall’altezza raggiunta si ricava la velocità del proiettile' },
+        ],
+      }];
+    }
+    return [{
+      id: 'q', title: 'Conservazione della quantità di moto', anchor: [0, -0.1], side: 'below', rows: 3,
+      steps: [
+        { tex: CT('applied', 'F_{21}') + ' = -' + CT('applied', 'F_{12}'), note: 'Azione e reazione: le forze fra i due carrelli sono opposte in ogni istante' },
+        { tex: `m_1\\,\\frac{\\Delta ${v1}}{\\Delta t} = -m_2\\,\\frac{\\Delta ${v2}}{\\Delta t}`, note: 'Seconda legge di Newton per ciascun carrello, con lo stesso Δt' },
+        { tex: `m_1(${u1} - ${v1}) = -m_2(${u2} - ${v2})`, note: 'Il tempo del contatto si semplifica' },
+        { tex: `m_1${v1} + m_2${v2} = m_1${u1} + m_2${u2}`, note: 'Prima dell’urto a sinistra, dopo l’urto a destra' },
+        { box: `m_1${v1} + m_2${v2} = m_1${u1} + m_2${u2}`, note: 'Vale per ogni urto, elastico o no' },
+      ],
+    }];
+  },
+
+  // Lezione guidata (vedi core/guide.js). Stessi rapporti fra le masse dei casi, ma valori abbastanza grandi da regolarsi bene a mano.
+  lesson: {
+    base: { scene: 'carts', m1: 10, m2: 10, v1: 2, v2: 0, E0: 100, L: 2, x1: -3, x2: 1, e: 1, tMax: 4, slowmo: true, showBal: true, showForce: true },
+    steps: [
+      { title: 'Uno si ferma, l’altro parte', play: true,
+        say: 'Due carrelli uguali e un urto elastico: il primo si ferma e il secondo riparte con la sua stessa velocità. Il movimento è passato da uno all’altro.' },
+      { title: 'Si spingono allo stesso modo', play: true, set: { m2: 14 }, stop: s => s.tc0 != null && s.t - s.tc0 >= TC / 2, derive: 'q',
+        say: 'Fermiamo l’istante del contatto. Anche con masse diverse le due forze sono uguali e opposte: quello che un carrello perde in $mv$ lo guadagna l’altro. La somma $m_1[vel v_1] + m_2[weight v_2]$ si conserva.' },
+      { title: 'Contro uno più pesante', set: { m1: 20, m2: 20, x1: -1.6, x2: 1.6 }, sym: 'm2',
+        say: 'Se l’urto è elastico si conserva anche l’energia cinetica. Le due leggi insieme bastano a trovare le velocità finali, e contro un carrello più pesante il primo rimbalza.',
+        goal: { ask: 'Prova tu: cambia $m_2$ finché il carrello 1 torna indietro a 1 m/s, metà della velocità di arrivo.', only: ['m2'], test: p => Math.abs(ideal(p).u1 + 1) <= 0.08,
+          ok: 'Serve $m_2 = 60$ kg, tre volte $m_1$. Più $m_2$ è grande, più il rimbalzo somiglia a quello contro un muro.' } },
+      { title: 'Pesante contro leggero', play: true, set: { m1: 40, m2: 5 },
+        say: 'Il carrello pesante quasi non se ne accorge, quello leggero schizza via più veloce di chi lo ha colpito. Non può però superare il doppio di $[vel v_1]$, qui 4 m/s.' },
+      { title: 'Restano uniti', play: true, set: { e: 0 },
+        say: 'Se dopo l’urto i carrelli restano attaccati, l’urto è completamente anelastico. La quantità di moto è la stessa di prima, ma metà dell’energia cinetica è diventata calore e deformazione.' },
+      { title: 'Quanto rallentano insieme', set: { e: 0, m1: 20, m2: 20, x1: -1.6, x2: 1.6 }, sym: 'm2',
+        say: 'Uniti si muovono come un corpo solo. La velocità comune $v\' = m_1 v_1/(m_1 + m_2)$ è più bassa, perché la stessa quantità di moto è divisa su una massa più grande.',
+        goal: { ask: 'Prova tu: cambia $m_2$ finché insieme vanno a 0,4 m/s, un quinto di prima.', only: ['m2'], test: p => Math.abs(ideal(p).u1 - 0.4) <= 0.02,
+          ok: 'Servono 80 kg, così la massa totale è cinque volte $m_1$. Anche l’energia cinetica rimasta è un quinto: l’80% è andato perso.' } },
+      { title: 'Partire da fermi', set: { scene: 'recoil', m1: 20, m2: 80, tMax: 3 }, sym: 'm2', derive: 'rec',
+        say: 'Una $[spring molla]$ compressa spinge via due carrelli fermi. La quantità di moto era zero e resta zero: $m_1[vel v_1\'] = -m_2[weight v_2\']$, quindi il più leggero va più veloce.',
+        goal: { ask: 'Prova tu: cambia $m_2$ finché il carrello 1 va al doppio della velocità del carrello 2.', only: ['m2'], test: p => Math.abs(p.m2 / p.m1 - 2) <= 0.15,
+          ok: 'Con $m_2$ doppia di $m_1$: 40 kg. Il carrello 1 porta via anche il doppio dell’energia, due terzi del totale.' } },
+      { title: 'Il pendolo balistico', play: true, set: { scene: 'ballistic', m1: 0.2, m2: 1.8, v1: 30, tMax: 5 }, derive: 'bal',
+        say: 'Due fasi, due leggi. Mentre il proiettile si conficca si conserva la quantità di moto, non l’energia: se ne perde il 90%. Durante la salita si conserva l’energia, non la quantità di moto.' },
+      { title: 'Misurare un proiettile', set: { scene: 'ballistic', m1: 0.2, m2: 1.8, v1: 20, tMax: 5 }, sym: 'v1', derive: 'bal',
+        say: 'Dall’altezza raggiunta si risale alla velocità $v\'$ subito dopo l’urto, e da questa a $[vel v_1]$. Così si misurava la velocità dei proiettili senza cronometro.',
+        goal: { ask: 'Prova tu: con che $[vel v_1]$ il blocco sale di 1 m?', only: ['v1'], test: p => p.v1 > 0 && Math.abs(ideal(p).hmax - 1) <= 0.1,
+          ok: 'Circa 44 m/s. Il blocco parte a $v\' = \\sqrt{2gh}$, cioè 4,4 m/s; il proiettile pesa un decimo del totale, quindi andava dieci volte più veloce.' } },
+    ],
   },
 
   theory: `

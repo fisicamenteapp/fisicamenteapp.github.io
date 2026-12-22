@@ -14,6 +14,8 @@ const KF = 0.08;             // frecce delle forze: metri per newton
 const KV = 0.35;             // frecce di velocità: metri per (m/s)
 const KA = 0.35;             // frecce di accelerazione: metri per (m/s²)
 
+const deriving = () => document.body.classList.contains('deriving');
+const guided = () => document.body.classList.contains('guided') && !deriving();
 const isForce = p => p.scene === 'force';
 const isPulley = p => p.scene === 'pulley';
 const isHorizF = p => isForce(p) && p.fDir === 'horiz';
@@ -106,7 +108,7 @@ const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
   subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
-  gridLabels: p => !p.showTrace,
+  gridLabels: p => !p.showTrace && !deriving(),
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'free', refit: true, options: [
@@ -151,7 +153,7 @@ const INCLINE = {
     const ymax = Math.max(g.T[1], 3) + (isPulley(p) ? 2.2 : 1.8);
     const w = g.B[0] - xmin + 0.8;
     if (p.showTrace) return { xmin, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
-    return { xmin, xmax: g.B[0] + 0.8, ymin: -0.6, ymax };
+    return { xmin, xmax: g.B[0] + 0.8, ymin: guided() ? -0.27 * ymax : -0.6, ymax };   // in lezione la condizione sta sotto il suolo
   },
 
   follow(st, p) {
@@ -444,7 +446,7 @@ const INCLINE = {
 
   // Condizione mostrata sulla scena: chi vince tra spinta lungo il piano e attrito.
   // Un po' più in alto del solito: in basso passa la linea del suolo.
-  regime(st, p) { return { up: 26, ...this.condition(st, p) }; },
+  regime(st, p) { return { up: guided() ? 0 : 26, ...this.condition(st, p) }; },
   condition(st, p) {
     const lim = p.mus * st.N, F = Math.abs(st.Fdrive), free = !isForce(p) && !isPulley(p), tan = Math.tan(p.alpha * deg);
     const drive = free ? 'P_{\\parallel}' : isPulley(p) ? '|P_{1\\parallel}-P_2|' : '|P_{\\parallel}-F_{\\parallel}|';
@@ -459,7 +461,7 @@ const INCLINE = {
     if (st.regime === 'statico') return F <= lim
       ? { key: 'rest', color: 'friction', title: '\\text{L’attrito statico tiene: resta fermo}', why: free ? `\\tan\\alpha=${tn(tan, 2)}\\le\\mu_s=${tn(p.mus, 2)}` : `${drive}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` }
       : { key: 'stick', color: 'friction', title: '\\text{Si riferma subito}', why: `\\mu_d=${tn(p.muk, 2)}>\\mu_s=${tn(p.mus, 2)}` };
-    return { key: st.Fdrive > 0 ? 'down' : 'up', color: 'acc', title: `\\text{L’attrito non basta: ${st.Fdrive > 0 ? 'scivola giù' : 'sale'}}`, why: free ? `\\tan\\alpha=${tn(tan, 2)}>\\mu_s=${tn(p.mus, 2)}` : `${drive}=${uq('N', F)}>f_{s,max}=${uq('N', lim)}` };
+    return { key: st.Fdrive > 0 ? 'down' : 'up', color: 'acc', title: `\\text{${p.mus > 0 ? 'L’attrito non basta: ' : 'Senza attrito '}${st.Fdrive > 0 ? 'scivola giù' : 'sale'}}`, why: free ? `\\tan\\alpha=${tn(tan, 2)}>\\mu_s=${tn(p.mus, 2)}` : `${drive}=${uq('N', F)}>f_{s,max}=${uq('N', lim)}` };
   },
 
   formulas(st, p) {
@@ -546,7 +548,7 @@ const INCLINE = {
       if (isPulley(p)) {
         const P1 = CT('weight', 'm_1 g \\sin\\alpha'), P2 = CT('weight', 'm_2 g'), T = CT('tension', 'T');
         const fin = a + ' = g\\,\\frac{m_1 \\sin\\alpha - m_2' + sg + '\\mu_d m_1 \\cos\\alpha}{m_1 + m_2}';
-        return { ...at, title: 'Accelerazione con la carrucola', steps: [
+        return { ...at, id: 'acc', title: 'Accelerazione con la carrucola', steps: [
           { tex: P1 + ' - ' + T + sg + fd + ' = m_1 ' + a, note: `Blocco sul piano (+ verso il basso): il blocco ${way}, l’attrito si oppone` },
           { tex: T + ' - ' + P2 + ' = m_2 ' + a, note: 'Massa appesa: stesso filo, stessa tensione e stessa accelerazione' },
           { tex: P1 + ' - ' + P2 + sg + fd + ' = (m_1 + m_2) ' + a, note: 'Sommando le due equazioni la tensione si elimina' },
@@ -561,7 +563,7 @@ const INCLINE = {
       const fin = horiz
           ? a + ' = g\\sin\\alpha - \\frac{F \\cos\\alpha}{m}' + sg + '\\frac{\\mu_d ' + N + '}{m}'
           : a + ' = g(\\sin\\alpha' + sg + '\\mu_d \\cos\\alpha) - \\frac{F}{m}';
-      return { ...at, title: horiz ? 'Accelerazione con forza orizzontale' : 'Accelerazione con forza parallela', steps: [
+      return { ...at, id: 'acc', title: horiz ? 'Accelerazione con forza orizzontale' : 'Accelerazione con forza parallela', steps: [
         { tex: W + ' - ' + Fp + sg + fd + ' = m ' + a, note: `Newton lungo il piano (+ verso il basso): il blocco ${way}, l’attrito si oppone` },
         { tex: W + ' - ' + Fp + sg + CT('friction', '\\mu_d N') + ' = m ' + a, note: 'Attrito dinamico' },
         { tex: W + ' - ' + Fp + sg + CT('friction', '\\mu_d ' + N) + ' = m ' + a, note: horiz ? 'La forza orizzontale preme sul piano: N = mg cos α + F sin α' : 'F è parallela al piano: N = mg cos α' },
@@ -570,8 +572,7 @@ const INCLINE = {
       ] };
     }
     return {
-      title: 'Accelerazione lungo il piano inclinato',
-      anchor: [g.B[0] * 0.5, g.T[1] * 0.85], side: 'right',
+      ...at, id: 'acc', title: 'Accelerazione lungo il piano inclinato',
       steps: [
         { tex: CT('weight', 'P_\\parallel') + ' - ' + CT('friction', 'f_d') + ' = m ' + CT('acc', 'a'), note: 'Seconda legge di Newton lungo il piano' },
         { tex: CT('weight', 'm g \\sin\\alpha') + ' - ' + CT('friction', '\\mu_d N') + ' = m ' + CT('acc', 'a'), note: 'Sostituiamo la componente del peso e l’attrito dinamico' },
@@ -581,6 +582,39 @@ const INCLINE = {
         { box: CT('acc', 'a') + ' = g(\\sin\\alpha - \\mu_d \\cos\\alpha)', note: 'Legge del moto lungo il piano inclinato' },
       ],
     };
+  },
+
+  // Lezione guidata (vedi core/guide.js): il peso si scompone, l'attrito tiene o frena, poi una forza esterna e la fune.
+  lesson: {
+    base: { scene: 'free', alpha: 30, L: 10, m: 2, m2: 2.2, F: 20, fDir: 'par', mus: 0.5, muk: 0.3, v0: 0, s0: 2, g: 9.81, showComp: true, showVel: true, showAcc: false, showTrace: false },
+    steps: [
+      { title: 'Il peso si divide in due', set: { alpha: 25 }, sym: 'alpha',
+        say: 'Il $[weight peso]$ punta in giù, ma il blocco può muoversi solo lungo il piano. Conviene dividerlo in due: $[weight P_{\\parallel}]$ tira lungo il piano, $[weight P_{\\perp}]$ preme contro il piano.' },
+      { title: 'Quanto tira lungo il piano', set: { alpha: 12, mus: 1.2, muk: 1 }, sym: 'alpha',
+        say: 'Le due parti dipendono dall’inclinazione: $[weight P_{\\parallel}] = mg\\sin\\alpha$ e $[weight P_{\\perp}] = mg\\cos\\alpha$. Qui il peso è 19,6 N.',
+        goal: { ask: 'Prova tu: inclina il piano finché $[weight P_{\\parallel}]$ è la metà del peso.', only: ['alpha'], test: p => Math.abs(p.alpha - 30) <= 2,
+          ok: 'Succede a 30°, dove $\\sin\\alpha = \\frac{1}{2}$. Non a 45°: il seno non cresce in proporzione all’angolo.' } },
+      { title: 'Senza attrito', play: true, set: { mus: 0, muk: 0, showAcc: true },
+        say: 'Resta solo $[weight P_{\\parallel}]$ a muovere il blocco, quindi $[acc a] = g\\sin\\alpha$: a 30° è 4,9 m/s², metà della gravità. La massa si semplifica, un blocco più pesante scende allo stesso modo.' },
+      { title: 'L’attrito statico tiene', set: { alpha: 12 }, sym: 'alpha',
+        say: 'Finché il blocco è fermo, la forza $[friction f_s]$ annulla $[weight P_{\\parallel}]$ e cresce insieme a lei. Può arrivare solo fino a $[friction \\mu_s] [normal N]$, e qui $[friction \\mu_s] = 0{,}5$.',
+        goal: { ask: 'Prova tu: aumenta $\\alpha$ finché il blocco non tiene più.', only: ['alpha'], test: p => Math.tan(p.alpha * deg) > p.mus,
+          ok: 'Cede appena $\\tan\\alpha$ supera $[friction \\mu_s]$, cioè poco sotto i 27°. Così si misura un coefficiente d’attrito: basta inclinare.' } },
+      { title: 'In moto frena meno', play: true, set: { alpha: 27, showAcc: true }, derive: 'acc',
+        say: 'Partito il blocco, l’attrito diventa dinamico: vale $[friction f_d] = [friction \\mu_d] [normal N]$ ed è più piccolo di prima. Perciò appena oltre la soglia il blocco accelera subito.' },
+      { title: 'Lanciato in salita', play: true, set: { mus: 0.4, muk: 0.25, v0: -6, s0: 8.5 },
+        say: 'L’attrito è sempre contrario alla $[vel velocità]$. In salita si somma a $[weight P_{\\parallel}]$ e il blocco si ferma presto; in discesa lo contrasta e il ritorno è più lento.' },
+      { title: 'Una spinta orizzontale', set: { scene: 'force', fDir: 'horiz', F: 20, alpha: 20, mus: 0.05, muk: 0.03, s0: 5.6 }, sym: 'alpha',
+        say: 'L’attrito è quasi nullo e una forza orizzontale $[applied F]$ di 20 N, circa quanto il peso, spinge il blocco. La parte $[applied F]\\cos\\alpha$ lo porta in su; l’altra preme sul piano e fa crescere $[normal N]$.',
+        goal: { ask: 'Prova tu: trova l’inclinazione a cui il blocco resta in equilibrio.', only: ['alpha'], test: p => { const y = dynamics(0, p, geom(p)); return Math.abs(y.Fdrive) <= p.mus * y.N; },
+          ok: 'Circa 45°. L’equilibrio chiede $[applied F]\\cos\\alpha = mg\\sin\\alpha$, cioè $\\tan\\alpha = \\frac{F}{mg}$, che qui vale quasi 1.' } },
+      { title: 'Due corpi, una fune', play: true, set: { scene: 'pulley', m2: 2.2, mus: 0.35, muk: 0.2, s0: 7, showAcc: true }, derive: 'acc',
+        say: 'La fune lega i due corpi: stessa accelerazione, stessa $[tension T]$. Su $m_1$ il piano regge una parte del peso, su $m_2$ no: qui è $m_2$ a scendere.' },
+      { title: 'L’attrito che basta', set: { scene: 'pulley', m2: 1.6, mus: 0.1, muk: 0.05, s0: 7 }, sym: 'mus',
+        say: 'Se il sistema è fermo, l’attrito deve coprire la differenza fra $[weight P_{1\\parallel}]$ e $[weight P_2]$. Il verso non è fissato: qui il blocco tende a salire, quindi $[friction f_s]$ punta in basso.',
+        goal: { ask: 'Prova tu: aumenta $[friction \\mu_s]$ finché tutto resta fermo.', only: ['mus'], test: p => p.mus >= 0.347,
+          ok: 'Basta circa 0,35: la differenza è 5,9 N e $[normal N]$ è 17 N. Oltre quel valore l’attrito non cresce, resta quello che serve.' } },
+    ],
   },
 
   theory: `

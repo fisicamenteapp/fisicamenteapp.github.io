@@ -2,13 +2,14 @@ import { deg, tn, clamp } from '../core/math.js';
 import { ball, palette } from '../core/shapes.js';
 import { tex, texBox, isAxesShown } from '../core/manim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
-import { Stage, brace, angleMark, rate01, C, symVal, degTeX } from '../core/annot.js';
+import { Stage, brace, angleMark, rate01, C, CT, symVal, degTeX } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, ambientazione che nasce dal centro, graffa del raggio
 const num = (v, d = 2) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ',');
 
 const TWO_PI = 2 * Math.PI;
+const guided = () => document.body.classList.contains('guided');
 const T_REF = 8;      // istante di riferimento per la scala delle frecce
 const GX = 1.6, GW = 2.6;   // grafici di seno e coseno: distanza dal centro e lunghezza dell'asse dei tempi (in raggi)
 
@@ -162,14 +163,14 @@ export default {
   id: 'circular',
   title: 'Moto circolare',
   subtitle: 'Uniforme e uniformemente accelerato',
-  gridLabels: p => !p.showProj,   // con il grafico x(t) acceso i numeri li porta il suo asse x, allineato alla scena
+  gridLabels: p => !p.showProj && !guided() && !document.body.classList.contains('deriving'),   // in lezione lì passa la condizione, nella dimostrazione le formule; con il grafico x(t) acceso i numeri li porta il suo asse x, allineato alla scena
 
   params: [
     { key: 'scene', type: 'select', label: 'Ambientazione', value: 'carousel', live: true,
       options: [{ label: 'Giostra', value: 'carousel' }, { label: 'Strada', value: 'road' }, { label: 'Ruota', value: 'wheel' }, { label: 'Punto', value: 'point' }] },
     { key: 'R', label: 'Raggio R', unit: 'm', min: 0.1, max: 200, step: 0.05, value: 4, tune: true },
     { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -100, max: 100, step: 0.1, value: 3 },
-    { key: 'at', label: 'Accelerazione tangenziale aₜ', unit: 'm/s²', min: -20, max: 20, step: 0.05, value: 0, tune: true },
+    { key: 'at', label: 'Accelerazione tangenziale aₜ', short: 'aₜ', unit: 'm/s²', min: -20, max: 20, step: 0.05, value: 0, tune: true },
     { key: 'th0', label: 'Angolo iniziale θ₀', unit: '°', min: 0, max: 360, step: 1, value: 0 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'showAcc', type: 'toggle', label: 'Vettori accelerazione', value: true, live: true },
@@ -388,7 +389,7 @@ export default {
   regime(s, p) {
     if (p.showProj) return null;   // in basso ci sono i grafici
     if (s.stopped) return { key: 'stop', title: '\\text{Fermo}', why: 'v=0' };
-    if (p.at === 0) return p.v0 === 0 ? null : { key: 'uni', color: 'vel', title: '\\text{Moto uniforme}', why: '|\\vec v|\\text{ costante: }\\vec a\\text{ punta al centro}' };
+    if (p.at === 0) return p.v0 === 0 ? null : { key: 'uni', color: 'vel', title: '\\text{Moto uniforme}', why: guided() ? '|\\vec v|\\text{ costante}' : '|\\vec v|\\text{ costante: }\\vec a\\text{ punta al centro}' };
     return s.v * p.at < 0
       ? { key: 'brake', color: 'friction', title: '\\text{Frena}', why: '\\vec a_t\\text{ è opposta a }\\vec v' }
       : { key: 'acc', color: 'friction', title: '\\text{Accelera}', why: '\\vec a_t\\text{ ha il verso di }\\vec v' };
@@ -400,7 +401,7 @@ export default {
     const ac = s.v * s.v / p.R, aT = s.stopped ? 0 : p.at;
     const T = w > 1e-9 ? `${uq('s', TWO_PI / w)}` : '\\infty';
     const f = w / TWO_PI;
-    const uniform = p.at === 0;
+    const uniform = p.at === 0, main = !(guided() && p.showProj);   // in lezione, con i grafici accesi, in alto resta solo x(t)
     const sgn = x => (x < 0 ? '-' : '+');
     // Stessi colori della scena: velocità, centripeta, tangenziale e accelerazione totale.
     const Vv = x => C('vel', x), Ac = C('acc', 'a_c'), At = C('friction', 'a_t');
@@ -421,14 +422,57 @@ export default {
       k.tStop != null && { tex: `\\text{valide fino a }t_{\\text{stop}}\\text{: poi }\\theta\\text{ resta costante}` },
       { h: s.stopped ? 'All\'arresto' : 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad \\theta=${uq('rad', s.th, 2)}\\ \\ (${tn((s.th - p.th0 * deg) / TWO_PI, 2)}\\ \\text{giri})` },
-      { key: true, tex: `${Vv('v')}=\\omega R=${uq('m/s', v)}\\qquad \\omega=${uq('rad/s', w, 3)}` },
+      { key: main, tex: `${Vv('v')}=\\omega R=${uq('m/s', v)}\\qquad \\omega=${uq('rad/s', w, 3)}` },
       { tex: `T=\\dfrac{2\\pi}{\\omega}=${T}\\qquad f=\\dfrac1T=${uq('Hz', f, 3)}` },
       { h: 'Accelerazioni' },
-      { key: true, tex: `${Ac}=\\dfrac{${Vv('v^2')}}{R}=\\omega^2R=${uq('m/s²', ac)}` },
+      { key: main, tex: `${Ac}=\\dfrac{${Vv('v^2')}}{R}=\\omega^2R=${uq('m/s²', ac)}` },
       !uniform && { tex: `${At}=\\alpha R=${uq('m/s²', aT)}\\qquad |${C('weight', '\\vec a')}|=\\sqrt{${C('acc', 'a_c^2')}+${C('friction', 'a_t^2')}}=${uq('m/s²', Math.hypot(ac, aT))}` },
       ac > 9.81 && { tex: `${Ac}\\approx${tn(ac / 9.81, 1)}\\,g`, cls: 'warn' },
       k.tStop != null && { tex: `t_{\\text{stop}}=${k.t0 > 0 ? '' : '-\\dfrac{\\omega_0}{\\alpha}='}${uq('s', k.tStop)}\\qquad \\Delta\\theta=\\dfrac{\\omega_0^2}{2|\\alpha|}=${uq('rad', k.w0 * k.w0 / (2 * Math.abs(k.al)), 2)}` },
     ].filter(Boolean);
+  },
+
+  derivation(p) {
+    const v = CT('vel', 'v'), dv = CT('vel', '\\Delta v'), ac = CT('acc', 'a_c');
+    return {
+      id: 'ac', title: 'Accelerazione centripeta', anchor: [-1.55 * p.R, 0.75 * p.R], side: 'left', rows: 4,
+      steps: [
+        { tex: dv + ' \\approx ' + v + '\\,\\Delta\\theta', note: 'In un tempo breve la velocità ruota di Δθ, come il raggio' },
+        { tex: ac + ' = \\frac{' + dv + '}{\\Delta t} \\approx ' + v + '\\,\\frac{\\Delta\\theta}{\\Delta t}', note: 'L’accelerazione è la variazione di velocità nel tempo' },
+        { tex: ac + ' = ' + v + '\\,\\omega', note: 'Per tempi sempre più brevi il rapporto diventa ω' },
+        { tex: ac + ' = \\frac{' + v + '^2}{R} = \\omega^2 R', note: 'Perché ω = v/R' },
+        { box: '\\frac{' + v + '^2}{R}', note: 'È diretta verso il centro, perpendicolare alla velocità' },
+      ],
+    };
+  },
+
+  // Lezione guidata (vedi core/guide.js): la velocità che gira, l'accelerazione centripeta, ω, le proiezioni e il moto non uniforme.
+  lesson: {
+    base: { scene: 'carousel', R: 4, v0: 3, at: 0, th0: 0, tMax: 60, showAcc: true, showProj: false, strobe: false },
+    steps: [
+      { title: 'La velocità che gira', play: true, set: { showAcc: false },
+        say: 'Su una giostra che gira regolare la freccia $[vel \\vec v]$ è sempre lunga uguale, ma cambia direzione in ogni istante. Resta tangente alla circonferenza.' },
+      { title: 'Un’accelerazione verso il centro', play: true, derive: 'ac',
+        say: 'Se la velocità cambia direzione c’è un’accelerazione. Punta verso il centro e si chiama centripeta: $[acc a_c] = v^2/R$. Piega la traiettoria senza cambiare il modulo di $[vel \\vec v]$.' },
+      { title: 'La curva stretta', set: { scene: 'road', R: 50, v0: 20, th0: 270 }, sym: 'R', derive: 'ac',
+        say: 'Un’auto a 20 m/s, cioè 72 km/h, in una curva di raggio 50 m ha $[acc a_c] = 8$ m/s². È quasi il limite di tenuta sull’asfalto asciutto.',
+        goal: { ask: 'Prova tu: alla stessa velocità, allarga la curva finché $[acc a_c]$ scende a 4 m/s².', only: ['R'], test: p => Math.abs(p.v0 * p.v0 / p.R - 4) <= 0.2,
+          ok: 'Serve il doppio del raggio, 100 m. Con la velocità il conto è più severo: è al quadrato, quindi raddoppiandola $[acc a_c]$ diventa quattro volte tanto.' } },
+      { title: 'Quanto gira in fretta', set: { scene: 'point', R: 60, v0: 15 }, sym: 'R',
+        say: 'La velocità angolare $\\omega = v/R$ dice quanti radianti si percorrono al secondo. Un giro sono $2\\pi$ radianti, quindi dura $T = 2\\pi/\\omega$.',
+        goal: { ask: 'Prova tu: a 15 m/s, trova il raggio con cui $\\omega$ vale 0,1 rad/s.', only: ['R'], test: p => Math.abs(p.v0 / p.R - 0.1) <= 0.003,
+          ok: '150 m, e un giro dura circa 63 s. Alla stessa velocità, su un cerchio più grande si gira più lentamente.' } },
+      { title: 'Due ombre che oscillano', play: true, set: { scene: 'point', showProj: true, th0: 30 },
+        say: 'Sull’asse orizzontale l’ombra del punto è $[vel x] = R\\cos\\theta$, su quello verticale $[weight y] = R\\sin\\theta$ e i grafici le seguono nel tempo. Ognuna va avanti e indietro come una molla: è un moto armonico.' },
+      { title: 'Quando accelera davvero', play: true, set: { scene: 'road', R: 50, v0: 10, at: 2, th0: 270 },
+        say: 'Se l’auto preme sul gas compare anche $[friction \\vec a_t]$, lungo la velocità: cambia quanto va forte. Intanto $[acc \\vec a_c]$ cresce, perché dipende da $v^2$. La somma $[weight \\vec a]$ non punta più al centro.' },
+      { title: 'Frenare in curva', set: { scene: 'road', R: 50, v0: 20, at: -2, th0: 270 }, sym: 'at',
+        say: 'Se l’auto frena, $[friction \\vec a_t]$ è opposta alla velocità. Le due accelerazioni sono perpendicolari e si sommano con Pitagora: $[weight a] = \\sqrt{a_c^2 + a_t^2}$.',
+        goal: { ask: 'Prova tu: frena finché $[weight \\vec a]$ sta a metà fra $[acc \\vec a_c]$ e $[friction \\vec a_t]$.', only: ['at'], test: p => Math.abs(p.at + p.v0 * p.v0 / p.R) <= 0.8,
+          ok: 'Succede quando sono uguali, 8 m/s² ciascuna. Il totale è 11,3 m/s²: le gomme devono reggere il 40% in più. Per questo si frena prima della curva.' } },
+      { title: 'La ruota che si ferma', play: true, set: { scene: 'wheel', R: 0.35, v0: 7, at: -1.4, th0: 90 },
+        say: 'Frenando in modo costante la ruota si ferma in $[vel v_0]/|[friction a_t]| = 5$ s, dopo circa 8 giri. Guarda le frecce: $[friction \\vec a_t]$ resta uguale fino all’ultimo, $[acc \\vec a_c]$ si spegne con la velocità.' },
+    ],
   },
 
   theory: `

@@ -8,6 +8,7 @@ const stage = new Stage();
 const TWO_PI = 2 * Math.PI;
 const TRACE_DT = 1 / 60;
 
+const guided = () => document.body.classList.contains('guided');
 const isPeg = p => p.scene === 'peg';
 const pegD = p => (isPeg(p) ? p.L * p.pegPct / 100 : 0);
 const pegL = p => p.L - pegD(p);
@@ -280,7 +281,7 @@ export default {
     const th = `\\theta_{max}=${tn(thMax / deg, 1)}°`;
     return thMax <= 15 * deg + 1e-9
       ? { key: 'small', color: 'vel', title: '\\text{Piccole oscillazioni: moto armonico}', why: `${th}:\\ \\sin\\theta\\approx\\theta` }
-      : { key: 'big', color: 'acc', title: '\\text{Grandi oscillazioni: il periodo si allunga}', why: `${th}:\\ \\sin\\theta<\\theta` };
+      : { key: 'big', color: 'acc', title: guided() ? '\\text{Grandi oscillazioni}' : '\\text{Grandi oscillazioni: il periodo si allunga}', why: `${th}:\\ \\sin\\theta<\\theta` };
   },
 
   formulas(s, p) {
@@ -325,7 +326,7 @@ export default {
     const sg = p.th0 < 0 ? -1 : 1;
     const xClear = Math.max(0.45 * p.L, p.L * Math.sin(Math.abs(p.th0) * Math.PI / 180) + 0.15);
     return {
-      title: 'Periodo delle piccole oscillazioni',
+      id: 'T', title: 'Periodo delle piccole oscillazioni',
       anchor: [-sg * xClear, -0.45 * p.L], side: sg > 0 ? 'left' : 'right',
       steps: [
         { tex: 'm L ' + CT('acc', '\\alpha') + ' = - m ' + CT('weight', 'g') + ' \\sin\\theta', note: 'Equazione del moto lungo l’arco' },
@@ -337,6 +338,39 @@ export default {
         { box: '2\\pi\\sqrt{\\frac{L}{' + CT('weight', 'g') + '}}', note: 'Legge di isocronismo di Galileo' },
       ],
     };
+  },
+
+  // Lezione guidata (vedi core/guide.js): la forza di richiamo, il periodo, i grandi angoli, l'energia e il piolo di Galileo.
+  lesson: {
+    base: { scene: 'free', L: 1.5, pegPct: 55, th0: 20, v0: 0, m: 1, g: 9.81, gam: 0, tMax: 60, showPhasor: false, showTrace: true, showHarm: false, showForce: false },
+    steps: [
+      { title: 'Che cosa lo riporta giù', play: true, set: { th0: 40, showForce: true },
+        say: 'Il filo può solo tirare lungo sé stesso. Del $[weight peso]$ resta la parte lungo l’arco, $[weight P_t] = -mg\\sin\\theta$: riporta sempre la pallina verso il basso e in fondo si annulla.' },
+      { title: 'Quasi una molla', play: true, set: { th0: 10, showHarm: true }, derive: 'T',
+        say: 'Per angoli piccoli $\\sin\\theta$ e $\\theta$ quasi coincidono: la forza cresce in proporzione allo spostamento, come in una molla. Il moto è armonico, con $\\omega = \\sqrt{g/L}$.' },
+      { title: 'Conta solo il filo', set: { L: 5, th0: 10 }, sym: 'L', derive: 'T',
+        say: 'Il periodo è $[vel T_0] = 2\\pi\\sqrt{L/g}$. La massa si è semplificata: una pallina più pesante oscilla nello stesso tempo. Con 5 m di filo il periodo è 4,5 s.',
+        goal: { ask: 'Prova tu: quanto deve essere lungo il filo per oscillare in 10 s?', only: ['L'], test: p => Math.abs(TWO_PI / w0(p) - 10) <= 0.25,
+          ok: 'Circa 25 m, cinque volte tanto. Il periodo cresce con la radice della lunghezza, quindi molto più piano del filo.' } },
+      { title: 'Lo stesso pendolo sulla Luna', play: true, set: { g: 1.62 }, sym: 'g',
+        say: 'Lassù $[weight g]$ è sei volte più debole e il richiamo anche. Lo stesso filo da 1,5 m impiega 6 s invece di 2,5 s: misurando un periodo si misura la gravità.' },
+      { title: 'Se l’angolo è grande', play: true, set: { th0: 85, showHarm: true }, sym: 'th0',
+        say: 'La pallina grigia segue il moto armonico, quella vera resta indietro: a 85° $\\sin\\theta$ è un terzo più piccolo di $\\theta$, il richiamo è più debole e il periodo si allunga.',
+        goal: { ask: 'Prova tu: riduci $\\theta_0$ finché le due palline vanno insieme.', only: ['th0'], test: p => Math.abs(p.th0) <= 15 && p.th0 !== 0,
+          ok: 'Fino a circa 15° la differenza fra $\\sin\\theta$ e $\\theta$ è dell’1%. Solo lì il periodo non dipende dall’ampiezza.' } },
+      { title: 'Lanciato dal basso', play: true, set: { th0: 0, v0: 3.8 }, sym: 'v0',
+        say: 'Ora l’energia è tutta nella $[vel velocità]$ iniziale. Salendo diventa quota: la pallina si ferma dove $mgh = \\frac{1}{2}mv_0^2$, qui a 0,74 m dal punto più basso.' },
+      { title: 'Il giro completo', set: { L: 1.2, th0: 0, v0: 5, showTrace: false }, sym: 'v0',
+        say: 'Per girare non basta arrivare in cima. Lassù la pallina deve andare ancora abbastanza veloce da tenere teso il filo.',
+        goal: { ask: 'Prova tu: aumenta $[vel v_0]$ finché il giro riesce col filo teso.', only: ['v0'], test: p => Math.abs(p.v0) >= Math.sqrt(5 * p.g * p.L),
+          ok: 'Serve $[vel v_0] \\ge \\sqrt{5gL}$, qui 7,7 m/s. Premi ▶ per vederlo. Con un’asta rigida, che può anche spingere, basterebbe $2\\sqrt{gL}$.' } },
+      { title: 'Il piolo di Galileo', play: true, set: { scene: 'peg', th0: 45 },
+        say: 'Un piolo ferma il filo a metà strada e da quel lato il pendolo diventa più corto. Il piolo non compie lavoro, perciò la pallina risale alla stessa quota $[normal h_0]$, fino alla linea tratteggiata.' },
+      { title: 'Avvolgersi al piolo', set: { scene: 'peg', pegPct: 75, th0: 40 }, sym: 'th0',
+        say: 'Il piolo adesso è più in basso e resta un pezzo di filo corto. Per girargli attorno serve meno energia, e l’energia qui viene solo dalla quota di partenza.',
+        goal: { ask: 'Prova tu: alza la pallina, senza superare l’orizzontale, finché gira attorno al piolo.', only: ['th0'], test: p => p.th0 <= 90 && maxReach(p).h0 >= 2.5 * pegL(p),
+          ok: 'Da circa 68° in su. È la stessa regola di prima: la quota iniziale deve essere almeno $\\frac{5}{2}$ del filo rimasto.' } },
+    ],
   },
 
   theory: `

@@ -9,6 +9,7 @@ const TWO_PI = 2 * Math.PI;
 const LS = 1.0, LS_SER = 1.4, BW = 0.4, BH = 0.4;     // lunghezza a riposo della molla, larghezza e altezza del blocco (m)
 const TRACE_DT = 1 / 60;
 
+const guided = () => document.body.classList.contains('guided');
 const isVert = p => p.scene === 'vert';
 const isSer = p => p.scene === 'series';
 const isPar = p => p.scene === 'parallel';
@@ -56,9 +57,9 @@ export default {
       { value: 'series', label: 'In serie' },
       { value: 'parallel', label: 'In parallelo' },
     ] },
-    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.05, max: 50, step: 0.05, value: 1, tune: true },
+    { key: 'm', label: 'Massa m', unit: 'kg', min: 0.05, max: 50, step: 0.05, value: 1, tune: true, snap: () => (guided() ? [20] : []) },
     { key: 'k', label: 'Costante elastica k (o k₁)', unit: 'N/m', min: 1, max: 2000, step: 1, value: 40, tune: true },
-    { key: 'k2', showIf: isPair, label: 'Seconda molla k₂', unit: 'N/m', min: 1, max: 2000, step: 1, value: 60, tune: true },
+    { key: 'k2', showIf: isPair, label: 'Seconda molla k₂', unit: 'N/m', min: 1, max: 2000, step: 1, value: 60, tune: true, snap: () => (guided() ? [400] : []) },
     { key: 'g', showIf: isVert, label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'x0', label: 'Spostamento iniziale x₀ (o y₀)', unit: 'm', min: -0.8, max: 0.8, step: 0.01, value: 0.3 },
     { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -5, max: 5, step: 0.05, value: 0 },
@@ -92,7 +93,7 @@ export default {
       return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25 };
     }
     const top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
-    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
+    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: guided() && isSer(p) ? 2 * top : p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
   },
 
   init(p) { return { t: 0, x: p.x0, v: p.v0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
@@ -361,6 +362,7 @@ export default {
         ? { key: 'below', color: 'vel', title: '\\text{Sotto la risonanza}', why: `${F}<${f}` }
         : { key: 'above', color: 'vel', title: '\\text{Sopra la risonanza}', why: `${F}>${f}` };
     }
+    if (guided() && isVert(p) && p.b === 0) return null;   // in lezione lì sotto c'è il blocco appeso
     if (p.b === 0) return { key: 'free', color: 'vel', title: '\\text{Moto armonico: l’ampiezza non cambia}', why: `\\gamma=0,\\ ${W}` };
     if (Math.abs(g / w - 1) < 0.005) return { key: 'crit', color: 'acc', title: '\\text{Smorzamento critico: il ritorno più rapido}', why: `${G}\\approx ${W}` };
     return g < w
@@ -444,6 +446,39 @@ export default {
       near && { tex: `f_F\\approx f_0:\\ \\text{risonanza!}`, cls: 'warn' },
       s.hit && { tex: `\\text{Limite della molla superato: spire a contatto o allungamento eccessivo}`, cls: 'warn' },
     ].filter(Boolean);
+  },
+
+  // Lezione guidata (vedi core/guide.js). Massa e k hanno lo stesso rapporto dei casi (T ≈ 1 s), ma valori abbastanza grandi da regolarsi bene a mano.
+  lesson: {
+    base: { scene: 'horiz', m: 5, k: 200, k2: 1200, g: 9.81, x0: 0.3, v0: 0, b: 0, F0: 0, ff: 1, tMax: 30, showPhasor: false, showTrace: true, showForce: true, showEnergy: false },
+    steps: [
+      { title: 'Sempre verso il centro', play: true,
+        say: 'Tesa o compressa, la molla spinge sempre verso O. Più il blocco è lontano, più la forza è grande: $[spring F_{el}] = -kx$. Il segno meno dice proprio questo, forza e spostamento sono opposti.' },
+      { title: 'In O non si ferma', play: true, stop: s => s.x <= 0, set: { x0: 0.4 },
+        say: 'In O la forza è zero, ma qui il blocco ha la $[vel velocità]$ più grande. Per questo passa oltre e comprime la molla: oscilla.' },
+      { title: 'L’energia cambia forma', play: true, set: { x0: 0.4, showEnergy: true },
+        say: 'Agli estremi l’energia è tutta nella molla, $[spring U] = \\frac{1}{2}kx^2$; in O è tutta nel moto, $[vel K] = \\frac{1}{2}mv^2$. La somma non cambia mai.' },
+      { title: 'L’ombra di un giro', play: true, set: { showPhasor: true },
+        say: 'Un punto gira a velocità costante e il blocco sta sempre sotto di lui. Da qui viene il coseno: $[vel x] = A\\cos(\\omega t)$, con $\\omega = \\sqrt{k/m}$.' },
+      { title: 'Raddoppiare il periodo', sym: 'm',
+        say: 'Un giro completo dura $[vel T] = 2\\pi\\sqrt{m/k}$: l’ampiezza non compare, contano solo massa e molla. Adesso $[vel T]$ è 0,99 s.',
+        goal: { ask: 'Prova tu: cambia $m$ finché $[vel T]$ raddoppia.', only: ['m'], test: p => Math.abs(p.m - 20) <= 1,
+          ok: 'Servono 20 kg, quattro volte la massa di prima: sotto radice, per avere il doppio serve il quadruplo.' } },
+      { title: 'La molla appesa', set: { scene: 'vert', x0: -0.2 }, sym: 'k',
+        say: 'In verticale il $[weight peso]$ allunga la molla finché $k\\,\\Delta y_{\\mathrm{eq}} = mg$. Da quel punto in poi oscilla come prima, con lo stesso periodo: $g$ sposta solo il centro.',
+        goal: { ask: 'Prova tu: cambia $k$ finché all’equilibrio la molla si allunga di 10 cm.', only: ['k'], test: p => Math.abs(p.m * p.g / p.k - 0.1) <= 0.01,
+          ok: 'Circa 490 N/m: i 49 N del peso divisi per 0,10 m. È il modo più semplice per misurare la costante di una molla.' } },
+      { title: 'Due molle in fila', set: { scene: 'series', k: 400, k2: 1200, x0: -0.3 }, sym: 'k2',
+        say: 'In serie la forza è la stessa in tutte e due le molle e gli allungamenti si sommano. Insieme cedono di più: $k_{\\mathrm{eq}}$ è minore di ciascuna delle due.',
+        goal: { ask: 'Prova tu: cambia $k_2$ finché $k_{\\mathrm{eq}}$ è la metà di $k_1$.', only: ['k2'], test: p => Math.abs(p.k2 - 400) <= 40,
+          ok: 'Due molle uguali in fila sono una molla due volte più morbida. Fianco a fianco sarebbero due volte più rigide.' } },
+      { title: 'L’attrito spegne il moto', play: true, set: { x0: 0.4, b: 6 },
+        say: 'Una resistenza $[friction F] = -bv$ toglie energia a ogni passaggio. L’ampiezza cala sempre della stessa frazione, mentre il periodo resta quasi quello di prima.' },
+      { title: 'Spingere al ritmo giusto', set: { m: 10, k: 1200, x0: 0, b: 12, F0: 30, ff: 1 }, sym: 'k',
+        say: 'Una forza $[applied F]$ spinge avanti e indietro una volta al secondo. Il blocco risponde poco, perché da solo oscillerebbe più in fretta.',
+        goal: { ask: 'Prova tu: cambia $k$ finché la frequenza propria $f_0$ è uguale a quella della spinta. Poi premi ▶.', only: ['k'], test: p => Math.abs(w0(p) / TWO_PI - p.ff) <= 0.08 * w0(p) / TWO_PI,
+          ok: 'È la risonanza: ogni spinta arriva a tempo e aggiunge energia, finché l’attrito non la toglie altrettanto in fretta.' } },
+    ],
   },
 
   theory: `

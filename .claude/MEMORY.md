@@ -88,6 +88,10 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   `gfield`, dove il campo passa sotto le formule.
 - **Rilevatore di sovrapposizioni**: una pagina di prova intercetta `fillText` e confronta i rettangoli delle scritte con i pannelli; vale la pena rifarla girare dopo ogni ritocco.
 
+- **Lezioni guidate** (2026-12-22): aggiunte a `incline`, `spring`, `pendulum`, `circular`, `collision1d`, `orbits`, `stevin`, `archimedes`, `string`, `lever`. Senza lezione: `angmom`, `bernoulli`,
+  `bfield`, `cannon`, `charges`, `collision2d`, `emwave`, `gfield`, `inertia`, `lorentz`, `potential`, `relative`, `rolling`, `sources`, `threebody`, `uniform`; ottica per scelta dell'utente.
+  Proposta aperta: in lezione il riquadro dei cursori dovrebbe mostrare quelli di `goal.only` (`keyparams.js`).
+
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
   in un ciclo con attese di 16 ms, e fare lo screenshot subito dopo.
