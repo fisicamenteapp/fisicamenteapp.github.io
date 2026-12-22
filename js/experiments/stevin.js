@@ -4,6 +4,7 @@ import { uq, un } from '../core/units.js';
 import { Stage, brace, createPts, rate01, C as Ccol, arrowPx, symVal, CT } from '../core/annot.js';
 
 const stage = new Stage();
+const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 
 const TANK_W = 1.8;          // larghezza interna del serbatoio (m); parete destra in x = 0
 const RATIO_A = 0.025;       // rapporto tra area del foro e area del serbatoio (a / A)
@@ -445,9 +446,10 @@ export default {
     const curH = s.curH ?? p.H, { hEff } = hydro(p, curH);
     if (hEff < 1e-3) return { key: 'dry', color: 'weight', title: '\\text{Il livello è sceso al foro}', why: 'h=0,\\ v=0' };
     if (Math.abs(hEff - curH / 2) < 0.01 * curH) return { key: 'max', color: 'acc', title: '\\text{Gittata massima}', why: 'h=\\frac{H}{2}' };
+    // In lezione la condizione su h non si scrive: svelerebbe la prova sulla gittata massima.
     return hEff < curH / 2
-      ? { key: 'high', color: 'vel', title: '\\text{Foro alto: getto lento, volo lungo}', why: 'h<\\frac{H}{2}' }
-      : { key: 'low', color: 'vel', title: '\\text{Foro basso: getto veloce, volo breve}', why: 'h>\\frac{H}{2}' };
+      ? { key: 'high', color: 'vel', title: '\\text{Foro alto: getto lento, volo lungo}', why: guided() ? '' : 'h<\\frac{H}{2}' }
+      : { key: 'low', color: 'vel', title: '\\text{Foro basso: getto veloce, volo breve}', why: guided() ? '' : 'h>\\frac{H}{2}' };
   },
 
   formulas(s, p) {
@@ -502,6 +504,7 @@ export default {
 
   derivation() {
     return {
+      id: 'torr',
       title: 'Teorema di Torricelli',
       steps: [
         { tex: CT('force', 'p_0') + ' + \\rho ' + CT('acc', 'g') + ' H = ' + CT('force', 'p_0') + ' + \\frac{1}{2} \\rho ' + CT('vel', 'v^2') + ' + \\rho ' + CT('acc', 'g') + ' (H - ' + CT('normal', 'h') + ')', note: 'Bernoulli tra superficie libera (v₀ ≈ 0) e foro' },
@@ -513,6 +516,35 @@ export default {
         { box: CT('vel', 'v') + ' = \\sqrt{2 ' + CT('acc', 'g') + ' ' + CT('normal', 'h') + '}', note: 'Teorema di Torricelli: la stessa velocità di una caduta libera da altezza h' },
       ],
     };
+  },
+
+  // Il cursore di h va a passi di 5 cm (2 px): le prove accettano 10 cm in più o in meno.
+  lesson: {
+    base: { rho: 1000, H: 2, h: 1, g: 9.81, p0: 101.3, tMax: 30, openHole: true, drain: false, showSym: false, showProfile: true },
+    steps: [
+      { title: 'L’acqua preme sulle pareti', set: { openHole: false, H: 2.5, h: 1.5 },
+        say: 'Anche ferma, l’acqua spinge sulla parete. Le frecce sono la pressione che aggiunge a quella dell’aria: zero in superficie, sempre più grande verso il fondo.' },
+      { title: 'Il peso di ciò che sta sopra', set: { openHole: false, H: 2.5, h: 1.5 }, sym: 'h',
+        say: 'Alla profondità $[normal h]$ ogni metro quadrato regge la colonna d’acqua che ha sopra, e quella colonna pesa $\\rho [acc g] [normal h]$. È la legge di Stevino: $[friction p] = p_0 + \\rho [acc g] [normal h]$.' },
+      { title: 'Più giù', set: { openHole: false, H: 3, h: 1 }, sym: 'h',
+        say: 'A 1 m di profondità l’acqua aggiunge 9,81 kPa, circa un decimo della pressione atmosferica.',
+        goal: { ask: 'Prova tu: sposta la sonda dove $[friction \\Delta p]$ è il doppio.', only: ['h'], test: p => Math.abs(p.h - 2) <= 0.1 + 1e-6,
+          ok: 'A 2 m: il doppio della profondità, il doppio di $[friction \\Delta p]$. La pressione totale invece non raddoppia, perché $p_0$ resta la stessa.' } },
+      { title: 'Si apre un foro', play: true, set: { h: 0.8 }, derive: 'torr', sym: 'h',
+        say: 'La pressione spinge fuori l’acqua. Il risultato è semplice: dal foro esce con la velocità che avrebbe cadendo da ferma per un’altezza $[normal h]$, cioè $[vel v] = \\sqrt{2 [acc g] [normal h]}$.' },
+      { title: 'E se fosse mercurio?', play: true, set: { rho: 13600, h: 0.8 }, derive: 'torr',
+        say: 'Il mercurio preme 13,6 volte più dell’acqua, ma ha anche 13,6 volte più massa da spingere. I due effetti si compensano: esce ancora a 3,96 m/s.' },
+      { title: 'Dove bucare per arrivare lontano', set: { h: 0.3 }, sym: 'h',
+        say: 'Un foro in alto dà un getto lento che resta a lungo in volo. Un foro in basso dà un getto veloce che tocca subito terra.',
+        goal: { ask: 'Prova tu: sposta il foro finché la gittata $x_G$ è la più grande possibile.', only: ['h'], test: p => Math.abs(p.h - 1) <= 0.1 + 1e-6,
+          ok: 'A metà altezza. Lì il getto arriva lontano quanto è alta l’acqua: 2 m.' } },
+      { title: 'Due fori, stesso arrivo', set: { h: 0.5 }, sym: 'h',
+        say: 'Con il foro a 0,50 m dalla superficie il getto arriva a 1,73 m.',
+        goal: { ask: 'Prova tu: trova un’altra profondità che dà la stessa gittata.', only: ['h'], test: p => Math.abs(p.h - 1.5) <= 0.1 + 1e-6,
+          ok: 'A 1,50 m. Se si scambiano $[normal h]$ e $H - [normal h]$ la gittata non cambia, perché vale $x_G = 2\\sqrt{[normal h](H - [normal h])}$' } },
+      { title: 'Il serbatoio si svuota', play: true, set: { H: 2.5, h: 2, drain: true },
+        say: 'Se nessuno rabbocca, il livello scende e $[normal h]$ diminuisce: il getto rallenta e cade sempre più vicino. Si ferma quando l’acqua arriva al foro.' },
+    ],
   },
 
   theory: `

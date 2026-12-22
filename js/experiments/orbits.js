@@ -12,6 +12,7 @@ const deg = Math.PI / 180;
 const VA = { min: 40, max: 120 };        // freccia della velocità (px)
 const NW = 12;                           // spicchi per periodo (orbite chiuse)
 let CAM = null, SC = 50;
+const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 
 // Massa del pianeta: in masse terrestri nel sistema solare, nella stessa unità di M con G = 1. Entra nel moto
 // relativo come G(M + m) e decide la grandezza del disegno.
@@ -75,7 +76,7 @@ export default {
     const e = el0(p, s), ra = e.bound ? e.a * (1 + e.e) : 3 * p.r0, R = Math.max(ra, p.r0) * 1.2;
     if (!e.bound) return { xmin: -R, xmax: R, ymin: -R, ymax: R };
     // L'ellisse ha il centro in −a·e lungo la direzione del perielio: la vista la segue.
-    const cx = -e.a * e.ex, cy = -e.a * e.ey, b = e.a * Math.sqrt(Math.max(0, 1 - e.e * e.e)), w = Math.max(e.a, b) * 1.25;
+    const cx = -e.a * e.ex, cy = -e.a * e.ey, b = e.a * Math.sqrt(Math.max(0, 1 - e.e * e.e)), w = Math.max(e.a, b) * (guided() ? 1.5 : 1.25);   // in lezione l'orbita resta fuori dalle formule chiave
     return { xmin: cx - w, xmax: cx + w, ymin: cy - w, ymax: cy + w };
   },
 
@@ -199,7 +200,9 @@ export default {
         P.circle(fx, fy, 3, { fill: 'muted', alpha: g });
         if (tilt < 0.05 && g > 0.95) {
           const [mx, my] = P.S(...pr(-e0.a * e0.e * ux, -e0.a * e0.e * uy));
-          tex(P, mx, my - 14, symVal(P, 'a', uq(scaleOf(p).L, e0.a)), { size: 15, color: M.text, halo: M.bg, alpha: 0.85 });
+          // Dall'altra parte dell'asse rispetto al valore dell'area dell'ultimo spicchio.
+          const n = s.cuts.length - 1, q = p.showAreas && n > s.cut0 ? s.path[Math.floor((s.cuts[n - 1] + s.cuts[n]) / 2)] : null;
+          tex(P, mx, my + (q && P.S(...pr(q[0] * 0.62, q[1] * 0.62))[1] < my + 1 ? 22 : -14), symVal(P, 'a', uq(scaleOf(p).L, e0.a)), { size: 15, color: M.text, halo: M.bg, alpha: 0.85 });
         }
       }
     }
@@ -313,6 +316,37 @@ export default {
       { tex: `t=${uq(T, s.t)}\\qquad r=${uq(L, r, 3)}\\qquad v=${uq(vu, v, 2)}` },
       s.hit && { tex: `\\text{con poca velocità tangenziale il pianeta precipita}`, cls: 'warn' },
     ].filter(Boolean);
+  },
+
+  // k si cambia dalla punta della freccia v, dove un pixel vale molto: le prove chiedono di superare una soglia, non di centrare un numero.
+  lesson: {
+    base: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 1, phi: 90, tMax: 20, showAreas: false, showConic: true, show3d: false },
+    steps: [
+      { title: 'Cadere senza arrivare mai', play: true,
+        say: 'Il Sole tira la Terra verso di sé in ogni istante. Ma la Terra corre di lato con velocità $[vel v]$: cade verso il Sole e intanto lo manca, un giro dopo l’altro.' },
+      { title: 'E se si fermasse?', play: true, set: { k: 0 },
+        say: 'Senza velocità di lato non c’è nulla che le faccia mancare il bersaglio. La Terra cadrebbe dritta sul Sole, in 65 giorni.' },
+      { title: 'Un’ellisse, con il Sole in un fuoco', play: true, set: { scale: 'simple', mp: 0.001, k: 0.75 },
+        say: 'Questa è la prima legge di Keplero. Il Sole non sta al centro ma in uno dei due fuochi; nell’altro, il puntino grigio, non c’è niente.' },
+      { title: 'Lontano o vicino', set: { scale: 'simple', mp: 0.001, k: 0.75 },
+        say: 'Il pianeta parte più lento di $v_c$, la velocità dell’orbita circolare: il punto di partenza è l’afelio, il più lontano dal Sole.',
+        goal: { ask: 'Prova tu: trascina la punta della freccia $[vel v]$ finché il punto di partenza diventa il più vicino.', only: ['k'], test: p => p.k >= 1.05,
+          ok: 'Sopra $v_c$ la gravità non basta a tenerlo sul cerchio: il pianeta si allontana e il punto di partenza diventa il perielio.' } },
+      { title: 'Aree uguali in tempi uguali', play: true, set: { mp: 0.001, r0: 0.6, k: 1.38, tMax: 200, showAreas: true },
+        say: 'È la seconda legge, vista su una cometa. Ogni spicchio dura lo stesso tempo e ha la stessa area: vicino al Sole è corto e largo, quindi lì la cometa corre; lontano è lungo e sottile, e rallenta.' },
+      { title: 'Perché le aree sono uguali', play: true, set: { scale: 'simple', mp: 0.001, k: 0.75, showAreas: true, show3d: true },
+        say: 'La gravità punta sempre verso il Sole, quindi il suo momento è nullo e il momento angolare $[friction \\vec L]$ non cambia. L’area spazzata in un secondo è $\\frac{[friction L]}{2m}$: costante anche lei.' },
+      { title: 'Andarsene per sempre', set: { scale: 'simple', mp: 0.001 },
+        say: 'Più il lancio è veloce, più l’ellisse si allunga.',
+        goal: { ask: 'Prova tu: allunga la freccia $[vel v]$ finché l’orbita non si chiude più.', only: ['k'], test: p => p.k >= Math.SQRT2 - 1e-6,
+          ok: 'Da $\\sqrt2\\,v_c$ in su il pianeta non torna: è la velocità di fuga, solo il 41% in più di quella che serve per girare in cerchio.' } },
+      { title: 'Decide l’energia', play: true, set: { scale: 'simple', mp: 0.001, k: Math.SQRT2 },
+        say: '$[friction E] = \\frac12 m [vel v]^2 - \\frac{GMm}{r}$ resta costante. Se è negativa l’orbita è un’ellisse, se è positiva un’iperbole. Qui è zero: una parabola, percorsa sempre più piano.' },
+      { title: 'Più lontano, anno più lungo', set: { mp: 0.107, r0: 1.52 },
+        say: 'La terza legge: $T^2$ è proporzionale ad $a^3$. Attorno al Sole, in anni e unità astronomiche, $T^2 = a^3$: Marte, a 1,52 UA, impiega 1,87 anni.',
+        goal: { ask: 'Prova tu: allontana il pianeta finché il suo anno dura almeno 8 anni.', only: ['r0'], test: p => el0(p).T >= 8,
+          ok: 'Servono almeno 4 UA: $4^3 = 64 = 8^2$. Quattro volte più lontano della Terra, otto volte più tempo.' } },
+    ],
   },
 
   theory: `

@@ -51,6 +51,13 @@ function arcArrow(ctx, a, b, r, a0, a1, color, alpha) {
   ctx.restore();
 }
 
+// In lezione le posizioni si agganciano all'equilibrio: a passi di 5 cm si prenderebbe solo per caso. Fuori dalla lezione niente aggancio.
+const guided = () => document.body.classList.contains('guided');
+const snapD = (md, mo, o) => p => (guided() && p[md] > 0 && !(p.F > 0) ? [p.xf - (p[mo] * (p[o] - p.xf) - p.mb * p.xf) / p[md]] : []);
+const snapX = p => { const m = p.m1 + p.m2 + p.mb; return guided() && m > 0 && !(p.F > 0) ? [(p.m1 * p.d1 + p.m2 * p.d2) / m] : []; };
+const tilted = s => Math.abs(s.th) >= 0.1;   // il moto si ferma qui: più inclinata, l'asta passa sopra le misure dei bracci
+const netOf = p => forces(p).reduce((a, f) => a + torque(p, f, 0), 0);
+
 export default {
   id: 'lever',
   dragTune: true,
@@ -59,13 +66,13 @@ export default {
 
   params: [
     { key: 'm1', label: 'Massa appesa 1  m₁', unit: 'kg', min: 0, max: 100, step: 0.1, value: 2, tune: true },
-    { key: 'd1', label: 'Posizione di m₁', unit: 'm', min: -2, max: 2, step: 0.05, value: -1, tune: true },
+    { key: 'd1', label: 'Posizione di m₁', unit: 'm', min: -2, max: 2, step: 0.05, value: -1, snap: snapD('m1', 'm2', 'd2'), snapR: 0.08, tune: true },
     { key: 'm2', label: 'Massa appesa 2  m₂', unit: 'kg', min: 0, max: 100, step: 0.1, value: 1, tune: true },
-    { key: 'd2', label: 'Posizione di m₂', unit: 'm', min: -2, max: 2, step: 0.05, value: 1.5, tune: true },
+    { key: 'd2', label: 'Posizione di m₂', unit: 'm', min: -2, max: 2, step: 0.05, value: 1.5, snap: snapD('m2', 'm1', 'd1'), snapR: 0.08, tune: true },
     { key: 'F', label: 'Forza applicata F', unit: 'N', min: 0, max: 1000, step: 0.5, value: 0, tune: true },
     { key: 'dF', label: 'Punto di applicazione di F', unit: 'm', min: -2, max: 2, step: 0.05, value: 2, tune: true },
     { key: 'phi', label: 'Direzione di F', unit: '°', min: -180, max: 180, step: 1, value: 90, tune: true },
-    { key: 'xf', label: 'Posizione del fulcro', unit: 'm', min: -2, max: 2, step: 0.05, value: 0, tune: true },
+    { key: 'xf', label: 'Posizione del fulcro', unit: 'm', min: -2, max: 2, step: 0.05, value: 0, snap: snapX, snapR: 0.08, tune: true },
     { key: 'mb', label: 'Massa dell\'asta', unit: 'kg', min: 0, max: 100, step: 0.1, value: 2, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 6 },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D: il momento come vettore', value: false, live: true },
@@ -283,6 +290,39 @@ export default {
       { tex: `\\theta=${tn(s.th / deg, 1)}°` },
       s.ground && { tex: `\\text{la leva è arrivata a terra: la sostiene il suolo}`, cls: 'warn' },
     ].filter(Boolean);
+  },
+
+  // L'asta è senza peso (mb = 0) finché il suo peso non diventa l'argomento.
+  lesson: {
+    base: { m1: 2, d1: -1, m2: 1, d2: 1.5, F: 0, dF: 2, phi: 90, xf: 0, mb: 0, tMax: 6, show3d: false, showArm: true },
+    steps: [
+      { title: 'Conta anche dove', play: true, set: { d1: -0.8, d2: 2, showArm: false },
+        say: 'La massa rossa pesa la metà di quella blu, eppure è lei a scendere. È due volte e mezzo più lontana dal fulcro.' },
+      { title: 'Braccio e momento', set: { d1: -0.8, d2: 2 },
+        say: 'Il braccio $b$ è la distanza fra il fulcro e la retta tratteggiata lungo cui agisce la forza. Forza per braccio dà il momento, $\\tau = F\\,b$: qui 15,7 N·m a sinistra e 19,6 N·m a destra.' },
+      { title: 'Due versi, due segni', play: true, stop: tilted, set: { d1: -1.5, d2: 2 },
+        say: 'Un momento è positivo se fa ruotare in verso antiorario, negativo se in verso orario. Conta la somma: $[vel +29{,}4] [weight - 19{,}6] = 9{,}8$ N·m, quindi stavolta scende la massa blu.' },
+      { title: 'Mettere in equilibrio', set: { d1: -1.5, m2: 1.5, d2: 1.2 },
+        say: 'Se i due momenti si compensano, l’asta ferma resta ferma.',
+        goal: { ask: 'Prova tu: sposta una delle due masse finché la somma dei momenti è zero.', only: ['d1', 'd2'], test: p => Math.abs(netOf(p)) < 0.05,
+          ok: 'Ora $[vel P_1] b_1 = [weight P_2] b_2$. La massa più leggera deve stare più lontana dal fulcro.' } },
+      { title: 'Alzare molto con poco', play: true, stop: tilted, set: { m1: 8, d1: -2, m2: 0, F: 25, phi: -90, xf: -1.2 },
+        say: 'Il carico pesa 78 N e la spinta $[applied \\vec F]$ è di soli 25 N, ma il suo braccio è quattro volte più lungo. È una leva di primo genere: il fulcro sta in mezzo.' },
+      { title: 'La carriola', set: { m1: 6, d1: -1, m2: 0, F: 5, xf: -2 },
+        say: 'Qui il fulcro, la ruota, è a un’estremità e il carico sta in mezzo: è una leva di secondo genere. Il carico pesa 59 N.',
+        goal: { ask: 'Prova tu: allunga la freccia $[applied \\vec F]$ finché il carico si solleva.', only: ['F'], test: p => netOf(p) > 0.05,
+          ok: 'Basta superare 14,7 N, un quarto del peso, perché il braccio di $[applied \\vec F]$ è quattro volte quello del carico.' } },
+      { title: 'Spingere di traverso', set: { m1: 0, m2: 0, F: 15, phi: 150 },
+        say: 'La forza è applicata a 2 m dal fulcro, ma è inclinata: la sua retta passa più vicino e il braccio è solo 1 m.',
+        goal: { ask: 'Prova tu: ruota la freccia $[applied \\vec F]$ finché il braccio è il più lungo possibile.', only: ['phi'], test: p => Math.abs(Math.abs(p.phi) - 90) <= 4,
+          ok: 'Perpendicolare all’asta il braccio è tutta la distanza, 2 m. Se invece la retta passa per il fulcro il braccio è zero e l’asta non gira.' } },
+      { title: 'Anche l’asta pesa', set: { d1: -1.8, m2: 0, mb: 2 },
+        say: 'L’asta ha la stessa massa del carico, 2 kg, e il suo peso agisce nel centro.',
+        goal: { ask: 'Prova tu: sposta il fulcro finché un solo carico basta per l’equilibrio.', only: ['xf'], test: p => Math.abs(netOf(p)) < 0.05,
+          ok: 'A metà strada fra il carico e il centro dell’asta: il fulcro sta proprio sotto il centro di massa di tutto il sistema.' } },
+      { title: 'Il momento è un vettore', set: { d2: 2, show3d: true },
+        say: '$\\vec\\tau = \\vec r \\times \\vec F$ è perpendicolare al piano della leva. I due momenti hanno versi opposti e la stessa lunghezza: la somma è nulla, quindi c’è equilibrio.' },
+    ],
   },
 
   theory: `

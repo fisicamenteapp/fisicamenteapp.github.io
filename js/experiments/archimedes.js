@@ -492,7 +492,9 @@ const ARCHIMEDES = {
   },
 
   // Condizione mostrata sulla scena: la decide il confronto tra le densità.
-  regime(s, p) {
+  // In lezione la scena scende di meno: la scritta si alza per non finire sulla linea del suolo e sullo zero dell'asse.
+  regime(s, p) { return { up: document.body.classList.contains('guided') ? 46 : 0, ...this.condition(s, p) }; },
+  condition(s, p) {
     const c = `\\rho_c=${tn(p.rhoc, 0)}`, f = `\\rho_f=${tn(p.rhof, 0)}\\ \\mathrm{kg/m^3}`;
     if (p.rhoc === p.rhof) return { key: 'neutral', color: 'normal', title: '\\text{Equilibrio indifferente}', why: `${c}=${f}` };
     if (p.rhoc > p.rhof) return { key: 'sink', color: 'weight', title: '\\text{Affonda}', why: `${c}>${f}` };
@@ -537,6 +539,7 @@ const ARCHIMEDES = {
 
   derivation() {
     return {
+      id: 'arch',
       title: 'Spinta di Archimede dalla legge di Stevino',
       steps: [
         { tex: 'p(h) = p_0 + ' + CT('field', '\\rho_f') + ' g h', note: 'Legge di Stevino: la pressione nel fluido cresce con la profondità h' },
@@ -548,6 +551,38 @@ const ARCHIMEDES = {
         { box: '\\frac{V_{\\mathrm{imm}}}{V} = \\frac{' + CT('weight', '\\rho_c') + '}{' + CT('field', '\\rho_f') + '}', note: 'Legge del galleggiamento: la frazione immersa dipende solo dalle densità' },
       ],
     };
+  },
+
+  // Le densità si possono cambiare in corsa (tune): nelle prove a moto avviato il cubo affonda o risale davvero.
+  lesson: {
+    base: { rhoc: 600, rhof: 1000, L: 0.4, H0: 1, y0: 0.85, g: 9.81, tMax: 15, showForces: true, showDisplaced: true, showTrace: false },
+    steps: [
+      { title: 'Qualcosa lo regge', play: true, set: { y0: 1 },
+        say: 'Il cubo di legno affonda un poco, risale e si ferma. Il peso $[weight \\vec P]$ è sempre lo stesso; a reggerlo è una forza dell’acqua verso l’alto, la spinta di Archimede $[normal \\vec S_A]$.' },
+      { title: 'Da dove viene la spinta', set: { y0: 0.3 }, derive: 'arch',
+        say: 'Più si scende, più la pressione è alta: l’acqua preme sulla faccia di sotto più che su quella di sopra. La differenza è $[normal S_A] = \\rho_f V_{\\mathrm{imm}} g$, il peso dell’acqua spostata.' },
+      { title: 'Conta solo la parte immersa', set: { y0: 1.1 },
+        say: 'Fuori dall’acqua la spinta è zero. Appena il cubo entra, $[normal \\vec S_A]$ cresce insieme al volume immerso.',
+        goal: { ask: 'Prova tu: trascina il cubo in basso finché $[normal \\vec S_A]$ è lunga quanto $[weight \\vec P]$', only: ['y0'],
+          test: p => { const e = evalForces(p.y0, 0, p); return Math.abs(e.SA / e.P - 1) <= 0.13; },
+          ok: 'Con circa 24 cm sott’acqua le due forze si annullano: lasciato qui, il cubo resta fermo.' } },
+      { title: 'Quanto ne resta sotto', play: true, set: { rhoc: 917, rhof: 1025, L: 0.45, H0: 1.15 }, derive: 'arch',
+        say: 'Se galleggia, $[normal S_A] = [weight P]$ e quindi $\\frac{V_{\\mathrm{imm}}}{V} = \\frac{\\rho_c}{\\rho_f}$: contano solo le densità. Un iceberg nel mare ne ha l’89% sott’acqua.' },
+      { title: 'Fino a che punto galleggia', play: true, set: { tMax: 60 }, sym: 'rhoc',
+        say: 'Un corpo più denso deve immergersi di più per avere abbastanza spinta.',
+        goal: { ask: 'Prova tu: aumenta $\\rho_c$ finché il cubo va a fondo.', only: ['rhoc'], test: p => p.rhoc > p.rhof,
+          ok: 'Sopra la densità dell’acqua, 1000 kg/m³, non basta più nemmeno essere tutto immerso: l’acqua spostata pesa meno del cubo.' } },
+      { title: 'Stessa densità, resta dov’è', play: true, set: { rhoc: 1000, H0: 1.15, y0: 0.4 },
+        say: 'Se le densità sono uguali, il cubo immerso pesa quanto l’acqua che sposta. Le due forze si annullano a ogni profondità: è l’equilibrio indifferente.' },
+      { title: 'Sul fondo pesa meno', play: true, set: { rhoc: 7800, L: 0.35, H0: 1.1, y0: 0.9 },
+        say: 'Il ferro affonda, ma la spinta c’è ancora. Il fondo deve reggere solo $[tension N] = [weight P] - [normal S_A]$, circa 2860 N invece di 3281 N: è il peso apparente.' },
+      { title: 'Far galleggiare il ferro', play: true, set: { rhoc: 7800, L: 0.35, H0: 1, y0: 0.3, tMax: 60 }, sym: 'rhof',
+        say: 'Il cubo di ferro è sempre lo stesso. Questa volta si cambia il liquido.',
+        goal: { ask: 'Prova tu: aumenta $\\rho_f$ finché il ferro torna a galla.', only: ['rhof'], test: p => p.rhof > p.rhoc,
+          ok: 'Serve un liquido più denso di 7800 kg/m³. Il mercurio, con 13600 kg/m³, lo tiene a galla immerso per il 57%.' } },
+      { title: 'E sulla Luna?', play: true, set: { g: 1.62, tMax: 30 },
+        say: 'Con una gravità sei volte più debole il legno pesa meno, ma pesa meno anche l’acqua spostata. Oscilla più lentamente e si ferma ancora con il 60% immerso.' },
+    ],
   },
 
   theory: `

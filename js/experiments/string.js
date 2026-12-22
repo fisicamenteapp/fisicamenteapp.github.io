@@ -4,6 +4,7 @@ import { Stage, brace, C, symVal } from '../core/annot.js';
 import { wallM, scopeTrace } from '../core/osc.js';
 
 const stage = new Stage();
+const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 const TWO_PI = 2 * Math.PI;
 const N = 320;   // punti della corda disegnata
 
@@ -61,6 +62,7 @@ export default {
   title: 'Onde su una corda',
   subtitle: 'Impulsi, riflessione, onde stazionarie',
   dt: 1 / 240,
+  gridLabels: () => (guided() ? 'x' : true),   // in lezione i numeri dell'asse y finirebbero sotto la condizione
   sweepHorizon: 30,
 
   params: [
@@ -69,7 +71,8 @@ export default {
     { key: 'end', type: 'select', label: 'Estremo destro', value: 'fixed',
       options: [{ label: 'Fisso', value: 'fixed' }, { label: 'Libero', value: 'free' }] },
     { key: 'v', label: 'Velocità dell\'onda v', unit: 'm/s', min: 0.5, max: 100, step: 0.1, value: 5, refit: true, tune: true },
-    { key: 'f', label: 'Frequenza f', unit: 'Hz', min: 0.05, max: 20, step: 0.01, value: 0.75, snap: modes, snapR: 0.04, refit: true, tune: true },
+    { key: 'f', label: 'Frequenza f', unit: 'Hz', min: 0.05, max: 20, step: 0.01, value: 0.75, snap: modes,
+      get snapR() { return guided() ? 0.4 : 0.04; }, refit: true, tune: true },   // in lezione un pixel del cursore vale 0,1 Hz
     { key: 'A', label: 'Ampiezza della sorgente A', unit: 'm', min: 0.01, max: 2, step: 0.01, value: 0.1, refit: true, tune: true },
     { key: 'tp', label: 'Durata dell\'impulso', unit: 's', min: 0.1, max: 2, step: 0.05, value: 0.4, tune: true },
     { key: 'L', label: 'Lunghezza della corda L', unit: 'm', min: 1, max: 100, step: 0.5, value: 10, refit: true, tune: true },
@@ -91,6 +94,7 @@ export default {
   view(p) {
     // Sotto la corda, se accesa, la traccia del punto segnato (alta quanto l'oscillazione più ampia).
     const h = Math.max(1.35 * maxEnv(p), 0.08 * p.L);
+    if (guided()) return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: -3.4 * h, ymax: 0.42 * p.L };   // più in basso: la graffa di λ non finisce sotto i cursori
     return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: p.showTrace ? -3.6 * h : -h, ymax: Math.max(h * 1.25, 0.27 * p.L) };   // la corda sta sotto i cursori
   },
 
@@ -177,13 +181,15 @@ export default {
   },
 
   // Condizione mostrata sulla scena: risonanza oppure no, e come torna l'impulso (solo dopo la riflessione).
-  regime(s, p) {
+  regime(s, p) { const c = this.condition(s, p); return c && { up: guided() ? 24 : 0, ...c }; },   // in lezione sopra i numeri dell'asse
+  condition(s, p) {
     if (p.mode === 'pulse') {
       if (s.t * p.v < p.L + p.v * p.tp / 2) return null;
       return p.end === 'fixed'
         ? { key: 'inv', color: 'weight', title: '\\text{Estremo fisso: torna capovolto}' }
         : { key: 'same', color: 'normal', title: '\\text{Estremo libero: torna dritto}' };
     }
+    if (guided() && !p.showEnv) return null;   // la risonanza arriva solo negli ultimi passi, con l'inviluppo
     const n = modeOf(p);
     return n
       ? { key: 'res', color: 'acc', title: '\\text{Risonanza: onda stazionaria ampia}', why: `f=f_{${n}}` }
@@ -208,6 +214,37 @@ export default {
       { h: 'Istante attuale' },
       { tex: `t=${uq('s', s.t)}\\qquad ${C('weight', 'y')}(${tn(Math.min(p.xp, p.L), 1)})=${uq('m', disp(p, Math.min(p.xp, p.L), s.t))}` },
     ].filter(Boolean);
+  },
+
+  // Le prove sulla frequenza usano v = 20 m/s: le f_n distano 1 Hz e sul cursore si prendono a mano.
+  lesson: {
+    base: { mode: 'wave', end: 'fixed', v: 5, f: 0.75, A: 0.05, tp: 0.4, L: 10, loss: 8, xp: 6, tMax: 60, showEnv: false, showTrace: true },
+    steps: [
+      { title: 'Viaggia la forma, non la corda', play: true, set: { mode: 'pulse', A: 0.3, loss: 3 }, stop: s => s.t >= 1.8,
+        say: 'L’impulso corre verso destra, ma il punto rosso sale, scende e torna dov’era. Ogni pezzo di corda si muove solo in verticale: è un’onda trasversale.' },
+      { title: 'Contro una parete', play: true, set: { mode: 'pulse', A: 0.3, loss: 3 }, stop: s => s.t >= 3.6,
+        say: 'L’ultimo punto è legato e non può muoversi. La parete tira la corda dalla parte opposta e l’impulso torna capovolto.' },
+      { title: 'Se l’estremo è libero', play: true, set: { mode: 'pulse', end: 'free', A: 0.3, loss: 3 }, stop: s => s.t >= 3.6,   // prima che arrivi al vibratore e si capovolga
+        say: 'Ora l’ultimo punto scorre lungo l’asta. Quando arriva l’impulso si alza quasi il doppio degli altri, e l’impulso torna dritto.' },
+      { title: 'La lunghezza d’onda', play: true, set: { f: 1, A: 0.2, loss: 50 }, stop: s => s.t >= 1.95, sym: 'f',
+        say: 'Se la sorgente continua a oscillare, le creste si susseguono a distanza $\\lambda$. In un periodo $T = \\frac{1}{f}$ l’onda avanza proprio di $\\lambda$, quindi $v = \\lambda f$: qui $\\lambda = 5$ m.' },
+      { title: 'Più in fretta, più fitte', play: true, set: { f: 0.5, A: 0.2, loss: 50 }, sym: 'f',
+        say: 'La sorgente fa mezza oscillazione al secondo e l’onda è lunga 10 m, quanto tutta la corda.',
+        goal: { ask: 'Prova tu: cambia $f$ finché $\\lambda$ è più corta di 2,5 m.', only: ['f'], test: p => p.v / p.f < 2.5 - 1e-9,
+          ok: 'Serve più di 2 Hz. La velocità è rimasta la stessa, 5 m/s: la decide la corda, non chi la scuote.' } },
+      { title: 'L’onda che non viaggia', play: true, set: { v: 20, f: 3, xp: 5 },
+        say: 'L’onda che va e quella riflessa che torna si sommano. Dopo qualche riflessione le creste non avanzano più: ogni punto oscilla sul posto. È un’onda stazionaria.' },
+      { title: 'Nodi e ventri', play: true, set: { v: 20, f: 3, xp: 5 },
+        say: 'Il punto rosso ora è su un ventre, dove l’oscillazione è massima. Fra un ventre e l’altro c’è un nodo, che resta fermo.',
+        goal: { ask: 'Prova tu: trascina il punto rosso su un nodo, lontano dagli estremi.', only: ['xp'], test: p => [10 / 3, 20 / 3].some(x => Math.abs(p.xp - x) <= 0.2),
+          ok: 'La traccia si appiattisce. Due nodi vicini distano mezza lunghezza d’onda: qui 3,33 m.' } },
+      { title: 'Le frequenze giuste', play: true, set: { v: 20, f: 2.5, showEnv: true }, sym: 'f',
+        say: 'I due estremi sono nodi, quindi nella corda deve starci un numero intero di mezze onde: $L = n\\,\\frac{\\lambda}{2}$. Solo allora le riflessioni si rinforzano.',
+        goal: { ask: 'Prova tu: cambia $f$ finché l’onda è ampia e ha due ventri.', only: ['f'], test: p => modeOf(p) === 2,
+          ok: 'A 2 Hz. La corda risuona a 1, 2, 3 Hz e così via: sono le sue armoniche, $f_n = n\\,\\frac{v}{2L}$' } },
+      { title: 'Un estremo libero cambia le note', play: true, set: { end: 'free', v: 20, f: 1.5, showEnv: true },
+        say: 'All’estremo libero c’è un ventre, non un nodo. Nella corda ci sta un numero dispari di quarti d’onda: qui tre, a 1,5 Hz.' },
+    ],
   },
 
   theory: `
