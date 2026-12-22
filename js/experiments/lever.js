@@ -1,5 +1,5 @@
 import { tn, clamp } from '../core/math.js';
-import { tex } from '../core/manim.js';
+import { tex, flatFill } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, brace, symVal } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism } from '../core/view3d.js';
@@ -87,7 +87,7 @@ export default {
     { label: 'Forza obliqua', values: { m1: 3, d1: -1, m2: 0, F: 30, dF: 2, phi: 135, xf: 0, mb: 2 } },
   ],
 
-  view() { return { xmin: -3.2, xmax: 3.2, ymin: -1, ymax: 3.6 }; },
+  view() { return { xmin: -2.5, xmax: 4.4, ymin: -1, ymax: 3.4 }; },
 
   init(p) { return { t: 0, th: 0, w: 0, ground: false, tEnd: p.tMax }; },
 
@@ -176,7 +176,7 @@ export default {
     // Asta: prisma sottile, ruotato di th attorno al fulcro.
     const [e0x, e0y] = at(-LB / 2), [e1x, e1y] = at(LB / 2), nx = -sn * TH / 2, ny = c * TH / 2;
     prism(P, W, [[e0x - nx, e0y - ny], [e1x - nx, e1y - ny], [e1x + nx, e1y + ny], [e0x + nx, e0y + ny]], -0.14, 0.14,
-      { fill: M.body.wood, stroke: M.text, alpha: 0.9 });
+      { fill: tilt < 0.05 ? flatFill(M.solidEdge, M.dark) : M.solid, stroke: M.solidEdge, alpha: 0.95 });
     // Tacche ogni mezzo metro: si leggono le distanze dal fulcro.
     for (let u = -2; u <= 2.001; u += 0.5) {
       const [x, y] = at(u);
@@ -190,7 +190,7 @@ export default {
       const [x, y] = at(d), sz = 0.22 * Math.cbrt(m), yb = y - 0.45 - sz / 2;
       W.line(P, [[x, y, 0], [x, yb + sz / 2, 0]], { color: 'text', width: 1.2, alpha: 0.8 });
       prism(P, W, [[x - sz / 2, yb - sz / 2], [x + sz / 2, yb - sz / 2], [x + sz / 2, yb + sz / 2], [x - sz / 2, yb + sz / 2]], -sz / 2, sz / 2,
-        { fill: M.body[col], stroke: M.text, alpha: 0.85 });
+        { fill: tilt < 0.05 ? flatFill(M.body[col], M.dark) : M.body[col], stroke: M.body[col], alpha: 1 });
     }
 
     // Forze, linee d'azione, bracci e versi di rotazione.
@@ -211,7 +211,8 @@ export default {
       W.line(P, [[x - ux * ext, y - uy * ext, 0], [x + ux * ext, y + uy * ext, 0]], { color: col, width: 1, dash: [4, 5], alpha: 0.5 * (1 - 0.6 * tilt) });
       if (arm * sc > 14) {
         W.line(P, [[piv[0], piv[1], 0], [fx, fy, 0]], { color: col, width: 1.2, dash: [2, 4], alpha: 0.8 * (1 - 0.6 * tilt) });
-        const side = fy < piv[1] ? 1 : -1, sk = `${side}|${fx < piv[0]}`;
+        // Con il braccio lungo l'asta la graffa sta sotto: sopra restano gli archi del verso di rotazione.
+        const flat = Math.abs(fy - piv[1]) < 0.2, side = flat ? (fx < piv[0] ? -1 : 1) : fy < piv[1] ? 1 : -1, sk = `${side}|${fx < piv[0]}`;
         if (tilt < 0.05) stack[sk] = (stack[sk] ?? -1) + 1;
         if (tilt < 0.05) brace(P, [fx, fy], piv, symVal(P, `b_{${f.id === 'F' ? 'F' : f.id === 'b' ? 'a' : f.id}}`, uq('m', arm)),
           { side, gap: 5 + 32 * stack[sk], size: 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha: 0.85 });
@@ -262,6 +263,11 @@ export default {
 
   // Condizione mostrata sulla scena: il segno del momento totale.
   regime(s, p) {
+    // In alto a sinistra: in basso ci sono i pesi appesi.
+    const c = this.verdict(s, p);
+    return guided() ? c : { ...c, top: 126 };
+  },
+  verdict(s, p) {
     const net = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0);
     if (s.ground) return { key: 'ground', color: 'normal', title: '\\text{La leva è arrivata a terra}', why: '\\sum\\tau\\ne 0\\text{: la sostiene il suolo}' };
     if (Math.abs(net) < 0.05) return { key: 'eq', color: 'normal', title: '\\text{Equilibrio}', why: '\\sum\\tau=0' };

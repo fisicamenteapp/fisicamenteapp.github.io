@@ -15,6 +15,14 @@ const r0 = p => RE + p.h;
 const near = p => Math.max(1600, 4 * p.h);   // larghezza (km) dell'inquadratura di partenza
 const vCirc = p => Math.sqrt(398600 / r0(p));   // km/s
 
+// Durata del volo se il colpo ricade (null se resta in orbita), dagli elementi dell'orbita: si parte dall'apogeo.
+function fallTime(s) {
+  const r = s.y, e = 1 - s.vx * s.vx * r / GM, a = r / (1 + e);
+  if (e <= 0 || a * (1 - e) >= RE) return null;
+  const E = Math.acos((1 - RE / a) / e);
+  return (Math.PI - E + e * Math.sin(E)) * Math.sqrt(a ** 3 / GM);
+}
+
 export default {
   id: 'cannon',
   title: 'Il cannone di Newton',
@@ -22,8 +30,9 @@ export default {
   timeUnit: 'min',
   axes: true,
   dt: 1 / 60,
+  // I colpi che ricadono durano pochi minuti: si rallentano, così la caduta si segue per circa otto secondi.
   // Dieci minuti di simulazione per ogni secondo vero: un giro attorno alla Terra dura una decina di secondi.
-  timeScale: () => 10,
+  timeScale: s => Math.min(10, (s?.tFall ?? 80) / 8),
 
   params: [
     { key: 'v', label: 'Velocità di sparo v', unit: 'km/s', min: 0.5, max: 30, step: 0.05, value: 6.5, snap: p => [vCirc(p), Math.SQRT2 * vCirc(p)], snapR: 0.09 },
@@ -69,6 +78,7 @@ export default {
       if (shots.length > 6) shots.shift();
     }
     const s = { t: 0, x: 0, y: r0(p), vx: p.v * 60, vy: 0, v: p.v, path: [[0, r0(p)]], landed: false, gone: false, tEnd: p.tMax };
+    s.tFall = fallTime(s);
     lastSim = s;
     return s;
   },

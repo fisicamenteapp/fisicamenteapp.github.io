@@ -60,7 +60,8 @@ export default {
     { label: 'Orbita circolare', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 1.83, phi: 90 } },
     // v_f = √(2GM/r) = √(20/3) ≈ 2,58 m/s: la massa di prova se ne va e rallenta senza fermarsi.
     { label: 'Velocità di fuga', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 0, v0: 2.58, phi: 90, tMax: 60 } },
-    { label: 'Caduta da ferma', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 2, v0: 0 } },
+    // Una spinta piccola di lato (metà della velocità circolare): la massa di prova cade, manca la massa e risale.
+    { label: 'Caduta che manca il bersaglio', values: { m1: 10, m2: 0, m3: 0, x1: 0, y1: 0, px: 3, py: 2, v0: 0.85, phi: 124 } },
     { id: 'two_masses', label: 'Due masse uguali', values: { m1: 10, m2: 10, m3: 0, x1: -2, y1: 0, x2: 2, y2: 0, px: 0, py: 3, v0: 0 } },
     { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1, py: 2, v0: 2.4, phi: 0 } },
     { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 3.8, py: 0.5, v0: 2.8, phi: 105 } },

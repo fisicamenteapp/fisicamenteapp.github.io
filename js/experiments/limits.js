@@ -1306,6 +1306,8 @@ export default {
     if (old && old.scene !== p.scene) this._panelSync?.();
   },
 
+  // Animazioni più lente: ogni passaggio resta sullo schermo il tempo di guardarlo.
+  timeScale: () => 0.5,
   done(st, p) {
     if (p.scene === 'epsdelta') return st.t >= 3.6;
     if (p.scene === 'bolzano') return activeBisectK(st, p) >= 10 && st.t >= 0.6;

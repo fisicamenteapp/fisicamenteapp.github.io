@@ -65,7 +65,7 @@ export const PARAMS = [
     refit: true,
   },
   { key: 'q', label: 'Carica q (personalizzata)', unit: 'e', min: -4, max: 4, step: 1, value: 1, refit: true, tune: everywhere },
-  { key: 'mA', label: 'Massa m (personalizzata)', unit: 'u', min: 0.5, max: 20, step: 0.5, value: 1, refit: true, tune: everywhere },
+  { key: 'mA', label: 'Massa m (personalizzata)', unit: 'u', min: 0.5, max: 40, step: 0.5, value: 1, refit: true, tune: everywhere },
   {
     key: 'region',
     type: 'select',
@@ -95,27 +95,28 @@ export const PARAMS = [
 export const PRESETS = [
   {
     label: 'Ciclotrone (solo B)',
-    values: { particle: 'p', region: 'all', v0: 2.0, theta: 0, vz: 0, B: 300, E: 0, cycles: 3, show3d: false },
+    values: { particle: 'p', q: 1, mA: 1, region: 'all', v0: 2.0, theta: 0, vz: 0, B: 300, E: 0, cycles: 3, show3d: false },
   },
   {
     label: 'Selettore di velocità (E ⊥ B)',
-    values: { particle: 'p', region: 'all', v0: 2.0, theta: 0, vz: 0, B: 300, E: 600, cycles: 3, show3d: false },
+    values: { particle: 'p', q: 1, mA: 1, region: 'all', v0: 2.0, theta: 0, vz: 0, B: 300, E: 600, cycles: 3, show3d: false },
   },
   {
     label: 'Moto parabolico (solo E)',
-    values: { particle: 'p', region: 'all', v0: 2.0, theta: 0, vz: 0, B: 0, E: 400, cycles: 3, show3d: false },
+    values: { particle: 'p', q: 1, mA: 1, region: 'all', v0: 2.0, theta: 0, vz: 0, B: 0, E: 400, cycles: 3, show3d: false },
   },
   {
     label: 'Spettrometro di massa',
-    values: { particle: 'p', region: 'spectrometer', v0: 2.0, theta: 0, vz: 0, B: 300, E: 600, cycles: 3, show3d: false },
+    // Gli isotopi del neon (Thomson, 1913): 22 u, con 20 u disegnato accanto; stessa velocità, raggi diversi.
+    values: { particle: 'custom', q: 1, mA: 22, region: 'spectrometer', v0: 0.2, theta: 0, vz: 0, B: 600, E: 120, cycles: 3, show3d: false },
   },
   {
     label: 'Moto elicoidale (3D)',
-    values: { particle: 'p', region: 'all', v0: 2.0, theta: 0, vz: 1.2, B: 300, E: 0, cycles: 3, show3d: true },
+    values: { particle: 'p', q: 1, mA: 1, region: 'all', v0: 2.0, theta: 0, vz: 0.5, B: 300, E: 0, cycles: 4, show3d: true },
   },
   {
     label: 'Elettrone in B (q < 0)',
-    values: { particle: 'e', region: 'all', v0: 10.0, theta: 0, vz: 0, B: 2, E: 0, cycles: 3, show3d: false },
+    values: { particle: 'e', q: 1, mA: 1, region: 'all', v0: 10.0, theta: 0, vz: 0, B: 2, E: 0, cycles: 3, show3d: false },
   },
 ];
 
@@ -282,11 +283,11 @@ export function timeScale(s, p) {
   const unitScale = timeUnitScale(p);
   const charUnit = charTimeSec(p) / unitScale;
   const tEnd = s?.tEnd ?? (p.cycles ?? 3) * charUnit;
-  const targetSec = p.region === 'spectrometer' ? 6.0 : Math.max(5.5, Math.min(12.0, 2.5 * (p.cycles ?? 3)));
+  const targetSec = p.region === 'spectrometer' ? 9.0 : Math.max(5.5, Math.min(12.0, 2.5 * (p.cycles ?? 3)));
   const raw = p.region === 'spectrometer'
     ? (expectedSpanSec(p) / unitScale) / targetSec
     : tEnd / targetSec;
-  return Math.max(0.13, Math.min(500, raw));
+  return Math.max(0.02, Math.min(500, raw));
 }
 
 export function fieldAt(xCm, yCm, zCm, p) {

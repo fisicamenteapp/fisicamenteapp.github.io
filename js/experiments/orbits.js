@@ -69,7 +69,8 @@ export default {
     { label: 'Parabola: velocità di fuga', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: Math.SQRT2, phi: 90 } },
     { label: 'Iperbole', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 1.7, phi: 90 } },
     { label: 'Lancio obliquo', values: { scale: 'simple', M: 1, mp: 0.001, r0: 1, k: 0.9, phi: 60 } },
-    { label: 'Caduta radiale (da ferma)', values: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 0, phi: 90, showAreas: false } },
+    // Quasi ferma ma non del tutto: manca la stella (perielio 0,02 UA) e torna su, invece di finire subito contro il Sole.
+    { label: 'Quasi una caduta', values: { scale: 'solar', M: 1, mp: 1, r0: 1, k: 0.2, phi: 90, showAreas: true } },
   ],
 
   view(p, s) {
@@ -379,7 +380,7 @@ $$E = \\tfrac12 m v^2 - \\frac{G M m}{r}$$
   <li>Con «Una cometa», guarda come cambiano forma e velocità degli spicchi vicino e lontano dal Sole.</li>
   <li>Porta la velocità a $\\sqrt2\\,v_c \\approx 1{,}41\\,v_c$: che succede?</li>
   <li>Inclina la velocità iniziale (angolo minore di 90°): dove finisce il perielio?</li>
-  <li>Con «Caduta radiale», la Terra ferma cade dritta sul Sole: guarda nel grafico l'energia potenziale che diventa cinetica.</li>
+  <li>Con «Quasi una caduta» la Terra parte lentissima e precipita verso il Sole, ma lo manca e risale: guarda nel grafico l'energia potenziale che diventa cinetica.</li>
 </ol>
 
 <h3>Esercizi</h3>

@@ -1826,6 +1826,8 @@ export default {
     if (panelSync) panelSync();
   },
 
+  // Animazioni più lente: ogni passaggio resta sullo schermo il tempo di guardarlo.
+  timeScale: () => 0.7,
   done(st, p) {
     if (p.scene === 'darboux') return st.t >= 5.2;
     if (p.scene === 'ftc') return st.t >= 5.6;

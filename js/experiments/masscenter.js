@@ -357,6 +357,8 @@ export default {
     s.t = is(p, 'rel') ? s.t + dt : Math.min(s.t + dt, this.tEnd(p));
   },
   retune(s, p) { if (is(p, 'rel')) { const R = rel(s, p); s.E0 = R.K + R.U; } },
+  // Costruzione, esplosione e urto al rallentatore: circa sei secondi ciascuno.
+  timeScale(s, p) { return is(p, 'find') ? 0.36 : is(p, 'walk') ? 0.85 : is(p, 'blast') ? clamp(blast(p).tEnd / 6.5, 0.4, 1) : is(p, 'rel') && hit(p) ? 0.5 : 1; },
   done(s, p) { return s.t >= this.tEnd(p) - 1e-9 || (is(p, 'rel') && (Math.max(Math.abs(s.x1), Math.abs(s.x2)) > 5.6)); },
 
   sample(s, p) {

@@ -564,7 +564,8 @@ function applyPreset(pr) {
   stopSweep(); traces.clear(); insp.el.classList.remove('no-key');   // il caso nuovo può avere formule anche se il precedente no
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
-  if (pr) Object.assign(app.params, pr.values); else app.params = defaults(app.exp);
+  // La durata non passa da un caso all'altro: se il caso non la dice vale quella dell'esperimento.
+  if (pr) Object.assign(app.params, 'tMax' in app.params ? { tMax: defaults(app.exp).tMax } : {}, pr.values); else app.params = defaults(app.exp);
   syncParams(); resetSim({ autoFit: false }); fitView();
   if (typeof app.exp.graphs === 'function') buildGraphTabs();
   syncUrl();

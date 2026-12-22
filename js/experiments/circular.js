@@ -179,10 +179,11 @@ export default {
   ],
 
   presets: [
-    { label: 'Giostra', values: { scene: 'carousel', R: 4, v0: 3, at: 0, th0: 0 } },
-    { label: 'Centrifuga che parte', values: { scene: 'wheel', R: 0.3, v0: 0, at: 2.4, th0: 0 } },
-    { label: 'Auto in curva che accelera', values: { scene: 'road', R: 50, v0: 10, at: 2, th0: 270 } },
-    { label: 'Ruota che frena', values: { scene: 'wheel', R: 0.35, v0: 7, at: -1.4, th0: 90 } },
+    { label: 'Giostra', values: { scene: 'carousel', R: 4, v0: 3, at: 0, th0: 0, strobe: false } },
+    { label: 'Centrifuga che parte', values: { scene: 'wheel', R: 0.3, v0: 0, at: 0.3, th0: 0, tMax: 15, strobe: false } },
+    { label: 'Auto in curva che accelera', values: { scene: 'road', R: 50, v0: 10, at: 1, th0: 270, tMax: 20, strobe: false } },
+    // Un giro e mezzo in 8 s: le posizioni ogni 0,25 s si avvicinano, la frenata si vede.
+    { label: 'Ruota che frena', values: { scene: 'wheel', R: 0.35, v0: 0.8, at: -0.1, th0: 90, strobe: true } },
   ],
 
   view(p) {

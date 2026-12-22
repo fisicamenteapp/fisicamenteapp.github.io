@@ -1786,6 +1786,8 @@ export default {
     if (panelSync) panelSync();
   },
 
+  // Animazioni più lente: ogni passaggio resta sullo schermo il tempo di guardarlo.
+  timeScale: () => 0.65,
   done(st, p) {
     if (p.scene === 'tangent') return (p.animMode ?? 'h') === 'h' ? st.t >= 4.0 : st.t >= 9.6;
     if (p.scene === 'microscope') return st.t >= 4.6;

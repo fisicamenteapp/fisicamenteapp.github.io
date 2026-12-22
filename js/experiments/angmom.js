@@ -3,6 +3,7 @@ import { tex } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, brace, symVal } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, cylinder, sphere } from '../core/view3d.js';
+import { barGroup } from '../core/rigid.js';
 import { space3d } from '../core/space3d.js';
 
 const stage = new Stage();
@@ -56,6 +57,7 @@ export default {
     { key: 'w0', showIf: p => !isTq(p), label: 'Velocità angolare iniziale ω₀', unit: 'rad/s', min: 0.1, max: 30, step: 0.1, value: 1.5 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
     { key: 'auto', type: 'toggle', showIf: p => sc_(p) === 'arms', label: 'Avvicina e allontana da sole', value: false, live: true },
+    { key: 'showBars', type: 'toggle', label: 'Barre di I, ω e L', value: true, live: true },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D: L e ω come vettori', value: true, live: true },
   ],
 
@@ -69,7 +71,8 @@ export default {
   ],
 
   view(p) {
-    return isTq(p) ? { xmin: -3.7, xmax: 3.7, ymin: -2.5, ymax: 2.6 } : { xmin: -2.6, xmax: 2.6, ymin: -2, ymax: 3 };
+    // A destra resta il posto per le barre.
+    return isTq(p) ? { xmin: -4.4, xmax: 5.3, ymin: -2.5, ymax: 2.6 } : { xmin: -2.2, xmax: 3.8, ymin: -2, ymax: 3 };
   },
 
   init(p) {
@@ -277,6 +280,21 @@ export default {
           const [ta, tb] = W.S(P, cx - 0.22, 0, z0 + lt);
           tex(P, ta - 18, tb, '\\vec\\tau', { size: 17, color: M.vec.tension, halo: M.bg, alpha: tilt });
         }
+      }
+    }
+
+    // I e ω si scambiano, L resta: le tre barre accanto alla scena, con il livello di partenza tratteggiato.
+    // Con la stessa coppia: L cresce uguale per A e B, ω no.
+    if (p.showBars && !ui.snapshot && P.cam.w > 680) {
+      const pad = P.cam.padFn?.() ?? { right: 20, bottom: 90 }, bw = tq ? 250 : 190, bh = 150, box = { x: P.cam.w - pad.right - bw - 26, y: P.cam.h - pad.bottom - bh - 40, w: bw, h: bh };
+      if (tq) {
+        const IA = Iof(p, p.r), IB = Iof(p, p.r2), Im = Math.max(IA, IB), Lm = p.tau * p.tMax, wm = Lm / Math.min(IA, IB), a = M.vec.vel, b = M.vec.weight;
+        barGroup(P, S, [{ tex: 'I_A', v: IA / Im, col: a }, { tex: 'I_B', v: IB / Im, col: b }, { tex: '\\omega_A', v: s.w / wm, col: a, gap: 20 }, { tex: '\\omega_B', v: s.w2 / wm, col: b },
+          { tex: 'L_A', v: s.L / Lm, col: a, gap: 20 }, { tex: 'L_B', v: s.L2 / Lm, col: b }], box);
+      } else {
+        const r = s.t === 0 ? p.r : s.r, I = Iof(p, r), I0r = Iof(p, p.r), Im = Iof(p, scn === 'groove' ? RMAX : Math.max(p.r, r)), Il = Iof(p, scn === 'groove' ? Math.min(p.r, r) : RMIN);
+        const L = s.t === 0 ? I * p.w0 : s.L, wm = L / Il;
+        barGroup(P, S, [{ tex: 'I', v: 0.95 * I / Im, v0: 0.95 * I0r / Im, col: M.vec.normal }, { tex: '\\omega', v: 0.95 * L / I / wm, v0: 0.95 * L / I0r / wm, col: M.vec.vel }, { tex: 'L', v: 0.7, v0: 0.7, col: M.vec.friction }], box);
       }
     }
 

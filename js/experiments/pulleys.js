@@ -333,7 +333,8 @@ export default {
   },
   retune(s, p) { const [lo, hi] = limits(p); s.x = clamp(s.x, lo, hi); },
   done(s, p) { return s.end || (is(p, 'hoist') ? false : s.t >= 12 || (s.t > 2.5 && s.v === 0 && dyn(p, 0).a === 0)); },
-  timeScale(s, p) { if (is(p, 'hoist')) return 1; const a = Math.abs(dyn(p, s.v || 1e-6).a); return a < 1e-3 ? 1 : clamp(Math.sqrt(3 / a) / 2, 0.3, 1); },
+  // La corsa dura circa sei secondi: più in fretta non si fa in tempo a guardare le due masse.
+  timeScale(s, p) { if (is(p, 'hoist')) return 0.55; const a = Math.abs(dyn(p, s.v || 1e-6).a); return a < 1e-3 ? 0.7 : clamp(Math.sqrt(3 / a) / 6.5, 0.1, 0.7); },
 
   sample(s, p) {
     const L = ropeLen(geo(p, s.x).rope);

@@ -123,6 +123,13 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - Formule chiave: `extractKeyLines` accorcia le righe lunghe tagliando sui «=» di primo livello (`splitEq`), mai dentro le graffe di `\sum_{k=1}`.
 - `derivation(p, s)`: il passo `box` incornicia la riga precedente, quindi la formula finale va prima scritta con un passo `tex`.
 
+- **Scene rifatte il 2026-12-22** (corpo rigido, Lorentz, fili). `js/core/rigid.js`: `roundBody` e `barGroup` (barre I, ω, L: **niente momenti o Iω come aree**, l'utente le trova
+  confuse). `rolling`: gara di fianco come vista di partenza. `inertia`: scena `pair` a confronto. `lorentz`: spettrometro con isotopo di confronto (`isotope`, 2 u in meno,
+  solo particella personalizzata alla velocità del selettore); elica vista di fianco e tutta nel quadro (`isHelix`, `HYAW`; `view` può dare `cz`, il centro in z).
+  `bfield` 3D con i fili: camera con asse z verticale, foglio `wireSheet`, mezza altezza `WIRE_Z`; spira, solenoide e magnete restano con y in alto.
+- **Durata dei casi**: un caso deve durare almeno ~5 s veri (`timeScale` per rallentare) e non finire subito contro un corpo. `applyPreset` riporta `tMax` al valore
+  dell'esperimento se il caso non lo dice: prima passava da un caso all'altro.
+
 ## Debiti tecnici
 - Lavagna e Costruttore non ancora al livello Manim del resto.
 - `main.js` (~1800 righe) concentra input, pannelli e ciclo: è il primo candidato a una divisione, da decidere con l'utente.

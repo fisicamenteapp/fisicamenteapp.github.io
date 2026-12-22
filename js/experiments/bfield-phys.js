@@ -414,8 +414,16 @@ export function computeLines2D(spec, box, drag = false) {
   return out;
 }
 
+// Vista 3D dei fili: mezza altezza disegnata (m) e foglio su cui stanno le linee di campo, [x0, y0, x1, y1].
+export const WIRE_Z = 0.4;
+export function wireSheet(spec) {
+  const X = spec.wires.map(w => w.x), Y = spec.wires.map(w => w.y), d = 0.4;
+  if (!X.length) return [-d, -d, d, d];
+  return [Math.min(...X) - d, Math.min(...Y) - d, Math.max(...X) + d, Math.max(...Y) + d];
+}
+
 export function computeLines3D(spec, box, drag = false) {
-  const lines2 = computeLines2D(spec, box, drag);
+  const lines2 = spec.mode === 'wires' ? [] : computeLines2D(spec, box, drag);
   const out = [];
   const to3D = (pts, rampFn, zConst = 0, rotAngle = 0) => {
     const n = pts.length;
@@ -433,12 +441,13 @@ export function computeLines3D(spec, box, drag = false) {
   };
 
   if (spec.mode === 'wires') {
-    const span = Math.max(box[2] - box[0], box[3] - box[1], 0.8);
-    const zSpan = Math.max(0.55, span * 0.42);
-    const nPlanes = drag ? 3 : 7;
-    for (let p = 0; p < nPlanes; p++) {
-      const z = -zSpan + (2 * zSpan) * (p / (nPlanes - 1));
-      for (const L of lines2) {
+    // Un foglio perpendicolare ai fili con tutte le linee; con un filo solo anche due serie di anelli più piccoli, sopra e sotto.
+    const b = wireSheet(spec), one = spec.wires.filter(w => Math.abs(w.I) >= 1e-6).length === 1;
+    const w0 = spec.wires.find(w => Math.abs(w.I) >= 1e-6), rMax = (b[2] - b[0]) / 2;
+    for (const L of computeLines2D(spec, b, drag)) {
+      const r = one ? Math.hypot(L.pts[0][0] - w0.x, L.pts[0][1] - w0.y) : 0;
+      if (r > rMax) continue;
+      for (const z of one && r < rMax * 0.42 ? [0, -WIRE_Z * 0.62, WIRE_Z * 0.62] : [0]) {
         const g = to3D(L.pts, (x, y) => rampT(Math.hypot(...fieldWires2D(spec.wires, x, y))), z, 0);
         out.push({ pts: g.pts, ramp: g.ramp, dir: L.dir });
       }
@@ -523,8 +532,8 @@ export const PRESETS = [
       const s = newSpec('wires');
       addWire(s, { x: -0.16, y: 0, I: 12 });
       addWire(s, { x: 0.16, y: 0, I: 12 });
-      s.compass = { x: -0.22, y: 0.16 };
-      s.probe = { x: 0.22, y: 0.16 };
+      s.compass = { x: -0.36, y: -0.2 };
+      s.probe = { x: 0.38, y: 0.18 };
       return s;
     },
     sel: 'w1',
@@ -536,8 +545,8 @@ export const PRESETS = [
       const s = newSpec('wires');
       addWire(s, { x: -0.16, y: 0, I: 12 });
       addWire(s, { x: 0.16, y: 0, I: -12 });
-      s.compass = { x: -0.22, y: 0.16 };
-      s.probe = { x: 0, y: 0.16 };
+      s.compass = { x: -0.36, y: -0.2 };
+      s.probe = { x: 0.38, y: -0.18 };
       return s;
     },
     sel: 'w1',

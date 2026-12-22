@@ -220,7 +220,7 @@ const INCLINE = {
     if (a <= 1e-4) return 1;
     const dist = Math.max(0.5, p.L * 0.5);
     const tEst = Math.sqrt(2 * dist / a);
-    return clamp(tEst / 6.5, 0.3, 1);
+    return clamp(tEst / (isPulley(p) ? 9.5 : 6.5), isPulley(p) ? 0.18 : 0.3, 1);
   },
 
   sample(s, p) {

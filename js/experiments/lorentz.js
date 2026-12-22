@@ -44,8 +44,55 @@ function v0Range(p) {
   return { def, maxV, maxMs };
 }
 
+// Elica: la camera guarda di fianco, con il campo B che corre da sinistra a destra, e tutti i giri stanno nel quadro.
+const HYAW = 70 * deg, HPIT = 16 * deg;
+const isHelix = p => p.show3d && p.region === 'all' && Math.abs(p.vz) > 1e-6 && !p.E && !!p.B;
+const helixSpan = (p, an) => an.pitch_cm * (p.cycles ?? 3);
+const helixFits = (p, an) => isHelix(p) && Number.isFinite(an.pitch_cm) && Math.abs(helixSpan(p, an)) < 12 * an.R_cm;
+
+// Isotopo di confronto nello spettrometro: 2 u più leggero, stessa carica e stessa velocità (il selettore lascia passare solo quella).
+function isotope(p, an, s) {
+  if (p.region !== 'spectrometer' || p.particle !== 'custom' || !(p.mA > 2.5) || !p.B || !an.centerCm) return null;
+  if (p.theta || p.vz || Math.abs(p.v0 - p.E / p.B) > 0.011 * p.v0) return null;
+  const R = an.R_cm * (p.mA - 2) / p.mA, dir = Math.sign(ptOf(an.centerCm)[1]) || -1, v = p.v0 * 1e8;   // cm/s
+  const t = (s.tSec ?? 0) + ptOf(an.startCm ?? [-SEL_L, 0, 0])[0] / v, a = clamp(v * t / R, 0, Math.PI);
+  const at = u => [R * Math.sin(u), dir * R * (1 - Math.cos(u))];
+  return { R, dir, a, in: t < 0, at, m: p.mA - 2, landed: a >= Math.PI - 1e-6 };
+}
+function drawIsotope(P, S, M, p, an, s) {
+  const q = isotope(p, an, s);
+  if (!q) return;
+  const col = M.vec.acc, name = m => `${tn(m, Number.isInteger(m) ? 0 : 1)}\\ \\mathrm{u}`, g = S.grow('iso', 0.8), path = b => Array.from({ length: 61 }, (_, i) => q.at(b * i / 60));
+  P.line(path(Math.PI), { color: col, width: 1.3, dash: [5, 5], alpha: 0.5 * g });
+  if (!q.in && q.a > 0.01) P.line(path(q.a), { color: col, width: 2.4, alpha: 0.9 * g });
+  if (!q.in) {
+    const [x, y] = P.S(...q.at(q.a));
+    chargeDisk(P.ctx, x, y, 9, 1, { ...M, pos: col }, false);
+    const [ox, oy] = P.S(0, q.dir * q.R), d = Math.hypot(ox - x, oy - y) || 1;   // il nome sta verso il centro della curva
+    if (!q.landed) tex(P, x + (ox - x) / d * 28, y + (oy - y) / d * 28, name(q.m), { size: 14, color: col, halo: M.bg, alpha: g });
+    if (!s.hit) { const [a, b] = P.S(s.x, s.y); tex(P, a + 30, b + 16, name(p.mA), { size: 14, color: M.vec.weight, halo: M.bg, alpha: g }); }
+  }
+  // Punti d'arrivo sul rivelatore.
+  for (const [R, m, c, on] of [[q.R, q.m, col, q.landed], [an.R_cm, p.mA, M.vec.weight, !!s.hit]]) {
+    if (!on) continue;
+    const [x, y] = P.S(0, q.dir * 2 * R);
+    P.ctx.save(); P.ctx.strokeStyle = c; P.ctx.lineWidth = 4; P.ctx.lineCap = 'round'; P.ctx.beginPath(); P.ctx.moveTo(x - 9, y); P.ctx.lineTo(x + 9, y); P.ctx.stroke(); P.ctx.restore();
+    const lb = texBox(P, name(m), 15), ly = y + (m === q.m ? -9 : 10);
+    P.ctx.save(); P.ctx.globalAlpha = 0.85; P.ctx.fillStyle = M.bg; P.ctx.fillRect(x + 14, ly - 9, lb.w + 8, 18); P.ctx.restore();
+    tex(P, x + 18, ly, name(m), { size: 15, color: c, halo: M.bg, align: 'left', alpha: 0.95 });
+  }
+  const [rx, ry] = P.S(-WALL_T, q.dir * (2 * an.R_cm + 1.6));
+  tex(P, rx - 8, ry, '\\text{rivelatore}', { size: 14, color: M.muted, halo: M.bg, align: 'right', alpha: g });
+}
+
 function viewBox(p) {
   const an = analytics(p);
+  if (helixFits(p, an) && an.centerCm) {
+    // Centro del quadro a metà dell'elica (cz); mezza larghezza e mezza altezza del cilindro proiettato, più il margine per la prospettiva.
+    const [cx, cy] = ptOf(an.centerCm), Z = helixSpan(p, an), R = an.R_cm;
+    const w = 1.3 * (Math.abs(Z) / 2 * Math.sin(HYAW) + R * Math.cos(HYAW)), h = R * Math.cos(HPIT) + Math.abs(Z) / 2 * Math.cos(HYAW) * Math.sin(HPIT);
+    return { xmin: cx - w, xmax: cx + w, ymin: cy - 1.7 * h, ymax: cy + 2.1 * h, cz: Z / 2 };
+  }
   const [sx, sy] = ptOf(an.startCm ?? [0, 0, 0]);
   const hasR = Number.isFinite(an.R_cm) && an.R_cm > 0;
   const Rcap = hasR ? Math.min(an.R_cm, 42) : 0;
@@ -501,7 +548,22 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
     const emSample = Math.hypot(fSample.Ex, fSample.Ey);
     const hasE = emSample > 1e-9;
 
-    if (hasB) {
+    if (hasB && isHelix(p)) {
+      // Elica: poche linee di B attorno al cilindro su cui si avvolge, non un reticolo che riempie lo schermo.
+      const an = analytics(p), [cx, cy] = ptOf(an.centerCm ?? [0, 0, 0]), Z = helixSpan(p, an), R = an.R_cm * 1.5, dz = Math.sign(fSample.Bz), key = ['helix', cx, cy, Z, R, dz].join('|');
+      if (key !== bLinesKey) {
+        bLinesKey = key;
+        bLinesCache = Array.from({ length: 9 }, (_, k) => {
+          const a = 2 * Math.PI * k / 8 + 0.3, x = cx + (k < 8 ? R * Math.cos(a) : 0), y = cy + (k < 8 ? R * Math.sin(a) : 0), lo = Math.min(0, Z), hi = Math.max(0, Z), e = 0.16 * (hi - lo);
+          const pts = new Float32Array(15), ramp = new Float32Array(5).fill(0.6);
+          for (let i = 0; i < 5; i++) { pts[3 * i] = x; pts[3 * i + 1] = y; pts[3 * i + 2] = lo - e + (hi - lo + 2 * e) * i / 4; }
+          return { pts, ramp, dir: dz, x, y };
+        });
+      }
+      bTips.push(...bLinesCache.map(L => ({ pt: [L.x, L.y, dz > 0 ? L.pts[14] : L.pts[2]], periph: 1, isTip: true })));
+      if (m3.is3dActive()) m3.fieldLines(bLinesCache, { alpha: 0.62 * fade, widthPx: 1.7, fog: 0, ramp: M.rampB, flow: ui.snapshot || reducedMotion() ? null : { t: performance.now() / 1000, k: 1 } });
+      else for (const L of bLinesCache) V.line(P, [[L.x, L.y, L.pts[2]], [L.x, L.y, L.pts[14]]], { color: M.rampB?.[2] ?? bCol, width: 1.4, alpha: 0.4 * fade });
+    } else if (hasB) {
       emitBGrid(xMin, xMax, (hasE ? 0.38 : 0.48) * fade,
         (x, y) => Math.max(Math.abs(x - px0) / fSpanX, Math.abs(y - py0) / fSpanY));
     }
@@ -755,12 +817,12 @@ function drawSpectrometer(P, V, M, p, vbox, s, tilt) {
       const fill = plateColor(it.sg), edge = plateEdge(it.sg);
       if (tilt < 0.06) {
         const poly = [[-SEL_L, it.y2d0], [0, it.y2d0], [0, it.y2d1], [-SEL_L, it.y2d1]];
-        P.poly(poly, { fill, stroke: edge, width: 1.5, alpha: 0.9 });
+        P.poly(poly, { fill: flatFill(edge, M.dark), stroke: edge, width: 2, alpha: 1 });
         if (it.sg !== 0) {
           const ym = (it.y2d0 + it.y2d1) / 2;
           for (let i = 0; i < 5; i++) {
             const [sx, sy] = P.S(-SEL_L * (0.12 + 0.76 * i / 4), ym);
-            drawSign2D(ctx, sx, sy, it.sg > 0, '#ffffff', 0.92);
+            drawSign2D(ctx, sx, sy, it.sg > 0, M.text, 0.92);
           }
         }
       } else {
@@ -837,7 +899,7 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
   const rx = cx + R * Math.cos(ang), ry = cy + R * Math.sin(ang);
   V.line(P, [[cx, cy, sz], [rx, ry, sz]], { color: 'muted', width: 1.25, dash: [3, 4], alpha: 0.8 * g });
   if (!ui.snapshot && g > 0.4 && R * P.cam.scale > 20) {
-    const [mx, my] = V.S(P, (cx + rx) / 2, (cy + ry) / 2, sz);
+    const at = p.region === 'spectrometer' ? 0.64 : 0.5, [mx, my] = V.S(P, cx + (rx - cx) * at, cy + (ry - cy) * at, sz);
     const [p0x, p0y] = V.S(P, cx, cy, sz), [p1x, p1y] = V.S(P, rx, ry, sz);
     const len = Math.hypot(p1x - p0x, p1y - p0y) || 1;
     let nx = -(p1y - p0y) / len, ny = (p1x - p0x) / len;
@@ -866,7 +928,7 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
     if (!ui.snapshot && g > 0.4) {
       const [px, py] = V.S(P, pxW, pyW, sz + pitch * 0.5);
       const src = symVal(P, 'p', fmtCmTeX(Math.abs(pitch))), Bp = texBox(P, src, 14);
-      tex(P, px + 14, py, src, { size: 14, color: M.vec.tension, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
+      tex(P, px + 14, py - 15, src, { size: 14, color: M.vec.tension, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
       lab?.blockS(px + 14 + Bp.w / 2, py, Bp.w / 2 + 4, (Bp.bot - Bp.top) / 2 + 3);
     }
   }
@@ -942,13 +1004,13 @@ function drawParticle(P, V, S, M, s, part, partCol, sc, ui, tilt) {
   ctx.restore();
 }
 
-function drawDetectorHit(P, V, M, s, partCol, tilt, ui, lab) {
+function drawDetectorHit(P, V, M, s, partCol, tilt, ui, lab, bare) {
   if (!s.hit || !s.hitPos) return;
   const [hx, hy, hz] = ptOf(s.hitPos);
   const [px, py] = V.p(hx, hy, hz);
   P.circle(px, py, 7, { fill: partCol, alpha: 0.28 });
   P.circle(px, py, 3.8, { fill: partCol, stroke: M.bg, width: 1.2, alpha: 0.95 });
-  if (s.hit !== 'detector' || Math.abs(hy) < 0.05) return;
+  if (bare || s.hit !== 'detector' || Math.abs(hy) < 0.05) return;
 
   const dTeX = symVal(P, 'd', uq('cm', Math.abs(hy), 2));
   if (tilt < 0.08) {
@@ -1140,6 +1202,7 @@ export default {
     if (p.show3d) {
       if (!CAM) return null;
       const an = analytics(p);
+      if (helixFits(p, an)) return null;   // tutta l'elica è già nel quadro: la camera resta ferma
       const [sx0, sy0, sz0] = ptOf(an.startCm ?? [0, 0, 0]);
       const f0 = fieldAt(sx0, sy0, sz0, p);
       if (p.region === 'all' && an.centerCm && Number.isFinite(an.R_cm) && an.R_cm > 0 && Math.hypot(f0.Ex, f0.Ey) <= 1e-6) {
@@ -1272,7 +1335,7 @@ export default {
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
-    const V = camera3d(S, 'lorentz', p.show3d, 22 * deg, -34 * deg, { up: 'y' });
+    const V = camera3d(S, 'lorentz', p.show3d, isHelix(p) ? HPIT : 22 * deg, isHelix(p) ? HYAW : -34 * deg, { up: 'y' });
     const tilt = V.tilt();
     if (!ui.snapshot) { SC = sc; CAM = V; }
 
@@ -1283,7 +1346,7 @@ export default {
       : span < 0.8
         ? { unit: 'mm', k: 10, lbl: 'mm' }
         : { unit: 'cm', k: 1, lbl: unitView('cm').name };
-    space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
+    if (!(isHelix(p) && tilt > 0.5)) space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
     if (!ui.snapshot && tilt < 0.05) drawPlaneAxes(P, M, { unit: axisUnit.unit, k: axisUnit.k });
 
     const fade2d = clamp(1 - tilt / 0.08, 0, 1);
@@ -1302,13 +1365,22 @@ export default {
     const part = particleOf(p);
     const partCol = resolveCol(P, M, part.color ?? 'vel');
     drawTrail3D(P, V, M, s, p, partCol, tilt);
-    drawDetectorHit(P, V, M, s, partCol, tilt, ui, lab);
+    const iso = tilt < 0.05 && !ui.snapshot && !!isotope(p, an, s);
+    drawDetectorHit(P, V, M, s, partCol, tilt, ui, lab, iso);
     drawParticle(P, V, S, M, s, part, partCol, sc, ui, tilt);
-    drawVectors(P, V, S, M, s, p, an, sc, ui, lab);
+    if (tilt < 0.05 && !ui.snapshot) drawIsotope(P, S, M, p, an, s);
+    if (!(iso && s.hit)) drawVectors(P, V, S, M, s, p, an, sc, ui, lab);
+    // Elica: la velocità si divide in v∥ (lungo B, costante) e v⊥ (che gira).
+    if (isHelix(p) && tilt > 0.5 && p.showVel !== false && !ui.snapshot && s.t > 0) {
+      const vm = Math.hypot(s.vx, s.vy, s.vz), k = arrowPx(vm, vm * 1.5, V_CFG) / sc / vm, o = [s.x, s.y, s.z], pr = [s.x + s.vx * k, s.y + s.vy * k, s.z], pl = [s.x, s.y, s.z + s.vz * k * 1.6];
+      V.arrow(P, o, pr, { color: 'text', key: 'vperp', width: 2, dash: [4, 4], alpha: 0.75 });
+      V.arrow(P, o, pl, { color: 'text', key: 'vpar', width: 2, dash: [4, 4], alpha: 0.75 });
+      lab(V.p(...o), V.p(...pl), '\\vec v_{\\parallel}', 'text', 'vpar');
+    }
 
     const lx = clamp(Math.abs(vbox.xmax) * 0.85, span * 0.3, span * 0.55);
     const ly = clamp(Math.abs(vbox.ymax) * 0.85, span * 0.3, span * 0.55);
     const lz = Math.min(lx, ly) * 0.9;
-    drawAxes3d(P, V, M, [0, 0, 0], lx, ly, lz, ui, axisUnit.lbl);
+    if (!isHelix(p)) drawAxes3d(P, V, M, [0, 0, 0], lx, ly, lz, ui, axisUnit.lbl);
   },
 };

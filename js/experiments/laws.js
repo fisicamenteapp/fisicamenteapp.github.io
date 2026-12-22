@@ -25,7 +25,7 @@ export const HUES = {
   pulleys: { m1: 'vel', m2: 'weight', Mp: 'friction' }, incline: p => ({ m: 'vel', m2: 'weight', mus: 'friction', alpha: p.scene === 'pulley' ? 'spring' : 'acc' }),
   uniform: p => (p.scene === 'pair' ? { x0: 'weight', v: 'weight', a: 'acc', x0b: 'vel', vb: 'vel', ab: 'acc' } : { x0: 'normal', v: 'vel', a: 'acc' }),
   relative: p => ({ phi: p.A ? 'spring' : 'acc', V: 'friction', t: 'tension' }), lever: { m1: 'vel', d1: 'vel', m2: 'weight', d2: 'weight', xf: 'normal' },
-  masscenter: { m1: 'vel', m2: 'weight', m3: 'normal', mp: 'vel', mb: 'weight', d: 'normal' }, spring: { m: 'vel' }, pendulum: { L: 'spring' }, sources: { v: 'normal', f1: 'vel', vs: 'vel' },
+  inertia: p => (p.scene === 'pair' ? { mm: 'acc', r: 'vel', r2: 'weight' } : { mm: 'vel', r: 'normal' }), masscenter: { m1: 'vel', m2: 'weight', m3: 'normal', mp: 'vel', mb: 'weight', d: 'normal' }, spring: { m: 'vel' }, pendulum: { L: 'spring' }, sources: { v: 'normal', f1: 'vel', vs: 'vel' },
   slit1: { a: 'normal', lam: 'vel', L: 'weight' }, slit2: { d: 'normal', lam: 'vel', L: 'weight' },
   collision1d: { m1: 'vel', v1: 'vel', m2: 'weight', v2: 'weight', e: 'tension' }, collision2d: { m1: 'vel', m2: 'weight' }, potential: { q0: 'applied', U: 'tension' },
 };
@@ -65,7 +65,9 @@ export const LAWS = {
   }[p.scene]),
   lever: () => [['\\tau_1=<m1>\\,g\\,|<d1>-<xf|x_f>|'], ['\\tau_2=<m2>\\,g\\,|<d2>-x_f|']],
   rolling: () => [[`a=${F('g\\sin<alpha>', '1+k')}`, 'a=']],
-  inertia: () => [['I=I_{\\text{ruota}}+4\\,<mm|m_r>\\,<r|r^2>', 'I=I_ruota']],
+  inertia: p => (p.scene === 'pair'
+    ? [['I_A=I_{\\text{ruota}}+4\\,<mm|m_r>\\,<r|r^2>', 'I_A='], ['I_B=I_{\\text{ruota}}+4\\,<mm|m_r>\\,<r2|r_2^2>', 'I_B=']]
+    : [['I=I_{\\text{ruota}}+4\\,<mm|m_r>\\,<r|r^2>', 'I=I_ruota']]),
   spring: p => {
     const T = k => `T=2\\pi\\sqrt{${F('<m>', k)}}`, x = p.scene === 'vert' ? null : /^x\(t\)=x_0\\cos/;
     return [

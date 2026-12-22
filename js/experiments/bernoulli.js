@@ -213,7 +213,7 @@ export default {
 
   timeScale(s, p) {
     const T = transitTime(p);
-    return clamp(T / 4.5, 0.25, 1);
+    return clamp(T / 8, 0.15, 1);
   },
 
   sample(s, p) {

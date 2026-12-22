@@ -6,7 +6,7 @@ import { SceneHistory } from '../core/history.js';
 import {
   MU0, MU0_2PI, RAMP_LO, RAMP_HI, rampT, wireRadius, newSpec, addWire,
   fieldWires2D, forcesOnWire, fieldLoop3D, fieldSolenoid3D, fieldAt2D, fieldAt3D,
-  sourceBounds, computeLines2D, computeLines3D, fmtBTeX, fmtFLTeX, PRESETS, THEORY,
+  sourceBounds, computeLines2D, computeLines3D, WIRE_Z, wireSheet, fmtBTeX, fmtFLTeX, PRESETS, THEORY,
   rampScale, rampOf, newMagnet, magnetAxis, magnetCenterB, magnetAxisB, magnetMoment, magnetToWorld, magnetToLocal,
 } from './bfield-phys.js';
 import {
@@ -354,7 +354,7 @@ function drawPairNote(P) {
   coulombNote(P, M, {
     p1: P.S(s.x, s.y), p2: P.S(t.x, t.y), r1: rpx(s), r2: rpx(t), avoid, g, keepOut,
     rTeX: `d = ${uq('cm', best * 100, 1)}`,
-    lawTeX: `${ct(C.force, 'F/L')} = \\frac{\\mu_0 |${wT(s)}\\,${wT(t)}|}{2\\pi d} = ${ct(C.force, fmtFLTeX(fL))}`,
+    lawTeX: B.is3 ? null : `${ct(C.force, 'F/L')} = \\frac{\\mu_0 |${wT(s)}\\,${wT(t)}|}{2\\pi d} = ${ct(C.force, fmtFLTeX(fL))}`,
   });
 }
 
@@ -498,24 +498,18 @@ function drawLines3Canvas(P, V, lines, alpha, R) {
 function drawSources3D(P, V, PP, k, gl, span) {
   const M = A.M, spec = B.spec;
   if (spec.mode === 'wires') {
-    const zHalf = Math.max(1.2, span * 1.45);
-    const arrStep = Math.max(0.28, span * 0.34);
-    const arrLen = arrStep * 0.38;
+    // Fili in verticale: un cilindro sottile, il verso della corrente con due frecce e il nome in cima.
+    const Z = WIRE_Z, sc = P.cam.scale;
     for (const w of spec.wires) {
-      const col = w.I >= 0 ? M.pos : M.neg;
+      const col = w.I >= 0 ? M.pos : M.neg, d = Math.sign(w.I), r = Math.max(3.2 / sc, wireRadius(w.I) * 0.32), a = k * (B.drag?.o === w ? 0.7 : 1);
       if (gl) {
-        m3.line([[w.x, w.y, -zHalf], [w.x, w.y, zHalf]], { color: col, width: 3.4, alpha: 0.9 * k });
-        if (Math.abs(w.I) >= 1e-6) {
-          const d = Math.sign(w.I);
-          for (let z = -arrStep * 2; z <= arrStep * 2 + 1e-4; z += arrStep) {
-            m3.arrow([w.x, w.y, z - d * arrLen * 0.5], [w.x, w.y, z + d * arrLen * 0.5], { color: col, widthPx: 2.8, tipPx: 11, alpha: 0.95 * k });
-          }
-        }
-      } else {
-        V.line(P, [[w.x, w.y, -zHalf], [w.x, w.y, zHalf]], { color: col, width: 3, alpha: 0.85 * k });
-      }
-      const [a, b] = PP.S(w.x, w.y), r = Math.max(9, wireRadius(w.I) * P.cam.scale);
-      drawWireCrossSection(P.ctx, M, a, b, r, w.I, w.id === B.sel, { alpha: 0.9, lifted: B.drag?.o === w });
+        m3.rod([w.x, w.y, -Z], [w.x, w.y, Z], r, { color: col, alpha: 0.9 * a });
+        if (d) for (const z of [-0.62 * Z, 0.5 * Z]) m3.arrow([w.x, w.y, z - d * 0.05], [w.x, w.y, z + d * 0.05], { color: col, widthPx: 3, tipPx: 15, alpha: a });
+      } else V.line(P, [[w.x, w.y, -Z], [w.x, w.y, Z]], { color: col, width: 4, alpha: 0.9 * a });
+      // Il punto in cui il filo buca il foglio; cerchiato se il filo è selezionato.
+      if (w.id === B.sel) V.line(P, V.ring([w.x, w.y, 0], Math.max(0.03, r * 2.6), 'z', 40), { color: M.sel, width: 2.2, alpha: k });
+      const [tx, ty] = P.S(...V.p(w.x, w.y, Z));
+      tex(P, tx + 20, ty + 4, spec.wires.length > 1 ? wT(w) : ct(col, 'I'), { size: 18, color: col, halo: M.bg, alpha: k });
     }
     return;
   }
@@ -573,7 +567,13 @@ function drawSources3D(P, V, PP, k, gl, span) {
 function draw3D(P, V, ui) {
   const M = A.M, k = V.k ?? 1, still = A.still, gl = m3.is3dActive() && !ui?.snapshot, show = B.spec.show;
   const PP = planePainter(P, V), { x0, y0, x1, y1 } = P.cam.bounds(), span = Math.max(x1 - x0, y1 - y0);
-  space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
+  const wires = B.spec.mode === 'wires';
+  if (!wires) space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
+  else {
+    const [a, b, c, d] = wireSheet(B.spec);
+    V.poly(P, [[a, b, 0], [c, b, 0], [c, d, 0], [a, d, 0]], { fill: M.text, stroke: M.muted, width: 1.2, alpha: 0.05 * k });
+    V.line(P, [[a, b, 0], [c, b, 0], [c, d, 0], [a, d, 0], [a, b, 0]], { color: 'muted', width: 1.2, alpha: 0.4 * k });
+  }
   const f2 = still ? 0 : clamp(1 - k / 0.12, 0, 1);
   if (f2 > 0) faded(P.ctx, P.cam, f2, g => {
     const Q = Object.create(P);
@@ -600,7 +600,7 @@ function draw3D(P, V, ui) {
   if (!still) drawPairNote(PP);
   if (show.showCompass && !still) drawCompass(PP);
   if (show.probe && !still) drawProbe(PP);
-  axes3d(P, V, { origin: [0, 0, 0], lx: span * 0.45, ly: span * 0.4, lz: span * 0.35, size: 16, snap: !!ui?.snapshot });
+  if (!wires) axes3d(P, V, { origin: [0, 0, 0], lx: span * 0.45, ly: span * 0.4, lz: span * 0.35, size: 16, snap: !!ui?.snapshot });
 }
 
 /* ---------------- Interazione ---------------- */
@@ -637,7 +637,7 @@ function hit3D(sx, sy, cam) {
     for (const w of [...B.spec.wires].reverse()) {
       const [a, b] = S(w.x, w.y);
       if (Math.hypot(sx - a, sy - b) < Math.max(12, wireRadius(w.I) * cam.scale) + tol) return { wire: w };
-      if (segDist2(sx, sy, S(w.x, w.y, -0.8), S(w.x, w.y, 0.8)) < 12) return { wire: w };
+      if (segDist2(sx, sy, S(w.x, w.y, -WIRE_Z), S(w.x, w.y, WIRE_Z)) < 14) return { wire: w };
     }
   }
   if (B.spec.mode === 'magnet') {
@@ -738,9 +738,9 @@ export default {
     if (!w) return null;
     let x = w.x, top = w.y + wireRadius(w.I);
     if (B.is3 && B.V) {
-      const sc = B.api.cam.scale, pr = B.V.p(w.x, w.y, 0);
+      const pr = B.V.p(w.x, w.y, WIRE_Z);
       x = pr[0];
-      top = pr[1] + Math.max(10, wireRadius(w.I) * sc) / sc;
+      top = pr[1] + 14 / B.api.cam.scale;
     }
     return {
       key: w.id, x, y: top,
@@ -758,6 +758,10 @@ export default {
   sample: s => ({ t: s.t }),
 
   view() {
+    if (B.spec.mode === 'wires' && B.spec.show.show3d) {
+      const [a, b, c, d] = wireSheet(B.spec), h = Math.max(0.66, (d - b) * 0.38 + 0.36), x = (a + c) / 2, y = (b + d) / 2, w = (c - a) * 0.7;
+      return { xmin: x - w, xmax: x + w, ymin: y - h, ymax: y + h };
+    }
     const [x0, y0, x1, y1] = sourceBounds(B.spec, 0.24);
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = Math.max(x1 - x0, 0.85), h = Math.max(y1 - y0, 0.58);
     return { xmin: cx - w / 2, xmax: cx + w / 2, ymin: cy - h / 2, ymax: cy + h / 2 };
@@ -787,7 +791,7 @@ export default {
     }
     RL.tick(still);
     const S3 = { P, snap: still, still: still || A.rm, R: { now: A.now, dt: A.dt, frame: A.frame } };
-    const V = camera3d(S3, 'bfield', !!show.show3d, 24 * deg, -32 * deg, { up: 'y' }), k3 = V.k ?? 0;
+    const V = camera3d(S3, 'bfield', !!show.show3d, ...(B.spec.mode === 'wires' ? [-62 * deg, -18 * deg, { up: 'z' }] : [24 * deg, -32 * deg, { up: 'y' }])), k3 = V.k ?? 0;
     if (!still) { B.V = V; B.is3 = k3 > 0.001; B.k3 = k3; }
     if (still || (k3 > 0.001) !== (B.bgK > 0.001)) paintBg(P.ctx, P.cam, k3, still);
     if (k3 > 0.001) { draw3D(P, V, ui); return; }

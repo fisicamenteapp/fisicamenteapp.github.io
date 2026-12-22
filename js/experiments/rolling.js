@@ -1,6 +1,7 @@
 import { tn, clamp } from '../core/math.js';
-import { tex, mixHex } from '../core/manim.js';
+import { tex, mixHex, flatFill, arrowS } from '../core/manim.js';
 import { rate } from '../core/anim.js';
+import { roundBody } from '../core/rigid.js';
 import { uq } from '../core/units.js';
 import { Stage, C, angleMark, symVal, degTeX, brace } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, cylinder, sphere } from '../core/view3d.js';
@@ -27,6 +28,13 @@ const sOf = (s, b) => s['s_' + b.id], vOf = (s, b) => s['v_' + b.id];
 const uLeft = (s, p, b) => { const a = acc(p, b), v = vOf(s, b); return (Math.sqrt(v * v + 2 * a * Math.max(0, p.L - sOf(s, b))) - v) / a; };
 const tFinish = (s, p, b) => s['f_' + b.id] ?? s.t + uLeft(s, p, b);
 const endOf = (s, p) => Math.max(...BODIES.map(b => tFinish(s, p, b))) + 0.6;
+// Vista di lato: ogni corpo ha la sua rampa, una sopra l'altra; girando la camera si riuniscono in un solo piano largo.
+const rampGap = p => 0.32 + (2 * R + 0.06) / Math.max(0.4, Math.cos(p.alpha * deg));
+function laneY(p, b, tilt) {
+  const act = BODIES.filter(q => on(p, q));
+  return (act.length - 1 - act.indexOf(b)) * rampGap(p) * (1 - tilt);
+}
+const KIND = { sphere: 'ball', cyl: 'full', ring: 'ring' };
 function zBounds(p) {
   const zLanes = BODIES.filter(b => on(p, b)).map(b => b.lane);
   return [Math.min(-0.5, ...zLanes) - 0.4, Math.max(0.5, ...zLanes) + 0.4];
@@ -45,7 +53,8 @@ export default {
     { key: 'b_cyl', type: 'toggle', label: 'Cilindro pieno', value: true, live: true },
     { key: 'b_ring', type: 'toggle', label: 'Anello', value: true, live: true },
     { key: 'b_block', type: 'toggle', label: 'Blocco che scivola (senza attrito)', value: false, live: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D: i corpi affiancati', value: true, live: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D: i corpi affiancati', value: false, live: true },
+    { key: 'showPts', type: 'toggle', label: 'Velocità dei punti del corpo', value: true, live: true },
     { key: 'showEnergy', type: 'toggle', label: 'Energia: traslazione e rotazione', value: true, live: true },
   ],
 
@@ -58,7 +67,9 @@ export default {
 
   view(p) {
     const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a);
-    return { xmin: -1.2, xmax: w + 2.2, ymin: -0.8, ymax: h + 1.6 };
+    if (p.show3d) return { xmin: -1.2, xmax: w + 2.2, ymin: -0.8, ymax: h + 1.6 };
+    const n = BODIES.filter(b => on(p, b)).length, H = h + Math.max(0, n - 1) * rampGap(p);
+    return { xmin: -1.9, xmax: w + Math.max(2.2, 0.36 * w), ymin: -0.7, ymax: H + 0.9 };
   },
 
   // Carrellata a scala costante lungo il piano inclinato seguendo il corpo in testa (anche in vista 3D).
@@ -67,14 +78,14 @@ export default {
     if (!active.length) return null;
     const lead = active.reduce((best, b) => (sOf(s, b) > sOf(s, best) ? b : best), active[0]);
     const sl = sOf(s, lead);
-    const lx = sl * Math.cos(a) + Math.sin(a) * R, ly = h - sl * Math.sin(a) + Math.cos(a) * R;
+    const lx = sl * Math.cos(a) + Math.sin(a) * R, ly = h - sl * Math.sin(a) + Math.cos(a) * R + laneY(p, lead, p.show3d ? 1 : 0);
     if (p.show3d) {
       if (!CAM) return null;
       return { mode: 'pan3d', point: [lx, ly, lead.lane * CAM.tilt()], V: CAM, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
     }
     const pts = active.map(b => {
       const ss = sOf(s, b);
-      return [ss * Math.cos(a) + Math.sin(a) * R, h - ss * Math.sin(a) + Math.cos(a) * R];
+      return [ss * Math.cos(a) + Math.sin(a) * R, h - ss * Math.sin(a) + Math.cos(a) * R + laneY(p, b, 0)];
     });
     return { mode: 'pan', pts, focus: [[lx, ly]], panOnMaxOut: true, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
   },
@@ -126,7 +137,7 @@ export default {
     if (!CAM) return [];
     const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a), tilt = CAM.tilt(), m = 1;
     return BODIES.filter(b => on(p, b)).map(b => {
-      const ss = sOf(s, b), cx = ss * Math.cos(a) + Math.sin(a) * R, cy = h - ss * Math.sin(a) + Math.cos(a) * R, z = b.lane * tilt;
+      const ss = sOf(s, b), cx = ss * Math.cos(a) + Math.sin(a) * R, cy = h - ss * Math.sin(a) + Math.cos(a) * R + laneY(p, b, tilt), z = b.lane * tilt;
       const [X, Y] = CAM.p(cx, cy, z), N = m * G * Math.cos(a), f = m * G * Math.sin(a) * b.k / (1 + b.k), ac = ss < p.L ? acc(p, b) : 0;
       const forces = [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'N', fx: N * Math.sin(a), fy: N * Math.cos(a), color: 'normal' }];
       if (b.k > 0) forces.push({ name: 'f_s', fx: -f * Math.cos(a), fy: f * Math.sin(a), color: 'friction' });
@@ -151,7 +162,7 @@ export default {
   },
 
   mount() { stage.reset(); },
-  drawBackground: background3d('rolling', { default3d: true }),
+  drawBackground: background3d('rolling'),
   // In vista 3D un dito sullo spazio vuoto fa girare la camera invece di spostare la scena.
   orbit(dx, dy, p) { return orbit3d('rolling', p.show3d, dx, dy); },
 
@@ -165,9 +176,10 @@ export default {
     const [z0, z1] = zBounds(p);
 
     if (tilt < 0.05) P.ground(0);   // in 3D la linea del suolo taglierebbe la rampa
+    if (tilt < 0.98) this.side(P, S, s, p, ui, a, L, h, tilt);
     // Piano inclinato: un prisma (in vista frontale è il solito triangolo).
-    prism(P, V, [[0, 0], [w, 0], [0, h]], tilt > 0.02 ? z0 : -0.3, tilt > 0.02 ? z1 : 0.3, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 });
-    V.line(P, [[0, h, z1 * tilt], [w, 0, z1 * tilt]], { color: 'text', width: 2.2 });
+    if (tilt > 0.02) prism(P, V, [[0, 0], [w, 0], [0, h]], z0, z1, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 * tilt });
+    if (tilt > 0.02) V.line(P, [[0, h, z1 * tilt], [w, 0, z1 * tilt]], { color: 'text', width: 2.2 });
     if (tilt > 0.02) {
       // Faccia superiore un po' più chiara e una corsia per ogni corpo: sollevate di 5 mm per evitare z-fighting.
       const ox = Math.sin(a) * 0.005, oy = Math.cos(a) * 0.005;
@@ -176,7 +188,8 @@ export default {
     }
     if (tilt < 0.5) {
       angleMark(P, w, 0, 46, Math.PI, Math.PI - a, symVal(P, '\\alpha', degTeX(a)), { color: M.text, alpha: 1 - 2 * tilt });
-      brace(P, [0, h], [w, 0], symVal(P, 'L', uq('m', L)), { side: 1, gap: 2 * R * P.cam.scale + 12, grow: S.grow('L', 0.7), color: M.text, alpha: 0.75 * (1 - 2 * tilt) });
+      const yT = laneY(p, BODIES.find(b => on(p, b)) ?? BODIES[0], tilt);
+      brace(P, [0, h + yT], [w, yT], symVal(P, 'L', uq('m', L)), { side: 1, gap: 2 * R * P.cam.scale + 20, grow: S.grow('L', 0.7), color: M.text, alpha: 0.75 * (1 - 2 * tilt) });
     }
     // Traguardo.
     V.line(P, [[w, 0, z0 * Math.max(tilt, 0.3)], [w, 0, z1 * Math.max(tilt, 0.3)]], { color: 'text', width: 1, alpha: 0.4 * tilt });
@@ -185,12 +198,12 @@ export default {
     // girando la camera ognuno scivola sulla sua corsia.
     const nrm = [Math.sin(a), Math.cos(a)];
     const list = BODIES.filter(b => on(p, b)).map(b => {
-      const ss = Math.min(sOf(s, b), L), cx = ss * Math.cos(a) + nrm[0] * R, cy = h - ss * Math.sin(a) + nrm[1] * R;
+      const ss = Math.min(sOf(s, b), L), cx = ss * Math.cos(a) + nrm[0] * R, cy = h - ss * Math.sin(a) + nrm[1] * R + laneY(p, b, tilt);
       return { b, ss, c: [cx, cy, b.lane * tilt], g: S.grow('body:' + b.id, 0.6) };
     });
     list.sort((u, v) => V.depth(...u.c) - V.depth(...v.c));
-    for (const { b, ss, c, g } of list) {
-      const col = M.body[b.color], spin = -ss / R, al = (tilt > 0.3 ? 0.9 : 0.55) * g;
+    if (tilt > 0.02) for (const { b, ss, c, g } of list) {
+      const col = M.body[b.color], spin = -ss / R, al = 0.9 * g;
       if (b.id === 'sphere') sphere(P, V, c, R, { color: col, alpha: al, spin });
       else if (b.id === 'cyl') cylinder(P, V, c, R, W, { color: col, alpha: al, spin });
       else if (b.id === 'ring') cylinder(P, V, c, R, W, { color: col, alpha: al, spin, hollow: true });
@@ -202,12 +215,13 @@ export default {
       }
     }
 
+    // Di lato tempi ed energia stanno in fondo a ogni rampa (side); in 3D serve il tabellone.
     // Tabellone in alto a destra: corpo, momento d'inerzia, tempo all'arrivo; sotto, la divisione dell'energia.
     const pad = P.cam.padFn?.() ?? { top: 70, right: 20 }, x0 = P.cam.w - pad.right - 300, y0 = Math.max(pad.top + (x0 < 440 ? 78 : 26), freeStrip(P.cam, ui.snapshot).clear + 18);   // sotto le formule chiave
-    const gT = S.grow('board', 0.7);
+    const gT = tilt > 0.5 ? S.grow('board', 0.7) : 0;
     let row = 0;
     for (const b of BODIES) {
-      if (!on(p, b)) continue;
+      if (!on(p, b) || !gT) continue;
       const col = M.body[b.color], y = y0 + row * 30, tf = tFinish(s, p, b), done = s.t >= tf;
       // Lampo dorato Indicate alla Manim quando il corpo taglia il traguardo
       const finU = done && !ui.snapshot ? Math.min(1, Math.max(0, (s.t - tf) / 0.55)) : 1;
@@ -236,6 +250,75 @@ export default {
       P.handle(...V.p(0, h, z1 * tilt), ui.active === 'alpha');
       P.handle(...V.p(w, 0, z1 * tilt), ui.active === 'L');
     }
+  },
+
+  // La gara di lato: rampe parallele, corpi che rotolano, cicloide del punto sul bordo e velocità dei tre punti notevoli
+  // (contatto fermo, centro v, cima 2v). In fondo a ogni rampa nome, tempo e divisione dell'energia.
+  side(P, S, s, p, ui, a, L, h, tilt) {
+    const M = S.M, { ctx } = P, sc = P.cam.scale, al = 1 - tilt, ca = Math.cos(a), sa = Math.sin(a), w = L * ca, Rp = R * sc;
+    const act = BODIES.filter(b => on(p, b));
+    if (!act.length) return;
+    const vEnd = Math.max(...act.map(b => Math.sqrt(2 * acc(p, b) * p.L))), lead = act.reduce((m, b) => (sOf(s, b) > sOf(s, m) ? b : m), act[0]);
+    const yTop = laneY(p, act[0], tilt), at = (ss, up, y) => P.S(ss * ca + sa * up, h - ss * sa + ca * up + y);
+    ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = 0.45 * al; ctx.strokeStyle = M.text; ctx.lineWidth = 1.4; ctx.setLineDash([3, 6]);
+    { const [x, y0] = P.S(w, 0), [, y1] = P.S(w, yTop + 2 * R + 0.25); ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); }
+    ctx.restore();
+    // Triangolo tenue sotto la rampa più bassa.
+    P.poly([[0, 0], [w, 0], [0, h]], { fill: M.text, alpha: 0.05 * al });
+    P.line([[0, 0], [0, h]], { color: 'muted', width: 1.2, alpha: 0.55 * al });
+    act.forEach((b, i) => {
+      const col = M.body[b.color], y = laneY(p, b, tilt), g = S.grow('lane:' + b.id, 0.7, i * 0.08) * al, ss = Math.min(sOf(s, b), L), v = vOf(s, b), spin = -ss / R;
+      if (g <= 0.01) return;
+      const [x0, y0] = at(0, 0, y), [x1, y1] = at(L * S.grow('ramp:' + b.id, 0.8), 0, y);
+      ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = al; ctx.strokeStyle = M.text; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      // Strada già fatta, nel colore del corpo.
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(...at(ss, 0, y)); if (ss > 0.01) ctx.stroke();
+      // Cicloide: gli ultimi giri del punto segnato sul bordo.
+      if (KIND[b.id] && p.showPts && ss > 0.05) {
+        const from = Math.max(0, ss - 3 * Math.PI * R), n = 90;
+        let q = null; ctx.lineWidth = 1.8;
+        for (let j = 0; j <= n; j++) {
+          const u = from + (ss - from) * j / n, f = -u / R, r = [u * ca + sa * R + R * Math.cos(f), h - u * sa + ca * R + y + R * Math.sin(f)], z = P.S(...r);
+          if (q) { ctx.globalAlpha = 0.75 * al * (j / n) ** 1.4; ctx.beginPath(); ctx.moveTo(...q); ctx.lineTo(...z); ctx.stroke(); }
+          q = z;
+        }
+      }
+      ctx.restore();
+      const [cx, cy] = at(ss, R, y);
+      if (KIND[b.id]) roundBody(P, M, cx, cy, Rp * Math.min(1, 0.3 + 0.7 * g / al), KIND[b.id], col, spin, g);
+      else {
+        const e = R * 0.9, q = [at(ss - e, 0, y), at(ss + e, 0, y), at(ss + e, 2 * e, y), at(ss - e, 2 * e, y)];
+        ctx.save(); ctx.globalAlpha = g; ctx.beginPath(); q.forEach((z, j) => (j ? ctx.lineTo(...z) : ctx.moveTo(...z))); ctx.closePath();
+        ctx.fillStyle = flatFill(col, M.dark); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke(); ctx.restore();
+      }
+      if (p.showPts && v > 1e-3 && ui.sel !== b.id && Rp > 9) {
+        // Profilo delle velocità: lineare dal punto di contatto (fermo) alla cima (2v); il blocco ha la stessa v ovunque.
+        const len = 1.5 * Rp * v / vEnd, tip = (up, k) => { const [X, Y] = at(ss, up, y); return [X, Y, X + ca * len * k, Y + sa * len * k]; };
+        const rows = KIND[b.id] ? [[2 * R, 2], [R, 1]] : [[1.8 * R, 1], [0.9 * R, 1]];
+        const [bx, by] = at(ss, KIND[b.id] ? 0 : 0.02, y), T = tip(...rows[0]);
+        if (KIND[b.id]) { ctx.save(); ctx.globalAlpha = 0.6 * g; ctx.strokeStyle = M.text; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(T[2], T[3]); ctx.stroke(); ctx.restore(); }
+        for (const [up, k] of rows) arrowS(ctx, ...tip(up, k), M.text, { width: 2.2, tip: 9, alpha: g, halo: M.bg, glow: false });
+        if (KIND[b.id]) {
+          ctx.save(); ctx.globalAlpha = g; ctx.fillStyle = M.bg; ctx.strokeStyle = M.text; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 4, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+          if (b === lead && len > 16) {
+            const C1 = tip(R, 1);
+            tex(P, T[2] + 9, T[3] + 1, '2v', { size: 15, color: M.text, halo: M.bg, align: 'left', alpha: g });
+            tex(P, C1[2] + 9, C1[3] + 2, 'v', { size: 15, color: M.text, halo: M.bg, align: 'left', alpha: g });
+          }
+        }
+      }
+      // In fondo alla rampa: nome e tempo, sotto la barra dell'energia (piena la traslazione, velata la rotazione).
+      const tf = tFinish(s, p, b), fin = s.t >= tf, u = fin && !ui.snapshot ? Math.min(1, (s.t - tf) / 0.55) : 1, ind = u < 1 ? rate.thereAndBack(u) : 0;
+      const [ex, ey] = P.S(w, y), lx = ex + 18, ly = ey - R * sc * 0.95, nm = b.id === 'block' ? 'blocco' : b.name.split(' ')[0].toLowerCase();
+      tex(P, lx, ly, `\\text{${nm}}\\ \\ t=${uq('s', fin ? tf : s.t)}`, { size: 16 + 2 * ind, color: fin ? col : M.text, halo: M.bg, align: 'left', alpha: g });
+      if (p.showEnergy) {
+        const Et = 0.5 * v * v, Er = Et * b.k, Em = Math.max(G * p.L * Math.sin(p.alpha * deg), Et + Er), bw = 130, by = ly + 13;
+        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = M.muted; ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.95 * g; ctx.fillRect(lx, by, bw * Et / Em, 9); ctx.globalAlpha = 0.38 * g; ctx.fillRect(lx + bw * Et / Em, by, bw * Er / Em, 9);
+        ctx.globalAlpha = 0.4 * g; ctx.strokeRect(lx, by, bw, 9); ctx.restore();
+        if (i === act.length - 1) for (const [k, t] of ['pieno: traslazione', 'velato: rotazione'].entries()) tex(P, lx, by + 22 + 17 * k, `\\text{${t}}`, { size: 13, color: M.muted, halo: M.bg, align: 'left', alpha: g });
+      }
+    });
   },
 
   formulas(s, p) {
@@ -269,14 +352,14 @@ $$m g h = \\tfrac12 m v^2 (1 + k) \\qquad v = \\sqrt{\\frac{2 g h}{1 + k}}$$
 <h3>L'accelerazione</h3>
 $$a = \\frac{g \\sin\\alpha}{1 + k}$$
 <p>Più grande è $k$, più energia finisce nella rotazione e meno nella traslazione: il corpo è più lento. La classifica è quindi sempre sfera, cilindro, anello, <b>qualunque</b> siano la massa, il raggio e l'inclinazione. Il blocco che scivola senza attrito ($k = 0$) batte tutti: non spende niente per ruotare.</p>
-<div class="box">Nel tabellone le barre mostrano la divisione dell'energia: piena la parte di traslazione, velata quella di rotazione. Per l'anello metà e metà.</div>
+<div class="box">In fondo a ogni rampa le barre mostrano la divisione dell'energia: piena la parte di traslazione, velata quella di rotazione. Per l'anello metà e metà.</div>
 
 <h3>Perché rotola?</h3>
 <p>A far ruotare il corpo è l'<b>attrito statico</b> nel punto di contatto, l'unica forza con un momento rispetto al centro. È statico perché il punto di contatto non scivola: per questo non dissipa energia. Vale $f = \\dfrac{k}{1+k}\\,m g\\sin\\alpha$ e non può superare $\\mu_s m g\\cos\\alpha$: su un piano troppo ripido il corpo comincia a strisciare. Qui l'attrito è sempre sufficiente.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Prevedi l'ordine d'arrivo, poi avvia la gara. Accendi «Vista 3D» per vedere i corpi affiancati.</li>
+  <li>Prevedi l'ordine d'arrivo, poi avvia la gara. Guarda il punto di contatto: è fermo, mentre la cima va al doppio della velocità del centro.</li>
   <li>Cambia l'inclinazione: l'ordine cambia? E i rapporti tra i tempi?</li>
   <li>Aggiungi il blocco: di quanto arriva prima della sfera?</li>
   <li>Calcola il rapporto tra i tempi dell'anello e della sfera e confrontalo con $\\sqrt{2/1{,}4}$.</li>

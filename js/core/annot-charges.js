@@ -57,7 +57,7 @@ export function coulombNote(P, M, { p1, p2, r1, r2, rTeX, lawTeX, avoid = null, 
   if (alpha <= 0) return;
   // Etichetta r e formula, impilate lungo la normale (o accanto, se la normale è quasi orizzontale).
   // Se toccano le scritte delle cariche (keepOut) si allontanano un po' alla volta lungo la normale.
-  const size = 16, rb = texBox(P, rTeX, size), fb = texBox(P, lawTeX, size);
+  const size = 16, rb = texBox(P, rTeX, size), fb = lawTeX ? texBox(P, lawTeX, size) : { w: 0, top: 0, bot: 0 };
   const vertical = Math.abs(ny) >= 0.5;
   const place = k => {
     if (vertical) {
@@ -69,8 +69,8 @@ export function coulombNote(P, M, { p1, p2, r1, r2, rTeX, lawTeX, avoid = null, 
     return [{ src: rTeX, x, y: tip.y - (fb.bot - fb.top) / 2 - 2, B: rb, align }, { src: lawTeX, x, y: tip.y + (rb.bot - rb.top) / 2 + 4 - fb.top, B: fb, align }];
   };
   const rect = it => { const x0 = it.align === 'center' ? it.x - it.B.w / 2 : it.align === 'right' ? it.x - it.B.w : it.x; return [x0 - 3, it.y + it.B.top - 2, x0 + it.B.w + 3, it.y + it.B.bot + 2]; };
-  const hits = items => items.some(it => { const r = rect(it); return keepOut.some(k => r[0] < k[2] && r[2] > k[0] && r[1] < k[3] && r[3] > k[1]); });
+  const hits = items => items.some(it => { if (!it.src) return false; const r = rect(it); return keepOut.some(k => r[0] < k[2] && r[2] > k[0] && r[1] < k[3] && r[3] > k[1]); });
   let items = place(0);
   for (let k = 6; k <= 96 && hits(items); k += 6) items = place(k);
-  for (const it of items) tex(P, it.x, it.y, it.src, { size, color: M.text, halo: M.bg, alpha, align: it.align });
+  for (const it of items) if (it.src) tex(P, it.x, it.y, it.src, { size, color: M.text, halo: M.bg, alpha, align: it.align });
 }
