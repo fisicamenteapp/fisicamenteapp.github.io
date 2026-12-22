@@ -21,6 +21,8 @@ import slit1 from './slit1.js';
 import slit2 from './slit2.js';
 import collision1d from './collision1d.js';
 import collision2d from './collision2d.js';
+import masscenter from './masscenter.js';
+import pulleys from './pulleys.js';
 import lever from './lever.js';
 import rolling from './rolling.js';
 import inertia from './inertia.js';
@@ -48,13 +50,14 @@ import mirrors from './mirrors.js';
 import odes2 from './odes2.js';
 import expderiv from './expderiv.js';
 import sequences from './sequences.js';
+import complex from './complex.js';
 import surfaces from './surfaces.js';
 
 // Mappa dei moduli. Le voci senza esperimenti compaiono come "in arrivo".
 export const AREAS = [
   { id: 'lab', title: 'Laboratorio', experiments: [board, builder], soon: [] },
   { id: 'meccanica', title: 'Meccanica del punto', experiments: [uniform, projectile, incline, circular, relative], soon: [] },
-  { id: 'sistemi', title: 'Sistemi e urti', experiments: [collision1d, collision2d], soon: ['Centro di massa', 'Carrucole e funi'] },
+  { id: 'sistemi', title: 'Sistemi e urti', experiments: [collision1d, collision2d, masscenter, pulleys], soon: [] },
   { id: 'rigido', title: 'Corpo rigido', experiments: [lever, rolling, inertia, angmom], soon: [] },
   { id: 'oscillazioni', title: 'Oscillazioni e onde', experiments: [spring, pendulum, string, sources, slit1, slit2], soon: [] },
   { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
@@ -62,7 +65,7 @@ export const AREAS = [
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },
   { id: 'ottica', title: 'Ottica geometrica', experiments: [refraction, lenses, mirrors], soon: [] },
-  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, trig, sequences, limits, derivatives, expderiv, integrals, odemeth, odes, odes2, taylor], soon: [] },
+  { id: 'analisi1', subject: 'matematica', title: 'Analisi 1', experiments: [numbers, functions, explog, trig, sequences, limits, derivatives, expderiv, integrals, odemeth, odes, odes2, taylor, complex], soon: [] },
   { id: 'analisi2', subject: 'matematica', title: 'Analisi 2', experiments: [surfaces], soon: ['Gradiente e derivate direzionali', 'Campi vettoriali e integrali'] },
 ];
 
@@ -81,6 +84,7 @@ const STEPS = {
   odes: ['Primo ordine', 'una pendenza per punto'],
   odes2: ['Secondo ordine', 'molle e attrito'],
   taylor: ['Serie', 'somme senza fine'],
+  complex: ['Complessi', 'girare con un numero'],
   surfaces: ['Superfici', 'da una a due variabili'],
 };
 export const mathPath = () => AREAS.filter(a => a.subject === 'matematica').flatMap(a => a.experiments)
