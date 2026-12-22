@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>Prova: moto del proiettile</title>
+<link rel="stylesheet" href="../vendor/katex/katex.min.css">
+<script>
+  { const q = new URLSearchParams(location.search).get('tema'); let t = q;
+    if (!t) try { t = JSON.parse(localStorage.getItem('fs.theme')); } catch { /* tema scuro */ }
+    document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark'; }
+</script>
+<script defer src="../vendor/katex/katex.min.js"></script>
+<link rel="stylesheet" href="proiettile.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<header>
+  <a href="../app.html?exp=projectile" aria-label="Torna a Fisicamente">‹ <span>Moto del proiettile</span></a>
+  <nav id="filo" aria-label="Momenti">
+    <button type="button" data-m="guarda">guarda</button>
+    <button type="button" data-m="prova">prova</button>
+    <button type="button" data-m="capisci">capisci</button>
+  </nav>
+</header>
+<p id="say" aria-live="polite"></p>
+<section id="eq" aria-label="Formule: trascina un simbolo per cambiarlo"></section>
+<canvas id="ruler" hidden></canvas>
+<button id="play" type="button" aria-label="Lancia"></button>
+<button id="reset" class="quiet" type="button" hidden>Valori iniziali</button>
+<button id="clear" class="quiet" type="button" hidden>Togli le prove</button>
+<script type="module" src="proiettile.js"></script>
+</body>
+</html>

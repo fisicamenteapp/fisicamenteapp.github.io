@@ -93,6 +93,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   In lezione il riquadro dei cursori mostra quelli di `goal.only` (`pickKeyParams(exp, params, must)`), al posto di altri fermi: serve uno `short` leggibile.
 
 - **Striscia dei casi** (`js/core/cases.js`, 2026-12-22, scelta dell'utente): sotto la barra, sempre visibile, ogni situazione seguita dai suoi casi. Sparisce in lezione, dimostrazione, Spiega e sul Dal Mac: rotella, trascinamento, frecce ai lati (`.cs-arrow`, solo con `hover: hover` e `pointer: fine`), tasti C e Maiusc+C (`step`), Tab e ← →. **Tour** (`js/core/tour.js`): 6 passi, testi diversi per dito e mouse, numeri di esperimenti e lezioni presi dal registro; quando racconta novità si cambia la versione in `SEEN` e si riapre una volta a tutti.
+- **Prototipo «il disegno è il comando»** (`prototipi/proiettile.html`, 2026-12-22, idee approvate dall'utente, prototipo in attesa di giudizio): simboli della formula trascinabili con righello (tocco = righello aperto), previsione disegnata, prove precedenti in trasparenza, tre momenti guarda · prova · capisci, nessuna pastiglia e un solo pulsante pieno. Tutto deve restare a portata di mano e intuitivo. Prima di portarlo negli altri esperimenti serve il suo sì.
   telefono col pannello aperto; lì torna `#scenarioBtn`. I pannelli partono da `--head-h` (non `--bar-h`) e la scena da `cam.padFn().top`, che comprende `casesHeight()`: niente quote fisse in alto.
 
 ## Trappole note (gotchas)
