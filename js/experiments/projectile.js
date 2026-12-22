@@ -344,7 +344,7 @@ export default {
     // Vettore v₀ di lancio con angolo θ (anche θ < 0!).
     const L0 = arrowPx(v0, VREF, V0) / sc, tipx = L0 * Math.cos(th), tipy = h0 + L0 * Math.sin(th);
     if (Math.abs(th) > 0.01) {
-      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', degTeX(th)), { color: M.text, grow: S.grow('theta', 0.7) });
+      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', degTeX(th)), { color: this?.tint?.theta ?? M.text, grow: S.grow('theta', 0.7) });   // tint: colori per grandezza (prova in prototipi/)
     }
     P.line([[0, h0], [L0 * 0.9, h0]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.6 });
     const a0 = fresh ? 1 : 0.4;

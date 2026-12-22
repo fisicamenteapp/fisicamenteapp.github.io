@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Prova: moto parabolico</title>
+<script>
+// Prova sopra l'app vera: carica app.html così com'è e aggiunge stile e gesti (parabolico.css, parabolico.js). L'app non viene toccata.
+(async () => {
+  const q = new URLSearchParams(location.search);
+  q.set('exp', 'projectile'); q.set('debug', ''); q.set('notour', '');
+  history.replaceState(null, '', location.pathname + '?' + q);
+  const html = await (await fetch('../app.html')).text();
+  const page = html
+    .replace('<head>', '<head><base href="../">')
+    .replace('</head>', '<link rel="stylesheet" href="prototipi/parabolico.css"></head>')
+    .replace('</body>', '<script type="module" src="prototipi/parabolico.js"><\/script></body>');
+  document.open(); document.write(page); document.close();
+})();
+</script>
+</head>
+<body></body>
+</html>
