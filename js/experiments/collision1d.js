@@ -287,7 +287,7 @@ export default {
       // Blocco sospeso m₂ (ruotato con il filo).
       crate(P, bx, by, { w: w2, h: h2, angle: s.th, minPx: 0, color: 'red' });
       const [m2x, m2y] = P.S(bx, by);
-      tex(P, m2x, m2y + 5, s.stuck ? 'm_1+m_2' : 'm_2', { size: 13, color: '#ffffff' });
+      tex(P, m2x, m2y + 5, s.stuck ? 'm_1+m_2' : 'm_2', { size: 13, color: M.text });
 
       // Proiettile m₁ prima dell'impatto (con freccia v₁).
       if (!s.stuck) {

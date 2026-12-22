@@ -75,7 +75,7 @@ const NAMES = { alpha: '\\alpha', theta: '\\theta', phi: '\\varphi', lam: '\\lam
   rho: '\\rho', rhoc: '\\rho_c', rhof: '\\rho_f', eps: '\\varepsilon', delta: '\\delta', emf: '\\varepsilon', at: 'a_t', vp: "v'", TH: 'T_H', TC: 'T_C' };
 const nameOf = k => NAMES[k] ?? k.replace(/^([A-Za-z])(\d+)$/, '$1_$2');
 // Colore di una grandezza che l'esperimento non colora già nelle sue formule.
-const HUES = { kg: 'weight', m: 'normal', cm: 'normal', '°': 'friction', 'm/s': 'vel', s: 'applied', 'm/s²': 'weight', 'N/m': 'spring', N: 'applied', Hz: 'vel', K: 'weight', L: 'normal', mol: 'tension',
+const HUES = { kg: 'weight', m: 'normal', cm: 'normal', '°': 'acc', 'm/s': 'vel', s: 'applied', 'm/s²': 'text', 'N/m': 'spring', N: 'applied', Hz: 'vel', K: 'weight', L: 'normal', mol: 'tension',
   V: 'tension', 'Ω': 'friction', 'kg/m³': 'spring', T: 'vel', mT: 'vel' };
 const SPARE = ['vel', 'friction', 'normal', 'applied', 'tension', 'weight'];
 // Formula senza graffe, spazi e colori: serve a riconoscere quale formula chiave una riga sostituisce.
@@ -218,6 +218,7 @@ export class Law {
   hue(k, tex) {
     const fixed = this.scene(k);
     if (fixed) return (this.hues[k] = fixed);
+    if (k === 'g') return (this.hues[k] = 'text');   // una costante: come nei video di Manim resta nel colore del testo
     if (this.hues[k]) return this.hues[k];
     const M = lawColors(), flat = x => x.replace(/\\vec|[{}\s]|_[xy]$|\^[2n]$/g, ''), t = flat(tex);
     // Pezzi colorati delle formule: [colore, contenuto]. Prima quello identico, poi quello che comincia così o lo contiene («m₁v₁»).

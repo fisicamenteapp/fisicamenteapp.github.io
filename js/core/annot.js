@@ -4,7 +4,7 @@
 //   brace, angleMark, dropLines, formula: parentesi graffe con la misura, archi d'angolo con l'ampiezza,
 //          proiezioni tratteggiate e formule dal vivo sulla scena, in LaTeX classico.
 //   fc, C: i colori della scena per le formule del pannello (KaTeX \color).
-import { Regia, palette, tex, texBox, arrowLabel, vecLabel, isDark } from './manim.js';
+import { Regia, palette, tex, texBox, arrowLabel, vecLabel, isDark, fbdHides } from './manim.js';
 import { rate, partial, cumulate } from './anim.js';
 
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
@@ -33,6 +33,7 @@ export class Stage {
     // Le frecce crescono dalla coda quando compaiono; l'etichetta arriva sfumando alla fine della crescita.
     const orig = P.arrow.bind(P);
     P.arrow = (x0, y0, x1, y1, o = {}) => {
+      if (fbdHides(P, x0, y0, o.color ?? 'vel')) return;
       const g = this.grow('arr:' + (o.key ?? o.label ?? o.color ?? 'vel'), GROW_S, o.delay ?? 0);
       if (g <= 0.002) return;
       const ex = x0 + (x1 - x0) * g, ey = y0 + (y1 - y0) * g;

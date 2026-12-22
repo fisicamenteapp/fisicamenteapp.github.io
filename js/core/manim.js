@@ -639,47 +639,27 @@ function partialLine(pts, f, acc) {
 
 /* ---------------- Cariche ---------------- */
 
-// Sfera 2.5D con doppio registro (scuro: luce dall'alto-sinistra + rim-light + bagliore opzionale; chiaro: sfumatura morbida senza bagliore).
-export function shadedDisc(ctx, a, b, r, col, dark, { alpha = 1, glow = false } = {}) {
-  const isHex = /^#[0-9a-f]{6}$/i.test(col);
-  if (dark && glow && isHex && r >= 5) {
-    const g = ctx.createRadialGradient(a, b, r * 0.55, a, b, r * 2.35);
-    g.addColorStop(0, col + '48'); g.addColorStop(1, col + '00');
-    ctx.globalAlpha = alpha; ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(a, b, r * 2.35, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.beginPath(); ctx.arc(a, b, r, 0, Math.PI * 2);
-  if (isHex && r >= 3) {
-    const g = ctx.createRadialGradient(a - r * 0.32, b - r * 0.34, r * 0.08, a, b, r * 1.05);
-    if (dark) {
-      g.addColorStop(0, mixHex(col, '#ffffff', 0.42));
-      g.addColorStop(0.5, col);
-      g.addColorStop(1, mixHex(col, '#08090c', 0.48));
-    } else {
-      g.addColorStop(0, mixHex(col, '#ffffff', 0.32));
-      g.addColorStop(0.58, col);
-      g.addColorStop(1, mixHex(col, '#1c1914', 0.28));
-    }
-    ctx.fillStyle = g;
-  } else {
-    ctx.fillStyle = col;
-  }
-  ctx.globalAlpha = alpha * (dark ? 0.94 : 0.96);
-  ctx.fill();
+// Corpi piatti come i Mobject di Manim: riempimento tenue (il colore velato dal fondo, coprente) e contorno netto, senza luci né sfumature.
+export const FLAT_W = 2.2;
+export const flatFill = (col, dark = isDark()) => (/^#[0-9a-f]{6}$/i.test(col) ? mixHex(dark ? '#0b0b0d' : '#f6f3ea', col, dark ? 0.34 : 0.26) : col);
+
+// Disco piatto; quelli molto piccoli (particelle) restano pieni, altrimenti si perderebbero.
+export function shadedDisc(ctx, a, b, r, col, dark, { alpha = 1 } = {}) {
+  const w = r < 7 ? 1.2 : FLAT_W;
   ctx.globalAlpha = alpha;
-  ctx.strokeStyle = isHex ? mixHex(col, dark ? '#ffffff' : '#1c1914', dark ? 0.44 : 0.32) : col;
-  ctx.lineWidth = dark ? 1.6 : 1.7;
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(a, b, Math.max(0.5, r - w / 2), 0, Math.PI * 2);
+  ctx.fillStyle = r < 7 ? col : flatFill(col, dark); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
 }
 
-// Carica alla Manim: sfera 2.5D con segno bianco. hue: 1 positiva, 0 negativa (valori intermedi durante l'inversione).
-export function chargeDisk(ctx, a, b, r, hue, M, selected = false, glow = true) {
+// Carica alla Manim: disco piatto con il segno. hue: 1 positiva, 0 negativa (valori intermedi durante l'inversione).
+export function chargeDisk(ctx, a, b, r, hue, M, selected = false) {
   const col = mixHex(M.neg, M.pos, hue);
   ctx.save();
   if (selected) { ctx.strokeStyle = M.sel; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(a, b, r + 6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-  shadedDisc(ctx, a, b, r, col, M.dark, { alpha: 1, glow: glow && M.dark });
+  shadedDisc(ctx, a, b, r, col, M.dark);
   const h = r * 0.45;
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1.8, r * 0.13); ctx.lineCap = 'round';
+  ctx.strokeStyle = r < 7 ? '#ffffff' : M.text; ctx.lineWidth = Math.max(1.8, r * 0.13); ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(a - h, b); ctx.lineTo(a + h, b);
   if (hue > 0.03) { ctx.moveTo(a, b - h * hue); ctx.lineTo(a, b + h * hue); }
   ctx.stroke();
@@ -715,45 +695,30 @@ export function slabM(P, M, pts, { topEdge, selected = false } = {}) {
   ctx.restore();
 }
 
-// Corpo rigido: rettangolo arrotondato 2.5D (sfumatura morbida dall'alto) con bordo nitido.
+// Corpo rigido: rettangolo piatto con il contorno netto.
 export function blockM(P, M, x, y, { w, h, angle = 0, color = 'blue', selected = false, grow = 1 }) {
   const { ctx } = P, [a, b] = P.S(x, y), s = P.cam.scale * grow, col = M.body[color] ?? color;
   const W = w * s, H = h * s;
   if (W < 1 || H < 1) return;
-  const isHex = /^#[0-9a-f]{6}$/i.test(col);
   ctx.save();
   ctx.translate(a, b); ctx.rotate(-angle);
-  const r = Math.min(W, H) * 0.09;
+  const r = Math.min(3, Math.min(W, H) * 0.06);
   const path = (pad = 0) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-W / 2 - pad, -H / 2 - pad, W + 2 * pad, H + 2 * pad, r + pad) : ctx.rect(-W / 2 - pad, -H / 2 - pad, W + 2 * pad, H + 2 * pad); };
   if (selected) { path(5); ctx.strokeStyle = M.sel; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]); }
   path();
-  if (isHex) {
-    const g = ctx.createLinearGradient(-W * 0.25, -H / 2, W * 0.25, H / 2);
-    if (M.dark) {
-      g.addColorStop(0, mixHex(col, '#ffffff', 0.22));
-      g.addColorStop(0.55, col);
-      g.addColorStop(1, mixHex(col, '#08090c', 0.42));
-    } else {
-      g.addColorStop(0, mixHex(col, '#ffffff', 0.2));
-      g.addColorStop(0.6, col);
-      g.addColorStop(1, mixHex(col, '#1c1914', 0.2));
-    }
-    ctx.fillStyle = g;
-  } else ctx.fillStyle = col;
-  ctx.globalAlpha = M.dark ? 0.86 : 0.9; ctx.fill();
-  ctx.globalAlpha = 1; ctx.strokeStyle = isHex ? mixHex(col, M.dark ? '#ffffff' : '#1c1914', M.dark ? 0.4 : 0.28) : col; ctx.lineWidth = 1.9; ctx.stroke();
+  ctx.fillStyle = flatFill(col, M.dark); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = FLAT_W; ctx.stroke();
   ctx.restore();
 }
 
-// Sfera 2.5D con raggio segnato per mostrare la rotazione (doppio registro scuro/chiaro).
+// Disco con raggio segnato per mostrare la rotazione.
 export function ballM(P, M, x, y, { r, color = 'red', spin = 0, selected = false, grow = 1 }) {
   const { ctx } = P, [a, b] = P.S(x, y), R = r * P.cam.scale * grow, col = M.body[color] ?? color;
   if (R < 1) return;
-  const isHex = /^#[0-9a-f]{6}$/i.test(col);
   ctx.save();
   if (selected) { ctx.strokeStyle = M.sel; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(a, b, R + 5, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-  shadedDisc(ctx, a, b, R, col, M.dark, { alpha: 1, glow: M.dark && R >= 6 });
-  const edge = isHex ? mixHex(col, M.dark ? '#ffffff' : '#1c1914', M.dark ? 0.48 : 0.32) : col;
+  shadedDisc(ctx, a, b, R, col, M.dark);
+  const edge = col;
   ctx.strokeStyle = edge; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a + Math.cos(spin) * R, b - Math.sin(spin) * R); ctx.stroke();
   ctx.fillStyle = edge; ctx.beginPath(); ctx.arc(a, b, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
@@ -850,11 +815,20 @@ export function textToTeX(s) {
 // Colori dell'app sostituiti da quelli di Manim (vettori, testo, fondo, maniglie).
 export const manimColors = (c, M) => ({ ...c, bg: M.bg, text: M.text, muted: M.muted, handle: M.sel, axis: M.axis, ideal: M.muted, field: M.field, ...M.vec });
 
+// Corpo libero acceso (P.fbd, da main.js): le forze di quel corpo le disegna fbd.js, quelle della scena si tolgono per non averle doppie.
+export function fbdHides(P, x, y, color) {
+  if (!P.fbd || color === 'vel' || color === 'acc') return false;
+  const [a, b] = P.S(x, y);
+  return Math.hypot(a - P.fbd.a, b - P.fbd.b) < P.fbd.r;
+}
+
 // Painter che disegna frecce e scritte alla Manim: le chiamate esistenti (P.arrow, P.textS, P.arc) restano uguali.
 // grow(opts) può restituire il fattore di crescita di una freccia (transizioni).
 export function manimPainter(P0, M, PainterClass, { grow = () => 1 } = {}) {
   const P = new PainterClass(P0.ctx, P0.cam, manimColors(P0.c, M));
+  P.fbd = P0.fbd;
   P.arrow = (x0, y0, x1, y1, { color = 'vel', width = 3.5, label, dash = null, alpha = 1, head = 13 } = {}) => {
+    if (fbdHides(P, x0, y0, color)) return;
     const [a, b] = P.S(x0, y0), [c, d] = P.S(x1, y1), col = M.vec[color] ?? P.col(color), g = grow({ color, label });
     const tip = arrowS(P.ctx, a, b, c, d, col, { width: Math.max(2.5, width), tip: Math.max(12, head + 3), grow: g, alpha, halo: M.bg, dash });
     if (tip && label && tip.len > 18) arrowLabel(P, tip, vecLabel(label), col, M, alpha * g);

@@ -1214,6 +1214,8 @@ function render() {
   }
   const P = new Painter(ctx, cam, colors);
   P.handleAlpha = isClean ? () => 0 : handleVisibility;
+  const held = app.sizeSel && app.exp.bodies ? bodies(viewSim()).find(b => b.key === app.sizeSel && b.forces) : null;
+  if (held) { const [a, b] = cam.toScreen(held.x, held.y); P.fbd = { a, b, r: held.rPx * 1.4 + 6 }; }
   app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel, past: traces.past(), sym: lawState.active,
     deriving: derive.active ? { id: derive.id, step: derive.steps.i } : null });
   end3dFrame();
@@ -1296,6 +1298,8 @@ function updateCtxbar() {
       top = kr.bottom + 8;
     }
   }
+  // Sotto il corpo quando sopra non c'è posto: non deve coprire le frecce del corpo libero.
+  if (bar.clear) { const by = cam.toScreen(bar.x, bar.clear.y)[1]; if (top + h > by - bar.clear.r && top < by + bar.clear.r) top = Math.min(innerHeight - 170, by + bar.clear.r); }
   top = Math.round(top);
   if (!(Math.abs(left - ctxLeft) < 0.5)) { ctxLeft = left; ctxbar.style.left = left + 'px'; }
   if (!(Math.abs(top - ctxTop) < 0.5)) { ctxTop = top; ctxbar.style.top = top + 'px'; }
@@ -1329,7 +1333,7 @@ function bodyBar() {
   }
   const dy = b.noKinematics ? 28 : (b.rPx * 1.2 + 150);
   return {
-    key: 'body:' + b.key, x: b.x, y: b.y + dy / cam.scale,
+    key: 'body:' + b.key, x: b.x, y: b.y + dy / cam.scale, clear: b.forces && !b.noKinematics ? { y: b.y, r: b.rPx * 1.2 + 135 } : null,
     actions,
   };
 }

@@ -135,7 +135,7 @@ function drawWalk(P, S, s, p) {
   }
   person(P, w.xp, H, { minPx: 0, shirt: 'blue' });
   lab(P, w.xp, H + 0.9, 'm_p', M.vec[K[1]], 0.42 * sc, 10);
-  lab(P, w.xb, H - 0.19, 'm_b', '#ffffff', 0, 0, { size: 14, halo: null });
+  lab(P, w.xb, H - 0.19, 'm_b', M.text, 0, 0, { size: 14, halo: null });
   // Centro: retta verticale e simbolo alla sua quota.
   const yc = (p.mp * (H + 0.95) + p.mb * H * 0.65) / (p.mp + p.mb);
   P.line([[w.xc, -0.1], [w.xc, H + 2.35]], { color: gold, width: 1.6, dash: [5, 5], alpha: 0.9 });
@@ -193,7 +193,7 @@ function drawRel(P, S, s, p, ui) {
     [w1, w2].forEach((w, i) => {
       if (Math.abs(X[i]) > 6.6) return;
       blockM(P, M, X[i], y0 + w / 2, { w, h: w, color: BODY[i + 1], grow: S.born(key + i) });
-      lab(P, X[i], y0 + w / 2, `m_${i + 1}`, '#ffffff', 0, 0, { size: 14, halo: null });
+      lab(P, X[i], y0 + w / 2, `m_${i + 1}`, M.text, 0, 0, { size: 14, halo: null });
       const l = `v_${i + 1}${key === 'c' ? "'" : ''}`;
       if (p.showVel && Math.abs(V[i]) > 0.03) P.arrow(X[i], y0 + w + 0.15, X[i] + kv * V[i], y0 + w + 0.15, { color: K[i + 1], width: 3.2, key: key + 'v' + i, label: l });
     });

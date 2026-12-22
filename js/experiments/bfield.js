@@ -10,7 +10,7 @@ import {
   rampScale, rampOf, newMagnet, magnetAxis, magnetCenterB, magnetAxisB, magnetMoment, magnetToWorld, magnetToLocal,
 } from './bfield-phys.js';
 import {
-  palette, mixHex, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM,
+  palette, mixHex, flatFill, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM,
   rampColor, arrowS, tex, texWidth, Regia, reducedMotion,
 } from '../core/manim.js';
 import { rate } from '../core/anim.js';
@@ -180,17 +180,14 @@ function drawWireCrossSection(ctx, M, x, y, r, I, selected, { alpha = 1, lifted 
     ctx.lineWidth = 2.6;
     ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke();
   }
-  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-  g.addColorStop(0, mixHex(col, '#ffffff', M.dark ? 0.25 : 0.45));
-  g.addColorStop(1, mixHex(col, M.dark ? '#111218' : '#2a261e', 0.28));
-  ctx.fillStyle = g;
-  ctx.strokeStyle = mixHex(col, '#ffffff', M.dark ? 0.35 : 0.15);
-  ctx.lineWidth = 1.6;
+  ctx.fillStyle = flatFill(col, M.dark);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
   if (Math.abs(I) >= 1e-6) {
-    ctx.strokeStyle = '#ffffff';
-    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = M.text;
+    ctx.fillStyle = M.text;
     ctx.lineCap = 'round';
     if (pos) {
       // ⊙ corrente uscente verso lo spettatore
@@ -287,11 +284,7 @@ function drawMagnetBody(P, { alpha = 1 } = {}) {
     ctx.beginPath(); ctx.roundRect(-hl - 8, -r - 8, 2 * hl + 16, 2 * r + 16, 10); ctx.fill();
   }
   const half = (x0, x1, col) => {
-    const g = ctx.createLinearGradient(0, -r, 0, r);
-    g.addColorStop(0, mixHex(col, '#ffffff', M.dark ? 0.28 : 0.38));
-    g.addColorStop(0.42, col);
-    g.addColorStop(1, mixHex(col, M.dark ? '#0b0b0d' : '#2a261e', 0.34));
-    ctx.fillStyle = g;
+    ctx.fillStyle = col;
     ctx.fillRect(Math.min(x0, x1), -r, Math.abs(x1 - x0), 2 * r);
   };
   ctx.globalAlpha = alpha * (M.dark ? 0.6 : 0.66);

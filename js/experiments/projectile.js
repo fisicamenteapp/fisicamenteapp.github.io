@@ -108,9 +108,9 @@ function flight(p) {
 }
 
 // Un colore per grandezza (M.vec), lo stesso nella formula trascinabile, sul disegno e sulle prove precedenti.
-const HUE = { v0: 'vel', theta: 'friction', h0: 'normal', g: 'weight', t: 'applied', k: 'tension' };
+const HUE = { v0: 'vel', theta: 'acc', h0: 'normal', g: 'text', t: 'applied', k: 'tension' };
 const DIM = { v0: 'speed', theta: 'angle', h0: 'length', g: 'accel' }, TEX = { v0: 'v_0', theta: '\\theta', h0: 'h_0', g: 'g', k: 'k' };
-const TH = () => CT('friction', '\\theta');
+const TH = () => CT('acc', '\\theta');
 function drawPast(P, M, past) {
   past.forEach(({ p: q, key }, i) => {
     const pts = q.pts ??= flight(q), al = 0.25 + 0.2 * (i + 1) / past.length;
@@ -119,7 +119,7 @@ function drawPast(P, M, past) {
     if (!key) return;
     const [a, b] = P.S(...pts[Math.round(pts.length * 0.8)]);   // sul ramo che scende: in cima c'è la graffa dell'altezza
     const val = DIM[key] ? symTeX(DIM[key], q[key], Number.isInteger(q[key]) ? 0 : undefined) : tn(q[key], 3);
-    tex(P, a + 9, b - 6, `${TEX[key]}=${val}`, { size: 14, align: 'left', color: M.vec[HUE[key]], halo: M.bg, alpha: al + 0.4 });
+    tex(P, a + 9, b - 6, `${TEX[key]}=${val}`, { size: 14, align: 'left', color: M.vec[HUE[key]] ?? M.text, halo: M.bg, alpha: al + 0.4 });
   });
 }
 const asking = (s, p) => !!p.ask && !s?.landed;   // primo passo della lezione: finché non cade, niente parabola né misure
@@ -192,9 +192,9 @@ export default {
     ],
     syms: {
       v0: { tex: 'v_0', dim: 'speed', col: 'vel', k: 7 },
-      theta: { tex: '\\theta', dim: 'angle', col: 'friction', k: 4, notch: [0, 30, 45, 60, 90] },
+      theta: { tex: '\\theta', dim: 'angle', col: 'acc', k: 4, notch: [0, 30, 45, 60, 90] },
       h0: { tex: 'h_0', dim: 'length', col: 'normal', k: 9 },
-      g: { tex: 'g', dim: 'accel', col: 'weight', log: 110, notch: [1.62, 3.73, 9.81, 24.8], names: ['Luna', 'Marte', 'Terra', 'Giove'] },
+      g: { tex: 'g', dim: 'accel', col: 'text', log: 110, notch: [1.62, 3.73, 9.81, 24.8], names: ['Luna', 'Marte', 'Terra', 'Giove'] },
       t: { tex: 't', dim: 'time', col: 'applied' },
     },
     min: (k, p) => (k === 'theta' && p.h0 <= 0 ? 0 : k === 'h0' && p.theta < 0 ? 0.5 : undefined),
@@ -405,7 +405,7 @@ export default {
     // Vettore v₀ di lancio con angolo θ (anche θ < 0!).
     const L0 = arrowPx(v0, VREF, V0) / sc, tipx = L0 * Math.cos(th), tipy = h0 + L0 * Math.sin(th);
     if (Math.abs(th) > 0.01) {
-      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', symTeX('angle', Math.round(theta))), { color: M.vec.friction, grow: S.grow('theta', 0.7) });
+      angleMark(P, 0, h0, 34, Math.min(0, th), Math.max(0, th), symVal(P, '\\theta', symTeX('angle', Math.round(theta))), { color: M.vec.acc, grow: S.grow('theta', 0.7) });
     }
     P.line([[0, h0], [L0 * 0.9, h0]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.6 });
     const a0 = fresh ? 1 : 0.4;
@@ -436,8 +436,8 @@ export default {
     // La gravità si vede mentre la si cambia dalla formula, e in volo se le componenti (che la coprirebbero) sono spente.
     if (ui.sym === 'g' || (!ui.snapshot && !fresh && !s.landed && !p.showAcc && !p.showComp)) {
       const [a, b] = P.S(bx, by), L = 16 + 30 * Math.sqrt(p.g / 9.81);
-      arrowS(P.ctx, a, b, a, b + L, M.vec.weight, { width: 2.8, halo: M.bg });
-      tex(P, a - 14, b + L - 6, '\\vec g', { size: 16, color: M.vec.weight, halo: M.bg });
+      arrowS(P.ctx, a, b, a, b + L, M.text, { width: 2.8, halo: M.bg });
+      tex(P, a - 14, b + L - 6, '\\vec g', { size: 16, color: M.text, halo: M.bg });
     }
     if (p.showAcc && ui.sym !== 'g') {
       const v = Math.hypot(s.vx, s.vy), ax = -p.k * v * s.vx, ay = -p.g - p.k * v * s.vy;
@@ -594,11 +594,11 @@ export default {
         say: 'In cima $[vel v_y]=0$, ma il corpo non è fermo: $[vel v_x]$ c’è ancora. Da qui si ricava l’altezza massima.' },
       { title: 'La gittata massima', sym: 'theta', derive: 'R',
         say: 'La gittata $R$ dipende dall’angolo: troppo basso cade subito, troppo alto torna quasi dov’era.',
-        goal: { ask: 'Prova tu: trascina $[friction \\theta]$ finché $R$ è la più grande possibile.', only: ['theta'], test: p => Math.abs(p.theta - 45) <= 3,
+        goal: { ask: 'Prova tu: trascina $[acc \\theta]$ finché $R$ è la più grande possibile.', only: ['theta'], test: p => Math.abs(p.theta - 45) <= 3,
           ok: 'Ci sei: il massimo è a 45°, dove $\\sin 2\\theta = 1$, il valore più grande che può avere.' } },
       { title: 'Due angoli, stessa gittata', set: { theta: 30 }, sym: 'theta', derive: 'R',
         say: 'Con $\\theta = 30^\\circ$ il corpo arriva a 28,6 m.',
-        goal: { ask: 'Prova tu: trascina $[friction \\theta]$ e trova un altro angolo che arriva nello stesso punto.', only: ['theta'], test: p => Math.abs(p.theta - 60) <= 3,
+        goal: { ask: 'Prova tu: trascina $[acc \\theta]$ e trova un altro angolo che arriva nello stesso punto.', only: ['theta'], test: p => Math.abs(p.theta - 60) <= 3,
           ok: 'Ci sei, 60°: due angoli che sommati fanno 90° hanno la stessa gittata.' } },
       { title: 'Lancio orizzontale', play: true, set: { v0: 10, theta: 0, h0: 20 }, derive: 'tvolo',
         say: 'Lanciato in orizzontale da 20 m, il corpo cade in 2,02 s: lo stesso tempo che impiegherebbe lasciato cadere da fermo.' },

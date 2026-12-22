@@ -1,6 +1,6 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { crate } from '../core/shapes.js';
-import { tex, texBox, pulleyM, ropeM } from '../core/manim.js';
+import { fbdHides, tex, texBox, pulleyM, ropeM } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
@@ -23,7 +23,7 @@ const isHorizF = p => isForce(p) && p.fDir === 'horiz';
 // Etichetta TeX di una freccia (estremi a, b in metri), sempre alla stessa distanza GAP px dal riquadro della scritta.
 const GAP = 8;
 function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, size = 17 } = {}) {
-  if (S.snap) return;
+  if (S.snap || (color !== S.M.vec.vel && color !== S.M.vec.acc && fbdHides(P, a[0], a[1], ''))) return;
   const g = S.grow('arr:' + key), [x0, y0] = P.S(a[0], a[1]);
   const [x1, y1] = P.S(a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g), len = Math.hypot(x1 - x0, y1 - y0);
   if (len <= 18) return;
@@ -360,7 +360,7 @@ const INCLINE = {
       pulleyM(P, M, PC[0], PC[1], RP, -(sPos - st.s0) / RP);
       crate(P, pHang[0], y2, { w: BW2, h: BH2, angle: 0, minPx: 0, color: 'red' });
       const [m2x, m2y] = P.S(pHang[0], y2);
-      tex(P, m2x, m2y + 5, 'm_2', { size: 13, color: '#ffffff' });
+      tex(P, m2x, m2y + 5, 'm_2', { size: 13, color: M.text });
       // Frecce P₂ e T sulla massa appesa.
       const W2 = p.m2 * p.g, eP2 = [pHang[0], y2 - BH2 / 2 - KF * W2], eT2 = [pHang[0], y2 + BH2 / 2 + KF * st.T];
       P.arrow(pHang[0], y2 - BH2 / 2, ...eP2, { color: 'weight', key: 'P2' });
@@ -374,7 +374,7 @@ const INCLINE = {
     if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
     if (isPulley(p)) {
       const [m1x, m1y] = P.S(Cd[0] - d[0] * BW * 0.24 * kb, Cd[1] - d[1] * BW * 0.24 * kb);
-      tex(P, m1x, m1y + 5, 'm_1', { size: 13, color: '#ffffff' });
+      tex(P, m1x, m1y + 5, 'm_1', { size: 13, color: M.text });
     } else {
       P.circle(C[0], C[1], 2.5, { fill: M.text });
     }
@@ -383,10 +383,17 @@ const INCLINE = {
     const W = p.m * p.g;
     if (p.showComp && alpha > 0.5) {
       const ePar = add(C, d, KF * W * g.sn), ePerp = add(C, n, -KF * W * g.c);
-      P.arrow(C[0], C[1], ...ePar, { color: 'weight', width: 2, dash: [5, 4], key: 'Ppar', alpha: 0.7 });
-      P.arrow(C[0], C[1], ...ePerp, { color: 'weight', width: 2, dash: [5, 4], key: 'Pperp', alpha: 0.7 });
-      tag(P, S, 'Ppar', C, ePar, '\\vec P_{\\parallel}', M.vec.weight, { alpha: 0.9 });
-      tag(P, S, 'Pperp', C, ePerp, '\\vec P_{\\perp}', M.vec.weight, { side: [-dS[0], -dS[1]], at: 1, alpha: 0.9 });
+      // Le componenti chiudono il rettangolo con P: lati di riporto sottili, e tra P e P⊥ lo stesso α della base.
+      const tipP = [C[0], C[1] - KF * W], fade = fbdHides(P, C[0], C[1], '') ? 0 : S.grow('comp', 0.7);
+      if (fade) {
+        for (const e of [ePar, ePerp]) P.line([e, tipP], { color: M.vec.weight, width: 1.3, dash: [2, 5], alpha: 0.6 * fade });
+        const rA = Math.min(0.62 * KF * W * g.c * P.cam.scale, 74);
+        if (rA > 34) angleMark(P, C[0], C[1], rA, -Math.PI / 2 - g.a, -Math.PI / 2, g.a * rA > 26 ? '\\alpha' : '', { grow: fade, size: 15 });
+      }
+      P.arrow(C[0], C[1], ...ePar, { color: 'weight', width: 2.5, head: 9, key: 'Ppar', alpha: 0.72 });
+      P.arrow(C[0], C[1], ...ePerp, { color: 'weight', width: 2.5, head: 9, key: 'Pperp', alpha: 0.72 });
+      tag(P, S, 'Ppar', C, ePar, '\\vec P_{\\parallel}', M.vec.weight);
+      tag(P, S, 'Pperp', C, ePerp, '\\vec P_{\\perp}', M.vec.weight);
     }
     const eP = [C[0], C[1] - KF * W], eN = add(C, n, KF * st.N);
     P.arrow(C[0], C[1], ...eP, { color: 'weight', key: 'P' });
@@ -398,9 +405,9 @@ const INCLINE = {
       tag(P, S, 'N', C, eN, '\\vec N', M.vec.normal, busy && hN > BH && hN < BH + 1.1 ? { side: [-dS[0] * sv, -dS[1] * sv], at: 1 } : {});
     }
     if (Math.abs(st.f) > 1e-6) {
-      const contact = at(sPos + Math.sign(st.f) * BW * kb / 2, 0), eF = add(contact, d, KF * st.f);
+      const contact = at(sPos + Math.sign(st.f) * BW * kb / 2, 5 / P.cam.scale), eF = add(contact, d, KF * st.f);   // 5 px sopra il piano: la freccia non si confonde col bordo
       P.arrow(contact[0], contact[1], ...eF, { color: 'friction', key: 'f' });
-      tag(P, S, 'f', contact, eF, st.regime === 'statico' ? '\\vec f_s' : '\\vec f_d', M.vec.friction, { side: inS, at: 0.5 });
+      tag(P, S, 'f', contact, eF, st.regime === 'statico' ? '\\vec f_s' : '\\vec f_d', M.vec.friction, { side: st.f > 0 ? inS : [-inS[0], -inS[1]], at: 0.6 });
     }
 
     // Forza esterna F (parallela o orizzontale) sul blocco.

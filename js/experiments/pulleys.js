@@ -110,7 +110,7 @@ function force(P, S, key, x, y, dx, dy, color, label, sx) {
 const val = (P, p, sym, u, v, d) => (p.num ? symVal(P, sym, uq(u, v, d)) : sym);
 function body(P, S, p, key, [x, y], h, color, name, ui) {
   blockM(P, P.M, x, y, { w: h, h, color, grow: S.born(key), selected: ui.active === key });
-  lab(P, x, y, name, '#ffffff', 0, 0, { size: 14, halo: null });
+  lab(P, x, y, name, P.M.text, 0, 0, { size: 14, halo: null });
 }
 
 function drawPair(P, S, s, p, ui) {
@@ -170,7 +170,7 @@ function drawHoist(P, S, s, p, ui) {
   g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3]));
   P.line([[Math.min(...xs), g.yl], [Math.max(...xs), g.yl]], { color: M.solidEdge, width: 4 });
   blockM(P, M, ...g.load, { w: g.hl, h: g.hl, color: 'red', grow: S.born('load') });
-  lab(P, ...g.load, 'm', '#ffffff', 0, 0, { size: 14, halo: null });
+  lab(P, ...g.load, 'm', P.M.text, 0, 0, { size: 14, halo: null });
   if (p.showF) {
     for (let j = 1; j <= p.n; j++) P.arrow(X(j), g.yl + 0.3, X(j), g.yl + 0.3 + Math.max(0.3, d.F * kf), { color: 'tension', key: 'T' + j, width: 3 });
     lab(P, X(1), g.yl + 0.3 + Math.max(0.3, d.F * kf) / 2, '\\vec T', M.vec.tension, -17, 0);

@@ -294,7 +294,7 @@ export default {
     ball(P, x, rW, { r: RB * kA, minPx: MINPX * kA, color: 'red' });
     if (pair) {
       const [ax, ay] = P.S(x, rW);
-      tex(P, ax, ay + 5, 'A', { size: 13, color: '#ffffff' });
+      tex(P, ax, ay + 5, 'A', { size: 13, color: M.text });
     }
     if (Math.abs(v) > 1e-6) {
       const L = arrowPx(Math.abs(v), VREF, VA) / sc * Math.sign(v);
@@ -314,7 +314,7 @@ export default {
       P.line([[P.cam.toWorld(0, 0)[0], yB - rW], [P.cam.toWorld(P.cam.w, 0)[0], yB - rW]], { color: 'muted', width: 1, dash: [2, 6], alpha: 0.25 });
       ball(P, xb, yB, { r: RB * kB, minPx: MINPX * kB, color: 'blue' });
       const [bx, by] = P.S(xb, yB);
-      tex(P, bx, by + 5, 'B', { size: 13, color: '#ffffff' });
+      tex(P, bx, by + 5, 'B', { size: 13, color: M.text });
       if (Math.abs(vb) > 1e-6) {
         const Lb = arrowPx(Math.abs(vb), VREF, VA) / sc * Math.sign(vb);
         P.arrow(xb, yB, xb + Lb, yB, { color: 'vel', key: 'vb', width: 3.5, label: 'v_B' });

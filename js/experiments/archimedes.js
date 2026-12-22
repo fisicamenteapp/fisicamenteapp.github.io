@@ -1,5 +1,5 @@
 import { rk4, tn, clamp } from '../core/math.js';
-import { mixHex, tex } from '../core/manim.js';
+import { mixHex, tex, flatFill } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, brace, symVal, rate01, CT } from '../core/annot.js';
 import { chartRight } from '../core/osc.js';
@@ -77,10 +77,7 @@ function blockColors(M, rhoc) {
   } else {
     base = dark ? '#7e8694' : '#7b828e';
   }
-  const top = mixHex(base, '#ffffff', dark ? 0.24 : 0.2);
-  const bot = mixHex(base, dark ? '#08090c' : '#1c1914', dark ? 0.4 : 0.22);
-  const edge = mixHex(base, dark ? '#ffffff' : '#1c1914', dark ? 0.42 : 0.3);
-  return { base, top, bot, edge };
+  return { base, edge: base };
 }
 
 // Colore del fluido in base alla densità ρ_f (dall'acqua azzurra al mercurio argenteo).
@@ -331,12 +328,8 @@ const ARCHIMEDES = {
         ctx.setLineDash([]);
       }
       roundRect();
-      const gBlock = ctx.createLinearGradient(0, byTop, 0, byBot);
-      gBlock.addColorStop(0, bc.top);
-      gBlock.addColorStop(0.55, bc.base);
-      gBlock.addColorStop(1, bc.bot);
-      ctx.globalAlpha = M.dark ? 0.9 : 0.94;
-      ctx.fillStyle = gBlock;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = flatFill(bc.base, M.dark);
       ctx.fill();
 
       // Velatura e tratteggio sottile sulla porzione effettivamente immersa del cubo.

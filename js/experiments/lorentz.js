@@ -1,5 +1,5 @@
 import { clamp, deg, niceStep, tn } from '../core/math.js';
-import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, isAxesShown, reducedMotion } from '../core/manim.js';
+import { tex, texBox, arrowS, chargeDisk, drawPlaneAxes, mixHex, flatFill, isAxesShown, reducedMotion } from '../core/manim.js';
 import { uq, unitView } from '../core/units.js';
 import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/annot.js';
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
@@ -916,7 +916,7 @@ function drawParticle(P, V, S, M, s, part, partCol, sc, ui, tilt) {
   const ctx = P.ctx, isHex = /^#[0-9a-f]{6}$/i.test(partCol);
   const edgeCol = isHex ? mixHex(partCol, '#ffffff', 0.45) : partCol;
   ctx.save();
-  if (isHex) {
+  if (isHex && tilt >= 0.08) {
     const g = ctx.createRadialGradient(ax, ay, rPx * 0.5, ax, ay, rPx * 2.3);
     g.addColorStop(0, partCol + (M.dark ? '55' : '33'));
     g.addColorStop(1, partCol + '00');
@@ -929,12 +929,12 @@ function drawParticle(P, V, S, M, s, part, partCol, sc, ui, tilt) {
     sphere(P, V, [s.x, s.y, s.z], rPx / sc, { color: partCol, edge: edgeCol, alpha: 0.96, mesh: false, glow: true });
     if (!m3.is3dActive()) P.circle(sx2d, sy2d, rPx * 0.62, { fill: partCol, alpha: 0.6 });
   } else {
-    P.circle(sx2d, sy2d, rPx, { fill: partCol, stroke: edgeCol, width: 1.5, alpha: 0.95 });
+    P.circle(sx2d, sy2d, rPx, { fill: flatFill(partCol, M.dark), stroke: partCol, width: 2.2 });
   }
   if (selected) P.ringS(ax, ay, rPx + 6);
 
   ctx.save();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = tilt < 0.08 ? M.text : '#ffffff';
   ctx.font = `700 ${Math.round(rPx * (signTxt.length > 1 ? 0.9 : 1.15))}px -apple-system, BlinkMacSystemFont, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
