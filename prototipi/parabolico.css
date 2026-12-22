@@ -57,16 +57,15 @@ body:not(.qb-open) .quickbar { display: none; }
 #ruler { position: fixed; z-index: 30; touch-action: none; cursor: ew-resize; background: var(--panel-solid); border: 1px solid var(--panel-border); border-radius: 14px; box-shadow: var(--panel-shadow); }
 #ruler[hidden] { display: none; }
 
-/* Una frase sulla scena, come le didascalie delle lezioni. */
+/* La condizione attuale, scritta in alto a sinistra. Le domande stanno solo nella Lezione. */
 .say {
   position: fixed; z-index: 14; left: calc(env(safe-area-inset-left) + 92px); top: calc(var(--head-h) + 14px); width: min(400px, calc(100vw - 460px)); margin: 0;
-  font: 400 19px/1.35 var(--serif-font); color: var(--c-text); pointer-events: none; transition: opacity .25s var(--ease);
+  font: 400 17px/1.35 var(--serif-font); color: var(--c-text); pointer-events: none; transition: opacity .25s var(--ease);
 }
 .say[hidden], body.guided .say, body.deriving .say, body.lesson .say { opacity: 0; }
-.say p { margin: 0; } #sayReg { margin-top: 8px; font-size: 17px; } #sayText:empty + #sayReg { margin-top: 0; } .say .katex { font-size: 1.05em; } .say .arraycolsep { width: 0 !important; }
+.say .katex { font-size: 1.05em; } .say .arraycolsep { width: 0 !important; }
 .say { text-shadow: 0 0 4px var(--c-bg), 0 0 4px var(--c-bg), 0 0 8px var(--c-bg); }
 #clock, #tlLabel { color: var(--c-time) !important; }
-.say button { pointer-events: auto; min-height: 44px; padding: 0 0 0 6px; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 @media (max-width: 680px) { .say { left: 16px; width: calc(100vw - 32px); top: calc(var(--head-h) + 190px); font-size: 17px; } .show-btn { left: 128px; } }
 @media (prefers-reduced-motion: reduce) { .tok, .tok.hint { animation: none; transition: none; } }
 /* Col pannello chiuso le formule partono un po' più a sinistra, per far stare il risultato. */

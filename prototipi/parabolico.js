@@ -1,5 +1,5 @@
 // Prova «via di mezzo» (2026-12-22): l'esperimento vero, con i gesti nuovi sopra.
-// 1. i simboli delle leggi orarie si trascinano; 2. prima del lancio si tocca il punto in cui cadrà (parabola e graffe compaiono dopo);
+// 1. i simboli delle leggi orarie si trascinano; 2. nella Lezione, e solo lì, il primo passo chiede dove cadrà (parabola e graffe compaiono dopo);
 // 3. cambiando un valore la parabola di prima resta in trasparenza. Usa window.fisica (?debug), senza toccare i file dell'app.
 import { tex, palette, arrowS } from '../js/core/manim.js';
 import { rk4 } from '../js/core/math.js';
@@ -14,9 +14,9 @@ const M = () => palette({ bg: document.documentElement.dataset.theme === 'dark' 
 const COL = () => { const v = M().vec; return { v0: v.vel, theta: v.friction, h0: v.normal, g: v.weight, t: v.applied, k: v.tension }; };
 const same = (a, b) => KEYS.every(k => a[k] === b[k]);
 const bestAngle = p => Math.atan(p.v0 / Math.sqrt(p.v0 ** 2 + 2 * p.g * p.h0)) / rad;
-const busy = () => guide.active || derive.active;
+const busy = () => derive.active, lesson = () => guide.active;
 
-const S = { ask: true, guess: null, ghosts: [], before: null, active: null, sought: false };
+const S = { guess: null, shown: false, ghosts: [], before: null, active: null };
 
 /* ---------- Traiettoria per una configurazione (anche con l'aria) ---------- */
 function flight(p) {
@@ -33,10 +33,10 @@ function flight(p) {
 
 /* ---------- L'esperimento, con tre aggiunte ---------- */
 const orig = { draw: exp.draw, view: exp.view, regime: exp.regime, formulas: exp.formulas };
-const asking = () => S.ask && !busy();
+const asking = () => lesson() && !!guide.step?.predict && !S.shown;
 exp.draw = function (P, s, p, ui) {
   if (!ui.snapshot && !busy()) {
-    const past = [...S.ghosts]; if (S.before && !same(S.before, p)) past.push(S.before);
+    const past = lesson() ? [] : [...S.ghosts]; if (!lesson() && S.before && !same(S.before, p)) past.push(S.before);
     past.forEach((q, i) => {
       const pts = q.pts ??= flight(q), al = .25 + .2 * (i + 1) / past.length, k = KEYS.find(k => q[k] !== (past[i + 1] ?? p)[k]);
       P.line(pts, { color: 'vel', width: 1.8, alpha: al }); P.circle(...pts.at(-1), 3, { fill: 'muted', alpha: al });
@@ -45,7 +45,7 @@ exp.draw = function (P, s, p, ui) {
     });
     const g = S.guess;
     if (g) {
-      { const d = 6 / cam.scale, o = { color: 'text', width: 2.2, alpha: S.ask ? 1 : .5 }; P.line([[g.x - d, -d], [g.x + d, d]], o); P.line([[g.x - d, d], [g.x + d, -d]], o); }
+      { const d = 6 / cam.scale, o = { color: 'text', width: 2.2, alpha: S.shown ? .5 : 1 }; P.line([[g.x - d, -d], [g.x + d, d]], o); P.line([[g.x - d, d], [g.x + d, -d]], o); }
     }
   }
   this.tint = busy() ? null : COL();
@@ -66,12 +66,12 @@ exp.draw = function (P, s, p, ui) {
 // Mentre si prevede, l'inquadratura vale per qualsiasi angolo: così non svela dove cade.
 exp.view = function (p, s) {
   const v = orig.view.call(this, p, s);
-  if (busy() || p.showTrace) return v;
+  if (busy() || p.showTrace || (lesson() && !asking())) return v;
   if (!asking()) return { ...v, ymax: v.ymax * 1.4 };   // spazio in alto per frase e formule
   const u = p.v0 ** 2 / p.g, R = Math.max(10, u * Math.sqrt(1 + 2 * p.g * p.h0 / p.v0 ** 2), p.scene === 'wall' ? p.xw + 2 : 0), top = Math.max(5, p.h0 + u / 2, p.scene === 'wall' ? p.hw : 0);
   return { ...v, xmax: R * 1.07 + 3, ymax: (top * 1.06 + 2) * 1.2 };
 };
-exp.regime = function (s, p) { return busy() ? orig.regime.call(this, s, p) : null; };   // la scrive la didascalia, così non si sovrappone agli assi
+exp.regime = function (s, p) { return lesson() && !asking() ? orig.regime.call(this, s, p) : null; };   // la scrive la didascalia, così non si sovrappone agli assi
 const paint = t => { const c = COL(), w = (k, x) => `\\textcolor{${c[k]}}{${x}}`; return t.replace(/t_\{\\text\{volo\}\}/g, x => w('t', x)).replace(/\\theta/g, x => w('theta', x)).replace(/(?<![a-z])h_0/g, x => w('h0', x)); };
 exp.formulas = function (s, p) {
   const list = orig.formulas.call(this, s, p);
@@ -107,6 +107,7 @@ function put(k, v) {
     if (v === app.params[k]) return;
     app.params[k] = v;
     if (app.params.h0 <= 0 && app.params.theta < 0) app.params.theta = 0;
+    guide.hold(app.params);   // nella prova di una lezione si muovono solo i parametri richiesti
     api.reset(); api.refresh(); api.fit();
   }
   sync();
@@ -193,14 +194,12 @@ function ruler() {
   rl.addEventListener('pointerup', end); rl.addEventListener('pointercancel', end); }
 
 /* ---------- Prova precedente: qualunque gesto cambi il lancio (formula, freccia, pannello) ---------- */
-function begin() { S.before = asking() ? null : Object.fromEntries(KEYS.map(k => [k, app.params[k]])); }
+function begin() { S.before = lesson() ? null : Object.fromEntries(KEYS.map(k => [k, app.params[k]])); }
 function finish() {
   const b = S.before; S.before = null;
   if (!b || same(b, app.params)) return;
-  S.guess = null;
   S.ghosts = S.ghosts.filter(q => !same(q, b)); S.ghosts.push(b); if (S.ghosts.length > 3) S.ghosts.shift();
-  if (b.theta !== app.params.theta) S.sought = true;
-  api.fit(); speak();
+  api.fit();
 }
 let down = 0, picked = false;
 addEventListener('pointerdown', e => {
@@ -211,40 +210,34 @@ addEventListener('pointerdown', e => {
 }, true);
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { down = Math.max(0, down - 1); if (!down) setTimeout(() => { if (picked) S.before = null; else finish(); }); }, true);
 
-/* ---------- Previsione: un tocco sul punto in cui cadrà (il trascinamento resta all'app) ---------- */
+/* ---------- Solo in Lezione: primo passo «Dove cade?», un tocco sul terreno e il corpo parte ---------- */
+exp.lesson = { ...exp.lesson, steps: [{
+  title: 'Dove cade?', predict: true,
+  say: 'Il corpo parte a 18 m/s, con un angolo di 50°.',
+  goal: {
+    ask: 'Tocca il terreno nel punto in cui pensi che cada.', only: [], test: () => S.shown && !!S.guess,
+    get ok() { const x = app.sim.x, g = S.guess?.x ?? x; return Math.abs(g - x) < .03 * x ? `Preciso: ${it(x, 1)} m.` : `Avevi detto ${it(g, 1)} m, cade a ${it(x, 1)}. Vediamo perché.`; },
+  },
+}, ...exp.lesson.steps] };
 const stage = $('stage');
 let tap = null;
-stage.addEventListener('pointerdown', e => { tap = !tap && asking() && !app.running && app.sim.t === 0 && app.tool === 'hand' ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }, true);
+stage.addEventListener('pointerdown', e => { tap = !tap && asking() && !app.running && app.sim.t === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }, true);
 stage.addEventListener('pointerup', e => {
   const g = tap; tap = null;
   if (!g || g.id !== e.pointerId || Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) return;
-  const near = (x, y, d) => { const [a, b] = cam.toScreen(x, y); return Math.hypot(a - e.clientX, b - e.clientY) < d; };
-  if (near(0, app.params.h0, 30)) { $('playBtn').click(); return; }   // un tocco sulla palla la lancia
-  if (exp.handles(app.sim, app.params).some(h => near(h.x, h.y, 32))) return;
-  S.guess = { x: Math.max(0, cam.toWorld(e.clientX, e.clientY)[0]) }; speak();
+  S.guess = { x: Math.max(0, cam.toWorld(e.clientX, e.clientY)[0]) };
+  setTimeout(() => { if (asking() && !app.running) $('playBtn').click(); }, 350);
 }, true);
 stage.addEventListener('pointercancel', () => { tap = null; }, true);
 
-/* ---------- Una frase ---------- */
-const box = document.body.appendChild(document.createElement('div')); box.className = 'say'; box.innerHTML = '<p id="sayText" aria-live="polite"></p><p id="sayReg"></p>';
-let say = $('sayText'), regSig = null;
-// Sotto la frase, la condizione attuale (gittata massima, tiro teso…) con gli stessi colori.
+/* ---------- La condizione attuale (gittata massima, tiro teso…), con gli stessi colori ---------- */
+const box = document.body.appendChild(document.createElement('div')); box.className = 'say';
+let regSig = null;
 function condition() {
-  const r = asking() || busy() ? null : orig.regime.call(exp, api.view(), app.params), c = r ? M().vec[r.color] ?? M().text : '';
+  const r = busy() || lesson() ? null : orig.regime.call(exp, api.view(), app.params), c = r ? M().vec[r.color] ?? M().text : '';
   const src = r ? `\\textcolor{${c}}{${r.title}}\\\\[2pt] \\small ${paint(r.why)}` : '';
   if (src === regSig) return; regSig = src;
-  if (src) K(`\\begin{array}{l}${src}\\end{array}`, $('sayReg')); else $('sayReg').textContent = '';
-}
-function speak(first = false) {
-  const p = app.params; let s = '', why = false; say = $('sayText');
-  if (S.ask) s = app.running ? '' : S.guess ? 'Ora lancia, e vediamo.' : { wall: 'Supera il muro? Tocca il punto in cui cade.', comp: 'Due lanci: quale va più lontano?' }[p.scene] ?? 'Dove cade? Tocca il punto.';
-  else if (first) {
-    const x = app.sim.x;
-    if (S.guess && !app.sim.hitWall) s = Math.abs(S.guess.x - x) < .03 * Math.max(x, 1) ? `Preciso: ${it(x, 1)} m. ` : `Avevi detto ${it(S.guess.x, 1)} m, cade a ${it(x, 1)}. `;
-    if (p.scene === 'free') s += !p.k && Math.abs(p.theta - bestAngle(p)) <= .5 ? 'È già il lancio più lungo: trascina θ nella formula e guarda.' : 'Ora trascina θ nella formula: qual è il lancio più lungo?';
-  } else if (S.sought && p.scene === 'free' && !p.k && Math.abs(p.theta - bestAngle(p)) <= .5) { s = `Eccolo: ${it(p.theta)}°${p.h0 > 0 ? ', meno di 45° perché parti dall’alto' : ''}.`; why = true; }
-  say.textContent = s;
-  if (why && !$('deriveBtn').classList.contains('hidden')) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Perché?'; b.onclick = () => $('deriveBtn').click(); say.appendChild(b); }
+  if (src) K(`\\begin{array}{l}${src}\\end{array}`, box); else box.textContent = '';
 }
 
 /* ---------- «Mostra» ---------- */
@@ -252,7 +245,7 @@ const show = document.body.appendChild(document.createElement('button')); show.t
 show.innerHTML = `Mostra ${icons.chevron}`; show.onclick = () => { show.blur(); document.body.classList.toggle('qb-open'); };
 
 /* ---------- Allineamento a ogni fotogramma ---------- */
-let sig = '', scene = '', wasRun = false, theme = '';
+let sig = '', scene = '', theme = '', stepWas = null;
 function sync() {
   const s = api.view(), t = tEnd();
   for (const { el, k, val } of toks) {
@@ -268,16 +261,16 @@ function tick() {
   document.body.classList.toggle('asking', asking() && app.exp === exp);
   law.hidden = app.exp !== exp || busy(); show.hidden = app.exp !== exp;
   box.hidden = app.exp !== exp; if (app.exp !== exp) return;
-  // Un caso nuovo è una domanda nuova.
   const now2 = KEYS.map(k => app.params[k]).join() + app.params.scene;
-  if (picked && now2 !== scene && !busy()) { Object.assign(S, { ask: true, guess: null, ghosts: [], sought: false }); app.formulasDirty = true; api.fit(); speak(); }
+  if (picked && now2 !== scene) S.ghosts = [];   // un caso nuovo riparte pulito
   scene = now2; if (!down) picked = false;
-  if (app.running !== wasRun) { wasRun = app.running; if (S.ask) speak(); }
-  if (S.ask && !busy() && app.sim.landed && (!app.sim.b2 || app.sim.b2.landed)) {
-    S.ask = false; app.formulasDirty = true; api.fit(); speak(true);
-    if (!S.hinted) { S.hinted = true; toks.filter(t => t.k === 'theta').forEach(t => t.el.classList.add('hint')); }
+  const step = lesson() ? guide.step : null;
+  if (step !== stepWas) {
+    stepWas = step; S.guess = null; S.shown = false; closeRuler(); app.formulasDirty = true; api.fit();
+    for (const t of toks) t.el.classList.toggle('hint', !!step?.goal?.only?.includes(t.k));
   }
-  const s2 = now2 + api.view().t.toFixed(2) + tEnd() + S.active + S.ask;
+  if (asking() && app.sim.landed) { S.shown = true; app.formulasDirty = true; api.fit(); }
+  const s2 = now2 + api.view().t.toFixed(2) + tEnd() + S.active + S.shown + lesson();
   if (s2 !== sig) { sig = s2; sync(); condition(); }
   if (theme !== document.documentElement.dataset.theme) {
     theme = document.documentElement.dataset.theme; const c = COL(); sig = '';
@@ -285,6 +278,5 @@ function tick() {
     document.body.style.setProperty('--c-time', c.t); app.formulasDirty = true;
   }
 }
-if (busy()) guide.close?.();
 if (new URLSearchParams(location.search).has('prova')) window.proto = S;
-app.formulasDirty = true; api.fit(); speak(); tick();
+app.formulasDirty = true; api.fit(); tick();
