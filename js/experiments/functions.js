@@ -1746,7 +1746,7 @@ export default {
         say: 'Nei campi in alto puoi scrivere fino a tre funzioni, $[vel f(x)]$, $[normal g(x)]$ e $[acc h(x)]$. I pallini arancioni sono gli zeri $f(x)=0$, quelli rossi le intersezioni $f(x)=g(x)$.' },
       { title: 'Trasla la parabola a destra', set: { scene: 'elem', elemType: 'quad', elemExpr: 'x^2', a: 1, b: 1, c: 0, d: 0 },
         say: 'In $y = a\\,f(b(x - c)) + d$ ogni parametro cambia il grafico in un modo solo. Il parametro $[acc c]$ lo sposta lungo l’asse $x$.',
-        goal: { ask: 'Prova tu: trascina il vertice giallo (o lo slider $c$) fino a $c \\ge 2$.', only: ['c'], test: p => p.c >= 1.95,
+        goal: { ask: 'Prova tu: trascina il vertice giallo (o cambia $c$) fino a $c \\ge 2$.', only: ['c'], test: p => p.c >= 1.95,
           ok: 'Con $c = 2$ la parabola diventa $(x - 2)^2$: il vertice si è spostato di $2$ unità a destra.' } },
       { title: 'Test della retta orizzontale', derive: 'inv_sym', set: { scene: 'inverse', elemType: 'quad', invExpr: 'x^2', y0: -0.8, x0: 1.2, showInv: true },
         say: 'Una funzione è iniettiva se ogni retta orizzontale $y = y_0$ incontra il grafico al massimo una volta. Qui la retta sta sotto la parabola $y = x^2$ e non la incontra.',

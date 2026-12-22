@@ -1520,7 +1520,7 @@ export default {
         say: 'Una successione converge a $[normal L]$ se, scelta una banda $(L-\\varepsilon,\\, L+\\varepsilon)$ comunque stretta, tutti i termini da una soglia gialla $[acc N(\\varepsilon)]$ in poi restano dentro la banda.' },
       { title: 'Stringi la banda fino a ε = 0,10', derive: 'inv_eps',
         say: 'Osserva dove si sposta la linea verticale gialla mentre riduci $[normal \\varepsilon]$ per $a_n = 1/n$.',
-        goal: { ask: 'Prova tu: stringi la banda (con la maniglia sul bordo superiore o lo slider) fino a $\\varepsilon \\le 0{,}10$.', only: ['eps'], test: p => p.eps <= 0.105,
+        goal: { ask: 'Prova tu: stringi la banda (con la maniglia sul bordo superiore o cambiando $\\varepsilon$) fino a $\\varepsilon \\le 0{,}10$.', only: ['eps'], test: p => p.eps <= 0.105,
           ok: 'Per $\\varepsilon = 0{,}10$ si ha $N(\\varepsilon) = \\lfloor 1/0{,}10 \\rfloor + 1 = 11$: dal termine $a_{11}$ in poi sono tutti dentro.' } },
       { title: 'Una successione non regolare', set: { scene: 'limit', seqType: 'osc', eps: 0.50, nMax: 20, showBand: true },
         say: 'La successione $a_n = (-1)^n$ è limitata tra $-1$ e $1$, ma salta sempre dall’uno all’altro. Una banda con $\\varepsilon < 1$, ovunque la si centri, non può contenere tutti e due i valori: $[weight N(\\varepsilon)]$ non esiste.' },

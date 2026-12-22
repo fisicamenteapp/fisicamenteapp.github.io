@@ -67,7 +67,7 @@ cam.padFn = () => {
     : (guideRes() || (b.contains('has-quick') ? quickExtra() : 0) + (b.contains('no-sim') ? (b.contains('has-quick') ? (innerWidth > 680 ? 48 : 96) : 24) : b.contains('has-quick') ? (innerWidth > 680 ? 116 : 124) : 72));
   // Deriva: spazio riservato accanto agli oggetti (o colonna a sinistra senza anchor), la scena si sposta di lato.
   const rv = deriveRes(cam.w - left - right);
-  return { top: (mobileSheet ? 64 : 76) + casesHeight() + (lawState.on ? LAW_ROOM : 0) + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
+  return { top: (mobileSheet ? 64 : 76) + casesHeight() + (lawState.room ? LAW_ROOM : 0) + rv.top, right: right + rv.right, bottom: bottom + rv.bottom, left: left + rv.left };
 };
 const ink = new Ink();
 const lasso = new Lasso(ink);
@@ -126,8 +126,9 @@ const inkBar = new InkBar($('inkDock'));
 // Formula trascinabile (exp.law) e prove precedenti in trasparenza (exp.traces).
 const law = new Law(insp.keyBody.parentNode, {
   params: () => app.params, view: () => viewSim(), tEnd: () => (app.history.length > 1 ? app.sim.t : 0),
-  // Dalla formula si cambia il lancio: il moto riparte dall'inizio, perché le leggi scritte sono quelle da t = 0.
+  // Nel moto parabolico si cambia il lancio e il moto riparte, perché le leggi scritte sono quelle da t = 0; altrove vale come un cursore.
   set(k, v) {
+    if (!app.exp.law) { setParam(app.exp.params.find(d => d.key === k), v); return; }
     stopSweep();
     const user = app.camUser;
     app.params[k] = v;
@@ -139,7 +140,8 @@ const law = new Law(insp.keyBody.parentNode, {
     tour.notify('param');
   },
   scrub: u => scrubTo(Math.round(u * (app.history.length - 1))),
-  fit: () => { if (!app.camUser) fitView(); },
+  fit: () => { if (app.exp.law && !app.camUser) fitView(); },
+  reshaped: () => { app.formulasDirty = true; refreshKeyParams(); },
   key(f) { traces.begin(); f(); traces.finish(); },
   dirty: () => { app.formulasDirty = true; },
   busy: () => derive.active || isClean,
@@ -559,7 +561,7 @@ function applyScenarioFromUrl(sc) {
 
 // Situazione tipica (o i valori iniziali, se pr è null) dell'esperimento aperto.
 function applyPreset(pr) {
-  stopSweep(); traces.clear();
+  stopSweep(); traces.clear(); insp.el.classList.remove('no-key');   // il caso nuovo può avere formule anche se il precedente no
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
   if (pr) Object.assign(app.params, pr.values); else app.params = defaults(app.exp);
@@ -572,9 +574,9 @@ function defaults(exp) { return Object.fromEntries((exp.params ?? []).map(p => [
 let kpSig = '';
 let kpSyncs = [];
 function refreshKeyParams(force = false) {
-  // Con la formula trascinabile i cursori sulla scena sarebbero un doppione.
-  const kps = lawState.on ? [] : pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined);
-  const textKps = lawState.on ? [] : pickTextParams(app.exp, app.params);
+  // I parametri già nella formula trascinabile non si ripetono tra i cursori.
+  const kps = pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined).filter(d => !lawState.keys.has(d.key));
+  const textKps = pickTextParams(app.exp, app.params);
   const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',');
   if (force || sig !== kpSig) {
     kpSig = sig;
@@ -636,7 +638,7 @@ function snapped(def, v) {
 function setParam(def, value) {
   value = snapped(def, value);
   const old = { ...app.params };
-  if (def.type === 'select') traces.clear();   // una situazione nuova riparte pulita
+  if (def.type === 'select') { traces.clear(); insp.el.classList.remove('no-key'); }   // una situazione nuova riparte pulita
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
   guide.hold(app.params);
@@ -688,8 +690,8 @@ function renderFormulas() {
   const tex = f => (k ? k.renderToString(f.tex, { throwOnError: false }) : f.tex);
   const list = typeof out === 'string' ? [] : out.filter(Boolean);
   // Le leggi già scritte nella riga trascinabile (law: true) non si ripetono.
-  const keyList = lawState.on ? list.filter(f => f.key && !f.law) : list;
-  const keyLines = keyList.length ? extractKeyLines(keyList) : [];
+  const keyList = lawState.room ? list.filter(f => f.key && !f.law) : list;
+  const keyLines = law.take(keyList.length ? extractKeyLines(keyList) : [], list.map(f => f.tex ?? '').join(' '));
   keyFormulas.set(keyLines, { fresh: !!app._freshKey, playing: app.running });
   app._freshKey = false;
   insp.keyBody.innerHTML = '';
@@ -1246,7 +1248,7 @@ function render() {
   if (regimeExp !== app.exp) { regimeNote.reset(); regimeExp = app.exp; }
   if (!isClean) {
     const c = derive.active ? null : app.exp.regime?.(viewSim(), app.params) ?? null;
-    regimeNote.draw(P, c && lawState.on && !guide.active ? { ...c, top: 72 + casesHeight() } : c);
+    regimeNote.draw(P, c && lawState.room && !guide.active ? { ...c, top: 72 + casesHeight() } : c);
   }
   derive.draw(P, P.M);
   ink.draw(ctx, cam, colors);

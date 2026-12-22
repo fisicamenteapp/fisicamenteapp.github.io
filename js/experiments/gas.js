@@ -1695,7 +1695,7 @@ export default {
         say: 'A $[acc T]$ costante il gas si espande da 10 L a 20 L: la pressione si dimezza lungo l’iperbole e l’area ombreggiata è il lavoro $[normal W]$.' },
       { title: 'Raddoppia il volume', set: { scene: 'isothermal', V0: 8, Vtarget: 8 },
         say: 'Anche da fermo puoi vedere la curva sul piano $p$-$V$ prima di avviare il moto.',
-        goal: { ask: 'Prova tu: porta il volume finale $V_B$ a 24 L (slider o trascina il pistone).', only: ['Vtarget'], test: p => Math.abs(p.Vtarget - 24) <= 1,
+        goal: { ask: 'Prova tu: porta il volume finale $V_B$ a 24 L (anche trascinando il pistone).', only: ['Vtarget'], test: p => Math.abs(p.Vtarget - 24) <= 1,
           ok: 'Triplicare il volume a T costante riduce la pressione a un terzo.' } },
       { title: 'Isocora: pistone bloccato', play: true, set: { scene: 'isochoric', V0: 12, T0: 300, Ttarget: 600 },
         say: 'Con il pistone bloccato dai fermi meccanici il volume non cambia: $[normal W] = 0$. Tutto il calore $[weight Q]$ fa crescere energia interna e pressione.' },
