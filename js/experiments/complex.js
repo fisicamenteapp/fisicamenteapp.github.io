@@ -123,11 +123,14 @@ function drawPlane(P, S, p, ui) {
       if (Math.abs(b) > 0.35 && Math.abs(a) > 0.35) lab(P, a * 0.6, b * 0.6, p.gen ? 'r' : num(r), cz, -Math.sin(th) * s * 15 * far, -Math.cos(th) * s * 15 * far, { size: 17, alpha: g });
     }
   }
+  // In lezione il valore dell'angolo sta accanto all'origine, dalla parte libera.
+  if (guided() && !conj && p.pol && a > 0) lab(P, 0, 0, `\\theta${eq(th / RAD)}${dg(th / RAD)}`, M.vec[K.ang], -26, up ? -18 : 20, { size: 17, align: 'right' });
   arr(P, O, z, cz, 'z');
   names(P, list, { segs: [[O, z]] });
   P.handle(a, b, ui.active === 'z');
 }
 
+const turned = p => pol(p.rz * p.rw, (p.tz + p.tw) * RAD);   // z dopo un giro di φ
 function drawProd(P, S, p, ui) {
   const M = P.M, cz = M.vec[K.z], cw = M.vec[K.w], cr = M.vec[K.res], ca = M.vec[K.ang];
   const [r, th, q, ph] = S.smooth('pr', [p.rz, p.tz, p.rw, p.tw], 0.08, !!ui.active), z = pol(r, th * RAD), w = pol(q, ph * RAD);
@@ -141,10 +144,13 @@ function drawProd(P, S, p, ui) {
     arr(P, [0, 0], z, cz, 'z');
     if (t > 0.01) P.line([[0, 0], at(t)], { color: cr, width: 2.4, alpha: 0.6 });
     if (t2 > 0.01) { P.line([[0, 0], at(t2, 2)], { color: cr, width: 4 }); P.circle(...at(t2, 2), 6, { fill: cr }); }
-    P.circle(...at(t), 4.5, { fill: cr, alpha: 0.7 });
-        P.circle(-z[0], -z[1], 8, { stroke: M.text, width: 1.6, alpha: 0.8 }); 
+    arc(P, 40, th, th + ph * t, '', cw);
+    lab(P, 2.4, 0.9, `\\varphi=${dg(p.tw)}`, cw, 0, 0, { size: 18, align: 'left' });
+    P.circle(-z[0], -z[1], 8, { stroke: M.text, width: 1.6, alpha: 0.8 }); 
     names(P, [{ q: z, src: 'z', color: cz, from: [z[0], z[1] - 1], gap: 22 }, { q: [-z[0], -z[1]], src: '-z', color: M.text, size: 16, from: [-z[0], -z[1] - 1], gap: 24 },
-      { q: at(t), src: '1', color: cr, size: 15, alpha: t }, { q: at(t2, 2), src: '2', color: cr, size: 15, alpha: t2, gap: 24 }]);
+      // Il numero del giro si scrive solo lontano da z e −z: accanto a «−z» l'1 si leggerebbe «−1».
+      ...[[at(t), '1', t], [at(t2, 2), '2', t2]].filter(([q]) => Math.abs(q[1]) > 0.45).map(([q, src, alpha]) => ({ q, src, color: cr, size: 15, alpha, gap: 26 }))]);
+    P.handle(...at(t), ui.active === 'm');
     return;
   }
   const zw = at(t);
@@ -504,7 +510,7 @@ export default {
     const h = (id, [x, y]) => ({ id, x, y, r: 34 });
     switch (kindOf(p)) {
       case 'plane': return p.pl === 'sum' ? [h('z', [p.a, p.b]), h('w', [p.c, p.d])] : [h('z', [p.a, p.b])];
-      case 'prod': return p.twice ? [] : [h('z', Z(p)), h('w', W(p))];
+      case 'prod': return p.twice ? [h('m', turned(p))] : [h('z', Z(p)), h('w', W(p))];
       case 'pow': return [h('z', Z(p))];
       case 'root': return [h('w', W(p))];
       case 'quad': return [h('u', solve(p)[0])];
@@ -519,6 +525,8 @@ export default {
     const turn = (old, q) => { const c = q + 360 * Math.round((old - q) / 360); return k === 'root' && guided() ? clamp(c, 0, 360) : ((c % 360) + 360) % 360; };
     if (k === 'plane') { const [u, v, m, n] = id === 'z' ? ['a', 'b', 3, 2] : ['c', 'd', 2, 1.5]; p[u] = clamp(r(x, 10), -m, m); p[v] = clamp(r(y, 10), -n, n); return; }
     if (id === 'z') { p.rz = clamp(r(Math.hypot(x, y), 100), 0.6, 1.6); p.tz = turn(p.tz, r(a / RAD, 1)); }
+    // Due volte lo stesso giro: si trascina la punta del primo giro, che si aggancia agli angoli notevoli.
+    if (id === 'm') { const f = turn(p.tw, r(a / RAD, 1) - p.tz), n = ANGLES.find(q => Math.abs(q - f) <= 4); p.tw = n ?? f; return; }
     if (id === 'w') { p.rw = clamp(r(Math.hypot(x, y), 100), 0.25, 2); p.tw = turn(p.tw, r(a / RAD, 1)); }
     // Il punto del percorso più vicino al dito; a parità di distanza, l'istante più vicino a quello attuale.
     if (id === 't') {
@@ -606,7 +614,7 @@ export default {
     steps: [
       { title: 'Cambiare segno è girare', set: { scene: 'prod', twice: true, rz: 1.5, tz: 0, rw: 1, tw: 180 },
         say: 'Sulla retta, moltiplicare per $-1$ porta un numero dall’altra parte dello zero: è mezzo giro. Farlo due volte riporta al punto di partenza, e infatti $(-1)(-1) = 1$.',
-        goal: { ask: 'Prova tu: cambia l’angolo $\\varphi$. Quale giro, fatto due volte, porta $[vel z]$ in $-z$?', only: ['tw'], test: p => Math.abs(p.tw - 90) < 9 || Math.abs(p.tw - 270) < 9,
+        goal: { ask: 'Prova tu: trascina il punto sul cerchio. Quale angolo $[acc \\varphi]$, ripetuto due volte, porta $[vel z]$ in $-z$?', only: ['tw'], test: p => Math.abs(p.tw - 90) < 9 || Math.abs(p.tw - 270) < 9,
           ok: 'Un quarto di giro. Lo chiamiamo $i$: fatto due volte cambia segno, cioè $i^2 = -1$. Sulla retta non esiste, perché a metà strada si passa fuori.' } },
       { title: 'Un numero con due coordinate', set: { scene: 'plane', pol: false, a: 2, b: 1.5 },
         say: 'Fuori dalla retta servono due numeri: $[friction a]$ passi in orizzontale e $[normal b]$ passi nella direzione di $i$. Il punto si scrive $[vel z] = [friction a] + [normal b]\\,i$, un numero complesso.',
