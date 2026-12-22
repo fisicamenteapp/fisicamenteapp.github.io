@@ -149,9 +149,10 @@ body.has-cases:not(.guided):not(.deriving):not(.lesson) { --cases-h: 50px; }
   transition: opacity .35s var(--ease);
 }
 #casesBar::-webkit-scrollbar { display: none; }
-#casesBar.more-r { -webkit-mask-image: linear-gradient(to left, transparent, #000 56px); mask-image: linear-gradient(to left, transparent, #000 56px); }
-#casesBar.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px); mask-image: linear-gradient(to right, transparent, #000 56px); }
-#casesBar.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px calc(100% - 56px), transparent); }
+#casesBar { --fade-a: 0px; --fade-b: 56px; }
+#casesBar.more-r { -webkit-mask-image: linear-gradient(to left, transparent var(--fade-a), #000 var(--fade-b)); mask-image: linear-gradient(to left, transparent var(--fade-a), #000 var(--fade-b)); }
+#casesBar.more-l { -webkit-mask-image: linear-gradient(to right, transparent var(--fade-a), #000 var(--fade-b)); mask-image: linear-gradient(to right, transparent var(--fade-a), #000 var(--fade-b)); }
+#casesBar.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent var(--fade-a), #000 var(--fade-b) calc(100% - var(--fade-b)), transparent calc(100% - var(--fade-a))); mask-image: linear-gradient(to right, transparent var(--fade-a), #000 var(--fade-b) calc(100% - var(--fade-b)), transparent calc(100% - var(--fade-a))); }
 body.has-cases:not(.guided):not(.deriving):not(.lesson) #casesBar { display: flex; }
 body.has-cases:not(.guided):not(.deriving):not(.lesson) #scenarioBtn { display: none; }
 @media (max-height: 480px) {
@@ -162,6 +163,21 @@ body.has-cases:not(.guided):not(.deriving):not(.lesson) #scenarioBtn { display: 
   body.has-cases:not(.guided):not(.deriving):not(.lesson).insp-open #casesBar { display: none; }
   body.has-cases:not(.guided):not(.deriving):not(.lesson).insp-open #scenarioBtn { display: inline-flex; }
 }
+#casesBar.dragging { cursor: grabbing; }
+#casesBar.dragging .cs-btn { pointer-events: none; }
+/* Frecce ai lati della striscia: solo con mouse o trackpad, sull'iPad si scorre col dito. */
+.cs-arrow {
+  position: fixed; top: calc(var(--bar-h) + 3px); z-index: 18; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px;
+  display: none; place-items: center; background: none; color: var(--c-muted); cursor: pointer; transition: color .16s var(--ease), opacity .35s var(--ease);
+}
+.cs-arrow.prev { left: 2px; } .cs-arrow.next { right: 2px; }
+.cs-arrow.prev svg { transform: rotate(90deg); } .cs-arrow.next svg { transform: rotate(-90deg); }
+.cs-arrow:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  body.has-cases:not(.guided):not(.deriving):not(.lesson) .cs-arrow.show { display: grid; }
+  #casesBar { --fade-a: 40px; --fade-b: 72px; }
+}
+@media (max-height: 480px) { .cs-arrow { display: none !important; } }
 /* 44 px da toccare, pastiglia di 32 */
 .cs-btn {
   flex: none; height: 44px; padding: 0 2px; border: 0; background: none; color: var(--c-text);
@@ -970,6 +986,7 @@ html.theme-anim body *, html.theme-anim body *::before {
    - Attenuazione marcata in modalità Spiega (body.lesson / body.present). */
 body.chrome-idle.playing:not(.lesson):not(.present) .topbar,
 body.chrome-idle.playing:not(.lesson):not(.present) #casesBar,
+body.chrome-idle.playing:not(.lesson):not(.present) .cs-arrow,
 body.chrome-idle.playing:not(.lesson):not(.present) #rail,
 body.chrome-idle.playing:not(.lesson):not(.present) #inkDock,
 body.chrome-idle.playing:not(.lesson):not(.present) .quickbar,
@@ -1634,6 +1651,8 @@ body.deriving #pins { top: calc(var(--head-h) + 10px); }
 
 /* Quando il tour è aperto gli elementi reali dell'UI restano nitidi (niente attenuazione chrome-idle). */
 body.tour-open .topbar,
+body.tour-open #casesBar,
+body.tour-open .cs-arrow,
 body.tour-open .kp-dock,
 body.tour-open #inkDock,
 body.tour-open #teachRow,
@@ -1823,6 +1842,10 @@ body.tour-open .quickbar {
   border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .tour-step-try.hidden { display: none; }
+.tour-new {
+  margin-left: 8px; padding: 2px 8px; border-radius: 999px; letter-spacing: 0; text-transform: none;
+  background: var(--accent-soft); color: var(--accent);
+}
 
 /* Footer: contatore, pallini e pulsanti >= 44px */
 .tour-foot {
@@ -1962,7 +1985,7 @@ body.tour-open .quickbar {
   background: var(--pill-bg);
   font-size: 12.2px;
 }
-.tour-k-row:nth-child(3) { grid-column: 1 / -1; }
+.tour-k-row.wide { grid-column: 1 / -1; }
 .tour-k-keys {
   display: inline-flex;
   align-items: center;

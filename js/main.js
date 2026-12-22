@@ -118,9 +118,10 @@ const scenarioMenu = new ScenarioMenu({
   onPickScene: (def, v) => setParam(def, v),
   onPickPreset: pr => applyPreset(pr),
 });
-const casesBar = new CasesBar({ el: $('casesBar'), onPickScene: (def, v) => setParam(def, v), onPickPreset: pr => applyPreset(pr) });
+const casesBar = new CasesBar({ el: $('casesBar'), onPickScene: (def, v) => { setParam(def, v); tour.notify('case'); }, onPickPreset: pr => { applyPreset(pr); tour.notify('case'); } });
 const inkBar = new InkBar($('inkDock'));
 const tour = new Tour({
+  experiments: AREAS.flatMap(a => a.experiments),
   onToggle: open => $('helpBtn')?.classList.toggle('on', open),
 });
 
@@ -2086,6 +2087,7 @@ addEventListener('keydown', e => {
   else if (!mod && k === 'p') setTool('pen');
   else if (!mod && k === 'e') setTool('eraser');
   else if (!mod && k === 'l') setTool('lasso');
+  else if (!mod && k === 'c') casesBar.step(e.shiftKey ? -1 : 1);
   else if (!mod && (e.key === 'Backspace' || e.key === 'Delete') && lasso.active) { lasso.remove(app.exp); recordInk(); }
   else if (!mod && e.key === 'ArrowLeft') { if (!app.exp.noSim) scrubTo((app.view ?? app.history.length - 1) - 1); }
   else if (!mod && e.key === 'ArrowRight') { if (!app.exp.noSim) stepFrame(); }

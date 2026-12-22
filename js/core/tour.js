@@ -1,80 +1,100 @@
-// Tutorial in-app e Guida rapida — Studio Manim.
-// Due schede: «Tour guidato» (5 passi con spotlight dinamico sugli elementi reali dell'interfaccia)
-// e «Gesti iPad & Scorciatoie». Non mostra banner invasivi all'avvio: si apre da Vista ▾ → Guida e tour o con «?».
+// Tutorial di benvenuto e guida rapida.
+// Due schede: «Tour» (6 passi con riflettore sugli elementi veri dell'interfaccia, da provare subito) e «Gesti e tasti».
+// I testi cambiano fra dito e mouse. Si apre da solo una volta per versione (SEEN), poi da Vista ▾ → Guida e tour o con «?».
 import { icons } from './icons.js';
 import { store } from './store.js';
 
-const STEPS = [
+const SEEN = 'tour.v3.seen';   // cambiare versione quando il tour racconta novità: si riapre una volta a tutti
+const mouse = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+const buildSteps = exps => [
   {
     key: 'catalog',
-    kicker: 'Catalogo e Scenari',
-    title: 'Fisica, Analisi e Scenari',
-    desc: 'Dal menu in alto a sinistra scegli tra 40 simulazioni di Fisica e Analisi 1–2 (o torna alla Home). Quando un modulo ha più casistiche da esercizio, le trovi tutte nella striscia sotto la barra: toccane una e parte.',
+    kicker: 'Benvenuto',
+    title: 'Parti da una domanda',
+    desc: `Qui ci sono ${exps.length} esperimenti, dal piano inclinato alle onde elettromagnetiche. In Matematica trovi un percorso a tappe che va dalla retta reale ai numeri complessi, equazioni differenziali comprese.`,
     target: '#crumbBtn',
-    fallback: '#casesBar',
+    prefer: ['below', 'right', 'left', 'above'],
+  },
+  {
+    key: 'case',
+    kicker: 'Situazioni e casi',
+    isNew: true,
+    title: 'Tutti i casi, già davanti a te',
+    desc: mouse
+      ? 'Ogni situazione è seguita dai suoi casi: un clic e la scena si prepara. Per vedere gli altri usa le frecce ai lati, la rotella, oppure trascina la striscia. Con il tasto C passi al caso dopo.'
+      : 'Ogni situazione è seguita dai suoi casi: ne tocchi uno e la scena si prepara. Scorri la striscia col dito per vedere gli altri.',
+    target: '#casesBar',
+    fallback: '#scenarioBtn',
+    liveEvent: 'case',
+    tryHint: 'Scegli un caso che non conosci e guarda che cosa cambia.',
     prefer: ['below', 'right', 'left', 'above'],
   },
   {
     key: 'param',
-    kicker: 'Controlli a schermo',
-    title: 'Modifica i parametri dal vivo',
-    desc: 'Gli slider principali — e i campi f(x) o f(x, y) in Analisi — restano sempre a portata di dito in alto a sinistra. Muovili per vedere scena e formule aggiornarsi all’istante.',
+    kicker: 'Parametri',
+    title: 'Cambia un numero, guarda che succede',
+    desc: 'Le grandezze che contano di più restano a portata di mano. Scena e formule cambiano insieme, con gli stessi colori. Nel Pannello le trovi tutte, con grafici e teoria.',
     target: '#keyParams:not(.hidden)',
     fallback: '#inspBtn',
     inner: '.kp-dock',
     liveEvent: 'param',
-    tryHint: 'Prova ora: muovi uno slider o modifica un’espressione.',
+    tryHint: 'Porta un cursore al massimo. Te lo aspettavi?',
     prefer: ['right', 'below', 'left', 'above'],
   },
   {
     key: 'time',
-    kicker: 'Tempo, Scena e 3D',
-    title: 'Play, moviola e Vista 3D',
-    desc: 'Premi ▶ Play e trascina la moviola in basso per riavvolgere il moto. Trascina gli oggetti sulla scena per interagire; se il pulsante 3D è attivo in alto, puoi orbitare nello spazio.',
+    kicker: 'Tempo',
+    title: 'Fai partire, ferma, torna indietro',
+    desc: 'Dopo il via, la barra del tempo in basso riporta il moto a qualsiasi istante. Molti oggetti si possono anche spostare direttamente sulla scena.',
     target: '#playBtn',
-    fallback: '#btn3d',
     liveEvent: 'time',
-    tryHint: 'Prova ora: premi ▶ Play, usa la moviola o interagisci con la scena.',
+    tryHint: mouse ? 'Premi ▶ oppure la barra spaziatrice.' : 'Tocca ▶ e poi trascina la barra del tempo.',
     prefer: ['below', 'right', 'left', 'above'],
   },
   {
     key: 'teach',
-    kicker: 'Dimostrazioni e Pannello',
-    title: 'Dimostra, Lezione e Pannello',
-    desc: '✦ Dimostra anima i passaggi matematici passo-passo; ▶ Lezione ti guida nell’esperimento. Apri Pannello quando vuoi tutti i parametri, i grafici completi o la teoria.',
+    kicker: 'Lezioni e dimostrazioni',
+    isNew: true,
+    title: 'Capire il perché, un passo alla volta',
+    desc: `▶ Lezione ti accompagna nell’esperimento con piccole prove da risolvere: ora c’è in ${exps.filter(e => e.lesson).length} argomenti. ✦ Dimostra ricava la formula passaggio per passaggio, al tuo ritmo.`,
     target: '#teachRow',
     fallback: '#inspBtn',
     prefer: ['left', 'below', 'above', 'right'],
   },
   {
     key: 'scene',
-    kicker: 'Apple Pencil e Spiega',
-    title: 'Annota con Pencil e modalità Spiega',
-    desc: 'Tocca ✎ Annota per Penna, Gomma e Lazo (su iPad la Pencil scrive subito e il dito manipola). Passa a Spiega in alto per pulire lo schermo mentre fai lezione.',
+    kicker: 'Appunti',
+    title: 'Scrivi sopra la fisica',
+    desc: mouse
+      ? 'Con Annota scrivi e disegni sulla scena. Quando spieghi a qualcuno, Spiega in alto lascia sullo schermo solo la scena e i tuoi appunti.'
+      : 'Con Apple Pencil scrivi subito sulla scena, mentre il dito continua a spostare gli oggetti. Quando spieghi a qualcuno, Spiega in alto lascia solo la scena e i tuoi appunti.',
     target: '#inkDock',
     fallback: '#modeSeg',
-    liveEvent: 'scene',
-    tryHint: 'Prova ora: scrivi un appunto o interagisci con la scena.',
     prefer: ['above', 'right', 'left', 'below'],
   },
 ];
 
 const IPAD_ITEMS = [
-  ['Dito', 'Sposta gli oggetti, pizzica per lo zoom e orbita nello spazio 3D.'],
+  ['Dito', 'Sposta gli oggetti, pizzica per lo zoom, gira le viste 3D e scorre la striscia dei casi.'],
   ['Apple Pencil', 'Scrive subito sulla scena; con lo strumento Mano sposta l’oggetto.'],
-  ['Esclusione palmo', 'Automatica mentre scrivi o disegni con la Pencil.'],
-  ['Menu Vista ▾', 'Cambia tema scuro/carta, griglia, assi, unità o torna alla Home.'],
+  ['Palmo', 'Puoi appoggiarlo mentre scrivi: viene ignorato.'],
+  ['Menu Vista', 'Tema, griglia, assi, unità e questa guida.'],
 ];
 
 const SHORTCUTS = [
-  [['Spazio'], 'Play / Pausa'],
+  [['Spazio'], 'Avvia o ferma'],
   [['R'], 'Ricomincia'],
-  [['H', 'P', 'E', 'L'], 'Mano / Penna / Gomma / Lazo'],
-  [['?'], 'Guida e tour'],
+  [['C'], 'Caso dopo'],
+  [['⇧', 'C'], 'Caso prima'],
+  [['←', '→'], 'Istante per istante'],
+  [['+', '−', '0'], 'Zoom, inquadra'],
+  [['H', 'P', 'E', 'L'], 'Mano, Penna, Gomma, Lazo', 'wide'],
+  [['?'], 'Questa guida'],
   [['Esc'], 'Chiudi'],
 ];
 
-const emptySteps = () => ({ param: false, played: false, scrubbed: false, time: false, scene: false });
+const emptySteps = () => ({ case: false, param: false, played: false, scrubbed: false, time: false, scene: false });
 
 function isVisible(el) {
   if (!el || !el.isConnected) return false;
@@ -95,11 +115,12 @@ function overlapArea(a, b, pad = 0) {
 }
 
 export class Tour {
-  constructor({ onOpenDrawer, onToggle } = {}) {
-    this.onOpenDrawer = onOpenDrawer;
+  constructor({ onToggle, experiments = [] } = {}) {
+    this.list = buildSteps(experiments);
     this.onToggle = onToggle;
     const saved = store.get('tour.steps', {});
     this.steps = {
+      case: !!saved?.case,
       param: !!saved?.param,
       played: !!saved?.played,
       scrubbed: !!saved?.scrubbed,
@@ -145,7 +166,7 @@ export class Tour {
     tabs.setAttribute('role', 'tablist');
 
     this.tabBtns = {};
-    for (const [id, label] of [['tour', 'Tour guidato'], ['gestures', 'Gesti iPad & Scorciatoie']]) {
+    for (const [id, label] of [['tour', 'Tour'], ['gestures', 'Gesti e tasti']]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'tour-tab';
@@ -168,7 +189,7 @@ export class Tour {
     head.append(tabs, closeBtn);
     card.appendChild(head);
 
-    // Pannello 1: Tour guidato (5 passi)
+    // Pannello 1: Tour guidato 
     const tourPane = document.createElement('div');
     tourPane.className = 'tour-pane';
     tourPane.dataset.pane = 'tour';
@@ -205,7 +226,7 @@ export class Tour {
     dots.className = 'tour-dots';
     dots.setAttribute('role', 'group');
     dots.setAttribute('aria-label', 'Passi del tour');
-    this.dotBtns = STEPS.map((st, idx) => {
+    this.dotBtns = this.list.map((st, idx) => {
       const d = document.createElement('button');
       d.type = 'button';
       d.className = 'tour-dot';
@@ -231,7 +252,7 @@ export class Tour {
     this.nextBtn.type = 'button';
     this.nextBtn.className = 'tour-btn primary';
     this.nextBtn.onclick = () => {
-      if (this.stepIndex >= STEPS.length - 1) this.close();
+      if (this.stepIndex >= this.list.length - 1) this.close();
       else this._goStep(this.stepIndex + 1);
     };
 
@@ -252,7 +273,7 @@ export class Tour {
     secIpad.className = 'tour-sec';
     const hIpad = document.createElement('h4');
     hIpad.className = 'tour-sec-title';
-    hIpad.textContent = 'iPad & Apple Pencil';
+    hIpad.textContent = 'iPad e Apple Pencil';
     secIpad.appendChild(hIpad);
 
     const listIpad = document.createElement('div');
@@ -273,14 +294,14 @@ export class Tour {
     secKeys.className = 'tour-sec';
     const hKeys = document.createElement('h4');
     hKeys.className = 'tour-sec-title';
-    hKeys.textContent = 'Tastiera (Mac / Desktop)';
+    hKeys.textContent = 'Mac e tastiera';
     secKeys.appendChild(hKeys);
 
     const listKeys = document.createElement('div');
     listKeys.className = 'tour-k-list';
-    for (const [keys, label] of SHORTCUTS) {
+    for (const [keys, label, cls = ''] of SHORTCUTS) {
       const row = document.createElement('div');
-      row.className = 'tour-k-row';
+      row.className = `tour-k-row ${cls}`;
       const kWrap = document.createElement('span');
       kWrap.className = 'tour-k-keys';
       keys.forEach((key, i) => {
@@ -297,7 +318,7 @@ export class Tour {
     }
     secKeys.appendChild(listKeys);
 
-    gPane.append(secIpad, secKeys);
+    gPane.append(...(mouse ? [secKeys, secIpad] : [secIpad, secKeys]));
     card.appendChild(gPane);
     this.gesturesPane = gPane;
 
@@ -330,7 +351,7 @@ export class Tour {
 
   close() {
     if (!this.isOpen) return;
-    store.set('tour.v2.seen', true);
+    store.set(SEEN, true);
     this.card.classList.add('hidden');
     this.spot.classList.add('hidden');
     document.body.classList.remove('tour-open');
@@ -345,7 +366,7 @@ export class Tour {
     try {
       const qs = new URLSearchParams(location.search);
       if (qs.has('debug') || qs.has('notour')) return;
-      if (store.get('tour.v2.seen', false) || localStorage.getItem('fs.tourDone')) return;
+      if (store.get(SEEN, false)) return;
     } catch { return; }
     this._autoScheduled = true;
     setTimeout(() => {
@@ -372,7 +393,9 @@ export class Tour {
   notify(event) {
     try {
       let changed = false;
-      if (event === 'param') {
+      if (event === 'case') {
+        if (!this.steps.case) { this.steps.case = true; changed = true; }
+      } else if (event === 'param') {
         if (!this.steps.param) { this.steps.param = true; changed = true; }
       } else if (event === 'play') {
         if (!this.steps.played || !this.steps.time) {
@@ -395,7 +418,7 @@ export class Tour {
       }
       if (!changed) return;
       store.set('tour.steps', this.steps);
-      if (this.steps.param && this.steps.time && this.steps.scene) {
+      if (this.steps.case && this.steps.param && this.steps.time) {
         store.set('tour.completed', true);
       }
       this._render();
@@ -410,7 +433,7 @@ export class Tour {
   }
 
   _goStep(idx) {
-    this.stepIndex = Math.max(0, Math.min(STEPS.length - 1, idx));
+    this.stepIndex = Math.max(0, Math.min(this.list.length - 1, idx));
     this.tab = 'tour';
     this._render();
     this._placeSoon();
@@ -459,7 +482,7 @@ export class Tour {
       return;
     }
 
-    const step = STEPS[this.stepIndex];
+    const step = this.list[this.stepIndex];
     const target = this._findTarget(step);
     if (!target) {
       this.spot.classList.add('hidden');
@@ -562,33 +585,38 @@ export class Tour {
     this.card.classList.toggle('is-gestures', this.tab === 'gestures');
 
     // Aggiorna contenuto passo corrente
-    const step = STEPS[this.stepIndex];
+    const step = this.list[this.stepIndex];
     const done = this._stepDone(step);
 
     this.kickerEl.textContent = step.kicker;
+    if (step.isNew) {
+      const tag = document.createElement('span');
+      tag.className = 'tour-new'; tag.textContent = 'Novità';
+      this.kickerEl.appendChild(tag);
+    }
     this.liveBadge.classList.toggle('hidden', !done);
     this.titleEl.textContent = step.title;
     this.descEl.textContent = step.desc;
 
-    if (step.tryHint && !done) {
+    if (step.tryHint && !done && (!this.isOpen || this._findTarget(step))) {
       this.tryEl.textContent = step.tryHint;
       this.tryEl.classList.remove('hidden');
     } else {
       this.tryEl.classList.add('hidden');
     }
 
-    this.counterEl.textContent = `${this.stepIndex + 1} / ${STEPS.length}`;
+    this.counterEl.textContent = `${this.stepIndex + 1} / ${this.list.length}`;
     this.dotBtns.forEach((b, i) => {
       const isCur = i === this.stepIndex;
-      const isDone = this._stepDone(STEPS[i]);
+      const isDone = this._stepDone(this.list[i]);
       b.classList.toggle('on', isCur);
       b.classList.toggle('done', isDone);
       b.setAttribute('aria-current', isCur ? 'step' : 'false');
     });
 
     this.prevBtn.disabled = this.stepIndex === 0;
-    const isLast = this.stepIndex === STEPS.length - 1;
-    this.nextBtn.textContent = isLast ? 'Fine ✓' : 'Avanti';
+    const isLast = this.stepIndex === this.list.length - 1;
+    this.nextBtn.textContent = isLast ? 'Comincia' : 'Avanti';
     this.nextBtn.classList.toggle('is-finish', isLast);
   }
 }
