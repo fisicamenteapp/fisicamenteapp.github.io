@@ -242,7 +242,7 @@ function drawFields2D(P, M, p, fade, ui) {
   const { x0, y0, x1, y1 } = cam.bounds();
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
   const inSafe = (sx, sy) => sx > pad.left + 28 && sx < cam.w - pad.right - 44 && sy > pad.top + 28 && sy < cam.h - pad.bottom - 36;
-  const bCol = M.vec.tension, eCol = M.field;
+  const bCol = M.vec.B, eCol = M.field;
 
   if (p.region === 'spectrometer') {
     const fSel = fieldAt(-SEL_L / 2, 0, 0, p);
@@ -334,7 +334,7 @@ function drawFields2D(P, M, p, fade, ui) {
 
 function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
   if (!p.showFields || fade <= 0.01) return;
-  const bCol = M.vec.tension, eCol = M.field;
+  const bCol = M.vec.B, eCol = M.field;
   const cam = P.cam, sc = cam.scale;
   const span = Math.max(vbox.xmax - vbox.xmin, vbox.ymax - vbox.ymin, 1e-5);
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
@@ -925,11 +925,11 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
     V.line(P, hPts, { color: 'ideal', width: 1.25, dash: [4, 5], alpha: 0.48 * tilt * g });
     // Segmento del passo sul bordo esterno del cerchio (lontano dall'asse z).
     const pxW = cx + R, pyW = cy;
-    V.line(P, [[pxW, pyW, sz], [pxW, pyW, sz + pitch]], { color: 'tension', width: 1.4, dash: [3, 4], alpha: 0.8 * tilt * g });
+    V.line(P, [[pxW, pyW, sz], [pxW, pyW, sz + pitch]], { color: 'B', width: 1.4, dash: [3, 4], alpha: 0.8 * tilt * g });
     if (!ui.snapshot && g > 0.4) {
       const [px, py] = V.S(P, pxW, pyW, sz + pitch * 0.5);
       const src = symVal(P, 'p', fmtCmTeX(Math.abs(pitch))), Bp = texBox(P, src, 14);
-      tex(P, px + 14, py - 15, src, { size: 14, color: M.vec.tension, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
+      tex(P, px + 14, py - 15, src, { size: 14, color: M.vec.B, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
       lab?.blockS(px + 14 + Bp.w / 2, py, Bp.w / 2 + 4, (Bp.bot - Bp.top) / 2 + 3);
     }
   }
@@ -1242,15 +1242,15 @@ export default {
     if (p.region !== 'all') return null;
     if (!p.E && !p.B) return { key: 'none', title: '\\text{Nessuna forza: moto rettilineo uniforme}', why: 'E=0,\\ B=0' };
     if (!p.E) return p.vz
-      ? { key: 'helix', color: 'tension', title: '\\text{Elica attorno al campo}', why: 'v_z\\ne 0' }
-      : { key: 'circle', color: 'tension', title: '\\text{Moto circolare uniforme}', why: '\\vec F\\perp\\vec v' };
+      ? { key: 'helix', color: 'B', title: '\\text{Elica attorno al campo}', why: 'v_z\\ne 0' }
+      : { key: 'circle', color: 'B', title: '\\text{Moto circolare uniforme}', why: '\\vec F\\perp\\vec v' };
     if (!p.B) return Math.abs(p.theta) === 90 && !p.vz ? null : { key: 'par', color: 'applied', title: '\\text{Traiettoria parabolica}', why: 'B=0:\\ \\vec F=q\\vec E' };
     if (p.theta !== 0) return null;
     // Lancio lungo x: F_y = q (E − v₀ B), nulla quando v₀ = E/B.
     const vs = p.E / p.B, v = `v_0=${tn(p.v0, 2)}`, q = `\\frac{E}{B}=${tn(vs, 2)}\\cdot 10^6\\ \\mathrm{m/s}`;
     if (Math.abs(p.v0 - vs) <= 0.01 * p.v0) return { key: 'sel', color: 'normal', title: '\\text{Passa dritta: le forze si annullano}', why: `${v}\\approx ${q}` };
     const mag = p.v0 * Math.abs(p.B) > Math.abs(p.E);
-    return { key: mag ? 'mag' : 'el', color: mag ? 'tension' : 'applied', title: `\\text{Vince la forza ${mag ? 'magnetica' : 'elettrica'}}`, why: `v_0|B|${mag ? '>' : '<'}|E|` };
+    return { key: mag ? 'mag' : 'el', color: mag ? 'B' : 'applied', title: `\\text{Vince la forza ${mag ? 'magnetica' : 'elettrica'}}`, why: `v_0|B|${mag ? '>' : '<'}|E|` };
   },
 
   formulas(s, p) { return formulas(s, p); },
@@ -1260,11 +1260,11 @@ export default {
       title: 'Raggio di ciclotrone in campo magnetico',
       steps: [
         { tex: CT('normal', 'F_L') + ' = ' + CT('normal', 'F_c'), note: 'La forza di Lorentz fornisce la forza centripeta' },
-        { tex: '|q| ' + CT('vel', 'v') + ' ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '^2}{R}', note: 'Esplicitiamo entrambe le forze' },
+        { tex: '|q| ' + CT('vel', 'v') + ' ' + CT('B', 'B') + ' = m \\frac{' + CT('vel', 'v') + '^2}{R}', note: 'Esplicitiamo entrambe le forze' },
         { indicate: 'v', note: 'Semplifichiamo una potenza della velocità v' },
-        { tex: '|q| ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '}{R}', note: 'Isoliamo il raggio R' },
-        { tex: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
-        { box: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
+        { tex: '|q| ' + CT('B', 'B') + ' = m \\frac{' + CT('vel', 'v') + '}{R}', note: 'Isoliamo il raggio R' },
+        { tex: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('B', 'B') + '}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
+        { box: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('B', 'B') + '}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
       ],
     };
   },

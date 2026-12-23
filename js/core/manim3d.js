@@ -1446,7 +1446,7 @@ export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = nu
   const u = mesh.material.uniforms, M = st.M;
   u.uViewport.value.set(st.w, st.h);
   u.uHalfW.value = widthPx / 2;
-  (ramp ?? M.ramp).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
+  (ramp ?? M.rampE).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
   u.uAlpha.value = alpha * (M.lineA ?? 0.9);
   const R = fogR ?? st.D * 0.25;
   u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;

@@ -61,14 +61,14 @@ export function graphs(s, p) {
     {
       title: 'Campo elettrico',
       series: ell
-        ? [{ key: 'Ey', label: 'Ey (V/m)', color: 'friction' }, { key: 'Ez', label: 'Ez (V/m)', color: 'vel' }]
-        : [{ key: 'Ey', label: 'Ey (V/m)', color: 'friction' }],
+        ? [{ key: 'Ey', label: 'Ey (V/m)', color: 'E' }, { key: 'Ez', label: 'Ez (V/m)', color: 'vel' }]
+        : [{ key: 'Ey', label: 'Ey (V/m)', color: 'E' }],
     },
     {
       title: 'Campo magnetico',
       series: ell
-        ? [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'spring' }, { key: 'By_nT', label: 'By (nT)', color: 'vel' }]
-        : [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'spring' }],
+        ? [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'B' }, { key: 'By_nT', label: 'By (nT)', color: 'vel' }]
+        : [{ key: 'Bz_nT', label: 'Bz (nT)', color: 'B' }],
     },
     {
       title: 'Poynting S',
@@ -264,16 +264,16 @@ export function formulas(s, p, handHist = null, liveT = null) {
   });
   out.push({
     key: true,
-    tex: `${C('spring', 'B_0')} = \\dfrac{${C('friction', 'E_0')}}{c} = ${tn(sp.B0 * 1e9, 1)}\\ \\mathrm{nT}`,
+    tex: `${C('B', 'B_0')} = \\dfrac{${C('E', 'E_0')}}{c} = ${tn(sp.B0 * 1e9, 1)}\\ \\mathrm{nT}`,
   });
 
   if (p.mode === 'plane') {
     out.push({
-      tex: `${C('acc', 'I')} = \\langle S\\rangle = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${C('friction', 'E_0')}^2${sp.kPol ? `\\,(1 + ${tn(sp.kPol * sp.kPol, 2)})` : ''} = ${tn(sp.Iavg, 1)}\\ \\mathrm{W/m^2}`,
+      tex: `${C('acc', 'I')} = \\langle S\\rangle = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${C('E', 'E_0')}^2${sp.kPol ? `\\,(1 + ${tn(sp.kPol * sp.kPol, 2)})` : ''} = ${tn(sp.Iavg, 1)}\\ \\mathrm{W/m^2}`,
     });
     {
       out.push({
-        tex: `\\oint ${C('friction', '\\vec E')}\\cdot d\\vec l = -\\dfrac{d\\Phi_B}{dt}\\qquad \\oint ${C('spring', '\\vec B')}\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\dfrac{d\\Phi_E}{dt}`,
+        tex: `\\oint ${C('E', '\\vec E')}\\cdot d\\vec l = -\\dfrac{d\\Phi_B}{dt}\\qquad \\oint ${C('B', '\\vec B')}\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\dfrac{d\\Phi_E}{dt}`,
       });
     }
     out.push({
@@ -281,7 +281,7 @@ export function formulas(s, p, handHist = null, liveT = null) {
     });
   } else {
     out.push({
-      tex: `${C('friction', 'E_\\theta')} \\propto \\dfrac{\\sin\\theta}{r}\\qquad ${C('spring', 'B_\\phi')} = \\dfrac{${C('friction', 'E_\\theta')}}{c}\\qquad ${C('acc', 'I')} \\propto \\dfrac{\\sin^2\\theta}{r^2}`,
+      tex: `${C('E', 'E_\\theta')} \\propto \\dfrac{\\sin\\theta}{r}\\qquad ${C('B', 'B_\\phi')} = \\dfrac{${C('E', 'E_\\theta')}}{c}\\qquad ${C('acc', 'I')} \\propto \\dfrac{\\sin^2\\theta}{r^2}`,
     });
     out.push({
       tex: `\\text{Larmor:}\\ \\ P = \\dfrac{q^2\\,a^2}{6\\pi\\,\\varepsilon_0\\,c^3}`,
@@ -290,7 +290,7 @@ export function formulas(s, p, handHist = null, liveT = null) {
 
   out.push({ h: `Alla sonda (x = ${fmt(p.xp, 2)} m)` });
   out.push({
-    tex: `${C('friction', 'E')} = ${tn(f.Emag, 1)}\\ \\mathrm{V/m}\\qquad ${C('spring', 'B')} = ${tn(f.Bmag * 1e9, 1)}\\ \\mathrm{nT}`,
+    tex: `${C('E', 'E')} = ${tn(f.Emag, 1)}\\ \\mathrm{V/m}\\qquad ${C('B', 'B')} = ${tn(f.Bmag * 1e9, 1)}\\ \\mathrm{nT}`,
   });
   out.push({
     tex: `${C('acc', 'S')} = \\dfrac{1}{\\mu_0}|\\vec E \\times \\vec B| = ${tn(Math.abs(f.S), 2)}\\ \\mathrm{W/m^2}`,
@@ -332,7 +332,7 @@ $$\\vec S = \\frac{1}{\\mu_0}\\,(\\vec E \\times \\vec B) \\qquad I = \\langle S
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li><b>Onda piana 3D:</b> ruota la camera con il dito sullo sfondo vuoto per osservare i piani ortogonali di $\\vec E$ (oro) e $\\vec B$ (verde acqua). Premi Play per vedere la propagazione.</li>
+  <li><b>Onda piana 3D:</b> ruota la camera con il dito sullo sfondo vuoto per osservare i piani ortogonali di $\\vec E$ (oro) e $\\vec B$ (viola). Premi Play per vedere la propagazione.</li>
   <li><b>Polarizzazione circolare:</b> attiva la modalità Circolare e guarda lungo l'asse $x$: vedrai la punta di $\\vec E$ disegnare un cerchio completo sul piano della sonda.</li>
   <li><b>Scuoti la carica a mano:</b> scegli il moto «A mano» e trascina la carica rossa in qualunque direzione, poi fermala di colpo. Dentro la sfera di raggio $c\\,\\Delta t$ le linee partono già dalla nuova posizione, fuori ancora da quella vecchia: la <b>piega</b> che le raccorda è la radiazione, e corre via alla velocità della luce. Più brusco è lo strattone, più la piega è netta e intensa ($E_{\\mathrm{rad}} \\propto a\\sin\\theta / r$). Sul guscio che si allontana compaiono anche gli anelli di $\\vec B$, attorno alla direzione dell'accelerazione. Nella simulazione $c$ è rallentata a 1,5 m/s per seguire le pieghe a occhio, e la carica resta attaccata al dito anche se lo muovi più veloce: quando $v > c$ (lo segnala l'etichetta) le linee mostrano uno strappo, una situazione impossibile per una carica vera.</li>
 </ol>

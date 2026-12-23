@@ -16,7 +16,7 @@ let deriving = null, warm = 0;
 const is = s => p => p.scene === s;
 const isP = is('points'), isW = is('work'), isC = is('cap'), isS = is('sphere');
 // Un colore per ogni grandezza, uguale sulla scena e nelle formule. Rosso e blu restano al segno (di q e di V).
-const K = { V: 'tension', E: 'friction', L: 'normal', F: 'applied' };
+const K = { V: 'tension', E: 'E', L: 'normal', F: 'applied' };
 const T = s => `\\text{${s}}`;
 const volt = v => uq('V', v, Math.abs(v) < 10 && Math.abs(v) > 1e-9 ? 1 : 0), vm = e => uq('V/m', e, 0), cm = v => uq('cm', v * 100, 1);
 const micro = j => uq('µJ', j * 1e6, 2);

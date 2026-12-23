@@ -9,17 +9,20 @@ import { store } from './store.js';
 
 export const isDark = () => document.documentElement.dataset.theme === 'dark';
 
+// Campi, uguali in tutta l'app (deciso il 2026-12-23): E oro (vec.E, rampE), B viola (vec.B, rampB). Le rampe vanno dal campo debole
+// a quello forte; `ramp` (blu-verde) resta al campo gravitazionale.
 // Palette: nel tema scuro i colori di Manim su fondo quasi nero; nel tema chiaro le stesse tinte, scurite per la carta.
 export function palette(c) {
   if (isDark()) return {
     dark: true, bg: '#0b0b0d', text: '#ece9e0', muted: MANIM.greyB, axis: '#ffffff', plane: MANIM.blueD, planeA: [0.48, 0.13],
     pos: MANIM.red, neg: MANIM.blue, force: MANIM.yellow, fx: MANIM.teal, fy: MANIM.green, field: MANIM.gold, sel: MANIM.blue,
     ramp: [MANIM.blueE, MANIM.blueD, MANIM.blue, MANIM.teal, MANIM.green],
-    rampB: ['#164e63', '#0e7490', '#29ABCA', '#5CD0B3', '#A8F0D8'],
+    rampE: ['#4f3314', '#8f5c22', '#C9843B', MANIM.gold, '#FFE2AD'],
+    rampB: ['#4a3560', '#7b5a9e', '#a67fc9', '#CAA3E8', '#ead6f8'],
     lineA: 0.9,
     // Vettori del costruttore (chiavi dei colori dell'app) e colori dei corpi.
     vec: { vel: MANIM.blue, acc: MANIM.yellow, weight: MANIM.red, normal: MANIM.green, friction: MANIM.gold, applied: MANIM.pink,
-      tension: '#CAA3E8', spring: MANIM.teal },
+      tension: '#CAA3E8', spring: MANIM.teal, E: MANIM.gold, B: '#CAA3E8' },
     body: { blue: MANIM.blue, red: MANIM.red, green: MANIM.green, yellow: '#E8C11C', wood: MANIM.maroon },
     solid: '#2a2c33', solidEdge: '#c8c8c8', rope: '#dddddd', springC: MANIM.teal,
   };
@@ -27,10 +30,11 @@ export function palette(c) {
     dark: false, bg: c.bg, text: '#23211c', muted: '#6b6658', axis: '#23211c', plane: MANIM.blueE, planeA: [0.28, 0.085],
     pos: '#d9443a', neg: '#1f86ad', force: '#b8860b', fx: '#12876c', fy: '#4b8a2a', field: '#c25e12', sel: '#1f86ad',
     ramp: ['#9fbfd0', '#5a9cc0', '#236b8e', '#12876c', '#3f7f22'],
-    rampB: ['#7fbcc4', '#3f95a6', '#167d8c', '#0d6e6e', '#0a5448'],
+    rampE: ['#dfc39b', '#cf9452', '#c25e12', '#9c4308', '#752c04'],
+    rampB: ['#cbb6e0', '#a583cc', '#7d55b0', '#5f3b91', '#43246e'],
     lineA: 0.9,
     vec: { vel: '#1f86ad', acc: '#b8860b', weight: '#d9443a', normal: '#4b8a2a', friction: '#c25e12', applied: '#b0359e',
-      tension: '#7d55b0', spring: '#12876c' },
+      tension: '#7d55b0', spring: '#12876c', E: '#c25e12', B: '#7d55b0' },
     body: { blue: '#2b8fbf', red: '#d9443a', green: '#5c9a35', yellow: '#d4a514', wood: '#a8495e' },
     solid: '#e4ddcc', solidEdge: '#3a372f', rope: '#3a372f', springC: '#12876c',
   };
@@ -498,7 +502,7 @@ fontsReady.then(() => cache.clear());   // le misure prese col font di riserva n
 // dei colori; alpha la dissolvenza d'ingresso; progress(i) ∈ [0, 1] (facoltativo) traccia solo una parte di ogni linea.
 // flow = { t, k } (facoltativo): impulsi luminosi a cometa che scorrono lungo le linee nel verso del campo, più
 // rapidi dove il campo è intenso; t è l'orologio in secondi, k ∈ [0, 1] la loro presenza (0 = spenti).
-export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.ramp, flow = null, smooth = false } = {}) {
+export function drawFieldLinesM(P, lines, M, { mag, progress = () => 1, lo, hi, width = 1.8, alpha = 1, ramp = M.rampE, flow = null, smooth = false } = {}) {
   const ctx = P.ctx;
   if (alpha <= 0) return;
   const flowOn = flow && flow.k > 0.004;
