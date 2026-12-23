@@ -242,7 +242,10 @@ function body(P, V, S, B, c, now, only) {
   const { key, f, R, T } = S, m = B.max;
   if (key === 'bh') {
     const rs = m * 0.30 / B_C, g = clamp(f * 6, 0, 1);
-    if (only) lensSky(P, V, { c, rs, disc: g > 0.6 });
+    if (only) {                                     // niente stelle sotto formule, diagramma, condizione e barra
+      const { cam } = P, [hx] = LAY?.hr ? cam.toScreen(LAY.hr.x0 - 44, 0) : [cam.w], [, by] = cam.toScreen(0, LAY?.base ?? 0), [bx, ty] = cam.toScreen(0, LAY?.bar.y ?? 0);
+      lensSky(P, V, { c, rs, disc: g > 0.6, quiet: [[hx, 0, cam.w, cam.h], [bx - 8, by - 104, bx + 340, by + 4], [0, ty - 26, cam.w, cam.h]] });
+    }
     lensDisc({ c, rs }); accretion({ c, rs, time: now, grow: Math.max(0.02, g) });
     return;
   }
