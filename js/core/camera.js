@@ -29,15 +29,20 @@ export class Camera {
 
   // Inquadra un rettangolo del mondo lasciando spazio per la barra in alto e i pannelli.
   // Inquadratura che contiene il rettangolo, senza applicarla.
-  target({ xmin, xmax, ymin, ymax, cz = 0 }, pad) {
+  // room: px in più da lasciare liberi ai lati (per esempio per un bilancio), solo coi margini del layout;
+  // ay: dove sta il rettangolo se avanza altezza (0 in basso, 0,5 al centro), così un suolo non si sposta con lo zoom.
+  target({ xmin, xmax, ymin, ymax, cz = 0, room = null, ay = 0.5 }, pad) {
     // Margini predefiniti: quelli del layout (barra, ispettore, moviola) se l'app li fornisce.
-    pad ??= this.padFn?.() ?? { top: 80, right: 20, bottom: 20, left: 20 };
+    if (!pad) {
+      pad = this.padFn?.() ?? { top: 80, right: 20, bottom: 20, left: 20 };
+      if (room) pad = { top: pad.top + (room.top ?? 0), right: pad.right + (room.right ?? 0), bottom: pad.bottom + (room.bottom ?? 0), left: pad.left + (room.left ?? 0) };
+    }
     const aw = Math.max(100, this.w - pad.left - pad.right);
     const ah = Math.max(100, this.h - pad.top - pad.bottom);
     const scale = Math.min(aw / (xmax - xmin), ah / (ymax - ymin));
     // Centro del rettangolo disponibile, convertito in coordinate mondo.
-    const sx = pad.left + aw / 2, sy = pad.top + ah / 2;
-    return { scale, cx: (xmin + xmax) / 2 - (sx - this.w / 2) / scale, cy: (ymin + ymax) / 2 + (sy - this.h / 2) / scale, cz };
+    const sx = pad.left + aw / 2, sy = pad.top + ah * (1 - ay);
+    return { scale, cx: (xmin + xmax) / 2 - (sx - this.w / 2) / scale, cy: ymin + (ymax - ymin) * ay + (sy - this.h / 2) / scale, cz };
   }
 
   // Rettangolo sicuro sullo schermo (al netto dei pannelli e di una fascia cuscinetto interna, ~18% totale = 9% per lato).
@@ -190,7 +195,7 @@ export class Camera {
     if (!spec) return false;
     this.stop();
     const isRect = !spec.mode && 'xmin' in spec;
-    const baseTau = tau ?? (isRect ? 0.6 : 0.36);
+    const baseTau = tau ?? spec.tau ?? (isRect ? 0.6 : 0.36);
     const to = this.followTarget(spec, this, opts);
     if (!to || !to.moved) return false;
     let tauEff = baseTau;

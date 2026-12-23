@@ -1,9 +1,9 @@
 import { rk4, tn, clamp } from '../core/math.js';
-import { ballM, tex } from '../core/manim.js';
+import { ballM, tex, texWidth, reducedMotion } from '../core/manim.js';
 import { trail } from '../core/look.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, angleMark, symVal, degTeX } from '../core/annot.js';
-import { contact, slowmo, momentumRows, kBars, panelBg } from '../core/collide.js';
+import { contact, slowmo, momentumRows, energyBars, closeUp, mix, windowOn } from '../core/collide.js';
 import { freeStrip } from '../core/strip.js';
 
 const stage = new Stage();
@@ -31,6 +31,56 @@ function force(s, p) {
   return k * d + c * ((s.vx1 - s.vx2) * nx + (s.vy1 - s.vy2) * ny);
 }
 
+// Tempo che manca al contatto lungo le traiettorie rettilinee e tempo dalla sua fine (s), per il rallentatore e per la camera.
+function phase(s, p) {
+  const inC = s.tc0 != null && s.t - s.tc0 < 1.5 * TC;
+  let ttc = Infinity;
+  if (s.tc0 == null) {
+    const R = radius(p.m1) + radius(p.m2), rx = s.x1 - s.x2, ry = s.y1 - s.y2, vx = s.vx1 - s.vx2, vy = s.vy1 - s.vy2;
+    const a = vx * vx + vy * vy, bq = 2 * (rx * vx + ry * vy), cq = rx * rx + ry * ry - R * R, D = bq * bq - 4 * a * cq;
+    if (a > 1e-12 && D >= 0) { const t = (-bq - Math.sqrt(D)) / (2 * a); if (t >= 0) ttc = t; }
+  }
+  return { inC, ttc, since: s.tc0 != null && !inC ? s.t - s.tc0 - 1.5 * TC : Infinity };
+}
+const slowOf = (s, p) => { const f = phase(s, p); return slowmo(f.inC, f.ttc, f.since); };
+
+// Il bilancio sta fuori dal tavolo: in una colonna a destra sotto le formule chiave, o in una fascia in basso se la scena è stretta.
+let appCam = null;
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680, band = () => (phone() ? 214 : 158);   // sul telefono la condizione sta sotto
+function place(cam) {
+  const pad = cam?.padFn?.();
+  if (!pad) return { col: true, w: 300 };
+  const aw = cam.w - pad.left - pad.right, side = cam.w - pad.right - freeStrip(cam).x1;
+  return aw >= 760 ? { col: true, w: Math.max(250, Math.min(340, side)) } : { col: false, w: aw };
+}
+
+// Inquadratura: i due dischi sempre nel quadro; la camera si avvicina al punto di contatto durante il rallentatore e poi torna larga.
+function frame(s, p) {
+  const r1 = radius(p.m1), r2 = radius(p.m2), f = phase(s, p), near = p.slowmo && !reducedMotion(), lead = 0.3 * (p.slowmo ? slowmo(f.inC, f.ttc, f.since) : 1);
+  const span = (a, va, b, vb, m) => [Math.min(a - r1, a + va * lead - r1, b - r2, b + vb * lead - r2) - m, Math.max(a + r1, a + va * lead + r1, b + r2, b + vb * lead + r2) + m];
+  const X = span(s.x1, s.vx1, s.x2, s.vx2, 0.4), Y = span(s.y1, s.vy1, s.y2, s.vy2, 0.4);
+  const wx = windowOn(-4.6, 8.6, ...X), wy = windowOn(-3, 5.9, ...Y);
+  // Punto di contatto: previsto prima dell'urto, poi quello vero.
+  let c = s.cp;
+  if (!c && Number.isFinite(f.ttc)) {
+    const ax = s.x1 + s.vx1 * f.ttc, ay = s.y1 + s.vy1 * f.ttc, bx = s.x2 + s.vx2 * f.ttc, by = s.y2 + s.vy2 * f.ttc, u = r1 / (r1 + r2);
+    c = [mix(ax, bx, u), mix(ay, by, u)];
+  }
+  const u = near && c ? closeUp(f.inC, f.ttc, f.since) : 0, h = r1 + r2 + 0.75, q = place(appCam);
+  const nx = c ? [Math.min(c[0] - h - 0.35, X[0] + 0.2), Math.max(c[0] + h + 0.35, X[1] - 0.2)] : wx, ny = c ? [Math.min(c[1] - h, Y[0] + 0.2), Math.max(c[1] + h, Y[1] - 0.2)] : wy;
+  return { xmin: mix(wx[0], nx[0], u), xmax: mix(wx[1], nx[1], u), ymin: mix(wy[0], ny[0], u), ymax: mix(wy[1], ny[1], u), tau: 0.3,
+    room: !p.showBal ? null : q.col ? { right: q.w } : { bottom: band() } };
+}
+
+// Velocità subito dopo l'urto secondo le leggi (direzione della forza: la congiungente dei centri al contatto); null se non si toccano.
+function after(p) {
+  const [ux, uy, wx, wy] = vel0(p), s = { x1: p.x1, y1: p.y1, vx1: ux, vy1: uy, x2: p.x2, y2: p.y2, vx2: wx, vy2: wy, tc0: null }, { ttc } = phase(s, p);
+  if (!Number.isFinite(ttc)) return null;
+  const { nx, ny } = overlapOf({ x1: p.x1 + ux * ttc, y1: p.y1 + uy * ttc, x2: p.x2 + wx * ttc, y2: p.y2 + wy * ttc }, p);
+  const J = (1 + p.e) * p.m1 * p.m2 / (p.m1 + p.m2) * ((ux - wx) * nx + (uy - wy) * ny);
+  return [ux - J * nx / p.m1, uy - J * ny / p.m1, wx + J * nx / p.m2, wy + J * ny / p.m2];
+}
+
 // Masse ed e si cambiano in corsa solo prima dell'urto: dopo, i bilanci prima/dopo non avrebbero più senso.
 const beforeHit = (s, p) => s.tc0 == null && overlapOf(s, p).d <= 0;
 
@@ -39,6 +89,7 @@ export default {
   title: 'Urti nel piano',
   subtitle: 'Due dischi su un tavolo senza attrito',
   dt: 1 / 2000,
+  gridLabels: p => ({ foot: p.showBal && !place(appCam).col ? band() : 92 }),   // in basso, al posto dei numeri di y, ci sono la condizione e il bilancio
 
   params: [
     { key: 'm1', label: 'Massa del disco 1  m₁', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
@@ -66,15 +117,8 @@ export default {
     { label: 'Incrocio ad angolo retto', values: { m1: 1, m2: 2, v1: 2, a1: 0, v2: 1.5, a2: 90, x1: -3.5, y1: 0, x2: 0.3, y2: -2.4, e: 0.6 } },
   ],
 
-  view() { return { xmin: -5.5, xmax: 5.5, ymin: -3.2, ymax: 3.6 }; },
-
-  // Contiene i due dischi (e il centro di massa) allargando la vista fino a 5× dopo l'urto.
-  follow(s, p) {
-    const mt = p.m1 + p.m2;
-    const pts = [[s.x1, s.y1], [s.x2, s.y2]];
-    if (mt > 0) pts.push([(p.m1 * s.x1 + p.m2 * s.x2) / mt, (p.m1 * s.y1 + p.m2 * s.y2) / mt]);
-    return { mode: 'contain', pts, padPx: 18, maxOut: 5 };
-  },
+  view(p, s) { return frame(s ?? this.init(p), p); },
+  follow(s, p) { return frame(s, p); },
 
   init(p) {
     const [vx1, vy1, vx2, vy2] = vel0(p);
@@ -106,19 +150,7 @@ export default {
 
   done: s => s.t >= s.tEnd,
 
-  timeScale(s, p) {
-    if (!p.slowmo) return 1;
-    const inC = s.tc0 != null && s.t - s.tc0 < 1.5 * TC;
-    let ttc = Infinity;
-    if (s.tc0 == null) {
-      // Tempo al contatto lungo la traiettoria rettilinea del disco 1.
-      const R = radius(p.m1) + radius(p.m2), rx = s.x1 - s.x2, ry = s.y1 - s.y2, vx = s.vx1 - s.vx2, vy = s.vy1 - s.vy2;
-      const a = vx * vx + vy * vy, bq = 2 * (rx * vx + ry * vy), cq = rx * rx + ry * ry - R * R, D = bq * bq - 4 * a * cq;
-      if (a > 1e-12 && D >= 0) { const t = (-bq - Math.sqrt(D)) / (2 * a); if (t >= 0) ttc = t; }
-    }
-    const since = s.tc0 != null && !inC ? s.t - s.tc0 - 1.5 * TC : Infinity;
-    return slowmo(inC, ttc, since);
-  },
+  timeScale: (s, p) => (p.slowmo ? slowOf(s, p) : 1),
 
   sample(s, p) {
     const px = p.m1 * s.vx1 + p.m2 * s.vx2, py = p.m1 * s.vy1 + p.m2 * s.vy2;
@@ -173,7 +205,7 @@ export default {
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
-    if (!ui.snapshot) SC = sc;
+    if (!ui.snapshot) { SC = sc; appCam = P.cam; }
     const fresh = s.t === 0, c1 = M.body.blue, c2 = M.body.red, r1 = radius(p.m1), r2 = radius(p.m2);
 
     // A simulazione ferma: la linea di volo di ogni disco che si muove, per prendere la mira.
@@ -189,22 +221,25 @@ export default {
     ballM(P, M, s.x2, s.y2, { r: r2, color: 'red', grow: S.born('d2') });
 
     // Velocità (scala compressa in px).
-    const ref = VREF;
-    for (const [i, x, y, vx, vy, col] of [[1, s.x1, s.y1, s.vx1, s.vy1, c1], [2, s.x2, s.y2, s.vx2, s.vy2, c2]]) {
+    // Durante il contatto una velocità quasi allineata alla forza si sposta sopra il disco, così le due frecce non si coprono.
+    const ref = VREF, F = force(s, p), hit = p.showForce && F > 1e-6 && ui.sel !== 'd1' && ui.sel !== 'd2', N = overlapOf(s, p);
+    for (let [i, x, y, vx, vy, col] of [[1, s.x1, s.y1, s.vx1, s.vy1, c1], [2, s.x2, s.y2, s.vx2, s.vy2, c2]]) {
       const v = Math.hypot(vx, vy);
       if (v < 1e-3) continue;
-      const L = arrowPx(v, ref, V) / sc;
+      const L = arrowPx(v, ref, V) / sc, al = Math.abs(vx * N.nx + vy * N.ny) / v;
+      const [up] = S.smooth('up' + i, [hit && al > 0.8 ? 1 : 0], 0.12), d = up * ((i === 1 ? r1 : r2) + 16 / sc);
+      const sg = Math.abs(vx) < 1e-9 || vx > 0 ? 1 : -1;
+      x -= vy / v * d * sg; y += vx / v * d * sg;
       P.arrow(x, y, x + vx / v * L, y + vy / v * L, { color: col, key: 'v' + i, width: 3.5, label: `v_${i}` });
     }
 
-    // Forze di contatto lungo la congiungente dei centri.
-    const F = force(s, p);
-    if (p.showForce && F > 1e-6 && ui.sel !== 'd1' && ui.sel !== 'd2') {
-      const { k } = contact(p.m1, p.m2, p.e), mu = p.m1 * p.m2 / (p.m1 + p.m2), Fpk = Math.sqrt(k * mu) * p.v1;
-      const { nx, ny } = overlapOf(s, p), L = arrowPx(F, Fpk, { min: 30, max: 90 }) / sc;
-      const cx = s.x1 + nx * r1, cy = s.y1 + ny * r1;
-      P.arrow(cx, cy, cx + nx * L, cy + ny * L, { color: 'applied', key: 'F12', width: 3, label: 'F_{12}' });
-      P.arrow(cx, cy, cx - nx * L, cy - ny * L, { color: 'applied', key: 'F21', width: 3, label: 'F_{21}' });
+    // Forze di contatto lungo la congiungente dei centri, dal bordo esterno dei dischi: così non coprono niente.
+    if (hit) {
+      const { k } = contact(p.m1, p.m2, p.e), mu = p.m1 * p.m2 / (p.m1 + p.m2), [ux, uy, wx, wy] = vel0(p), Fpk = Math.sqrt(k * mu) * Math.max(Math.hypot(ux - wx, uy - wy), 0.1);
+      const { nx, ny } = N, L = arrowPx(F, Fpk, { min: 30, max: 90 }) / sc;
+      const a = s.x2 + nx * r2, b = s.y2 + ny * r2, c = s.x1 - nx * r1, d = s.y1 - ny * r1;
+      P.arrow(a, b, a + nx * L, b + ny * L, { color: 'applied', key: 'F12', width: 3, label: 'F_{12}' });
+      P.arrow(c, d, c - nx * L, d - ny * L, { color: 'applied', key: 'F21', width: 3, label: 'F_{21}' });
     }
 
     // Dopo l'urto: le direzioni delle due velocità uscenti dal punto di contatto e l'angolo tra loro.
@@ -223,32 +258,42 @@ export default {
       }
     }
 
-    // Bilancio in alto a sinistra: p coda-punta (prima e ora, affiancati) e barre di K.
-    if (p.showBal) {
-      const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
-      // Ogni riga ha la sua cella di 170 px: le frecce coda-punta, lunghe in tutto al più 88 px, ci stanno sempre.
-      const [u1x, u1y, u2x, u2y] = vel0(p);
-      const pmax = Math.max(p.m1 * p.v1 + p.m2 * p.v2, 1e-6), ks = 88 / pmax;
-      // Con i cursori in alto a sinistra il bilancio sta accanto a loro.
-      const x0 = Math.max(pad.left + 30, freeStrip(P.cam, ui.snapshot).x0 + 14), y0 = pad.top + 104;
-      panelBg(P, x0 - 18, y0 - 98, 480, 196, g);
-      const row = (label, v1x, v1y, v2x, v2y, ox) => ({ label, origin: [ox, y0], labelAt: [ox + 20, y0 + 84], titleAt: [x0, y0 - 80],
-        vecs: [{ x: p.m1 * v1x * ks, y: p.m1 * v1y * ks, color: c1 }, { x: p.m2 * v2x * ks, y: p.m2 * v2y * ks, color: c2 }] });
-      momentumRows(P, [row('\\text{prima}', u1x, u1y, u2x, u2y, x0 + 75), row('\\text{ora}', s.vx1, s.vy1, s.vx2, s.vy2, x0 + 245)], { title: '\\vec p_1+\\vec p_2', alpha: g });
-      const K10 = 0.5 * p.m1 * p.v1 ** 2, K20 = 0.5 * p.m2 * p.v2 ** 2, { d } = overlapOf(s, p), { k } = contact(p.m1, p.m2, p.e);
-      kBars(P, [
-        { label: '\\text{prima}', parts: [{ v: K10, color: c1 }, { v: K20, color: c2 }] },
-        { label: '\\text{ora}', parts: [{ v: 0.5 * p.m1 * (s.vx1 ** 2 + s.vy1 ** 2), color: c1 }, { v: 0.5 * p.m2 * (s.vx2 ** 2 + s.vy2 ** 2), color: c2 }, { v: d > 0 && p.e > 0.001 ? 0.5 * k * d * d : 0, color: M.vec.spring }] },
-      ], K10 + K20, { x: x0 + 375, yBase: y0 + 62, h: 120, w: 16, gap: 20, alpha: g });
-    }
+    if (p.showBal && !ui.snapshot) this.balance(P, S, s, p, c1, c2);
 
     const ts = this.timeScale(s, p);
     if (ts < 0.97 && ui.api?.running) {
-      const pad = P.cam.padFn?.() ?? { top: 70 };
-      tex(P, P.cam.w / 2, pad.top + 20, '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
+      const Z = freeStrip(P.cam, ui.snapshot);
+      tex(P, (Z.x0 + Z.x1) / 2, Z.top + 16, '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
     }
 
     if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  },
+
+  // Bilancio fuori dal tavolo: p coda-punta, prima e ora affiancati con la stessa scala, e sotto le barre di K.
+  balance(P, S, s, p, c1, c2) {
+    const { cam } = P, M = S.M, pad = cam.padFn(), q = place(cam), g = S.grow('bal', 0.7), v0 = vel0(p), now = [s.vx1, s.vy1, s.vx2, s.vy2], B = cam.h - pad.bottom;
+    const vecs = v => [[p.m1 * v[0], p.m1 * v[1], c1], [p.m2 * v[2], p.m2 * v[3], c2]];
+    const box = v => { let x = 0, y = 0, r = [0, 0, 0, 0]; for (const [a, b] of vecs(v)) { x += a; y += b; r = [Math.min(r[0], x), Math.max(r[1], x), Math.min(r[2], y), Math.max(r[3], y)]; } return r; };
+    const u = after(p), all = [v0, now, ...(u ? [u] : [])].map(box), W = Math.max(...all.map(r => r[1] - r[0]), 1e-9), H = Math.max(...all.map(r => r[3] - r[2]), 1e-9);
+    // Celle dei due triangoli e barre: impilate nella colonna, affiancate nella fascia.
+    const note = this.regime(s, p), nw = phone() ? 0 : Math.max(texWidth(P, note.title, 19), texWidth(P, note.why, 15)) + 26;
+    const x0 = q.col ? cam.w - pad.right - q.w + 18 : pad.left + 8 + nw, right = cam.w - pad.right - 10;
+    const cx0 = x0 + 26, cw = q.col ? (right - cx0) / 2 : Math.min(130, (right - x0) * 0.24), ch = q.col ? 124 : 92, top = q.col ? B - 268 : B - band() + 12;
+    const k = Math.min((cw - 22) / W, ch / H);
+    // Assi e tratteggi si fermano, sfumando, prima del bilancio.
+    if (q.col) { const { ctx } = P; ctx.save(); ctx.fillStyle = ctx.shadowColor = M.bg; ctx.shadowBlur = 14; ctx.fillRect(x0 - 2, top - 22, cam.w - x0 + 20, ch + 50); ctx.restore(); }
+    else { const { ctx } = P; ctx.save(); ctx.fillStyle = ctx.shadowColor = M.bg; ctx.shadowBlur = 14; ctx.fillRect(-20, top - 6, cam.w - pad.right + 20, phone() ? 128 : B - top - 28); ctx.restore(); }
+    // La stessa origine nelle due celle: la somma tratteggiata si confronta a colpo d'occhio.
+    const lo = [Math.min(...all.map(r => r[0])), Math.max(...all.map(r => r[1])), Math.min(...all.map(r => r[2])), Math.max(...all.map(r => r[3]))];
+    const kk = Math.min(k, (cw - 22) / (lo[1] - lo[0] || 1e-9), ch / (lo[3] - lo[2] || 1e-9));
+    const cell = (i, label, v) => { const cx = cx0 + cw * (i + 0.5); return { label, origin: [cx - (lo[0] + lo[1]) / 2 * kk, top + ch / 2 + (lo[2] + lo[3]) / 2 * kk], labelAt: [cx + 18, top + ch + 14], titleAt: [x0, top + ch / 2],
+      vecs: vecs(v).map(([x, y, color]) => ({ x: x * kk, y: y * kk, color })) }; };
+    momentumRows(P, [cell(0, '\\text{prima}', v0), cell(1, '\\text{ora}', now)], { title: '\\vec p', alpha: g });
+    const d = Math.max(0, overlapOf(s, p).d), { k: kc } = contact(p.m1, p.m2, p.e), K = v => [{ v: 0.5 * p.m1 * (v[0] ** 2 + v[1] ** 2), color: c1 }, { v: 0.5 * p.m2 * (v[2] ** 2 + v[3] ** 2), color: c2 }];
+    const bx = (q.col ? x0 : cx0 + 2 * cw + 20) + 78, by = q.col ? B - 80 : top + 30;
+    const lost = p.e < 0.999 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC ? S.grow('persa', 0.5) : 0;
+    energyBars(P, [{ label: '\\text{prima}', parts: K(v0) }, { label: '\\text{ora}', parts: [...K(now), { v: p.e > 0.001 ? 0.5 * kc * d * d : 0, color: M.vec.spring }], lost }],
+      K(v0).reduce((a, e) => a + e.v, 0), { x: bx, y: by, w: right - bx, titleX: bx - 78, alpha: g });
   },
 
   // Condizione mostrata sulla scena: la decide il parametro d'urto b rispetto alla somma dei raggi.
@@ -271,8 +316,9 @@ export default {
     const b = wv > 1e-9 ? Math.abs(rx * wy - ry * wx) / wv : null, closing = wv > 1e-9 && rx * wx + ry * wy > 0;
     const K0 = 0.5 * p.m1 * p.v1 ** 2 + 0.5 * p.m2 * p.v2 ** 2, K = 0.5 * p.m1 * (s.vx1 ** 2 + s.vy1 ** 2) + 0.5 * p.m2 * (s.vx2 ** 2 + s.vy2 ** 2);
     const A = t => C('vel', t), B = t => C('weight', t);
-    const after = s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
-    const th = after ? Math.abs(Math.atan2(s.vx1 * s.vy2 - s.vy1 * s.vx2, s.vx1 * s.vx2 + s.vy1 * s.vy2)) * 180 / Math.PI : null;
+    const done = s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
+    // Con una velocità nulla (urto centrale tra masse uguali) l'angolo non esiste.
+    const n1 = Math.hypot(s.vx1, s.vy1), n2 = Math.hypot(s.vx2, s.vy2), th = done && Math.min(n1, n2) > 0.02 ? Math.abs(Math.atan2(s.vx1 * s.vy2 - s.vy1 * s.vx2, s.vx1 * s.vx2 + s.vy1 * s.vy2)) * 180 / Math.PI : null;
     const R = radius(p.m1) + radius(p.m2);
     return [
       { h: 'Conservazione della quantità di moto' },
@@ -283,8 +329,8 @@ export default {
       (!closing || b >= R) && s.tc0 == null && { tex: `\\text{con queste velocità i dischi non si toccano}`, cls: 'warn' },
       { h: 'Energia cinetica' },
       { tex: `K_{\\text{prima}}=${uq('J', K0)}\\qquad K=${uq('J', K)}` },
-      th != null && { h: 'Dopo l\'urto' },
-      th != null && { key: true, tex: `\\theta=${tn(th, 1)}°\\qquad |${A("\\vec v_1'")}|=${uq('m/s', Math.hypot(s.vx1, s.vy1))}\\quad |${B("\\vec v_2'")}|=${uq('m/s', Math.hypot(s.vx2, s.vy2))}` },
+      done && { h: 'Dopo l\'urto' },
+      done && { key: true, tex: `${th != null ? `\\theta=${tn(th, 1)}°\\qquad ` : ''}|${A("\\vec v_1'")}|=${uq('m/s', Math.hypot(s.vx1, s.vy1))}\\quad |${B("\\vec v_2'")}|=${uq('m/s', Math.hypot(s.vx2, s.vy2))}` },
       th != null && p.e >= 0.999 && Math.abs(p.m1 - p.m2) < 1e-9 && p.v2 === 0 && b > 1e-3 && { tex: `m_1=m_2,\\ \\text{urto elastico}:\\ \\theta=90°`, cls: 'warn' },
       { h: 'Istante attuale' },
       { tex: `t=${uq('s', s.t, 3)}` },
@@ -309,7 +355,7 @@ $$\\vec v_1 = \\vec v_1' + \\vec v_2' \\qquad v_1^2 = v_1'^2 + v_2'^2$$
 <div class="box">La direzione in cui parte il disco colpito è sempre quella della congiungente dei centri nell'istante del contatto: è la direzione della forza che ha ricevuto.</div>
 
 <h3>Urti anelastici</h3>
-<p>Con $e < 1$ si perde energia cinetica e l'angolo tra le velocità finali è minore di 90°. La quantità di moto, invece, si conserva sempre.</p>
+<p>Con $e < 1$ si perde energia cinetica; con masse uguali e disco 2 fermo l'angolo tra le velocità finali diventa minore di 90°. La quantità di moto, invece, si conserva sempre.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

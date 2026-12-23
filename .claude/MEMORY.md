@@ -133,6 +133,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   finiscono sotto un pannello. Le cariche avanzano con `advanceFlow` (∫I dt in `st.f0…f3, fg`): mai `fase × velocità`, che le fa tornare indietro quando I cala. `traceSpan` dà finestra, `dt` e `timeScale`.
   `relative`: la camera inquadra un foglio in px (`sheet`), ogni osservatore ha il suo riquadro con una `paneCam` (`layout`); maniglie e corpi si convertono con `lay`. Con A ≠ 0 la v_x
   della pallina da terra resta v′cos φ + V: è v′_x che contiene − A t. Dopo un cambio in corsa le formule scritte dall'inizio spariscono (`v_x(t)`). φ è verde acqua in tutte le scene (il giallo è di A).
+- **Urti** (2026-12-23): il bilancio di p e K sta fuori dal moto (1D: fascia sotto il suolo; piano: colonna a destra, o fascia in basso se la scena è stretta) e la camera si avvicina all'urto col rallentatore.
+  `follow` e `view` danno lo stesso rettangolo (`frame`) con `room` (px riservati), `ay: 0` (suolo fermo sullo schermo) e `tau`, letti da `Camera.target`/`follow`; `closeUp`, `windowOn`, `energyBars` in `collide.js`.
+  `gridLabels: { foot }` toglie i numeri di y in basso, dove passa la condizione. Senza rallentatore o con «riduci movimento» niente zoom.
 - **Durata dei casi**: un caso deve durare almeno ~5 s veri (`timeScale` per rallentare) e non finire subito contro un corpo. `applyPreset` riporta `tMax` al valore
   dell'esperimento se il caso non lo dice: prima passava da un caso all'altro.
 
