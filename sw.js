@@ -5,7 +5,7 @@
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
 // scarica i file aggiornati in sottofondo e si attiva automaticamente appena pronti (skipWaiting + claim).
 
-const VERSION = 'e526ad49fb';
+const VERSION = '1045286c01';
 const FILES = [
   "./",
   "app.html",
@@ -36,6 +36,7 @@ const FILES = [
   "js/core/inspector.js",
   "js/core/keyformulas.js",
   "js/core/keyparams.js",
+  "js/core/keyroom.js",
   "js/core/lasso.js",
   "js/core/law.js",
   "js/core/look.js",

@@ -5,6 +5,7 @@ import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/ann
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
 import { space3d } from '../core/space3d.js';
+import { keyRoom } from '../core/keyroom.js';
 import {
   SEL_L, SEL_H, SLIT_H, PARAMS, PRESETS, GRAPHS, THEORY,
   particleOf, timeUnitOf, timeScale, fieldAt, lorentzForces, analytics, fmtCmTeX,
@@ -282,7 +283,7 @@ function drawFields2D(P, M, p, fade, ui) {
         const f = fieldAt(x, y, 0, p);
         if (Math.abs(f.Bz) <= 1e-12) continue;
         const [sx, sy] = P.S(x, y);
-        drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade);
+        drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade * keyRoom.fade(P, sx, sy));
         if (!ui.snapshot && inSafe(sx, sy) && (!bTag || sy < bTag[1] + 2)) bTag = [sx, sy];
       }
     }
@@ -311,7 +312,7 @@ function drawFields2D(P, M, p, fade, ui) {
         const f = fieldAt(bx, y, 0, p);
         if (Math.abs(f.Bz) > 1e-12) {
           const [sx, sy] = P.S(bx, y);
-          drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade);
+          drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade * keyRoom.fade(P, sx, sy));
           if (!ui.snapshot && inSafe(sx, sy) && (!bTag || sy < bTag[1] + 2)) bTag = [sx, sy];
         }
       }
@@ -321,7 +322,7 @@ function drawFields2D(P, M, p, fade, ui) {
         if (em > 1e-9) {
           const [cx, cy] = P.S(ex, y);
           const dx = (fe.Ex / em) * eLen * 0.5, dy = -(fe.Ey / em) * eLen * 0.5;
-          arrowS(ctx, cx - dx, cy - dy, cx + dx, cy + dy, eCol, { width: 1.7, tip: 7.5, alpha: 0.58 * fade });
+          arrowS(ctx, cx - dx, cy - dy, cx + dx, cy + dy, eCol, { width: 1.7, tip: 7.5, alpha: 0.58 * fade * keyRoom.fade(P, cx, cy) });
           if (!ui.snapshot && inSafe(cx, cy) && (!eTag || cy < eTag[1] + 2)) eTag = [cx, cy];
         }
       }
@@ -1196,7 +1197,10 @@ export default {
   graphs: GRAPHS,
   theory: THEORY,
 
-  view(p) { return viewBox(p); },
+  view(p) {
+    const k = !p.show3d && (p.region === 'spectrometer' || !p.B) ? keyRoom.slide() : 0;   // selettore e punto di lancio restano a destra dei cursori
+    return k ? { ...viewBox(p), room: { left: k, right: -k } } : viewBox(p);
+  },
   // Carrellata 3D lungo l'elica e la deriva E×B, oppure inquadratura 2D.
   follow(s, p) {
     if (p.show3d) {
@@ -1222,7 +1226,7 @@ export default {
       focus: [[s.x, s.y]],
       maxOut: 2.2,
       panOnMaxOut: true,
-      padPx: 24,
+      padPx: { left: 24, top: 24, bottom: 24, right: p.region === 'spectrometer' ? 24 - 2 * keyRoom.slide() : 72 },   // a destra ci sta anche la freccia della velocità
     };
   },
   init(p) { setBase(null); return init(p); },
@@ -1329,11 +1333,13 @@ export default {
     }];
   },
 
-  mount() { stage.reset(); },
+  mount(api) { stage.reset(); keyRoom.on(api); },
+  unmount() { keyRoom.off(); },
   drawBackground: background3d('lorentz', { labels: false }),
   orbit(dx, dy, p) { return orbit3d('lorentz', p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
+    keyRoom.begin(P);
     const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
     const V = camera3d(S, 'lorentz', p.show3d, isHelix(p) ? HPIT : 22 * deg, isHelix(p) ? HYAW : -34 * deg, { up: 'y' });
     const tilt = V.tilt();

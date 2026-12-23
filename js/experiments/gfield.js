@@ -5,6 +5,7 @@ import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
 import { planet } from '../core/grav.js';
+import { keyRoom } from '../core/keyroom.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
@@ -67,7 +68,10 @@ export default {
     { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 3.8, py: 0.5, v0: 2.8, phi: 105 } },
   ],
 
-  view() { return { xmin: -6, xmax: 6, ymin: -4.2, ymax: 4.2 }; },
+  view(p) {
+    const k = p.show3d ? 0 : keyRoom.slide();   // orbite tra i cursori a sinistra e le formule a destra
+    return { xmin: -6, xmax: 6, ymin: -4.2, ymax: 4.2, room: k ? { left: k, right: -k } : null };
+  },
 
   init(p) {
     const v = p.v0, a = p.phi * deg;
@@ -139,7 +143,8 @@ export default {
       forces, a: [g.gx, g.gy], v: [s.vx, s.vy] }];
   },
 
-  mount() { stage.reset(); equipCache = { key: '', segs: null }; flowClock = 0; },
+  mount(api) { stage.reset(); equipCache = { key: '', segs: null }; flowClock = 0; keyRoom.on(api); },
+  unmount() { keyRoom.off(); },
 
   drawBackground(ctx, cam, colors) {
     const M = palette(colors);
@@ -161,6 +166,7 @@ export default {
   orbit(dx, dy, p) { return orbit3d('gfield', !!p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
+    keyRoom.begin(P);
     const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx;
     if (!ui.snapshot) SC = cam.scale;
     const V = camera3d(S, 'gfield', !!p.show3d, -30 * deg, -34 * deg, { up: 'z' });
@@ -175,6 +181,7 @@ export default {
     // Vista 3D: il fiume di spazio di Gullstrand–Painlevé.
     if (gl) {
       if (!S.still && p.showFlow) flowClock += Math.min(0.05, Math.max(0, S.R?.dt ?? 0));
+      keyRoom.veil(P, M.bg, k3);
       m3.floor({ up: 'z', step: 2 });
       axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.36, snap: S.snap });
 
@@ -269,23 +276,31 @@ export default {
         }
         equipCache = { key, segs };
       }
-      ctx.save(); ctx.strokeStyle = M.vec.acc; ctx.lineWidth = 1.1; ctx.globalAlpha = 0.5 * S.grow('equip', 0.8);
-      ctx.beginPath();
-      const segs = equipCache.segs;
-      for (let k = 0; k < segs.length; k += 4) { ctx.moveTo(segs[k], segs[k + 1]); ctx.lineTo(segs[k + 2], segs[k + 3]); }
-      ctx.stroke(); ctx.restore();
+      // Le linee sfumano prima delle formule: i tratti si raggruppano per trasparenza, in ottavi.
+      ctx.save(); ctx.strokeStyle = M.vec.acc; ctx.lineWidth = 1.1;
+      const segs = equipCache.segs, a0 = 0.5 * S.grow('equip', 0.8), groups = Array.from({ length: 9 }, () => []);
+      for (let k = 0; k < segs.length; k += 4) groups[Math.round(8 * keyRoom.fade(P, segs[k], segs[k + 1]))].push(k);
+      for (let q = 1; q <= 8; q++) {
+        if (!groups[q].length) continue;
+        ctx.globalAlpha = a0 * q / 8; ctx.beginPath();
+        for (const k of groups[q]) { ctx.moveTo(segs[k], segs[k + 1]); ctx.lineTo(segs[k + 2], segs[k + 3]); }
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Vettori del campo su una griglia di 56 px: verso le masse, colore e lunghezza secondo l'intensità.
     if (p.showVec && ms.length) {
       const step = 64, g0 = S.grow('vec', 0.8);
       for (let b = step / 2; b < cam.h; b += step) for (let a = step / 2; a < cam.w; a += step) {
+        const vis = keyRoom.fade(P, a, b);
+        if (vis < 0.03) continue;
         const [x, y] = cam.toWorld(a, b);
         if (ms.some(q => Math.hypot(q.x - x, q.y - y) < rad(q.m) + 0.25)) continue;
         const gv = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, gv.g / (gRef * 4)))) * g0;
         if (gv.g < 1e-9 || L < 2) continue;
         const col = rampColor(M, gv.g, gRef / 20, gRef * 6);
-        arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 });
+        arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 * vis });
       }
     }
 

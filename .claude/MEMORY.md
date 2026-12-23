@@ -85,8 +85,8 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Prima il generale, poi gli esempi** (2026-12-22, corretto dall'utente): nei moduli di metodo il metodo generale ha più spazio e apre la scena; i casi numerici vengono dopo.
 
 - **Revisione del 2026-12-22**: rivisti 24 esperimenti di fisica e i 7 vecchi moduli di matematica (sovrapposizioni, testi enfatici, dati ripetuti, errori). Nei moduli di
-  matematica il selettore «Scenario» è uscito dal pannello: le situazioni stanno solo nel menu in alto. Restano da decidere le inquadrature di `lorentz` (casi 2, 4, 5, 6) e
-  `gfield`, dove il campo passa sotto le formule.
+  matematica il selettore «Scenario» è uscito dal pannello: le situazioni stanno solo nel menu in alto. `lorentz` e `gfield` (2026-12-23): colonna delle formule libera
+  e campo che sfuma prima, con `js/core/keyroom.js` (`on`/`off` in mount/unmount avvolgono `cam.padFn`; `begin`, `fade`, `veil`, `slide`); la scena non si muove aprendo il pannello. Solo in orizzontale da 900 px.
 - **Rilevatore di sovrapposizioni**: una pagina di prova intercetta `fillText` e confronta i rettangoli delle scritte con i pannelli; vale la pena rifarla girare dopo ogni ritocco.
 
 - **Lezioni guidate** (2026-12-22): aggiunte a `incline`, `spring`, `pendulum`, `circular`, `collision1d`, `orbits`, `stevin`, `archimedes`, `string`, `lever`. Senza lezione: `angmom`, `bernoulli`,

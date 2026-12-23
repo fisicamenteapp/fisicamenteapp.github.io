@@ -84,7 +84,7 @@ export const PARAMS = [
   { key: 'B', label: 'Campo magnetico B_z', unit: 'mT', min: -1000, max: 1000, step: 1, value: 300, refit: true, tune: everywhere },
   { key: 'E', label: 'Campo elettrico E_y', unit: 'kV/m', min: -2000, max: 2000, step: 10, value: 0, refit: true, tune: everywhere },
   { key: 'cycles', label: 'Durata (periodi / corsa)', unit: '', min: 1, max: 10, step: 0.5, value: 3, tune: everywhere },
-  { key: 'show3d', type: 'toggle', label: 'Vista 3D (elica e spazio)', value: false, live: true },
+  { key: 'show3d', type: 'toggle', label: 'Vista 3D (elica e spazio)', value: false, live: true, refit: true },
   { key: 'showFields', type: 'toggle', label: 'Campi E e B', value: true, live: true },
   { key: 'showForces', type: 'toggle', label: 'Forze elettrica e magnetica', short: 'Forze', icon: 'lorentzForce', value: true, live: true },
   { key: 'showVel', type: 'toggle', label: 'Velocità v', value: true, live: true },
