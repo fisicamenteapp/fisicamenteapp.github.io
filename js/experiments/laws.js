@@ -25,7 +25,7 @@ export const HUES = {
   pulleys: { m1: 'vel', m2: 'weight', Mp: 'friction' }, incline: p => ({ m: 'vel', m2: 'weight', mus: 'friction', alpha: p.scene === 'pulley' ? 'spring' : 'acc' }),
   uniform: p => (p.scene === 'pair' ? { x0: 'weight', v: 'weight', a: 'acc', x0b: 'vel', vb: 'vel', ab: 'acc' } : { x0: 'normal', v: 'vel', a: 'acc' }),
   circuits: { emf: 'tension', ri: 'applied', R1: 'applied', R2: 'applied', R3: 'applied', C: 'normal' },
-  relative: p => ({ phi: p.A ? 'spring' : 'acc', V: 'friction', t: 'tension' }), lever: { m1: 'vel', d1: 'vel', m2: 'weight', d2: 'weight', xf: 'normal' },
+  relative: p => ({ phi: p.A ? 'spring' : 'acc', V: 'friction', A: 'acc', L: 'normal', t: 'tension' }), lever: { m1: 'vel', d1: 'vel', m2: 'weight', d2: 'weight', xf: 'normal' },
   inertia: p => (p.scene === 'pair' ? { mm: 'acc', r: 'vel', r2: 'weight' } : { mm: 'vel', r: 'normal' }), masscenter: { m1: 'vel', m2: 'weight', m3: 'normal', mp: 'vel', mb: 'weight', d: 'normal' }, spring: { m: 'vel' }, pendulum: { L: 'spring' }, sources: { v: 'normal', f1: 'vel', vs: 'vel' },
   slit1: { a: 'normal', lam: 'vel', L: 'weight' }, slit2: { d: 'normal', lam: 'vel', L: 'weight' },
   collision1d: { m1: 'vel', v1: 'vel', m2: 'weight', v2: 'weight', e: 'tension' }, collision2d: { m1: 'vel', m2: 'weight' }, potential: { q0: 'applied', U: 'tension' },
@@ -44,8 +44,11 @@ export const LAWS = {
     [p.at ? `\\omega(t)=${F('<v0>+<at>\\,<t>', '<R>')}` : `\\omega=${F('<v0>', '<R>')}`, '\\omega='],
   ],
   relative: p => [
-    [`v_x=<vp>\\cos<phi>+<V>${p.A ? '+<A>\\,<t>' : ''}`, 'v_x='],
+    [`v_x=<vp>\\cos<phi>+<V>${p.A && p.scene === 'river' ? '+<A>\\,<t>' : ''}`, 'v_x='],
+    // La pallina è libera: per chi è a terra v_x non cambia, è il treno (S′) che accelera sotto di lei.
+    ...(p.scene === 'train' ? [["v'_x=<vp>\\cos<phi>-<A>\\,<t>", "v'_x=v'"]] : []),
     [`v_y=<vp>\\sin<phi>${p.scene === 'train' ? '-<g>\\,<t>' : ''}`, 'v_y='],
+    ...(p.scene === 'river' ? [[`t=${F('<L>', '<vp>\\sin<phi>')}`, 't=\\dfrac']] : []),
   ],
   collision1d: p => ({
     recoil: [['K_1+K_2=<E0|E_{\\text{el}}>', 'K_1+K_2=', no], [`${F('K_1', 'K_2')}=${F('<m2>', '<m1>')}`, '\\dfracK_1K_2=']],
