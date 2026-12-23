@@ -863,6 +863,12 @@ const api = {
   refresh: () => { app.formulasDirty = true; buildGraphTabs(); syncParams(); },
   rebuildPanel: () => buildParams(),
   fit: () => fitView(),
+  open: id => { if (hasExperimentId(id)) loadExperiment(id); },
+  has: id => hasExperimentId(id),
+  live: () => { commitView(); return app.sim; },   // stato vero, da cui riprendere (lascia la moviola)
+  sync: () => syncParams(),   // i cursori riprendono i valori
+  touch: () => { app.formulasDirty = true; },
+  play: () => { if (!app.running) togglePlay(); },
   stopSweep: () => stopSweep(),
   view: () => viewSim(),
   isFresh: () => app.sim.t === 0 && app.view == null,

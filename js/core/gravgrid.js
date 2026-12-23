@@ -10,6 +10,7 @@
 // restano sempre davanti.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { kit3d } from './manim3d.js';
+import { NEAR_GLSL, B_C } from './blackhole.js';
 
 const { st, take, srgbArr } = kit3d;
 const CELLS = 3;            // celle dal centro al bordo del volume
@@ -69,6 +70,22 @@ const VERT = `
   uniform vec3 uRamp[15];
   uniform vec3 uTint, uBg;
   uniform vec2 uProbe;
+
+  uniform vec4 uHole;                        // centro e raggio di Schwarzschild (w = 0: nessun buco nero)
+  ${NEAR_GLSL}
+  // Ciò che sta dietro il buco nero si vede spostato in fuori: b − (D_ls/D_s)·D_l·α(b) = s, col punto dietro a distanza D_ls.
+  vec4 lensed(vec4 v) {
+    vec4 h = modelViewMatrix * vec4(uHole.xyz, 1.0);
+    float dls = h.z - v.z;
+    if (uHole.w <= 0.0 || dls <= 0.0) return v;
+    float Dl = -h.z / uHole.w, d = dls / uHole.w, k = d * Dl / (Dl + d);
+    vec2 off = (v.xy * (h.z / v.z) - h.xy) / uHole.w;
+    float s = max(length(off), 1e-4), lo = ${(B_C * 1.0002).toFixed(5)}, hi = max(s, lo) + sqrt(2.0 * k) + 3.0;
+    for (int i = 0; i < 12; i++) { float m = 0.5 * (lo + hi); if (m - k * bend(m) > s) hi = m; else lo = m; }
+    v.xy += off / s * (0.5 * (lo + hi) - s) * uHole.w * (v.z / h.z);
+    return v;
+  }
+
   attribute vec3 aT;
   attribute float aP;                        // lato del nastro (−1, 1)
   varying float vSide, vA, vW, vHalo;
@@ -91,7 +108,7 @@ const VERT = `
     vec2 nr = near(p);
     float rn = max(nr.y, 0.03 * uR);
     if (uCube == 0) a *= smoothstep(0.6 * rn, 1.7 * rn, nr.x);
-    vec4 v0 = modelViewMatrix * vec4(p, 1.0), v1 = modelViewMatrix * vec4(q, 1.0), vc = modelViewMatrix * vec4(uC, 1.0);
+    vec4 v0 = lensed(modelViewMatrix * vec4(p, 1.0)), v1 = lensed(modelViewMatrix * vec4(q, 1.0)), vc = modelViewMatrix * vec4(uC, 1.0);
     vec4 c0 = projectionMatrix * v0, c1 = projectionMatrix * v1;
     vec2 d = (c1.xy / c1.w - c0.xy / c0.w) * uRes;
     float l = length(d);
@@ -150,7 +167,7 @@ const uniforms = () => ({
   uM: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uRad: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() },
   uN: { value: 0 }, uR: { value: 1 },
   uS: { value: 1 }, uW: { value: 2.3 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uAge: { value: 0 },
-  uBack: { value: 0.05 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
+  uHole: { value: new THREE.Vector4() }, uBack: { value: 0.05 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
   uRes: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Vector3() }, uProbe: { value: new THREE.Vector2(-1e4, 0) }, uTint: { value: new THREE.Vector3() },
   uRamp: { value: Array.from({ length: 15 }, (_, i) => i).map(() => new THREE.Vector3()) }, uQuiet: { value: [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4(-1e4, 0, 0, 0)) },
 });
@@ -235,11 +252,12 @@ function ink(m) {
 const CLEAR = r => r.clearDepth();
 // Punti di partenza dei cubi (in unità di R dal centro del volume), uno per ogni caduta: lontani dalle scritte.
 const SPOTS = [[-0.46, 0.08, 0.36], [0.24, 0.38, 0.37], [-0.46, -0.32, 0.12], [0.02, 0.13, 0.57]];
-const E = { cx: 0, cy: 0, R: 1, gLo: 0, gHi: 1 };
+const E = { cx: 0, cy: 0, R: 1, gLo: 0, gHi: 1, hole: null };
 function setCommon(u, ms, ramp, quiet) {
   u.uN.value = ms.length;
   for (let i = 0; i < ms.length; i++) { const q = ms[i]; u.uM.value[i].set(q.x, q.y, 0, q.GM); u.uRad.value.setComponent(i, q.r); }
   u.uC.value.set(E.cx, E.cy, 0);
+  if (E.hole) u.uHole.value.set(E.hole.x, E.hole.y, 0, E.hole.rs); else u.uHole.value.set(0, 0, 0, 0);
   u.uR.value = E.R; u.uD.value = st.D; u.uRes.value.set(st.w, st.h);
   u.uGlo.value = E.gLo; u.uGhi.value = E.gHi; u.uDark.value = st.dark ? 1 : 0;
   paint(u.uBg.value, st.M.bg);
@@ -257,17 +275,19 @@ export const gravGridAt = f => { fall = f; };
 // ms: [{ x, y, GM, r, ramp? }] fino a 3 masse nel piano z = 0; R: raggio del volume mostrato; quiet: rettangoli
 // [x, y, mezza larghezza, mezza altezza] in px dove la griglia si attenua, in quest'ordine: nomi delle masse, condizione,
 // massa di prova (attorno a lei la griglia sfuma in largo), punte delle frecce.
-export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [], showCube = true } = {}) {
+// hole: { x, y, rs } devia le linee che gli stanno dietro.
+// plunge: da 0 in su, la griglia non si rinnova più e cade tutta (tempo in unità di τ); tornando null ne nasce una nuova.
+export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [], showCube = true, hole = null, plunge = null } = {}) {
   if (!st.active || !ms.length || alpha <= 0.004) return;
   let mt = 0, cx = 0, cy = 0;
   for (const q of ms) { mt += q.GM; cx += q.GM * q.x; cy += q.GM * q.y; }
-  E.cx = cx / mt; E.cy = cy / mt; E.R = R; E.gLo = gLo; E.gHi = gHi;
+  E.cx = cx / mt; E.cy = cy / mt; E.R = R; E.gLo = gLo; E.gHi = gHi; E.hole = hole;
   // Tempo con cui un nodo fermo a distanza CAUGHT·R cadrebbe su tutta la massa: (π/2)·√(r³/2GM).
   const tau = Math.PI / 2 * Math.sqrt((CAUGHT * R) ** 3 / (2 * mt));
-  fall += SLOW * dt / tau;
-  const n = Math.floor(fall), w = fall - n;
+  if (plunge == null) fall += SLOW * dt / tau;
+  const n = Math.floor(fall), w = Math.min(fall - n, plunge == null ? 1 : 1 - MIX);
   for (let g = 0; g < 2; g++) {                 // g = 1: la griglia nuova, ancora ferma, mentre la vecchia svanisce
-    const a = alpha * (g ? Math.max(0, (w - 1 + MIX) / MIX) : Math.min(1, (1 - w) / MIX)), age = g ? 0 : w * tau;
+    const a = alpha * (g ? Math.max(0, (w - 1 + MIX) / MIX) : Math.min(1, (1 - w) / MIX)), age = g ? 0 : (w + (plunge ?? 0)) * tau;
     if (a < 0.01) continue;
     const mesh = take('gravGrid', ribbon), u = mesh.material.uniforms;
     mesh.geometry = grid(); mesh.renderOrder = -20 + g; mesh.onAfterRender = CLEAR;

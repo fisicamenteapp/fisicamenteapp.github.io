@@ -5,7 +5,7 @@
 // (avvio istantaneo, anche senza connessione). Quando si pubblica una nuova versione, il nuovo service worker
 // scarica i file aggiornati in sottofondo e si attiva automaticamente appena pronti (skipWaiting + claim).
 
-const VERSION = '5596b0f16d';
+const VERSION = 'ba377e9615';
 const FILES = [
   "./",
   "app.html",
@@ -19,6 +19,7 @@ const FILES = [
   "js/core/anim.js",
   "js/core/annot-charges.js",
   "js/core/annot.js",
+  "js/core/blackhole.js",
   "js/core/blobs.js",
   "js/core/camera.js",
   "js/core/cases.js",
@@ -49,6 +50,7 @@ const FILES = [
   "js/core/navpop.js",
   "js/core/optics.js",
   "js/core/osc.js",
+  "js/core/overpull.js",
   "js/core/panels.js",
   "js/core/plot.js",
   "js/core/pwa.js",
@@ -58,7 +60,9 @@ const FILES = [
   "js/core/render.js",
   "js/core/rigid.js",
   "js/core/shapes.js",
+  "js/core/sky.js",
   "js/core/space3d.js",
+  "js/core/starball.js",
   "js/core/store.js",
   "js/core/strip.js",
   "js/core/tour.js",
@@ -94,6 +98,7 @@ const FILES = [
   "js/experiments/functions.js",
   "js/experiments/gas-phys.js",
   "js/experiments/gas.js",
+  "js/experiments/gfield-hole.js",
   "js/experiments/gfield.js",
   "js/experiments/incline.js",
   "js/experiments/inertia.js",
@@ -131,6 +136,8 @@ const FILES = [
   "js/experiments/slits-phys.js",
   "js/experiments/sources.js",
   "js/experiments/spring.js",
+  "js/experiments/stars-phys.js",
+  "js/experiments/stars.js",
   "js/experiments/stevin.js",
   "js/experiments/string.js",
   "js/experiments/surfaces-math.js",

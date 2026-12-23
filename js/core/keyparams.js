@@ -4,9 +4,10 @@
 // un numero esatto) e una traccia ultrasottile Manim con area di tocco verticale ≥ 44 px.
 import { fmt, decimalsOf } from './math.js';
 import { unitView, unitDec } from './units.js';
-import { touchSlider, parseNum, paramControl } from './ui.js';
+import { touchSlider, parseNum, paramControl, rangeOf } from './ui.js';
 import { mathHTML, setMathText } from './mathlabel.js';
 import { store } from './store.js';
+import { overPull } from './overpull.js';
 
 // Etichetta breve per una pastiglia (es. "Inclinazione α" → "α", "Lunghezza del piano L" → "L", "Attrito statico μs" → "μs").
 export function shortParamName(def) {
@@ -101,7 +102,7 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
   closeParamPopover();
 
   const U = unitView(def.unit), d = unitDec(decimalsOf(def.step), U.f);
-  const show = v => `${fmt(v * U.f, d)}${U.name ? ' ' + U.name : ''}`;
+  const show = v => `${fmt(v * U.f, d)}${U.name ? ' ' + U.name : ''}`, Rg = rangeOf(def);
 
   const pop = document.createElement('div');
   pop.className = 'kp-pop';
@@ -113,7 +114,7 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
       <button type="button" class="param-value" title="Tocca per scrivere il valore"></button>
     </div>
     <div class="slider">
-      <input type="range" min="${def.min}" max="${def.max}" step="${def.step}">
+      <input type="range" min="${Rg.min}" max="${Rg.max}" step="${Rg.step}">
       <div class="slider-ends"><span>${fmt(def.min * U.f, d)}</span><span>${fmt(def.max * U.f, d)}</span></div>
     </div>`;
   document.body.appendChild(pop);
@@ -123,8 +124,8 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
 
   const sync = () => {
     const v = get();
-    if (+range.value !== v) range.value = v;
-    const f = Math.min(1, Math.max(0, (v - def.min) / ((def.max - def.min) || 1))).toFixed(4);
+    if (+range.value !== Rg.to(v)) range.value = Rg.to(v);
+    const f = Math.min(1, Math.max(0, (Rg.to(v) - Rg.min) / ((Rg.max - Rg.min) || 1))).toFixed(4);
     if (range.style.getPropertyValue('--f') !== f) range.style.setProperty('--f', f);
     if (!valBtn.querySelector('input')) {
       const txt = show(v);
@@ -132,8 +133,8 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
     }
   };
 
-  range.oninput = () => { set(parseFloat(range.value)); sync(); onAfter?.(); };
-  touchSlider(pop.querySelector('.slider'), range, { lock: true });
+  range.oninput = () => { set(Rg.from(parseFloat(range.value))); sync(); onAfter?.(); };
+  touchSlider(pop.querySelector('.slider'), range, { lock: true, over: def });
 
   valBtn.onclick = () => {
     if (valBtn.querySelector('input')) return;
@@ -342,7 +343,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
       list.appendChild(c.el);
       continue;
     }
-    const row = document.createElement('div');
+    const Rg = rangeOf(def), row = document.createElement('div');
     row.className = 'kp-row';
     row.dataset.key = def.key;
     row.innerHTML = `
@@ -355,7 +356,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
           <div class="kp-fill"></div>
           <div class="kp-thumb"></div>
         </div>
-        <input type="range" class="kp-range" min="${def.min}" max="${def.max}" step="${def.step}" aria-label="${def.label.replace(/"/g, '&quot;')}">
+        <input type="range" class="kp-range" min="${Rg.min}" max="${Rg.max}" step="${Rg.step}" aria-label="${def.label.replace(/"/g, '&quot;')}">
       </div>`;
 
     const nameEl = row.querySelector('.kp-name');
@@ -374,15 +375,16 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
 
     const sync = () => {
       const v = get(def);
-      const span = (def.max - def.min) || 1;
-      const f = Math.min(1, Math.max(0, (v - def.min) / span));
-      range.value = v;
+      const span = (Rg.max - Rg.min) || 1;
+      const f = Math.min(1, Math.max(0, (Rg.to(v) - Rg.min) / span));
+      range.value = Rg.to(v);
       track.style.setProperty('--f', f.toFixed(4));
       if (!valBtn.querySelector('input')) valBtn.textContent = formatVal(v);
       if (activePop?.key === def.key) activePop.sync();
     };
 
     // Aggiornamento continuo a 60 fps (Pointer Events con setPointerCapture protetto per Safari/iPad).
+    const pull = overPull(def, zone);   // corsa oltre il massimo (def.over)
     const setFromClientX = clientX => {
       const r = track.getBoundingClientRect();
       const f = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
@@ -393,7 +395,8 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
         const dec = (String(st).split('.')[1] || '').length;
         v = +v.toFixed(Math.min(10, dec + 1));
       }
-      v = Math.min(def.max, Math.max(def.min, v));
+      v = def.log ? Rg.from(1000 * f) : Math.min(def.max, Math.max(def.min, v));
+      if (pull?.move(clientX, r.right, get(def) >= def.max)) return;
       if (v !== get(def)) {
         set(def, v);
         sync();
@@ -402,7 +405,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     };
 
     range.addEventListener('input', () => {
-      const v = parseFloat(range.value);
+      const v = Rg.from(parseFloat(range.value));
       if (Number.isFinite(v)) { set(def, v); sync(); onAfter?.(); }
     });
 
@@ -427,6 +430,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
       if (e.pointerId !== activeId) return;
       const pid = activeId;
       activeId = null;
+      pull?.end();
       zone.classList.remove('dragging');
       range.classList.remove('dragging');
       try { if (zone.hasPointerCapture?.(pid)) zone.releasePointerCapture(pid); } catch {}
