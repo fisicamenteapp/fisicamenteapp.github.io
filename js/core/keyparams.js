@@ -4,7 +4,7 @@
 // un numero esatto) e una traccia ultrasottile Manim con area di tocco verticale ≥ 44 px.
 import { fmt, decimalsOf } from './math.js';
 import { unitView, unitDec } from './units.js';
-import { touchSlider, parseNum } from './ui.js';
+import { touchSlider, parseNum, paramControl } from './ui.js';
 import { mathHTML, setMathText } from './mathlabel.js';
 import { store } from './store.js';
 
@@ -19,14 +19,16 @@ export function shortParamName(def) {
 // Sceglie i 2–3 parametri più importanti di un esperimento: quelli marcati `quick: true`,
 // altrimenti i primi 3 parametri numerici visibili.
 // must: chiavi che devono esserci comunque (in lezione, quelle della prova): entrano al posto degli ultimi non richiesti,
-// che la prova tiene fermi; così il riquadro non si allunga sulla scena.
+// che la prova tiene fermi; così il riquadro non si allunga sulla scena. Valgono anche se di solito sono nascoste, purché abbiano
+// un intervallo, e se sono scelte a pulsanti; chi non ha né l'uno né le altre (i passaggi di odemeth) si muove solo sulla scena.
 export function pickKeyParams(exp, params = null, must = []) {
-  const nums = (exp?.params ?? []).filter(d => !d.hidden && !d.type && (!params || !d.showIf || d.showIf(params)));
+  const live = (exp?.params ?? []).filter(d => !params || !d.showIf || d.showIf(params));
+  const nums = live.filter(d => !d.hidden && !d.type);
   const flagged = nums.filter(d => d.quick);
   const base = (flagged.length ? flagged : nums.slice(0, 3)).slice(0, 4);
-  const extra = nums.filter(d => must.includes(d.key) && !base.includes(d));
+  const extra = live.filter(d => must.includes(d.key) && !base.includes(d) && (d.type === 'select' ? d.key !== 'scene' : !d.type && d.max > d.min));
   if (!extra.length) return base;
-  const asked = base.filter(d => must.includes(d.key)).length, room = Math.max(0, base.length - extra.length - asked);
+  const asked = base.filter(d => must.includes(d.key)).length, room = extra.some(d => d.type) ? 0 : Math.max(0, base.length - extra.length - asked);   // una scelta a pulsanti è alta: niente cursori fermi
   let kept = 0;
   return [...base.filter(d => must.includes(d.key) || kept++ < room), ...extra];
 }
@@ -200,7 +202,9 @@ export function collapseKeyParams() {
 }
 
 // Costruisce il dock flottante verticale/compatto di campi espressione + mini-slider traslucidi in alto a sinistra.
-export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText } = {}) {
+// guided: in lezione aprirlo e ridurlo non cambia la preferenza salvata; forceOpen: la prova chiede un cursore che sta qui dentro,
+// quindi si apre anche se l'utente lo tiene ridotto (sul telefono no: coprirebbe la scena, resta la pastiglia «Sliders»).
+export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText, guided = false, forceOpen = false } = {}) {
   if (activePop && el.contains(activePop.anchor)) closeParamPopover();
   el.innerHTML = '';
   activeCollapseFn = null;
@@ -214,7 +218,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     return syncs;
   }
 
-  let collapsed = window.innerWidth <= 680 ? !mobileUserOpened : !!store.get('kp.collapsed', false);
+  let collapsed = window.innerWidth <= 680 ? !mobileUserOpened : !forceOpen && !!store.get('kp.collapsed', false);
 
   const dock = document.createElement('div');
   dock.className = 'kp-dock' + (textDefs.length ? ' has-exprs' : '');
@@ -250,14 +254,14 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     if (collapsed) return;
     collapsed = true;
     if (window.innerWidth <= 680) mobileUserOpened = false;
-    else store.set('kp.collapsed', true);
+    else if (!guided) store.set('kp.collapsed', true);
     applyCollapsed();
   };
 
   head.onclick = () => {
     collapsed = !collapsed;
     if (window.innerWidth <= 680) mobileUserOpened = !collapsed;
-    else store.set('kp.collapsed', collapsed);
+    else if (!guided) store.set('kp.collapsed', collapsed);
     applyCollapsed();
   };
 
@@ -329,6 +333,15 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
   }
 
   for (const def of defs) {
+    if (def.type === 'select') {
+      const names = def.options.map(o => ({ ...o, label: o.label.replace(/\s*\(.*\)$/, '') }));   // il dettaglio fra parentesi sta nel pannello
+      const c = paramControl({ ...def, options: names }, { get: () => get(def), set: v => { set(def, v); onAfter?.(); } });
+      c.el.classList.add('kp-row', 'kp-choice');
+      c.el.dataset.key = def.key;
+      syncs.push(c.sync);
+      list.appendChild(c.el);
+      continue;
+    }
     const row = document.createElement('div');
     row.className = 'kp-row';
     row.dataset.key = def.key;

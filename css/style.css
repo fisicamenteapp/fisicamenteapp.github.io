@@ -1365,6 +1365,10 @@ body.deriving #pins { top: calc(var(--head-h) + 10px); }
   padding-top: 6px;
 }
 
+/* Scelta a pulsanti chiesta da una prova della lezione (es. tipo di gas): compatta, per non coprire la scena */
+.kp-choice .param-label { font-size: 13.5px; }
+.kp-choice .seg.wide button { min-height: 44px; min-width: 0; padding: 4px 2px; font-size: 12.5px; }
+
 .kp-row-head {
   position: relative; z-index: 2;
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
