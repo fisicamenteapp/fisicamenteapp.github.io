@@ -5,6 +5,7 @@
 ## Come si lavora
 
 - **Vibe coding guidato.** L'utente decide struttura e stile; l'agente scrive, esegue e verifica il codice. Prima di ogni modulo nuovo o scelta di design proponi le opzioni come **domande a scelta multipla**. Non scegliere tu e non chiedere ciò che è già deciso qui.
+- **Proposte artistiche (regola dell'utente, 2026-12-23).** Prenditi la libertà di proporre direzioni di design che alzino la qualità, anche su moduli di cui non si sta parlando, purché coerenti con lo stile dell'app. Porta proposte concrete, se puoi con uno screenshot o un prototipo; si realizzano dopo l'ok dell'utente.
 - **Lingua.** Rispondi in italiano, in modo conciso. Anche testi dell'interfaccia e commenti nel codice sono in italiano.
 - **Commit e push (autorizzati dall'utente il 2026-11-28).** Alla fine di un lavoro verificato fai commit (messaggio breve in italiano) e `git push` su `main`: le credenziali sono già nel Portachiavi del Mac. Prima del commit lancia `python3 tools/genera-sw.py`. Non pubblicare lavoro rotto o non verificato e non fare force push.
 - **Dopo ogni modifica** lancia `python3 tools/genera-sw.py`: rigenera `sw.js`, il service worker versionato. Senza, l'app installata non si aggiorna.
