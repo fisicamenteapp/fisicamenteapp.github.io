@@ -226,7 +226,7 @@ function drawShells3D(t, M, k) {
     for (const th of [90 * deg, 55 * deg, 125 * deg]) {
       const st = Math.sin(th), ct = Math.cos(th), wt = w * (th === 90 * deg ? 1 : 0.6);
       const cc = c.map((v, i) => v + sh.a[i] * sh.R * ct);
-      ringAround(cc, sh.a, sh.R * st, M.vec.spring, 1.7, wt * 0.6, th === 90 * deg ? 4 : 2, 1, wt * 0.95);
+      ringAround(cc, sh.a, sh.R * st, M.vec.B, 1.7, wt * 0.6, th === 90 * deg ? 4 : 2, 1, wt * 0.95);
     }
   }
 }
@@ -240,7 +240,7 @@ function drawShells2D(P, M, t, xpProbe) {
     if (w < 0.04) continue;
     const [cx, cy] = P.S(sh.c.x, sh.c.y), rPx = sh.R * P.cam.scale;
     ctx.save();
-    ctx.strokeStyle = M.vec.spring; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.22 * w; ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = M.vec.B; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.22 * w; ctx.setLineDash([4, 6]);
     ctx.beginPath(); ctx.arc(cx, cy, rPx, 0, 2 * Math.PI); ctx.stroke();
     ctx.restore();
     const nSym = clamp(Math.round((2 * Math.PI * rPx) / 70), 8, 28);
@@ -263,13 +263,6 @@ const visAmp = p => 0.44 + 0.56 * (clamp(p.E0, 10, 300) / 300);
 const waveGrow = (g, i) => { const u = clamp((g * 1.6 - (0.6 * i) / N_COMB) / 1, 0, 1); return u * u * (3 - 2 * u); };
 const smooth01 = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const endFade = x => smooth01(0, 0.28, X_EXT - Math.abs(x));
-
-// Rampa cromatica oro/ambra dedicata al campo elettrico E (distinta dal teal B e da elettrostatica).
-function rampE(M) {
-  return M.dark
-    ? ['#4f3314', '#8f5c22', '#C9843B', M.field, '#FFE2AD']
-    : ['#dfc39b', '#cf9452', M.field, '#9c4308', '#752c04'];
-}
 
 /* ---------------- Etichette, simbolo B e punto sonda neutri ---------------- */
 
@@ -312,7 +305,7 @@ function drawBSymbol(ctx, cx, cy, r, out, M, alpha = 1, lineWidth = 1.55) {
   ctx.beginPath(); ctx.arc(cx, cy, r + 1.2, 0, Math.PI * 2); ctx.fill();
 
   ctx.globalAlpha = alpha;
-  ctx.strokeStyle = ctx.fillStyle = M.vec.spring;
+  ctx.strokeStyle = ctx.fillStyle = M.vec.B;
   ctx.lineWidth = lineWidth;
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
   if (out) {
@@ -344,7 +337,7 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
   const xpProbe = clamp(p.xp, -1.6, 1.6);
   const gW = stage.replay('wave', `${p.pol}:3`, 1.3);
 
-  // Onda piana come pura serie di vettori ortogonali E (oro) e B (verde acqua), senza contorno né veli.
+  // Onda piana come pura serie di vettori ortogonali E (oro) e B (viola), senza contorno né veli.
   const eA = (M.dark ? 0.86 : 0.90) * k, bA = (M.dark ? 0.80 : 0.84) * k;
   for (let i = 1; i < N_COMB; i++) {
     const x = -X_EXT + (2 * X_EXT * i) / N_COMB;
@@ -360,7 +353,7 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
         m3.arrow([x, 0, 0], [x, ey, ez], { color: M.field, widthPx: 1.45, tipPx: 6.8, alpha: eA * ef * smooth01(0.015, 0.09, eL), halo: false });
       }
       if (p.showB && bL > 0.015) {
-        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.spring, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * smooth01(0.015, 0.09, bL), halo: false });
+        m3.arrow([x, 0, 0], [x, by, bz], { color: M.vec.B, widthPx: 1.45, tipPx: 6.8, alpha: bA * ef * smooth01(0.015, 0.09, bL), halo: false });
       }
     } else {
       const draw2 = (v0, v1, col, a) => {
@@ -368,7 +361,7 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
         if (Math.hypot(c0 - a0, d0 - b0) > 4) arrowS(P.ctx, a0, b0, c0, d0, col, { width: 1.45, tip: 6.4, alpha: a * ef });
       };
       if (p.showE) draw2([x, 0, 0], [x, ey, ez], M.field, eA);
-      if (p.showB) draw2([x, 0, 0], [x, by, bz], M.vec.spring, bA);
+      if (p.showB) draw2([x, 0, 0], [x, by, bz], M.vec.B, bA);
     }
   }
 
@@ -411,7 +404,7 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
         m3.arrow([xp, 0, 0], ev, { color: M.field, widthPx: 3.0, tipPx: 12, alpha: 0.98 * k, halo: true });
       }
       if (p.showB && Math.hypot(bv[1], bv[2]) > 0.03) {
-        m3.arrow([xp, 0, 0], bv, { color: M.vec.spring, widthPx: 3.0, tipPx: 12, alpha: 0.98 * k, halo: true });
+        m3.arrow([xp, 0, 0], bv, { color: M.vec.B, widthPx: 3.0, tipPx: 12, alpha: 0.98 * k, halo: true });
       }
       if (p.showS && fp.Emag > 1e-3) {
         m3.arrow([xp, 0, 0], [xp + sLen, 0, 0], { color: M.force, widthPx: 2.6, tipPx: 11, alpha: 0.92 * k, halo: true });
@@ -428,7 +421,7 @@ function drawPlaneWave3D(S, V, t, p, still, k) {
       const [sxP, syP] = P.S(...V.p(xp + sLen, 0, 0));
       probeLabels.push(
         p.showE && tipLabel(P, ox, oy, ex, eyS, LBL.E(fp), M.field, k),
-        p.showB && tipLabel(P, ox, oy, bx, byS, LBL.B(fp), M.vec.spring, k),
+        p.showB && tipLabel(P, ox, oy, bx, byS, LBL.B(fp), M.vec.B, k),
         p.showS && tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force, k));
     }
   }
@@ -481,7 +474,7 @@ function drawPlaneWave2D(S, t, p, still) {
     }
     if (p.showB && Math.abs(fp.Bz * C0) > 1e-3 * Math.max(p.E0, 1)) {
       drawBSymbol(P.ctx, ox, oy, 9.5, fp.Bz >= 0, M, 0.96, 2.0);
-      if (!still) probe2Labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.spring, size: 15 });
+      if (!still) probe2Labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.B, size: 15 });
     } else {
       drawProbeDot2D(P.ctx, ox, oy, M);
     }
@@ -700,7 +693,7 @@ function drawDipoleProbe3D(S, V, t, p, still, k) {
       m3.arrow([xp, 0, 0], [xp + pv.ex, pv.ey, pv.ez], { color: M.field, widthPx: 3.0, tipPx: 11.5, alpha: 0.98 * k, halo: true });
     }
     if (p.showB && Math.hypot(pv.bx, pv.by, pv.bz) > 0.025) {
-      m3.arrow([xp, 0, 0], [xp + pv.bx, pv.by, pv.bz], { color: M.vec.spring, widthPx: 3.0, tipPx: 11.5, alpha: 0.98 * k, halo: true });
+      m3.arrow([xp, 0, 0], [xp + pv.bx, pv.by, pv.bz], { color: M.vec.B, widthPx: 3.0, tipPx: 11.5, alpha: 0.98 * k, halo: true });
     }
     if (p.showS && Math.hypot(pv.sx, pv.sy, pv.sz) > 0.05) {
       m3.arrow([xp, 0, 0], [xp + pv.sx, pv.sy, pv.sz], { color: M.force, widthPx: 2.6, tipPx: 11, alpha: 0.92 * k, halo: true });
@@ -715,7 +708,7 @@ function drawDipoleProbe3D(S, V, t, p, still, k) {
     const [sxP, syP] = P.S(...V.p(xp + pv.sx, pv.sy, pv.sz));
     labelAvoid(P, M, [
       p.showE && tipLabel(P, ox, oy, ex, eyS, LBL.E(fp), M.field, k),
-      p.showB && tipLabel(P, ox, oy, bx, byS, LBL.B(fp), M.vec.spring, k),
+      p.showB && tipLabel(P, ox, oy, bx, byS, LBL.B(fp), M.vec.B, k),
       p.showS && tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force, k),
     ]);
   }
@@ -752,34 +745,31 @@ function handFlowPhase(L, dim) {
   else L.phi = { tau, T: tau[tau.length - 1], closed: false };
 }
 
-const HERTZ_PLANES = [[0, 1], [Math.PI / 4, 0.62], [Math.PI / 2, 0.5], [(3 * Math.PI) / 4, 0.62]];
+// Spaccato 3D: metà lontana del volume, come angoli rispetto al piano della sezione (il campo è simmetrico attorno all'asse y).
+const HERTZ_BACK = [1, 2, 3, 4, 5].map(i => (Math.PI * i) / 6);
 
 // Anelli di Hertz come linee di campo vere: verso del campo (dir), luce per livello, chiusi quando lo sono.
-function hertzLines(t, p, dim) {
-  const out = [];
-  // In 3D un solo anello per lobo: ripetuto su 4 piani meridiani resta leggibile.
-  for (const lp of buildHertzLoops(t, p, dim === 3 ? [0.5] : undefined)) {
+// dim 3: { cut, back } = sezione sul piano xy e, dietro (z del segno di far), gli stessi anelli ruotati attorno all'asse.
+function hertzLines(t, p, dim, far = -1) {
+  const out = [], cut = [], back = [];
+  for (const lp of buildHertzLoops(t, p, dim === 3 ? [0.3, 0.65] : undefined)) {
     const env = edgeFade(lp.rMid);
     if (env < 0.05) continue;
     const dir = lp.closed ? lp.sgC : -lp.sgC, v = clamp((0.42 + 0.5 * lp.level) * (0.35 + 0.65 * env), 0, 1);
     const src = lp.closed ? [...lp.pts, lp.pts[0]] : lp.pts, n = src.length;
     if (dim === 3) {
-      // Il campo è simmetrico attorno all'asse y del dipolo: gli stessi anelli in 4 piani meridiani (8 semipiani),
-      // il piano frontale pieno e gli altri più tenui, così si legge il volume.
-      const near = clamp(1.8 / lp.rMid, 0.28, 1);   // lontano dal dipolo: contesto, non protagonista
-      for (const [phi, wgt] of HERTZ_PLANES) {
-        const c = Math.cos(phi), sn = Math.sin(phi);
-        for (const side of [1, -1]) {
-          const pts = new Float32Array(3 * n), ramp = new Float32Array(n).fill(v * wgt * near);
-          src.forEach(([rho, y], i) => { pts[3 * i] = side * rho * c; pts[3 * i + 1] = y; pts[3 * i + 2] = side * rho * sn; });
-          out.push({ pts, ramp, dir });
-        }
-      }
+      const near = clamp(1.8 / lp.rMid, 0.4, 1), turn = (phi, w, list) => {   // lontano dal dipolo: contesto, non protagonista
+        const c = Math.cos(phi), sn = Math.sin(phi) * far, pts = new Float32Array(3 * n), ramp = new Float32Array(n).fill(v * near * w);
+        src.forEach(([rho, y], i) => { pts[3 * i] = rho * c; pts[3 * i + 1] = y; pts[3 * i + 2] = rho * sn; });
+        list.push({ pts, ramp, dir });
+      };
+      turn(0, 1, cut); turn(Math.PI, 1, cut);
+      if (lp.level < 0.5) for (const phi of HERTZ_BACK) turn(phi, 0.8, back);
       continue;
     }
     for (const side of [1, -1]) out.push({ pts: src.map(([rho, y]) => [side * rho, y]), mags: new Array(n).fill(Math.pow(1000, v)), dir });
   }
-  return out;
+  return dim === 3 ? { cut, back } : out;
 }
 
 function drawDipole3D(S, V, t, p, still, k) {
@@ -790,23 +780,24 @@ function drawDipole3D(S, V, t, p, still, k) {
   if (p.drive !== 'hand' && gl) {
     // Anelli chiusi di Hertz (E) nel piano meridiano, vivi come le linee di «Cariche»; anelli di B all'equatore.
     if (p.showFronts !== false && p.showE) {
-      const lines = hertzLines(t, p, 3);
-      m3.fieldLines(lines, { alpha: k, fog: 0.5 * k, fogR: 2.6, ramp: rampE(M), widthPx: 1.9, flow: flowArg(p), create: create3('hertz', 'hertz', lines.length) });
+      // La metà lontana cambia lato quando la camera gira: vicino al profilo sfuma, così non salta.
+      const side = V.f[2], { cut, back } = hertzLines(t, p, 3, side >= 0 ? -1 : 1), flow = flowArg(p), soft = flow && { ...flow, k: flow.k * 0.5 };
+      m3.fieldLines(back, { alpha: 0.3 * k * smooth01(0.05, 0.4, Math.abs(side)), fog: 0.6 * k, fogR: 2.6, widthPx: 1.5 });
+      m3.fieldLines(cut, { alpha: k, fog: 0.25 * k, fogR: 2.6, widthPx: 2.4, flow: soft, create: create3('hertz', 'hertz', cut.length) });
     }
 
     if (p.showB) {
       for (const fr of fronts) {
         const a = fr.alpha * k * clamp(1.8 / fr.r, 0.3, 1);
         if (a < 0.05 || fr.r < 0.24) continue;
-        // B_φ ∝ sin θ: anelli attorno all'asse del dipolo all'equatore e a ±35° di latitudine (più tenui).
-        for (const lat of [0, 35 * deg, -35 * deg]) {
-          const w = Math.cos(lat), rr = fr.r * w, yc = fr.r * Math.sin(lat), al = a * (lat ? 0.32 : 1);
-          ringAround([0, yc, 0], [0, 1, 0], rr, M.vec.spring, lat ? 1.1 : 1.5, al * 0.55, 0);
-          if (lat) continue;
+        // B_φ è massimo all'equatore: un cerchio per fronte, sul piano orizzontale.
+        const rr = fr.r;
+        ringAround([0, 0, 0], [0, 1, 0], rr, M.vec.B, 1.7, a * 0.6, 0);
+        {
           const spanA = 64 * deg;
           for (const aMid of [45 * deg, 225 * deg]) {
-            m3.arcArrow([0, yc, 0], rr, aMid - fr.sg * spanA * 0.5, aMid + fr.sg * spanA * 0.5,
-              { axis: 'y', color: M.vec.spring, widthPx: 2.1, tipPx: 8.8, alpha: al * 0.9 });
+            m3.arcArrow([0, 0, 0], rr, aMid - fr.sg * spanA * 0.5, aMid + fr.sg * spanA * 0.5,
+              { axis: 'y', color: M.vec.B, widthPx: 2.1, tipPx: 8.8, alpha: a * 0.9 });
           }
         }
       }
@@ -816,7 +807,7 @@ function drawDipole3D(S, V, t, p, still, k) {
     if (p.showE !== false) {
       const lines = buildHandLines(t, 3);
       for (const L of lines) handFlowPhase(L, 3);
-      m3.fieldLines(lines, { alpha: k, fog: 0.6 * k, fogR: 2.6, ramp: rampE(M), widthPx: 2.0, flow: flowArg(p), create: create3('hand', 'hand', lines.length) });
+      m3.fieldLines(lines, { alpha: k, fog: 0.6 * k, fogR: 2.6, ramp: M.rampE, widthPx: 2.0, flow: flowArg(p), create: create3('hand', 'hand', lines.length) });
     }
     if (p.showB) drawShells3D(t, M, k);
   }
@@ -837,7 +828,7 @@ function drawDipole2D(S, t, p, still) {
     // Anelli chiusi di Hertz (E), vivi e tracciati con la Create di Manim alla prima comparsa.
     if (p.showFronts !== false && p.showE) {
       const lines = hertzLines(t, p, 2), r = stage.R.fieldLines('hertz', 'hertz', lines);
-      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: rampE(M), width: 1.8, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
+      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: M.rampE, width: 1.8, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
     }
 
     // Livello 3 — Campo magnetico B_φ (⊙ / ⊗) lungo i massimi di flusso.
@@ -868,7 +859,7 @@ function drawDipole2D(S, t, p, still) {
     if (p.showE !== false) {
       for (const L of lines) handFlowPhase(L, 2);
       const r = stage.R.fieldLines('hand', 'hand', lines);
-      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: rampE(M), width: 1.7, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
+      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: M.rampE, width: 1.7, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
     }
     // B dei gusci di radiazione (⊙ / ⊗ lungo il fronte che si allontana).
     if (p.showB) drawShells2D(P, M, t, xpProbe);
@@ -891,7 +882,7 @@ function drawDipole2D(S, t, p, still) {
     }
     if (p.showB && Math.abs(pv.bz) > 0.02) {
       drawBSymbol(ctx, ox, oy, 6 + 4 * Math.min(1, Math.abs(pv.bz) / PROBE_LMAX), fp.Bz >= 0, M, 0.96, 1.9);
-      labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.spring, size: 15 });
+      labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.B, size: 15 });
     } else {
       drawProbeDot2D(ctx, ox, oy, M);
     }
@@ -941,12 +932,12 @@ export default {
     return {
       title: 'Campi, velocità della luce e vettore di Poynting',
       steps: [
-        { tex: `${CT('friction', 'E')} = c\\,${CT('spring', 'B')}`, note: 'Nell\'onda piana nel vuoto E e B oscillano in fase e ortogonali' },
+        { tex: `${CT('E', 'E')} = c\\,${CT('B', 'B')}`, note: 'Nell\'onda piana nel vuoto E e B oscillano in fase e ortogonali' },
         { tex: 'c = \\lambda\\,f = \\frac{1}{\\sqrt{\\varepsilon_0\\,\\mu_0}}', note: 'La velocità di propagazione c vale per tutte le frequenze nel vuoto' },
-        { tex: `${CT('acc', 'S')} = \\frac{1}{\\mu_0}\\,|\\vec E \\times \\vec B| = \\frac{${CT('friction', 'E')}\\,${CT('spring', 'B')}}{\\mu_0}`, note: 'Il vettore di Poynting esprime il flusso di energia (W/m²)' },
-        { tex: `${CT('acc', 'S')} = \\frac{${CT('friction', 'E')}^2}{\\mu_0\\,c} = c\\,\\varepsilon_0\\,${CT('friction', 'E')}^2`, note: 'Sostituendo B = E / c e c² ε₀ μ₀ = 1' },
-        { tex: `${CT('acc', 'I')} = ${CT('acc', 'S_{\\mathrm{medio}}')} = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${CT('friction', 'E_0')}^2`, note: 'Media temporale su un periodo di un\'onda sinusoidale' },
-        { box: `${CT('acc', 'I')} = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${CT('friction', 'E_0')}^2\\qquad ${CT('spring', 'B_0')} = \\frac{${CT('friction', 'E_0')}}{c}`, note: 'Intensità media e legame tra le ampiezze E₀ e B₀' },
+        { tex: `${CT('acc', 'S')} = \\frac{1}{\\mu_0}\\,|\\vec E \\times \\vec B| = \\frac{${CT('E', 'E')}\\,${CT('B', 'B')}}{\\mu_0}`, note: 'Il vettore di Poynting esprime il flusso di energia (W/m²)' },
+        { tex: `${CT('acc', 'S')} = \\frac{${CT('E', 'E')}^2}{\\mu_0\\,c} = c\\,\\varepsilon_0\\,${CT('E', 'E')}^2`, note: 'Sostituendo B = E / c e c² ε₀ μ₀ = 1' },
+        { tex: `${CT('acc', 'I')} = ${CT('acc', 'S_{\\mathrm{medio}}')} = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${CT('E', 'E_0')}^2`, note: 'Media temporale su un periodo di un\'onda sinusoidale' },
+        { box: `${CT('acc', 'I')} = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,${CT('E', 'E_0')}^2\\qquad ${CT('B', 'B_0')} = \\frac{${CT('E', 'E_0')}}{c}`, note: 'Intensità media e legame tra le ampiezze E₀ e B₀' },
       ],
     };
   },

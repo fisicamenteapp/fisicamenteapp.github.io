@@ -591,7 +591,7 @@ function drawLines3Canvas(P, V, lines, alpha, R) {
     for (let k = 0; k < n - 1; k += 3) {
       const d = V.depth(L.pts[3 * k], L.pts[3 * k + 1], L.pts[3 * k + 2]) - d0, f = clamp(0.5 - d / (2 * R), 0, 1);
       ctx.globalAlpha = alpha * M.lineA * (1 - 0.84 * f);
-      ctx.strokeStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[k], RAMP_LO, RAMP_HI);
+      ctx.strokeStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[k], RAMP_LO, RAMP_HI, M.rampE);
       ctx.beginPath();
       for (let j = k; j <= Math.min(k + 3, n - 1); j++) { const [a, b] = S(j); j === k ? ctx.moveTo(a, b) : ctx.lineTo(a, b); }
       ctx.stroke();
@@ -601,7 +601,7 @@ function drawLines3Canvas(P, V, lines, alpha, R) {
     const dl = Math.hypot(dx, dy);
     if (dl < 1e-6) continue;
     dx /= dl; dy /= dl;
-    ctx.fillStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[m], RAMP_LO, RAMP_HI);
+    ctx.fillStyle = rampColor(M, RAMP_LO * (RAMP_HI / RAMP_LO) ** L.ramp[m], RAMP_LO, RAMP_HI, M.rampE);
     ctx.beginPath(); ctx.moveTo(a1 + dx * 4.5, b1 + dy * 4.5);
     ctx.lineTo(a1 - dx * 4.5 - dy * 4.2, b1 - dy * 4.5 + dx * 4.2); ctx.lineTo(a1 - dx * 4.5 + dy * 4.2, b1 - dy * 4.5 - dx * 4.2);
     ctx.closePath(); ctx.fill();

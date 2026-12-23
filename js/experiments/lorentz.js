@@ -5,6 +5,7 @@ import { Stage, arrowPx, arrowMag, brace, rate01, symVal, CT } from '../core/ann
 import { camera3d, background3d, orbit3d, axes3d, prism, sphere } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
 import { space3d } from '../core/space3d.js';
+import { keyRoom } from '../core/keyroom.js';
 import {
   SEL_L, SEL_H, SLIT_H, PARAMS, PRESETS, GRAPHS, THEORY,
   particleOf, timeUnitOf, timeScale, fieldAt, lorentzForces, analytics, fmtCmTeX,
@@ -241,7 +242,7 @@ function drawFields2D(P, M, p, fade, ui) {
   const { x0, y0, x1, y1 } = cam.bounds();
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
   const inSafe = (sx, sy) => sx > pad.left + 28 && sx < cam.w - pad.right - 44 && sy > pad.top + 28 && sy < cam.h - pad.bottom - 36;
-  const bCol = M.vec.tension, eCol = M.field;
+  const bCol = M.vec.B, eCol = M.field;
 
   if (p.region === 'spectrometer') {
     const fSel = fieldAt(-SEL_L / 2, 0, 0, p);
@@ -282,7 +283,7 @@ function drawFields2D(P, M, p, fade, ui) {
         const f = fieldAt(x, y, 0, p);
         if (Math.abs(f.Bz) <= 1e-12) continue;
         const [sx, sy] = P.S(x, y);
-        drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade);
+        drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade * keyRoom.fade(P, sx, sy));
         if (!ui.snapshot && inSafe(sx, sy) && (!bTag || sy < bTag[1] + 2)) bTag = [sx, sy];
       }
     }
@@ -311,7 +312,7 @@ function drawFields2D(P, M, p, fade, ui) {
         const f = fieldAt(bx, y, 0, p);
         if (Math.abs(f.Bz) > 1e-12) {
           const [sx, sy] = P.S(bx, y);
-          drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade);
+          drawBSymbol2D(ctx, sx, sy, Math.sign(f.Bz), bCol, 0.5 * fade * keyRoom.fade(P, sx, sy));
           if (!ui.snapshot && inSafe(sx, sy) && (!bTag || sy < bTag[1] + 2)) bTag = [sx, sy];
         }
       }
@@ -321,7 +322,7 @@ function drawFields2D(P, M, p, fade, ui) {
         if (em > 1e-9) {
           const [cx, cy] = P.S(ex, y);
           const dx = (fe.Ex / em) * eLen * 0.5, dy = -(fe.Ey / em) * eLen * 0.5;
-          arrowS(ctx, cx - dx, cy - dy, cx + dx, cy + dy, eCol, { width: 1.7, tip: 7.5, alpha: 0.58 * fade });
+          arrowS(ctx, cx - dx, cy - dy, cx + dx, cy + dy, eCol, { width: 1.7, tip: 7.5, alpha: 0.58 * fade * keyRoom.fade(P, cx, cy) });
           if (!ui.snapshot && inSafe(cx, cy) && (!eTag || cy < eTag[1] + 2)) eTag = [cx, cy];
         }
       }
@@ -333,7 +334,7 @@ function drawFields2D(P, M, p, fade, ui) {
 
 function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
   if (!p.showFields || fade <= 0.01) return;
-  const bCol = M.vec.tension, eCol = M.field;
+  const bCol = M.vec.B, eCol = M.field;
   const cam = P.cam, sc = cam.scale;
   const span = Math.max(vbox.xmax - vbox.xmin, vbox.ymax - vbox.ymin, 1e-5);
   const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 };
@@ -454,69 +455,38 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
   const stepZ = step * 2.1;
   const fSpanX = Math.max(fX1 - fX0, 1e-4), fSpanY = Math.max(fY1 - fY0, 1e-4), fSpanZ = Math.max(fZ1 - fZ0, 1e-4);
 
-  const emitBGrid = (xMin, xMax, alphaB, periphFn) => {
-    const bxs = qList(xMin, xMax, step, 0.5);
-    const bys = qList(fY0, fY1, step, 0.5);
-    const zCenter = (fZ0 + fZ1) * 0.5;
-    const fCol0 = fieldAt((xMin + xMax) * 0.5, py0, zCenter, p);
-    const szDir = Math.sign(fCol0.Bz);
-    if (!szDir) return;
-    const rVal = clamp(Math.log10(Math.max(Math.abs(p.B), 1)) / 3, 0.28, 0.86);
-    const qz0 = Math.floor(fZ0 / step) * step - step * 0.5;
-    const qz1 = Math.ceil(fZ1 / step) * step + step * 0.5;
-    const key = [
-      p.region, szDir, step.toPrecision(4), rVal.toFixed(2),
-      Math.round(xMin / step), Math.round(xMax / step),
-      Math.round(fY0 / step), Math.round(fY1 / step),
-      Math.round(qz0 / step), Math.round(qz1 / step),
-    ].join('|');
-
+  // B uniforme: frecce parallele uguali su un reticolo quadrato, con un cerchietto dove attraversano il piano del moto (z = 0).
+  // Il reticolo copre lo schermo a ogni zoom: il passo resta di 100–200 px perché i livelli raddoppiano, e quello che
+  // sparisce sfuma con continuità. Lunghezza e raggio visibile seguono lo zoom.
+  const emitBGrid = (xMin, alphaB, periphFn) => {
+    const an = analytics(p), [ox, oy] = an.centerCm ? ptOf(an.centerCm) : [0, 0];
+    const sz = Math.sign(fieldAt(Math.max(px0, xMin + 1e-3), py0, 0, p).Bz);
+    if (!sz) return;
+    const px = bothEB ? 170 : 140, want = px / sc, n = Math.floor(Math.log2(want)), u = Math.log2(want) - n, st = 2 ** n;
+    const Rv = 0.62 * Math.hypot(sMaxX - sMinX, sMaxY - sMinY) / sc, H = 0.42 * want;
+    const i0 = Math.floor((px0 - Rv - ox) / st), i1 = Math.ceil((px0 + Rv - ox) / st), j0 = Math.floor((py0 - Rv - oy) / st), j1 = Math.ceil((py0 + Rv - oy) / st);
+    const key = [n, sz, i0, i1, j0, j1, ox.toFixed(4), oy.toFixed(4), xMin.toFixed(3)].join('|');
     if (key !== bLinesKey) {
-      bLinesKey = key;
-      const lines = [];
-      for (const [, x] of bxs) {
-        for (const [, y] of bys) {
-          const f = fieldAt(x, y, zCenter, p);
-          if (Math.abs(f.Bz) <= 1e-12) continue;
-          const d = Math.sign(f.Bz);
-          const pts = new Float32Array(15);
-          const ramp = new Float32Array(5);
-          for (let i = 0; i < 5; i++) {
-            const z = qz0 + (qz1 - qz0) * (i / 4);
-            pts[3 * i] = x; pts[3 * i + 1] = y; pts[3 * i + 2] = z;
-            ramp[i] = rVal;
-          }
-          lines.push({ pts, ramp, dir: d, x, y });
-        }
-      }
-      bLinesCache = lines;
-    }
-
-    if (!bLinesCache.length) return;
-    const inSafe = (sx, sy) => sx >= sMinX && sx <= sMaxX && sy >= safeTopAt(sx) && sy <= sMaxY;
-    for (const L of bLinesCache) {
-      const [sx, sy] = V.S(P, L.x, L.y, zCenter);
-      if (inSafe(sx, sy)) bTips.push({ pt: [L.x, L.y, zCenter], periph: periphFn(L.x, L.y), isTip: false });
-    }
-
-    if (m3.is3dActive()) {
-      m3.fieldLines(bLinesCache, {
-        alpha: alphaB,
-        widthPx: 1.55,
-        fog: 1,
-        fogR: Math.max(span * 0.6, step * 2.2),
-        fogMin: 0.14,
-        ramp: M.rampB,
-        // Flusso lungo le linee di B (impulsi nel verso del campo), fermo nelle istantanee e con «riduci movimento».
-        flow: ui.snapshot || reducedMotion() ? null : { t: performance.now() / 1000, k: 1 },
-      });
-    } else {
-      const col = M.rampB?.[Math.min(4, Math.floor(rVal * 4))] ?? bCol;
-      for (const L of bLinesCache) {
-        const a = [L.x, L.y, qz0], b = [L.x, L.y, qz1];
-        V.line(P, L.dir > 0 ? [a, b] : [b, a], { color: col, width: 1.4, alpha: alphaB * 0.7 });
+      bLinesKey = key; bLinesCache = [[], []];
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const x = ox + i * st, y = oy + j * st;
+        if (x < xMin) continue;
+        bLinesCache[i % 2 || j % 2 ? 1 : 0].push({ pts: new Float32Array([x, y, -sz, x, y, sz]), ramp: new Float32Array([0.55, 0.75]), dir: 1, x, y });
       }
     }
+    const odd = 1 - u * u * (3 - 2 * u), ring = 4.5 / sc;
+    bLinesCache.forEach((set, q) => {
+      const a = alphaB * (q ? odd : 1);
+      if (!set.length || a < 0.02) return;
+      if (m3.is3dActive()) m3.fieldLines(set, { alpha: a, widthPx: 2, fog: 0.75, fogR: Rv * 1.2, fogMin: 0.25, ramp: M.rampB, zScale: H, fade: { x: px0, y: py0, r0: Rv * 0.45, r1: Rv } });
+      for (const L of set) {
+        const f = clamp((Rv - Math.hypot(L.x - px0, L.y - py0)) / (0.55 * Rv), 0, 1), [sx, sy] = V.S(P, L.x, L.y, 0), b = a * f * f * (3 - 2 * f) * keyRoom.fade(P, sx, sy);
+        if (b < 0.03 || sx < 0 || sx > cam.w || sy < 0 || sy > cam.h) continue;
+        if (!m3.is3dActive()) V.arrow(P, [L.x, L.y, -sz * H], [L.x, L.y, sz * H], { color: bCol, width: 1.7, alpha: b });
+        V.line(P, V.ring([L.x, L.y, 0], ring, 'z', 20), { color: bCol, width: 1.3, alpha: b });
+        if (q === 0) bTips.push({ pt: [L.x, L.y, sz * H], periph: periphFn(L.x, L.y), isTip: true });
+      }
+    });
   };
 
   const bTips = [], eTips = [];
@@ -537,7 +507,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
       }
     }
     const cxMin = 1.8, cxMax = Math.max(cxMin + step, fX1);
-    emitBGrid(cxMin, cxMax, 0.48 * fade,
+    emitBGrid(cxMin, 0.9 * fade,
       (x, y) => Math.max((x - cxMin) / Math.max(cxMax - cxMin, 1), Math.abs(y - py0) / fSpanY));
   } else {
     // Regimi 'all' e 'half': reticolo continuo esteso sull'intero frustum dello schermo e distribuito sullo zoom.
@@ -564,7 +534,7 @@ function drawFields3D(P, V, M, p, vbox, fade, ui, lab, s) {
       if (m3.is3dActive()) m3.fieldLines(bLinesCache, { alpha: 0.62 * fade, widthPx: 1.7, fog: 0, ramp: M.rampB, flow: ui.snapshot || reducedMotion() ? null : { t: performance.now() / 1000, k: 1 } });
       else for (const L of bLinesCache) V.line(P, [[L.x, L.y, L.pts[2]], [L.x, L.y, L.pts[14]]], { color: M.rampB?.[2] ?? bCol, width: 1.4, alpha: 0.4 * fade });
     } else if (hasB) {
-      emitBGrid(xMin, xMax, (hasE ? 0.38 : 0.48) * fade,
+      emitBGrid(p.region === 'half' ? xMin : -Infinity, (hasE ? 0.75 : 0.9) * fade,
         (x, y) => Math.max(Math.abs(x - px0) / fSpanX, Math.abs(y - py0) / fSpanY));
     }
 
@@ -924,11 +894,11 @@ function drawIdealGuide(P, V, S, M, p, an, tilt, ui, lab) {
     V.line(P, hPts, { color: 'ideal', width: 1.25, dash: [4, 5], alpha: 0.48 * tilt * g });
     // Segmento del passo sul bordo esterno del cerchio (lontano dall'asse z).
     const pxW = cx + R, pyW = cy;
-    V.line(P, [[pxW, pyW, sz], [pxW, pyW, sz + pitch]], { color: 'tension', width: 1.4, dash: [3, 4], alpha: 0.8 * tilt * g });
+    V.line(P, [[pxW, pyW, sz], [pxW, pyW, sz + pitch]], { color: 'B', width: 1.4, dash: [3, 4], alpha: 0.8 * tilt * g });
     if (!ui.snapshot && g > 0.4) {
       const [px, py] = V.S(P, pxW, pyW, sz + pitch * 0.5);
       const src = symVal(P, 'p', fmtCmTeX(Math.abs(pitch))), Bp = texBox(P, src, 14);
-      tex(P, px + 14, py - 15, src, { size: 14, color: M.vec.tension, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
+      tex(P, px + 14, py - 15, src, { size: 14, color: M.vec.B, halo: M.bg, align: 'left', alpha: 0.9 * tilt * g });
       lab?.blockS(px + 14 + Bp.w / 2, py, Bp.w / 2 + 4, (Bp.bot - Bp.top) / 2 + 3);
     }
   }
@@ -1196,7 +1166,10 @@ export default {
   graphs: GRAPHS,
   theory: THEORY,
 
-  view(p) { return viewBox(p); },
+  view(p) {
+    const k = !p.show3d && (p.region === 'spectrometer' || !p.B) ? keyRoom.slide() : 0;   // selettore e punto di lancio restano a destra dei cursori
+    return k ? { ...viewBox(p), room: { left: k, right: -k } } : viewBox(p);
+  },
   // Carrellata 3D lungo l'elica e la deriva E×B, oppure inquadratura 2D.
   follow(s, p) {
     if (p.show3d) {
@@ -1222,7 +1195,7 @@ export default {
       focus: [[s.x, s.y]],
       maxOut: 2.2,
       panOnMaxOut: true,
-      padPx: 24,
+      padPx: { left: 24, top: 24, bottom: 24, right: p.region === 'spectrometer' ? 24 - 2 * keyRoom.slide() : 72 },   // a destra ci sta anche la freccia della velocità
     };
   },
   init(p) { setBase(null); return init(p); },
@@ -1238,15 +1211,15 @@ export default {
     if (p.region !== 'all') return null;
     if (!p.E && !p.B) return { key: 'none', title: '\\text{Nessuna forza: moto rettilineo uniforme}', why: 'E=0,\\ B=0' };
     if (!p.E) return p.vz
-      ? { key: 'helix', color: 'tension', title: '\\text{Elica attorno al campo}', why: 'v_z\\ne 0' }
-      : { key: 'circle', color: 'tension', title: '\\text{Moto circolare uniforme}', why: '\\vec F\\perp\\vec v' };
+      ? { key: 'helix', color: 'B', title: '\\text{Elica attorno al campo}', why: 'v_z\\ne 0' }
+      : { key: 'circle', color: 'B', title: '\\text{Moto circolare uniforme}', why: '\\vec F\\perp\\vec v' };
     if (!p.B) return Math.abs(p.theta) === 90 && !p.vz ? null : { key: 'par', color: 'applied', title: '\\text{Traiettoria parabolica}', why: 'B=0:\\ \\vec F=q\\vec E' };
     if (p.theta !== 0) return null;
     // Lancio lungo x: F_y = q (E − v₀ B), nulla quando v₀ = E/B.
     const vs = p.E / p.B, v = `v_0=${tn(p.v0, 2)}`, q = `\\frac{E}{B}=${tn(vs, 2)}\\cdot 10^6\\ \\mathrm{m/s}`;
     if (Math.abs(p.v0 - vs) <= 0.01 * p.v0) return { key: 'sel', color: 'normal', title: '\\text{Passa dritta: le forze si annullano}', why: `${v}\\approx ${q}` };
     const mag = p.v0 * Math.abs(p.B) > Math.abs(p.E);
-    return { key: mag ? 'mag' : 'el', color: mag ? 'tension' : 'applied', title: `\\text{Vince la forza ${mag ? 'magnetica' : 'elettrica'}}`, why: `v_0|B|${mag ? '>' : '<'}|E|` };
+    return { key: mag ? 'mag' : 'el', color: mag ? 'B' : 'applied', title: `\\text{Vince la forza ${mag ? 'magnetica' : 'elettrica'}}`, why: `v_0|B|${mag ? '>' : '<'}|E|` };
   },
 
   formulas(s, p) { return formulas(s, p); },
@@ -1256,11 +1229,11 @@ export default {
       title: 'Raggio di ciclotrone in campo magnetico',
       steps: [
         { tex: CT('normal', 'F_L') + ' = ' + CT('normal', 'F_c'), note: 'La forza di Lorentz fornisce la forza centripeta' },
-        { tex: '|q| ' + CT('vel', 'v') + ' ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '^2}{R}', note: 'Esplicitiamo entrambe le forze' },
+        { tex: '|q| ' + CT('vel', 'v') + ' ' + CT('B', 'B') + ' = m \\frac{' + CT('vel', 'v') + '^2}{R}', note: 'Esplicitiamo entrambe le forze' },
         { indicate: 'v', note: 'Semplifichiamo una potenza della velocità v' },
-        { tex: '|q| ' + CT('tension', 'B') + ' = m \\frac{' + CT('vel', 'v') + '}{R}', note: 'Isoliamo il raggio R' },
-        { tex: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
-        { box: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('tension', 'B') + '}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
+        { tex: '|q| ' + CT('B', 'B') + ' = m \\frac{' + CT('vel', 'v') + '}{R}', note: 'Isoliamo il raggio R' },
+        { tex: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('B', 'B') + '}', note: 'Raggio di ciclotrone (raggio di Larmor)' },
+        { box: CT('sel', 'R') + ' = \\frac{m ' + CT('vel', 'v') + '}{|q| ' + CT('B', 'B') + '}', note: 'Base dello spettrometro di massa per separare gli isotopi' },
       ],
     };
   },
@@ -1329,11 +1302,13 @@ export default {
     }];
   },
 
-  mount() { stage.reset(); },
+  mount(api) { stage.reset(); keyRoom.on(api); },
+  unmount() { keyRoom.off(); },
   drawBackground: background3d('lorentz', { labels: false }),
   orbit(dx, dy, p) { return orbit3d('lorentz', p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
+    keyRoom.begin(P);
     const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
     const V = camera3d(S, 'lorentz', p.show3d, isHelix(p) ? HPIT : 22 * deg, isHelix(p) ? HYAW : -34 * deg, { up: 'y' });
     const tilt = V.tilt();
@@ -1346,6 +1321,7 @@ export default {
       : span < 0.8
         ? { unit: 'mm', k: 10, lbl: 'mm' }
         : { unit: 'cm', k: 1, lbl: unitView('cm').name };
+    if (!ui.snapshot && tilt > 0.05) keyRoom.veil(P, M.bg, clamp((tilt - 0.05) / 0.22, 0, 1));
     if (!(isHelix(p) && tilt > 0.5)) space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
     if (!ui.snapshot && tilt < 0.05) drawPlaneAxes(P, M, { unit: axisUnit.unit, k: axisUnit.k });
 

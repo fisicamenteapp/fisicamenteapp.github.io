@@ -1369,12 +1369,15 @@ function createFieldLineMesh() {
       uAlpha: { value: 1 },
       uFogNear: { value: 0 }, uFogFar: { value: 1 }, uFogAmt: { value: 0 }, uFogMin: { value: 0.2 },
       uT: { value: 0 }, uRun: { value: 0 }, uLag: { value: 0 },
+      uFade: { value: new THREE.Vector4(0, 0, 0, 0) }, uLayer: { value: new THREE.Vector2(1, 1) },
       uFlowT: { value: 0 }, uFlowK: { value: 0 }, uGlow: { value: new THREE.Vector3(1, 1, 1) },
     },
     vertexShader: `
       uniform vec2 uViewport;
       uniform float uHalfW, uAlpha, uFogNear, uFogFar, uFogAmt, uFogMin, uT, uRun, uLag, uFlowT, uFlowK;
       uniform vec3 uRamp[5];
+      uniform vec4 uFade;
+      uniform vec2 uLayer;
       attribute vec3 aTan;
       attribute vec2 aOff;
       attribute float aSide, aRamp, aT, aLine, aKind, aPhi;
@@ -1402,6 +1405,12 @@ function createFieldLineMesh() {
         vSide = aSide; vPhi = aPhi; vKind = aKind;
         float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
         vAlpha = uAlpha * mix(1.0, uFogMin, fog * uFogAmt);
+        // Dissolvenza radiale nel piano xy (centro, inizio, fine) e strati: a |z| locale = 1 trasparenza e raggio si riducono.
+        if (uFade.w > 0.0) {
+          float lz = clamp(abs(position.z), 0.0, 1.0), q = mix(1.0, uLayer.y, lz);
+          float rd = length((modelMatrix * vec4(position, 1.0)).xy - uFade.xy);
+          vAlpha *= mix(1.0, uLayer.x, lz) * (1.0 - smoothstep(uFade.z * q, uFade.w * q, rd));
+        }
         float r = clamp(aRamp, 0.0, 1.0) * 4.0;
         if (r < 1.0) vColor = mix(uRamp[0], uRamp[1], r);
         else if (r < 2.0) vColor = mix(uRamp[1], uRamp[2], r - 1.0);
@@ -1439,15 +1448,19 @@ function createFieldLineMesh() {
 // Disegna un fascio di linee. opts: alpha, widthPx, fog (0..1: quanto conta la nebbia), fogNear/fogFar
 // (distanze dalla camera in unità scena; di base ±R attorno al centro ottico), create: { t, run, lag } per la regia.
 // flow = { t, k }: impulsi che scorrono lungo le linee nel verso del campo (t orologio in s, k presenza 0..1).
-export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null, flow = null } = {}) {
+// fade = { x, y, r0, r1 }: le linee sfumano tra r0 e r1 dal centro (senza, nessuna dissolvenza); layer = [trasparenza, raggio]
+// relativi degli strati a |z| = 1; zScale: scala in z della geometria, per strati che seguono lo zoom senza ricalcoli.
+export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null, flow = null, fade = null, layer = null, zScale = 1 } = {}) {
   if (!st.active || !lines?.length || alpha <= 0.004) return;
   const mesh = take('flines', createFieldLineMesh);
-  mesh.geometry = fieldLineGeo(lines);
+  mesh.geometry = fieldLineGeo(lines); mesh.scale.set(1, 1, zScale);
   const u = mesh.material.uniforms, M = st.M;
   u.uViewport.value.set(st.w, st.h);
   u.uHalfW.value = widthPx / 2;
-  (ramp ?? M.ramp).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
+  (ramp ?? M.rampE).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
   u.uAlpha.value = alpha * (M.lineA ?? 0.9);
+  if (fade) u.uFade.value.set(fade.x, fade.y, fade.r0, fade.r1); else u.uFade.value.set(0, 0, 0, 0);
+  u.uLayer.value.set(layer?.[0] ?? 1, layer?.[1] ?? 1);
   const R = fogR ?? st.D * 0.25;
   u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;
   u.uFogAmt.value = fog; u.uFogMin.value = fogMin;
@@ -1455,564 +1468,6 @@ export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = nu
   u.uFlowK.value = flow ? Math.max(0, Math.min(1, flow.k ?? 1)) : 0;
   u.uFlowT.value = flow ? (flow.t * FL_FLOW_RATE) % 4096 : 0;
   u.uGlow.value.set(...srgbArr(st.dark ? '#ffffff' : '#0b1416'));
-}
-
-/* ---------------- Fiume di spazio 3D (Gullstrand–Painlevé / Campo gravitazionale) ---------------- */
-// Reticolo lagrangiano 3D deformato interamente su GPU (zero allocazioni per fotogramma).
-// Due strati sfasati di mezzo ciclo (α₀ + α₁ = sin²(πu) + cos²(πu) ≡ 1) creano un flusso continuo
-// senza scatti verso le masse; in modalità statica (riduci movimento / istantanea / Flusso spento)
-// resta un solo strato congelato a u = 0.55.
-//   - 1 massa: forma chiusa esatta di Gullstrand–Painlevé con pavimento liscio C∞ vicino alla sfera.
-//   - 2–3 masse: 4 passi RK2 midpoint con softening coerente al raggio, limiter C∞ e gSoft adattivo sulla sella L₁.
-const GL_GEOS = new Map();
-const GN_GEOS = new Map();
-
-const GL_ADVECT_GLSL = `
-  const float PI = 3.14159265359;
-  const float EPS_SOFT = 0.08;
-
-  vec4 glMassAt(int i) {
-    return i == 0 ? uMasses[0] : (i == 1 ? uMasses[1] : uMasses[2]);
-  }
-  float glRadAt(int i) {
-    return i == 0 ? uRadii.x : (i == 1 ? uRadii.y : uRadii.z);
-  }
-  float glSoftAt(int i) {
-    return max(EPS_SOFT, 0.72 * glRadAt(i));
-  }
-
-  vec3 glVel(vec3 x) {
-    float phi = 0.0;
-    vec3 g = vec3(0.0);
-    for (int i = 0; i < 3; i++) {
-      if (i >= uCount) break;
-      vec4 m = glMassAt(i);
-      vec3 d = m.xyz - x;
-      float soft = glSoftAt(i);
-      float r2 = dot(d, d) + soft * soft;
-      float r = sqrt(r2);
-      phi -= m.w / r;
-      g += (m.w / (r2 * r)) * d;
-    }
-    float vMag = sqrt(max(0.0, -2.0 * phi));
-    float gS = max(0.06, uGSoft);
-    float gMag = sqrt(dot(g, g) + gS * gS);
-    return vMag * (g / gMag);
-  }
-
-  float glMinDist(vec3 p) {
-    float dMin = 1e6;
-    for (int i = 0; i < 3; i++) {
-      if (i >= uCount) break;
-      vec3 dm = p - glMassAt(i).xyz;
-      float s = glSoftAt(i);
-      dMin = min(dMin, sqrt(dot(dm, dm) + s * s));
-    }
-    return dMin;
-  }
-
-  // Limiter C∞ privo di spigoli (anche in dp = 0): preserva la pendenza unitaria per passi piccoli
-  // e satura dolcemente a maxStep vicino alle masse senza mai creare gomiti o spuntoni.
-  vec3 glLimitStep(vec3 dp, float maxStep) {
-    float cap = max(1e-4, maxStep);
-    return dp * (cap / sqrt(dot(dp, dp) + cap * cap));
-  }
-
-  float glInnerFade(vec3 p) {
-    float f = 1.0;
-    for (int i = 0; i < 3; i++) {
-      if (i >= uCount) break;
-      vec4 m = glMassAt(i);
-      float ri = glRadAt(i);
-      float dist = length(p - m.xyz);
-      f *= smoothstep(1.02 * ri, 2.10 * ri, dist);
-    }
-    return f;
-  }
-
-  vec3 glAdvect(vec3 x0, float tau) {
-    if (uCount <= 0 || tau <= 0.0) return x0;
-    if (uCount == 1) {
-      vec4 m = uMasses[0];
-      vec3 d = x0 - m.xyz;
-      float r0 = max(length(d), 1e-4);
-      float rMin = max(0.08, 1.02 * uRadii.x);
-      float aMin = rMin * sqrt(rMin);
-      float arg = r0 * sqrt(r0) - 1.5 * sqrt(max(0.0, 2.0 * m.w)) * tau;
-      // smoothMax(arg, aMin, w) riscritto senza cancellazione numerica: C∞ ovunque e >= aMin.
-      float w = 0.55 * aMin;
-      float dA = abs(arg - aMin);
-      float sArg = max(arg, aMin) + 0.5 * (w * w) / (dA + sqrt(dA * dA + w * w));
-      float r = pow(max(sArg, 1e-8), 0.6666667);
-      return m.xyz + (r / r0) * d;
-    }
-    vec3 x = x0;
-    float h = tau * 0.25;
-    for (int s = 0; s < 4; s++) {
-      float dMin = glMinDist(x);
-      vec3 dp1 = glLimitStep(0.5 * h * glVel(x), 0.42 * dMin);
-      vec3 xm = x + dp1;
-
-      float dMinM = min(dMin, glMinDist(xm));
-      vec3 dp2 = glLimitStep(h * glVel(xm), 0.42 * dMinM);
-      x = x + dp2;
-    }
-    return x;
-  }
-
-  vec3 glRampColor(float phi) {
-    float pAbs = max(0.0, -phi);
-    float t = clamp(log(max(pAbs, 1e-5) / max(1e-4, uPhiLo)) / max(1e-4, log(max(uPhiHi, uPhiLo * 2.0) / max(1e-4, uPhiLo))), 0.0, 1.0) * 4.0;
-    if (t < 1.0) return mix(uRamp[0], uRamp[1], t);
-    if (t < 2.0) return mix(uRamp[1], uRamp[2], t - 1.0);
-    if (t < 3.0) return mix(uRamp[2], uRamp[3], t - 2.0);
-    return mix(uRamp[3], uRamp[4], t - 3.0);
-  }
-`;
-
-function buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
-  const nx = 2 * ringsXY + 1;
-  const nz = 2 * ringsZ + 1;
-  const segsXY = 2 * ringsXY * subdiv;
-  const segsZ = 2 * ringsZ * subdiv;
-  const totalSegs = 2 * (2 * nx * nz * segsXY + nx * nx * segsZ);
-  // Quad billboard indipendenti per ogni segmento (4 vertici, 6 indici) con opacità continua per vertice
-  // e capsule arrotondate nei giunti per mantenere le curve unite senza fessure né scalini.
-  const nv = totalSegs * 4;
-  const ni = totalSegs * 6;
-  const pos = new Float32Array(nv * 3);
-  const next = new Float32Array(nv * 3);
-  const side = new Float32Array(nv);
-  const end = new Float32Array(nv);
-  const layer = new Float32Array(nv);
-  const eq = new Float32Array(nv);
-  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  const ds = step / subdiv;
-  let v = 0, k = 0;
-
-  for (let L = 0; L < 2; L++) {
-    for (let axis = 0; axis < 3; axis++) {
-      const bLim = axis === 2 ? ringsXY : ringsZ;
-      const tLim = axis === 2 ? ringsZ : ringsXY;
-      const segs = axis === 2 ? segsZ : segsXY;
-      for (let a = -ringsXY; a <= ringsXY; a++) {
-        for (let b = -bLim; b <= bLim; b++) {
-          const isEq = axis !== 2 && b === 0 ? 1.0 : 0.0;
-          for (let i = 0; i < segs; i++) {
-            const t = -tLim * step + i * ds;
-            const tn = t + ds;
-            const x0 = axis === 0 ? t : a * step;
-            const y0 = axis === 1 ? t : (axis === 0 ? a * step : b * step);
-            const z0 = axis === 2 ? t : b * step;
-            const x1 = axis === 0 ? tn : a * step;
-            const y1 = axis === 1 ? tn : (axis === 0 ? a * step : b * step);
-            const z1 = axis === 2 ? tn : b * step;
-            const pBase = v;
-            for (let ed = 0; ed <= 1; ed++) {
-              for (let sd = -1; sd <= 1; sd += 2) {
-                pos[3 * v] = x0; pos[3 * v + 1] = y0; pos[3 * v + 2] = z0;
-                next[3 * v] = x1; next[3 * v + 1] = y1; next[3 * v + 2] = z1;
-                side[v] = sd;
-                end[v] = ed;
-                layer[v] = L;
-                eq[v] = isEq;
-                v++;
-              }
-            }
-            idx[k++] = pBase;     idx[k++] = pBase + 1; idx[k++] = pBase + 2;
-            idx[k++] = pBase + 1; idx[k++] = pBase + 3; idx[k++] = pBase + 2;
-          }
-        }
-      }
-    }
-  }
-
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aNext', new THREE.BufferAttribute(next, 3));
-  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
-  g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
-  g.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1));
-  g.setAttribute('aEq', new THREE.BufferAttribute(eq, 1));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
-}
-
-function gravLatticeGeo(ringsXY, ringsZ, step, subdiv) {
-  const key = `${ringsXY}|${ringsZ}|${step.toFixed(3)}|${subdiv}`;
-  let g = GL_GEOS.get(key);
-  if (g) return g;
-  g = buildGravLatticeGeo(ringsXY, ringsZ, step, subdiv);
-  GL_GEOS.set(key, g);
-  while (GL_GEOS.size > 6) {
-    const [k0, g0] = GL_GEOS.entries().next().value;
-    GL_GEOS.delete(k0); g0.dispose();
-  }
-  return g;
-}
-
-function buildGravNodeGeo(ringsXY, ringsZ, step) {
-  const nx = 2 * ringsXY + 1;
-  const nz = 2 * ringsZ + 1;
-  const nv = 2 * nx * nx * nz;
-  const pos = new Float32Array(nv * 3);
-  const layer = new Float32Array(nv);
-  const eq = new Float32Array(nv);
-  let v = 0;
-  for (let L = 0; L < 2; L++) {
-    for (let i = -ringsXY; i <= ringsXY; i++) {
-      for (let j = -ringsXY; j <= ringsXY; j++) {
-        for (let k = -ringsZ; k <= ringsZ; k++) {
-          pos[3 * v] = i * step; pos[3 * v + 1] = j * step; pos[3 * v + 2] = k * step;
-          layer[v] = L;
-          eq[v] = k === 0 ? 1.0 : 0.0;
-          v++;
-        }
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1));
-  g.setAttribute('aEq', new THREE.BufferAttribute(eq, 1));
-  return g;
-}
-
-function gravNodeGeo(ringsXY, ringsZ, step) {
-  const key = `${ringsXY}|${ringsZ}|${step.toFixed(3)}`;
-  let g = GN_GEOS.get(key);
-  if (g) return g;
-  g = buildGravNodeGeo(ringsXY, ringsZ, step);
-  GN_GEOS.set(key, g);
-  while (GN_GEOS.size > 6) {
-    const [k0, g0] = GN_GEOS.entries().next().value;
-    GN_GEOS.delete(k0); g0.dispose();
-  }
-  return g;
-}
-
-function makeGravUniforms() {
-  return {
-    uMasses: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
-    uRadii: { value: new THREE.Vector3(0.3, 0.3, 0.3) },
-    uCount: { value: 0 },
-    uTime: { value: 0 },
-    uCycle: { value: 3.2 },
-    uTauMax: { value: 0.55 },
-    uStep: { value: 0.2 },
-    uGSoft: { value: 0.06 },
-    uStaticMode: { value: 0 },
-    uResolution: { value: new THREE.Vector2(1, 1) },
-    uDpr: { value: 1 },
-    uDark: { value: 1 },
-    uAlpha: { value: 1 },
-    uRMax: { value: 6.4 },
-    uFogNear: { value: 1 },
-    uFogFar: { value: 2 },
-    uPhiLo: { value: 1 },
-    uPhiHi: { value: 10 },
-    uRamp: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector3(1, 1, 1)) },
-  };
-}
-
-function createGravLatticeMesh() {
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.DoubleSide,
-    uniforms: makeGravUniforms(),
-    vertexShader: `
-      uniform vec4 uMasses[3];
-      uniform vec3 uRadii;
-      uniform int uCount;
-      uniform float uTime, uCycle, uTauMax, uStep, uGSoft, uStaticMode, uDark, uAlpha, uRMax, uFogNear, uFogFar, uPhiLo, uPhiHi;
-      uniform vec2 uResolution;
-      uniform vec3 uRamp[5];
-      attribute vec3 aNext;
-      attribute float aSide, aEnd, aLayer, aEq;
-      varying float vSide, vEq, vAlpha, vAlong, vLen;
-      varying vec3 vColor;
-      ${GL_ADVECT_GLSL}
-      void main() {
-        if (uStaticMode > 0.5 && aLayer > 0.5) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          vAlpha = 0.0; vSide = aSide; vEq = aEq; vAlong = 0.0; vLen = 0.0; vColor = vec3(0.0);
-          return;
-        }
-        float u = uStaticMode > 0.5 ? 0.55 : fract(uTime / max(0.1, uCycle) + 0.5 * aLayer);
-        float sP = sin(PI * u);
-        float layerAlpha = uStaticMode > 0.5 ? 1.0 : sP * sP;
-        float tau = u * uTauMax;
-
-        vec3 p0 = glAdvect(position, tau);
-        vec3 p1 = glAdvect(aNext, tau);
-        float segLen = length(p1 - p0);
-        // Sfumatura continua per vertice (sia vicino alle masse sia sul bordo radiale esterno),
-        // e taglio anti-spuntone solo oltre lo stiramento estremo (es. cavallo della separatrice L₁).
-        float endFade0 = smoothstep(uRMax, 0.76 * uRMax, length(p0)) * glInnerFade(p0);
-        float endFade1 = smoothstep(uRMax, 0.76 * uRMax, length(p1)) * glInnerFade(p1);
-        float stretchFade = smoothstep(8.0 * uStep, 5.0 * uStep, segLen);
-        float maxSegFade = layerAlpha * stretchFade * max(endFade0, endFade1);
-        // Scarto uniforme per tutti e 4 i vertici del quad (mai sul singolo estremo).
-        if (maxSegFade <= 0.004 || segLen < 1e-5) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          vAlpha = 0.0; vSide = aSide; vEq = aEq; vAlong = 0.0; vLen = 0.0; vColor = vec3(0.0);
-          return;
-        }
-        vec3 pEnd = mix(p0, p1, aEnd);
-        float fadeAll = layerAlpha * stretchFade * mix(endFade0, endFade1, aEnd);
-
-        float phi = 0.0;
-        for (int i = 0; i < 3; i++) {
-          if (i >= uCount) break;
-          vec4 m = glMassAt(i);
-          float dist = length(pEnd - m.xyz);
-          float soft = glSoftAt(i);
-          phi -= m.w / sqrt(dist * dist + soft * soft);
-        }
-
-        vec4 mv0 = modelViewMatrix * vec4(p0, 1.0);
-        vec4 mv1 = modelViewMatrix * vec4(p1, 1.0);
-        vec4 c0 = projectionMatrix * mv0;
-        vec4 c1 = projectionMatrix * mv1;
-        if (c0.w <= 1e-4 || c1.w <= 1e-4) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          vAlpha = 0.0; vSide = aSide; vEq = aEq; vAlong = 0.0; vLen = 0.0; vColor = vec3(0.0);
-          return;
-        }
-        vec2 hv = uResolution * 0.5;
-        vec2 d = c1.xy / c1.w * hv - c0.xy / c0.w * hv;
-        float L = length(d);
-        d = L > 1e-4 ? d / L : vec2(1.0, 0.0);
-        vec2 n = vec2(-d.y, d.x);
-        float halfW = (aEq > 0.5 ? 1.9 : 1.15) * 0.5;
-        float pad = halfW + 0.85;
-        float ext = max(0.75, halfW * 0.8);
-        vec4 mv = aEnd < 0.5 ? mv0 : mv1;
-        vec4 c = aEnd < 0.5 ? c0 : c1;
-        c.xy += (n * aSide * pad + d * (aEnd < 0.5 ? -ext : ext)) / hv * c.w;
-        gl_Position = c;
-
-        float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
-        float depthFade = mix(1.0, 0.22, fog);
-        float eqBoost = aEq > 0.5 ? 1.48 : 0.72;
-        float themeA = uDark > 0.5 ? 0.64 : 0.56;
-
-        vSide = aSide;
-        vEq = aEq;
-        vAlong = aEnd < 0.5 ? -ext : L + ext;
-        vLen = L;
-        vColor = glRampColor(phi);
-        vAlpha = uAlpha * themeA * eqBoost * fadeAll * depthFade;
-      }
-    `,
-    fragmentShader: `
-      varying float vSide, vEq, vAlpha, vAlong, vLen;
-      varying vec3 vColor;
-      void main() {
-        if (vAlpha <= 0.003) discard;
-        float halfW = (vEq > 0.5 ? 1.9 : 1.15) * 0.5;
-        float pad = halfW + 0.85;
-        float dxCap = max(0.0, max(-vAlong, vAlong - vLen));
-        float dyCap = abs(vSide) * pad;
-        float distPx = length(vec2(dxCap, dyCap));
-        float aa = 1.0 - smoothstep(max(0.0, halfW - 0.32), pad, distPx);
-        float a = vAlpha * aa;
-        if (a <= 0.003) discard;
-        gl_FragColor = vec4(vColor, min(a, 1.0));
-      }
-    `,
-  });
-  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 1;
-  return mesh;
-}
-
-function createGravNodePoints() {
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    uniforms: makeGravUniforms(),
-    vertexShader: `
-      uniform vec4 uMasses[3];
-      uniform vec3 uRadii;
-      uniform int uCount;
-      uniform float uTime, uCycle, uTauMax, uGSoft, uStaticMode, uDpr, uDark, uAlpha, uRMax, uFogNear, uFogFar, uPhiLo, uPhiHi;
-      uniform vec3 uRamp[5];
-      attribute float aLayer, aEq;
-      varying float vAlpha;
-      varying vec3 vColor;
-      ${GL_ADVECT_GLSL}
-      void main() {
-        if (uStaticMode > 0.5 && aLayer > 0.5) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          gl_PointSize = 0.0;
-          vAlpha = 0.0; vColor = vec3(0.0);
-          return;
-        }
-        float u = uStaticMode > 0.5 ? 0.55 : fract(uTime / max(0.1, uCycle) + 0.5 * aLayer);
-        float sP = sin(PI * u);
-        float layerAlpha = uStaticMode > 0.5 ? 1.0 : sP * sP;
-        float tau = u * uTauMax;
-
-        vec3 p = glAdvect(position, tau);
-        float outerFade = smoothstep(uRMax, 0.76 * uRMax, length(p));
-        float innerFade = glInnerFade(p);
-        float fadeAll = layerAlpha * outerFade * innerFade;
-        if (fadeAll <= 0.004) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          gl_PointSize = 0.0;
-          vAlpha = 0.0; vColor = vec3(0.0);
-          return;
-        }
-        float phi = 0.0;
-        for (int i = 0; i < 3; i++) {
-          if (i >= uCount) break;
-          vec4 m = glMassAt(i);
-          float dist = length(p - m.xyz);
-          float soft = glSoftAt(i);
-          phi -= m.w / sqrt(dist * dist + soft * soft);
-        }
-
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        float sz = aEq > 0.5 ? 4.0 : 2.6;
-        gl_PointSize = (sz + 1.6) * uDpr;
-
-        float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
-        float depthFade = mix(1.0, 0.22, fog);
-        float eqBoost = aEq > 0.5 ? 1.45 : 0.72;
-        float themeA = uDark > 0.5 ? 0.85 : 0.68;
-
-        vColor = glRampColor(phi);
-        vAlpha = uAlpha * themeA * eqBoost * fadeAll * depthFade;
-      }
-    `,
-    fragmentShader: `
-      varying float vAlpha;
-      varying vec3 vColor;
-      void main() {
-        if (vAlpha <= 0.003) discard;
-        float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
-        float aa = 1.0 - smoothstep(0.45, 0.96, d);
-        float a = vAlpha * aa;
-        if (a <= 0.003) discard;
-        gl_FragColor = vec4(vColor, min(a, 1.0));
-      }
-    `,
-  });
-  const pts = new THREE.Points(new THREE.BufferGeometry(), mat);
-  pts.frustumCulled = false;
-  pts.renderOrder = 2;
-  return pts;
-}
-
-const GL_RAMP_DARK = ['#1E4D6B', '#2886A8', '#33C3E0', '#E8B645', '#FFE07A'];
-const GL_RAMP_LIGHT = ['#6B8FA3', '#2A7696', '#148494', '#D47B14', '#C43D1F'];
-
-function applyGravUniforms(u, masses, { cycle, tauMax, segStep, gSoft, time, staticMode, alpha, rMax, fogNear, fogFar, phiLo, phiHi, ramp }) {
-  const n = Math.min(3, masses.length);
-  u.uCount.value = n;
-  let r0 = 0.3, r1 = 0.3, r2 = 0.3;
-  for (let i = 0; i < 3; i++) {
-    const m = masses[i];
-    if (m && i < n) {
-      u.uMasses.value[i].set(m.x, m.y, m.z ?? 0, m.GM ?? m.m ?? 0);
-      const rr = m.r ?? 0.3;
-      if (i === 0) r0 = rr; else if (i === 1) r1 = rr; else r2 = rr;
-    } else {
-      u.uMasses.value[i].set(0, 0, 0, 0);
-    }
-  }
-  u.uRadii.value.set(r0, r1, r2);
-  u.uTime.value = time;
-  u.uCycle.value = cycle;
-  u.uTauMax.value = tauMax;
-  u.uStep.value = segStep;
-  u.uGSoft.value = gSoft;
-  u.uStaticMode.value = staticMode ? 1.0 : 0.0;
-  u.uResolution.value.set(st.w, st.h);
-  u.uDpr.value = st.dpr;
-  u.uDark.value = st.dark ? 1.0 : 0.0;
-  u.uAlpha.value = alpha;
-  u.uRMax.value = rMax;
-  u.uFogNear.value = fogNear;
-  u.uFogFar.value = fogFar;
-  u.uPhiLo.value = phiLo;
-  u.uPhiHi.value = phiHi;
-  ramp.forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
-}
-
-// Disegna il reticolo gravitazionale 3D "Fiume di spazio" (Gullstrand–Painlevé).
-// masses: [{ x, y, z?, GM|m, r? }, ...] (fino a 3 masse).
-export function gravLattice(masses, {
-  rings = 2,
-  ringsXY = null,
-  ringsZ = null,
-  step = 2.0,
-  subdiv = 12,
-  cycle = 3.2,
-  tauMax = null,
-  time = 0,
-  staticMode = false,
-  alpha = 1,
-  rMax = null,
-  nodes = true,
-  fogR = null,
-  ramp = null,
-  phiLo = null,
-  phiHi = null,
-} = {}) {
-  if (!st.active || !masses?.length || alpha <= 0.004) return;
-  const rXY = Math.max(1, Math.round(ringsXY ?? rings));
-  const rZ = Math.max(0, Math.round(ringsZ ?? Math.min(rXY, 2)));
-  const list = masses.slice(0, 3);
-  const mTot = list.reduce((s, q) => s + Math.max(0, q.GM ?? q.m ?? 0), 0) || 1;
-  const halfExtent = rXY * step;
-  const rMaxEff = rMax ?? halfExtent * 1.15;
-  const vChar = Math.sqrt(2 * mTot / 3.0);
-  const tauEff = tauMax ?? Math.min(2.4, (0.88 * step) / Math.max(0.25, vChar));
-  let gSoft = 0.06;
-  if (list.length >= 2) {
-    let sumD = 0, pairs = 0;
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        sumD += Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y, (list[i].z ?? 0) - (list[j].z ?? 0));
-        pairs++;
-      }
-    }
-    const sepEff = Math.max(1.5, sumD / Math.max(1, pairs));
-    gSoft = Math.max(0.06, 0.55 * mTot / (sepEff * sepEff));
-  }
-  const R = fogR ?? Math.max(rMaxEff * 1.25, st.D * 0.45);
-  const shared = {
-    cycle,
-    tauMax: tauEff,
-    segStep: step / Math.max(1, subdiv),
-    gSoft,
-    time,
-    staticMode,
-    alpha,
-    rMax: rMaxEff,
-    fogNear: st.D - R * 0.35,
-    fogFar: st.D + R * 1.15,
-    phiLo: phiLo ?? mTot / (rMaxEff * 1.15),
-    phiHi: phiHi ?? mTot / 0.85,
-    ramp: ramp ?? (st.dark ? GL_RAMP_DARK : GL_RAMP_LIGHT),
-  };
-
-  const mesh = take('gravLattice', createGravLatticeMesh);
-  mesh.geometry = gravLatticeGeo(rXY, rZ, step, subdiv);
-  applyGravUniforms(mesh.material.uniforms, list, shared);
-
-  if (nodes) {
-    const pts = take('gravNodes', createGravNodePoints);
-    pts.geometry = gravNodeGeo(rXY, rZ, step);
-    applyGravUniforms(pts.material.uniforms, list, shared);
-  }
 }
 
 /* ---------------- Superficie z = f(x, y) con vertexColors e griglia UV ---------------- */
@@ -2277,3 +1732,6 @@ export function warm3d() {
     console.warn('warm3d:', err);
   }
 }
+
+// Per i moduli 3D in file propri (gravgrid.js): stato del motore, oggetti riusati a ogni fotogramma, colori sRGB.
+export const kit3d = { st, take, srgbArr };

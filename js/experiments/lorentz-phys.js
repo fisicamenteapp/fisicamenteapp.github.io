@@ -84,7 +84,7 @@ export const PARAMS = [
   { key: 'B', label: 'Campo magnetico B_z', unit: 'mT', min: -1000, max: 1000, step: 1, value: 300, refit: true, tune: everywhere },
   { key: 'E', label: 'Campo elettrico E_y', unit: 'kV/m', min: -2000, max: 2000, step: 10, value: 0, refit: true, tune: everywhere },
   { key: 'cycles', label: 'Durata (periodi / corsa)', unit: '', min: 1, max: 10, step: 0.5, value: 3, tune: everywhere },
-  { key: 'show3d', type: 'toggle', label: 'Vista 3D (elica e spazio)', value: false, live: true },
+  { key: 'show3d', type: 'toggle', label: 'Vista 3D (elica e spazio)', value: false, live: true, refit: true },
   { key: 'showFields', type: 'toggle', label: 'Campi E e B', value: true, live: true },
   { key: 'showForces', type: 'toggle', label: 'Forze elettrica e magnetica', short: 'Forze', icon: 'lorentzForce', value: true, live: true },
   { key: 'showVel', type: 'toggle', label: 'Velocità v', value: true, live: true },
@@ -765,17 +765,17 @@ export function formulas(s, p) {
   out.push({ h: 'Forza di Lorentz' });
   out.push({
     key: true,
-    tex: `${C('weight', '\\vec F')} = q\\left(${C('field', '\\vec E')} + ${C('vel', '\\vec v')} \\times ${C('tension', '\\vec B')}\\right)`,
+    tex: `${C('weight', '\\vec F')} = q\\left(${C('E', '\\vec E')} + ${C('vel', '\\vec v')} \\times ${C('B', '\\vec B')}\\right)`,
   });
 
   if (part.qC !== 0 && Bz !== 0 && EyActive === 0) {
     out.push({
       key: true,
-      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('tension', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}`,
+      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('B', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}`,
     });
     out.push({
       key: true,
-      tex: `T = \\dfrac{2\\pi m}{|q|\\,${C('tension', '|B_z|')}} = ${fmtTimeSecTeX(an.T_s)}`,
+      tex: `T = \\dfrac{2\\pi m}{|q|\\,${C('B', '|B_z|')}} = ${fmtTimeSecTeX(an.T_s)}`,
     });
   } else if (part.qC !== 0 && Bz !== 0 && EyActive !== 0) {
     const second = p.region === 'spectrometer'
@@ -783,7 +783,7 @@ export function formulas(s, p) {
       : `R = ${fmtCmTeX(an.R_cm)}`;
     out.push({
       key: true,
-      tex: `v_{\\text{sel}} = \\dfrac{${C('field', 'E_y')}}{${C('tension', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}`,
+      tex: `v_{\\text{sel}} = \\dfrac{${C('E', 'E_y')}}{${C('B', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}`,
     });
     out.push({
       key: true,
@@ -792,11 +792,11 @@ export function formulas(s, p) {
   } else if (part.qC !== 0 && Bz === 0 && EyActive !== 0) {
     out.push({
       key: true,
-      tex: `${C('applied', 'F_E')} = q\\,${C('field', 'E_y')}`,
+      tex: `${C('applied', 'F_E')} = q\\,${C('E', 'E_y')}`,
     });
     out.push({
       key: true,
-      tex: `a_E = \\dfrac{q\\,${C('field', 'E_y')}}{m} = ${sciTeX(an.aE_ms2)}\\ \\mathrm{m/s^2}`,
+      tex: `a_E = \\dfrac{q\\,${C('E', 'E_y')}}{m} = ${sciTeX(an.aE_ms2)}\\ \\mathrm{m/s^2}`,
     });
   } else {
     out.push({
@@ -825,7 +825,7 @@ export function formulas(s, p) {
     tex: `\\text{zona: } \\mathrm{${zoneLabel}}`,
   });
   out.push({
-    tex: `${C('field', 'E_y')} = ${tn(fld.Ey * 1e-3, 0)}\\ \\mathrm{kV/m}\\qquad ${C('tension', 'B_z')} = ${tn(fld.Bz * 1e3, 0)}\\ \\mathrm{mT}`,
+    tex: `${C('E', 'E_y')} = ${tn(fld.Ey * 1e-3, 0)}\\ \\mathrm{kV/m}\\qquad ${C('B', 'B_z')} = ${tn(fld.Bz * 1e3, 0)}\\ \\mathrm{mT}`,
   });
 
   out.push({ h: 'Forze istantanee' });
@@ -851,7 +851,7 @@ export function formulas(s, p) {
   if (part.qC !== 0 && Bz !== 0) {
     out.push({ h: 'Moto ciclotrone ed elica' });
     out.push({
-      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('tension', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}`,
+      tex: `R = \\dfrac{m\\,${C('vel', 'v_\\perp')}}{|q|\\,${C('B', '|B_z|')}} = ${fmtCmTeX(an.R_cm)}`,
     });
     out.push({
       tex: `f_c = \\dfrac{1}{T} = ${sciTeX(an.fc_Hz)}\\ \\mathrm{Hz}`,
@@ -867,7 +867,7 @@ export function formulas(s, p) {
     out.push({ h: 'Selettore e spettrometro' });
     if (an.vSel_ms != null) {
       out.push({
-        tex: `v_{\\text{sel}} = \\dfrac{${C('field', 'E_y')}}{${C('tension', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}`,
+        tex: `v_{\\text{sel}} = \\dfrac{${C('E', 'E_y')}}{${C('B', 'B_z')}} = ${sciTeX(an.vSel_ms)}\\ \\mathrm{m/s}`,
       });
     }
     if (an.R_cm != null) {
