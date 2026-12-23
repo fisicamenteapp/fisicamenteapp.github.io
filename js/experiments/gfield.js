@@ -7,6 +7,7 @@ import * as m3 from '../core/manim3d.js';
 import { gravGrid, gravGridReset } from '../core/gravgrid.js';
 import { planet } from '../core/grav.js';
 import { keyRoom } from '../core/keyroom.js';
+import { over, holeOf, cinema, rsOf, M_MAX, mountHole, unmountHole, holeFrame, drawSky, drawFallingPlane, drawBody, bodyColor, drawRays, holeRegime, lensDisc, accretion, shadow } from './gfield-hole.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
@@ -15,7 +16,7 @@ const stage = new Stage();
 const G = 1, EPS = 0.05;                       // costante e "ammorbidimento" vicino alle masse
 const deg = Math.PI / 180;
 const VA = { min: 34, max: 110 };
-let SC = 50, CAM = null, k3Last = 0;
+let SC = 50, CAM = null, k3Last = 0, HOLE = null;   // HOLE: buco nero nascosto (gfield-hole.js), null di norma
 let equipCache = { key: '', segs: null };
 
 // Reticolo 3D: colore secondo l'intensità del campo. Con più masse ogni zona ha la tinta della massa che attira di più.
@@ -26,6 +27,7 @@ const RAMPS = {
 
 const masses = p => [1, 2, 3].map(i => ({ i, m: p['m' + i], x: p['x' + i], y: p['y' + i] })).filter(q => q.m > 0);
 const rad = m => 0.12 + 0.1 * Math.cbrt(m);
+const radOf = (p, q) => (holeOf(p) === q.i ? rsOf(q.m) : rad(q.m));
 function gAt(p, x, y) {
   let gx = 0, gy = 0, phi = 0;
   for (const q of masses(p)) {
@@ -43,9 +45,9 @@ export default {
   axes: true,
 
   params: [
-    { key: 'm1', label: 'Massa 1  m₁', unit: 'kg', min: 0, max: 200, step: 0.1, value: 10, tune: true },
-    { key: 'm2', label: 'Massa 2  m₂', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0, tune: true },
-    { key: 'm3', label: 'Massa 3  m₃', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0, tune: true },
+    { key: 'm1', label: 'Massa 1  m₁', unit: 'kg', min: 0, max: 200, step: 0.1, value: 10, tune: true, over: over(1) },
+    { key: 'm2', label: 'Massa 2  m₂', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0, tune: true, over: over(2) },
+    { key: 'm3', label: 'Massa 3  m₃', unit: 'kg', min: 0, max: 200, step: 0.1, value: 0, tune: true, over: over(3) },
     { key: 'v0', label: 'Velocità della massa di prova v₀', unit: 'm/s', min: 0, max: 20, step: 0.05, value: 1.3 },
     { key: 'phi', label: 'Direzione di v₀', unit: '°', min: -180, max: 180, step: 1, value: 90 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
@@ -57,9 +59,13 @@ export default {
     { key: 'y3', label: 'y₃', unit: 'm', min: -6, max: 6, step: 0.05, value: 2.5, hidden: true, tune: true },
     { key: 'px', label: 'x della prova', unit: 'm', min: -8, max: 8, step: 0.05, value: 3, hidden: true },
     { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
+    { key: 'bh', label: 'Buco nero', min: 0, max: 3, step: 1, value: 0, hidden: true, live: true },   // massa collassata (0 = nessuna)
+    { key: 'bhWas', label: 'Campo prima del collasso', min: 0, max: 7, step: 1, value: 0, hidden: true, live: true },
     { key: 'showVec', showIf: p => !p.show3d, type: 'toggle', label: 'Vettori del campo', value: true, live: true },
     { key: 'showEquip', showIf: p => !p.show3d, type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D (griglia che cade)', value: false, live: true, refit: true },
+    { key: 'showRays', showIf: p => !!holeOf(p) && !p.show3d, type: 'toggle', label: 'Raggi di luce', value: false, live: true },
+    { key: 'showDisc', showIf: p => !!holeOf(p) && !!p.show3d, type: 'toggle', label: 'Disco di accrescimento', short: 'Disco', value: true, live: true },
     { key: 'showFlow', showIf: p => !!p.show3d, type: 'toggle', label: 'Flusso dello spazio', short: 'Flusso', value: true, live: true },
     { key: 'showCube', showIf: p => !!p.show3d, type: 'toggle', label: 'Cubo di spazio che cade', short: 'Cubo', icon: 'cube', value: true, live: true },
   ],
@@ -74,9 +80,14 @@ export default {
     { id: 'two_masses', label: 'Due masse uguali', values: { m1: 10, m2: 10, m3: 0, x1: -2, y1: 0, x2: 2, y2: 0, px: 0, py: 3, v0: 0 } },
     { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1, py: 2, v0: 2.4, phi: 0 } },
     { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 3.8, py: 0.5, v0: 2.8, phi: 105 } },
-  ],
+  ].map(c => ({ ...c, values: { ...c.values, bh: 0 } })),
 
   view(p) {
+    const bh = holeOf(p);
+    if (bh) {                                  // più vicino, ma con la massa di prova nel quadro
+      const X = p['x' + bh], Y = p['y' + bh], w = cinema(p) ? 1.95 : clamp(Math.hypot(p.px - X, p.py - Y) + 0.4, 2.4, 4.4);
+      return { xmin: X - w, xmax: X + w, ymin: Y - 0.7 * w, ymax: Y + 0.7 * w };
+    }
     const k = p.show3d ? 0 : keyRoom.slide();   // orbite tra i cursori a sinistra e le formule a destra
     return { xmin: -6, xmax: 6, ymin: -4.2, ymax: 4.2, room: k ? { left: k, right: -k } : null };
   },
@@ -98,7 +109,7 @@ export default {
       s.t += h; left -= h;
       const last = s.path[s.path.length - 1];
       if (Math.hypot(s.x - last[0], s.y - last[1]) > 0.03) s.path.push([s.x, s.y]);
-      if (masses(p).some(q => Math.hypot(q.x - s.x, q.y - s.y) < rad(q.m))) s.hit = true;
+      if (masses(p).some(q => Math.hypot(q.x - s.x, q.y - s.y) < radOf(p, q))) s.hit = true;
       if (Math.abs(s.x) > 30 || Math.abs(s.y) > 30) s.hit = true;
     }
   },
@@ -151,8 +162,8 @@ export default {
       forces, a: [g.gx, g.gy], v: [s.vx, s.vy] }];
   },
 
-  mount(api) { stage.reset(); equipCache = { key: '', segs: null }; gravGridReset(); keyRoom.on(api); },
-  unmount() { keyRoom.off(); },
+  mount(api) { stage.reset(); equipCache = { key: '', segs: null }; gravGridReset(); keyRoom.on(api); HOLE = null; mountHole(api); },
+  unmount() { keyRoom.off(); unmountHole(); HOLE = null; },
 
   drawBackground(ctx, cam, colors) {
     const M = palette(colors);
@@ -177,25 +188,34 @@ export default {
     keyRoom.begin(P);
     const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx;
     if (!ui.snapshot) SC = cam.scale;
-    const V = camera3d(S, 'gfield', !!p.show3d, -30 * deg, -34 * deg, { up: 'z' });
+    const V = camera3d(S, 'gfield', !!p.show3d, (holeOf(p) && p.showDisc ? -79 : -30) * deg, -34 * deg, { up: 'z', tau: holeOf(p) ? 0.7 : 0.32 });   // col disco la camera scende verso il piano
     const k3 = V.k ?? 0;
     if (!ui.snapshot) { CAM = V; k3Last = k3; }
     const ms = masses(p), mTot = ms.reduce((a, q) => a + q.m, 0) || 1;
     const gRef = G * mTot / 9;   // campo a 3 m da tutta la massa: riferimento per colori e frecce
     const g = gAt(p, s.x, s.y);
     const gl = k3 > 0.001 && m3.is3dActive() && !S.snap;
+    const h = holeFrame(p, { dt: S.R?.dt ?? 0, still: S.still, snap: S.snap, rad });
+    if (!S.snap) HOLE = h;
+    if (h) h.V = V;
     if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm' });
+    if (h) {
+      if (!gl) { ctx.save(); ctx.globalAlpha = h.sky; ctx.fillStyle = M.bg; ctx.fillRect(0, 0, cam.w, cam.h); ctx.restore(); }
+      drawSky(P, V, h, gl && p.showDisc && h.fall >= 1);
+      if (!gl) drawFallingPlane(P, M, h, (x, y) => gAt(p, x, y), ms.map(q => ({ ...q, r: rad(q.m) })));
+      if (!gl) keyRoom.veil(P, M.bg, h.sky);
+    }
 
     // Vista 3D: la griglia dello spazio che cade sulle masse.
     if (gl) {
       keyRoom.veil(P, M.bg, k3);
       m3.floor({ up: 'z', step: 2 });
-      axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.26, snap: S.snap });
+      axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.26 * (1 - (h?.sky ?? 0)), snap: S.snap });
 
       // Volume mostrato: segue lo zoom (il reticolo si vede sempre) e contiene comunque tutte le masse.
       const sep = ms.reduce((a, q) => Math.max(a, ...ms.map(o => Math.hypot(q.x - o.x, q.y - o.y))), 0);
       const R = Math.max(0.46 * cam.h / cam.scale, 1.15 * sep, 3 * rad(mTot));
-      const masses3 = ms.map(q => ({ x: q.x, y: q.y, GM: G * q.m, r: rad(q.m), ramp: ms.length > 1 ? RAMPS[M.dark ? 'dark' : 'light'][q.i - 1] : null }));
+      const masses3 = ms.map(q => ({ x: q.x, y: q.y, GM: G * q.m, r: h?.i === q.i && h.fall ? h.rs : rad(q.m), ramp: ms.length > 1 ? RAMPS[M.dark ? 'dark' : 'light'][q.i - 1] : null }));
       const pad = cam.padFn?.() ?? { left: 24, bottom: 124 };
       const quiet = ms.map(q => { const [a, c] = V.S(P, q.x, q.y, -rad(q.m)); return [a, c + 22, 46, 8]; });
       quiet.push([pad.left + 100, cam.h - pad.bottom - 66, 100, 44]);
@@ -205,17 +225,24 @@ export default {
       if (ui.sel !== 'probe') tip(g.gx, g.gy, g.g, arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / cam.scale, 14);
       const vNow = Math.hypot(s.vx, s.vy);
       tip(s.vx, s.vy, vNow, arrowPx(vNow, 20, VA) / cam.scale, 14);
-      gravGrid(masses3, { R, quiet, dt: S.still || !p.showFlow ? 0 : Math.min(0.05, S.R?.dt ?? 0), alpha: k3, showCube: !!p.showCube,
-        gLo: G * mTot / R ** 2, gHi: 70 * G * mTot / R ** 2, ramp: RAMPS[M.dark ? 'dark' : 'light'][0] });
+      gravGrid(masses3, { R, quiet, dt: S.still || !p.showFlow ? 0 : Math.min(0.05, S.R?.dt ?? 0), alpha: k3 * (h && p.showDisc ? 1 - (cinema(p) ? 0.74 : 0.55) * h.form : 1), showCube: !!p.showCube && !(h && cinema(p)),
+        hole: h ? { x: h.x, y: h.y, rs: h.rs } : null, plunge: h && h.fall > 0 && h.fall < 1 ? 1.6 * h.fall ** 1.5 : null, gLo: G * mTot / R ** 2, gHi: 70 * G * mTot / R ** 2, ramp: RAMPS[M.dark ? 'dark' : 'light'][0] });
 
       // Masse sorgente con alone morbido in tema scuro.
       for (const q of ms) {
         const rq = rad(q.m);
         const col = q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green';
-        m3.sphere([q.x, q.y, 0], rq, { color: col, mesh: true, glow: true, alpha: S.born('m' + q.i) * k3 });
+        if (h?.i === q.i) {
+          lensDisc({ c: [h.x, h.y, 0], rs: h.rs, alpha: h.disc * k3 });
+          shadow(P, V, { c: [h.x, h.y, 0], rs: h.rs, disc: 0, ring: p.showDisc ? 0 : h.ring, alpha: k3 });
+          if (p.showDisc) accretion({ c: [h.x, h.y, 0], rs: h.rs, time: S.still ? 0 : h.clock, grow: h.form, alpha: k3 * h.sky });
+          if (h.light > 0.01) m3.sphere([h.x, h.y, 0], h.size, { color: bodyColor(M, h, col), mesh: true, glow: !h.fall, alpha: h.light * k3 });
+        } else m3.sphere([q.x, q.y, 0], rq, { color: col, mesh: true, glow: true, alpha: S.born('m' + q.i) * k3 });
         const [sx, sy] = V.S(P, q.x, q.y, -rq);
-        tex(P, sx, sy + 22, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.90 * k3 });
+        if (!(h?.i === q.i && p.showDisc && h.fall > 0.3)) tex(P, sx, sy + 22, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.90 * k3 });
       }
+
+      if (h && cinema(p) && h.fall > 0.5) return;   // solo il buco nero
 
       // Scia 3D della massa di prova nel piano equatoriale z = 0 (magenta Manim ben distinto da assi e reticolo).
       const pts3 = s.path.concat([[s.x, s.y]]).map(([x, y]) => [x, y, 0]);
@@ -250,7 +277,7 @@ export default {
         }
       }
 
-      if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+      if (s.t === 0) for (const h of this.handles(s, p)) if (!(HOLE?.fall && h.id === 'm' + HOLE.i)) P.handle(h.x, h.y, ui.active === h.id);
       return;
     }
 
@@ -276,7 +303,7 @@ export default {
       }
       // Le linee sfumano prima delle formule: i tratti si raggruppano per trasparenza, in ottavi.
       ctx.save(); ctx.strokeStyle = M.vec.acc; ctx.lineWidth = 1.1;
-      const segs = equipCache.segs, a0 = 0.5 * S.grow('equip', 0.8), groups = Array.from({ length: 9 }, () => []);
+      const segs = equipCache.segs, a0 = 0.5 * S.grow('equip', 0.8) * (h?.calm ?? 1), groups = Array.from({ length: 9 }, () => []);
       for (let k = 0; k < segs.length; k += 4) groups[Math.round(8 * keyRoom.fade(P, segs[k], segs[k + 1]))].push(k);
       for (let q = 1; q <= 8; q++) {
         if (!groups[q].length) continue;
@@ -289,7 +316,7 @@ export default {
 
     // Vettori del campo su una griglia di 56 px: verso le masse, colore e lunghezza secondo l'intensità.
     if (p.showVec && ms.length) {
-      const step = 64, g0 = S.grow('vec', 0.8);
+      const step = 64, g0 = S.grow('vec', 0.8), calm = h?.calm ?? 1;
       for (let b = step / 2; b < cam.h; b += step) for (let a = step / 2; a < cam.w; a += step) {
         const vis = keyRoom.fade(P, a, b);
         if (vis < 0.03) continue;
@@ -298,13 +325,17 @@ export default {
         const gv = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, gv.g / (gRef * 4)))) * g0;
         if (gv.g < 1e-9 || L < 2) continue;
         const col = rampColor(M, gv.g, gRef / 20, gRef * 6);
-        arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 * vis });
+        arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 * vis * calm });
       }
     }
 
     // Le masse.
     for (const q of ms) {
-      planet(P, q.x, q.y, rad(q.m) * cam.scale, q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green', { alpha: S.born('m' + q.i) });
+      const col = q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green';
+      if (h?.i === q.i) {
+        if (p.showRays && h.fall >= 1) { drawRays(P, M, h, S.grow('rays', 0.8)); keyRoom.veil(P, M.bg, 1); }
+        drawBody(P, M, h, col, S.born('m' + q.i));
+      } else planet(P, q.x, q.y, rad(q.m) * cam.scale, col, { alpha: S.born('m' + q.i) });
       const [a, b] = P.S(q.x, q.y);
       tex(P, a, b + rad(q.m) * cam.scale + 14, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 });
     }
@@ -321,11 +352,13 @@ export default {
       const L = arrowPx(p.v0, 20, VA) / cam.scale;
       P.arrow(p.px, p.py, p.px + L * Math.cos(p.phi * deg), p.py + L * Math.sin(p.phi * deg), { color: 'vel', key: 'v0', width: 3, label: 'v_0' });
     }
-    if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+    if (s.t === 0) for (const h of this.handles(s, p)) if (!(HOLE?.fall && h.id === 'm' + HOLE.i)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
   // Condizione mostrata sulla scena: il segno dell'energia della massa di prova (si conserva: le masse sono fisse).
   regime(s, p) {
+    if (holeOf(p) && HOLE?.fall >= 1) return holeRegime(p, holeOf(p), s);
+    if (HOLE) return null;
     if (s.hit || !masses(p).length) return null;
     const phi = gAt(p, s.x, s.y).phi, E = 0.5 * (s.vx ** 2 + s.vy ** 2) + phi, tex = `E=\\frac{v^2}{2}+\\varphi=${tn(E, 2)}`;
     if (Math.abs(E) < 0.01 * Math.abs(phi)) return { key: 'esc', color: 'friction', title: '\\text{Alla velocità di fuga}', why: 'E\\approx 0' };
@@ -374,6 +407,15 @@ $$\\frac{\\Delta L}{L} \\approx +\\frac{G M \\tau^2}{r^3}\\ \\text{ verso la mas
 <p>Si allunga il doppio di quanto si stringe in ciascuna delle due direzioni laterali: all'inizio la forma cambia, il volume no. Vicino alla massa queste formule non bastano più, e la simulazione calcola la caduta intera.</p>
 <p class="note"><i>Che cosa si vede.</i> È la gravità di Newton: a deformarsi è una griglia di particelle che cadono, non lo spazio stesso. La deformazione non è esagerata, è quella vera dopo il tempo $\\tau$, mostrata circa tre volte più lentamente. Se allontani lo zoom, $\\tau$ cresce, così la caduta si vede anche da lontano. In relatività generale la marea resta la parte della gravità che non sparisce nemmeno per chi cade insieme alla griglia: è il segno della curvatura.</p>
 <p>Trascina per girare la scena. «Flusso» ferma la griglia, «Cubo» toglie il cubo.</p>
+
+<h3>Quando nemmeno la luce esce</h3>
+<p>La velocità di fuga dalla superficie di un corpo cresce se il corpo si <b>rimpicciolisce</b>, anche a massa uguale. Quando arriva alla velocità della luce $c$, il raggio vale</p>
+$$r_s = \\frac{2 G M}{c^2} \\qquad \\text{raggio di Schwarzschild}$$
+<p>(la formula di Newton dà per caso lo stesso risultato della relatività generale). Un corpo chiuso dentro il proprio $r_s$ è un <b>buco nero</b>. Non conta solo la massa: conta quanto è <b>compatto</b>. Il Sole dovrebbe stare entro 3 km, la Terra entro 9 mm.</p>
+<p><b>Fuori non cambia niente.</b> Il campo all'esterno dipende solo dalla massa: se il Sole diventasse un buco nero, la Terra continuerebbe la stessa orbita, al buio. Un buco nero non risucchia tutto; solo chi arriva entro pochi $r_s$ non trova più orbite stabili.</p>
+<p><b>La luce curva.</b> Un raggio che passa lontano, a distanza $b$, devia di $2 r_s/b$. A $1{,}5\\,r_s$ potrebbe girare in tondo; i raggi mirati a meno di $\\tfrac{3\\sqrt3}{2}\\,r_s \\approx 2{,}6\\,r_s$ cadono dentro: è il disco nero che si vede. Il filo chiaro sul bordo è luce che ha girato attorno per oltre mezzo giro, e una stella dietro il buco nero si vede due volte, da una parte e dall'altra.</p>
+<p><b>Il disco luminoso</b> (Vista 3D) è materia che gira attorno al buco nero e si scalda. È piatto: l'arco sopra l'ombra è la sua parte <i>dietro</i>, che si vede perché i raggi passano sopra e curvano verso di noi; quello sotto è la faccia inferiore. Comincia a $3\\,r_s$, l'ultima orbita stabile.</p>
+<p class="note"><i>Che cosa è semplificato.</i> Qui $G = 1$ e la luce va a $c = 50$ m/s, così 200 kg hanno $r_s = 0{,}16$ m. Stelle, ombra e disco vengono dalle traiettorie vere dei fotoni attorno a una massa che non ruota; colori e filamenti del disco sono di fantasia, e la differenza di luce tra il lato che si avvicina e quello che si allontana è attenuata. La griglia e la massa di prova seguono Newton, che vicino a $r_s$ non basta più. Un collasso vero non torna indietro: qui basta riabbassare la massa.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

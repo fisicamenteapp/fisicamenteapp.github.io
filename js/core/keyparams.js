@@ -7,6 +7,7 @@ import { unitView, unitDec } from './units.js';
 import { touchSlider, parseNum } from './ui.js';
 import { mathHTML, setMathText } from './mathlabel.js';
 import { store } from './store.js';
+import { overPull } from './overpull.js';
 
 // Etichetta breve per una pastiglia (es. "Inclinazione α" → "α", "Lunghezza del piano L" → "L", "Attrito statico μs" → "μs").
 export function shortParamName(def) {
@@ -131,7 +132,7 @@ export function openParamPopover(anchor, def, get, set, { onAfter } = {}) {
   };
 
   range.oninput = () => { set(parseFloat(range.value)); sync(); onAfter?.(); };
-  touchSlider(pop.querySelector('.slider'), range, { lock: true });
+  touchSlider(pop.querySelector('.slider'), range, { lock: true, over: def });
 
   valBtn.onclick = () => {
     if (valBtn.querySelector('input')) return;
@@ -370,6 +371,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     };
 
     // Aggiornamento continuo a 60 fps (Pointer Events con setPointerCapture protetto per Safari/iPad).
+    const pull = overPull(def, zone);   // corsa oltre il massimo (def.over)
     const setFromClientX = clientX => {
       const r = track.getBoundingClientRect();
       const f = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
@@ -381,6 +383,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
         v = +v.toFixed(Math.min(10, dec + 1));
       }
       v = Math.min(def.max, Math.max(def.min, v));
+      if (pull?.move(clientX, r.right, get(def) >= def.max)) return;
       if (v !== get(def)) {
         set(def, v);
         sync();
@@ -414,6 +417,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
       if (e.pointerId !== activeId) return;
       const pid = activeId;
       activeId = null;
+      pull?.end();
       zone.classList.remove('dragging');
       range.classList.remove('dragging');
       try { if (zone.hasPointerCapture?.(pid)) zone.releasePointerCapture(pid); } catch {}
