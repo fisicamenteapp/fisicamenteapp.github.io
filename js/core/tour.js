@@ -11,7 +11,7 @@ const buildSteps = exps => [
   {
     key: 'catalog',
     kicker: 'Benvenuto',
-    title: 'Parti da una domanda',
+    title: 'Scegli un esperimento',
     desc: `Qui ci sono ${exps.length} esperimenti, dal piano inclinato alle onde elettromagnetiche. In Matematica trovi un percorso a tappe che va dalla retta reale ai numeri complessi, equazioni differenziali comprese.`,
     target: '#crumbBtn',
     prefer: ['below', 'right', 'left', 'above'],
@@ -65,7 +65,7 @@ const buildSteps = exps => [
   {
     key: 'scene',
     kicker: 'Appunti',
-    title: 'Scrivi sopra la fisica',
+    title: 'Scrivi sulla scena',
     desc: mouse
       ? 'Con Annota scrivi e disegni sulla scena. Quando spieghi a qualcuno, Spiega in alto lascia sullo schermo solo la scena e i tuoi appunti.'
       : 'Con Apple Pencil scrivi subito sulla scena, mentre il dito continua a spostare gli oggetti. Quando spieghi a qualcuno, Spiega in alto lascia solo la scena e i tuoi appunti.',
