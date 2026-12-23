@@ -370,7 +370,7 @@ export function drawBench(P, V, S, st, p, sol, { zones }) {
   const M = S.M, k = V.k ?? 1, bip = !!sol.ac, gl = m3.is3dActive() && !S.snap;
   space3d(P, V, { origin: [0, 0, 0], up: 'z', step: S3 });
   if (gl) {
-    const [x0, y0, x1, y1] = [-2.95, -1.62, 2.95, 1.62], sheet = [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]];
+    const [x0, y0, x1, y1] = [-2.9, -1.55, 2.9, 1.55], sheet = [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]];
     m3.plane(sheet, { color: M.text, alpha: 0.045 * k }); m3.line([...sheet, sheet[0]], { color: M.muted, width: 1.2, alpha: 0.4 * k });
     const ws = wires3(sol);
     for (const w of ws) m3.tube(w.pts, { color: potColor(w.V, sol.emf, M, p.showPot, bip), widthPx: 4, alpha: k, fadeTail: false });

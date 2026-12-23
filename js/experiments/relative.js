@@ -10,6 +10,7 @@ const stage = new Stage();   // regia: frecce che crescono, passaggio morbido tr
 const Y_HAND = 2;     // treno: quota del punto di lancio (m)
 const Y_DECK = 1;     // treno: quota del pianale (m)
 const CAR = 5;        // treno: semilunghezza del carro pianale (m)
+const WHEEL_IN = 0.7 * CAR - 0.5 - 0.32;   // treno: dal centro del carro al bordo interno delle ruote (m)
 const KV_TRAIN = 0.19; // treno: metri di disegno per (m/s)
 
 // Lunghezza della barca in px: della scala dei vettori, così il triangolo delle velocità resta leggibile.
@@ -304,10 +305,11 @@ function drawView(Q, S, s, p, ui, sp, path) {
       const x = dx > 0 ? b.x0 + 26 * px : b.x0 + 58 * px - dx, y = sp ? p.L + 17 * px : p.L * 0.5;
       Q.arrow(x, y, x + dx, y, { color: 'friction', key: 'V' + key, width: 3.5 }); lab(x, y, x + dx, y, name, 'friction', 'V' + key);
     } else {
-      // Da terra sotto il carro, tra le ruote; dal treno in alto, dove scorre il paesaggio. Il nome sta dietro la coda.
-      const u = Math.sign(dx), x = sp ? (u < 0 ? b.x1 - 48 * px : b.x1 - 20 * px - dx) : cx + u * 0.85, y = sp ? 4.35 : 0.32, [a, c] = Q.S(x, y);
+      // Da terra sotto il carro, nome e freccia centrati nello spazio tra le ruote; dal treno in alto, dove scorre il paesaggio. Il nome sta dietro la coda.
+      const nm = 26 * px, tail = Math.min(-6 * px, nm - Math.min((Math.abs(dx) + nm) / 2, WHEEL_IN - 0.1));
+      const u = Math.sign(dx), x = sp ? (u < 0 ? b.x1 - 48 * px : b.x1 - 20 * px - dx) : cx + u * tail, y = sp ? 4.35 : 0.32, [a, c] = Q.S(x, y);
       Q.arrow(x, y, x + dx, y, { color: 'friction', key: 'V' + key, width: 3.5 });
-      if (!S.snap) tex(Q, a - u * (sp ? 20 : 13), c, name, { size: 17, color: M.vec.friction, halo: M.bg, alpha: rate01(S.grow('arr:V' + key)) });
+      if (!S.snap) tex(Q, a - u * (sp ? 20 : 13), sp ? c : c + 2, name, { size: sp ? 17 : 15, color: M.vec.friction, halo: M.bg, alpha: rate01(S.grow('arr:V' + key)) });
     }
   }
 

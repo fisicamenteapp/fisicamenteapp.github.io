@@ -201,10 +201,10 @@ const CIRCUITS = {
     const sheetOpen = typeof document !== 'undefined' && document.body.classList.contains('insp-open');
     if (p.show3d) {
       const graphs = hasCap(p) && p.showTrace;
-      if (mobile) return { xmin: -2.9, xmax: 2.9, ymin: graphs && !sheetOpen ? -3.6 : -1.9, ymax: 1.7 };
+      if (mobile) return { xmin: -3.35, xmax: 3.1, ymin: graphs && !sheetOpen ? -3.6 : -1.9, ymax: 1.7 };
       // Il banco sta tutto a sinistra delle formule chiave (circa 320 px), con lo spazio per le scritte accanto alle resistenze.
-      const W = typeof window !== 'undefined' ? window.innerWidth : 1280, xmin = -2.95;
-      return { xmin, xmax: sheetOpen || deriving ? 3.5 : xmin + 5.2 * (W - 48) / Math.max(300, W - 480), ymin: graphs ? -3.0 : -1.55, ymax: graphs ? 1.5 : 1.85 };
+      const W = typeof window !== 'undefined' ? window.innerWidth : 1280, xmin = -3.55;   // l'angolo del piano più vicino a chi guarda sporge oltre il generatore
+      return { xmin, xmax: sheetOpen || deriving ? 3.5 : xmin + 5.8 * (W - 48) / Math.max(300, W - 480), ymin: graphs ? -3.0 : -1.55, ymax: graphs ? 1.5 : 1.85 };
     }
     // In «Dimostra» la scena sta accanto ai passaggi; sull'iPad scende sotto le formule chiave, senza grafici.
     if (deriving) return narrow() ? { xmin: -5.6, xmax: 3.8, ymin: -2.4, ymax: 5.2 } : { xmin: -5.4, xmax: 5.75, ymin: hasCap(p) && p.showTrace ? -4.75 : -2.45, ymax: 3.15 };
