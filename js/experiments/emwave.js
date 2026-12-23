@@ -13,12 +13,10 @@ import {
   waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG,
   init, step, done, snapshot, stateAt, resumeFrom, sample, formulas, graphs, THEORY,
 } from './emwave-phys.js';
-import {
-  drawBirth, resetBirth, birthProbe, birthRegime, handPos, handGoal, birthFormulas, BIRTH_DERIVE, hasChain,
-} from './emwave-birth.js';
+import { drawBirth, resetBirth, birthField, birthRegime, handY, handGoal, birthFormulas, BIRTH_DERIVE } from './emwave-birth.js';
 
 const stage = new Stage();
-const KIT = { grab: false, symbol: drawBSymbol, dot: drawProbeDot2D, labels: (P, M, l) => labelAvoid(P, M, l), tipLabel };   // servono anche alla nascita del campo
+const KIT = { grab: false, symbol: drawBSymbol, flow: p => flowArg(p) };   // servono anche alla nascita del campo
 let warmTimer = 0;                           // setTimeout del riscaldamento 3D, annullato in unmount
 const X_EXT = 2.10;      // semilunghezza dell'onda lungo x (ampia e leggibile)
 const N_COMB = 46;       // vettori equispaziati che disegnano la sinusoide (niente contorno)
@@ -399,11 +397,13 @@ function dipoleProbeVecs(fp, p) {
   return { ex, ey, ez, bx, by, bz, sx: (fp.nx ?? 1) * sLen, sy: (fp.ny ?? 0) * sLen, sz: (fp.nz ?? 0) * sLen };
 }
 
+const probeField = (x, t, p) => (p.mode === 'birth' ? birthField(x, t, p) : dipoleFieldAt(x, t, p));
+
 function drawDipoleProbe3D(S, V, t, p, still, k) {
   if (p.showProbe === false) return;
   const { P, M } = S;
   const xp = clamp(p.xp, -1.6, 1.6);
-  const fp = dipoleFieldAt(xp, t, p), pv = dipoleProbeVecs(fp, p);
+  const fp = probeField(xp, t, p), pv = dipoleProbeVecs(fp, p);
   const gl = m3.is3dActive() && !still;
 
   if (gl) {
@@ -524,6 +524,32 @@ function drawDipole3D(S, V, t, p, still, k) {
   drawDipoleProbe3D(S, V, t, p, still, k);
 }
 
+function drawProbe2D(S, t, p, still) {
+  const { P, M } = S, ctx = P.ctx;
+  if (p.showProbe === false) return;
+  {
+    const xp = clamp(p.xp, -1.6, 1.6), fp = probeField(xp, t, p), pv = dipoleProbeVecs(fp, p);
+    const [ox, oy] = P.S(xp, 0), [ex, eyS] = P.S(xp + pv.ex, pv.ey);
+    const labels = [];
+    if (p.showE && Math.hypot(ex - ox, eyS - oy) > 6) {
+      arrowS(ctx, ox, oy, ex, eyS, M.field, { width: 3.0, tip: 11, halo: M.bg });
+      labels.push(tipLabel(P, ox, oy, ex, eyS, LBL.E(fp), M.field));
+    }
+    if (p.showS && Math.hypot(pv.sx, pv.sy) > 0.05) {
+      const [sxP, syP] = P.S(xp + pv.sx, pv.sy);
+      arrowS(ctx, ox, oy, sxP, syP, M.force, { width: 2.7, tip: 10.5, halo: M.bg });
+      labels.push(tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force));
+    }
+    if (p.showB && Math.abs(pv.bz) > 0.02) {
+      drawBSymbol(ctx, ox, oy, 6 + 4 * Math.min(1, Math.abs(pv.bz) / PROBE_LMAX), fp.Bz >= 0, M, 0.96, 1.9);
+      labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.B, size: 15 });
+    } else {
+      drawProbeDot2D(ctx, ox, oy, M);
+    }
+    if (!still) labelAvoid(P, M, labels);
+  }
+}
+
 function drawDipole2D(S, t, p, still) {
   const { P, M } = S;
   const ctx = P.ctx;
@@ -560,32 +586,10 @@ function drawDipole2D(S, t, p, still) {
   chargeDisk(ctx, px0, py0, 9.5, 1, M, false);
   chargeDisk(ctx, px1, py1, 9.5, -1, M, false);
 
-  if (p.showProbe !== false) {
-    const xp = xpProbe, fp = dipoleFieldAt(xp, t, p), pv = dipoleProbeVecs(fp, p);
-    const [ox, oy] = P.S(xp, 0), [ex, eyS] = P.S(xp + pv.ex, pv.ey);
-    const labels = [];
-    if (p.showE && Math.hypot(ex - ox, eyS - oy) > 6) {
-      arrowS(ctx, ox, oy, ex, eyS, M.field, { width: 3.0, tip: 11, halo: M.bg });
-      labels.push(tipLabel(P, ox, oy, ex, eyS, LBL.E(fp), M.field));
-    }
-    if (p.showS && Math.hypot(pv.sx, pv.sy) > 0.05) {
-      const [sxP, syP] = P.S(xp + pv.sx, pv.sy);
-      arrowS(ctx, ox, oy, sxP, syP, M.force, { width: 2.7, tip: 10.5, halo: M.bg });
-      labels.push(tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force));
-    }
-    if (p.showB && Math.abs(pv.bz) > 0.02) {
-      drawBSymbol(ctx, ox, oy, 6 + 4 * Math.min(1, Math.abs(pv.bz) / PROBE_LMAX), fp.Bz >= 0, M, 0.96, 1.9);
-      labels.push({ x: ox, y: oy + 30, text: LBL.B(fp), color: M.vec.B, size: 15 });
-    } else {
-      drawProbeDot2D(ctx, ox, oy, M);
-    }
-    if (!still) labelAvoid(P, M, labels);
-  }
+  drawProbe2D(S, t, p, still);
 }
 
 /* ---------------- Esportazione esperimento ---------------- */
-
-const bgWave = background3d('emwave', { default3d: true, labels: false }), bgBirth = background3d('emwave-birth', { default3d: true, labels: false });
 
 export default {
   id: 'emwave',
@@ -600,13 +604,13 @@ export default {
   theory: THEORY,
 
   view(p) {
-    if (p?.mode === 'birth') return { xmin: -3.1, xmax: 3.1, ymin: -1.75, ymax: 1.75 };
+    if (p?.mode === 'birth') return { xmin: -3.4, xmax: 3.4, ymin: -1.95, ymax: 1.95 };
     return { xmin: -2.15, xmax: 2.15, ymin: -1.25, ymax: 1.25 };
   },
 
-  drawBackground(ctx, cam, colors) { (LAST_P?.mode === 'birth' ? bgBirth : bgWave)(ctx, cam, colors); },
+  drawBackground: background3d('emwave', { default3d: true, labels: false }),
   regime(s, p) { return p.mode === 'birth' ? birthRegime(p, s.t) : null; },
-  orbit(dx, dy, p) { return orbit3d(p?.mode === 'birth' ? 'emwave-birth' : 'emwave', !!p?.show3d, dx, dy); },
+  orbit(dx, dy, p) { return orbit3d('emwave', !!p?.show3d, dx, dy); },
 
   mount() {
     stage.reset();
@@ -624,8 +628,8 @@ export default {
   resumeFrom(s) { return resumeFrom(s); },
   sample(s, p) {
     if (p.mode !== 'birth') return sample(s, p);
-    const f = birthProbe(p, s.t);
-    return { t: s.t, Ex: f.Ex, Ey: f.Ey, Ez: 0, By_nT: 0, Bz_nT: f.Bz * 1e9, S: f.S };
+    const f = birthField(p.xp, s.t, p);
+    return { t: s.t, Ey: f.Ey, Ez: 0, By_nT: 0, Bz_nT: f.Bz * 1e9, S: Math.abs(f.S) };
   },
   formulas(s, p) { return p.mode === 'birth' ? birthFormulas(p, s.t) : formulas(s, p); },
 
@@ -647,11 +651,6 @@ export default {
   handles(s, p) {
     const out = [];
     const pt = (x, y, z) => (CAM && p.show3d ? CAM.p(x, y, z) : [x, y]);
-    if (p.mode === 'birth') {
-      if (p.showProbe === false) return out;
-      const [px, py] = pt(p.xp, p.yp, 0);
-      return [{ id: 'probe', x: px, y: py }];
-    }
     if (p.showProbe !== false) {
       const [px, py] = pt(clamp(p.xp, -1.6, 1.6), 0, 0);
       out.push({ id: 'xp', x: px, y: py });
@@ -661,26 +660,25 @@ export default {
 
   drag(id, wx, wy, p) {
     const [ux, uy] = CAM && p.show3d ? CAM.unproject(wx, wy, 0) : [wx, wy];
-    if (id === 'probe') { p.xp = clamp(Math.round(ux * 20) / 20, -1.6, 1.6); p.yp = clamp(Math.round(uy * 20) / 20, -1.2, 1.2); return 'live'; }
     if (id === 'xp') {
       p.xp = clamp(Math.round(ux * 20) / 20, -1.6, 1.6);
       return 'live';
     }
   },
 
-  // La carica a mano si afferra direttamente (gesto proprio, senza soglia e senza ricalcolare il pannello) e resta nel piano
-  // delle linee, anche a camera girata.
+  // La carica a mano si afferra direttamente (gesto proprio, senza soglia e senza ricalcolare il pannello) e va su e giù;
+  // lasciata, torna sopra la carica ferma.
   pointerDown({ wx, wy, sx, sy, api }) {
     const p = LAST_P;
     if (!p || p.mode !== 'birth' || p.birth !== 'hand') return null;
-    const V = p.show3d ? CAM : null, q0 = handPos(), on = (x, y) => (V ? V.unproject(x, y, 0) : [x, y]);
-    const [a, b] = api.cam.toScreen(...(V ? V.p(q0[0], q0[1], 0) : q0));
+    const V = p.show3d ? CAM : null, y0 = handY(), at = y => (V ? V.p(0, y, 0) : [0, y]);
+    const [a, b] = api.cam.toScreen(...at(y0));
     if (Math.hypot(a - sx, b - sy) > 40) return null;
-    const g0 = on(wx, wy);
+    const gain = 0.1 / Math.max(0.02, at(y0 + 0.1)[1] - at(y0)[1]);   // metri di scena per metro di schermo, con la prospettiva
     KIT.grab = true;
     return {
-      move: ({ wx: x, wy: y }) => { const g = on(x, y); handGoal(q0[0] + g[0] - g0[0], q0[1] + g[1] - g0[1]); },
-      up: () => { KIT.grab = false; },
+      move: ({ wy: y }) => handGoal(y0 + (y - wy) * gain),
+      up: () => { KIT.grab = false; handGoal(0); },
     };
   },
 
@@ -693,16 +691,6 @@ export default {
       const b = P0.cam.bounds(), far = Math.max(Math.hypot(b.x0, b.y0), Math.hypot(b.x1, b.y0), Math.hypot(b.x0, b.y1), Math.hypot(b.x1, b.y1));
       VIEW_R = clamp(far * (p.show3d ? 1.1 : 1.06), 2.4, 25);
     }
-    if (p.mode === 'birth') {
-      // Piano del moto disteso (z verticale): B si alza dal piano. Camera propria, separata da quella delle onde.
-      const V = camera3d(S, 'emwave-birth', !!p.show3d, -50 * deg, -22 * deg, { up: 'z' }), k3 = V.k ?? 0, on = k3 > 0.001;
-      CAM = p.show3d ? V : null;
-      if (on) space3d(S.P, V, { origin: [0, 0, 0], up: 'z', step: 1 });
-      drawBirth(S, on ? V : null, s.t, p, still, k3, VIEW_R, KIT);
-      if (on && isAxesShown()) axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.4, ly: 1.4, lz: 0.9, step: 0.5, labels: [hasChain(p) ? null : 'x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: 0.3 * k3, snap: still });
-      else if (!on && !still) drawPlaneAxes(S.P, M, { unit: 'm', k: 1 });
-      return;
-    }
     const V = camera3d(S, 'emwave', !!p.show3d, 22 * deg, -28 * deg, { up: 'y' });
     CAM = p.show3d ? V : null;
     const k3 = V.k ?? 0;
@@ -710,16 +698,18 @@ export default {
     if (k3 > 0.001) {
       const { x0, x1 } = P0.cam.bounds(), span = Math.max(x1 - x0, 1);
       space3d(S.P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 8) });
-      if (p.mode === 'dipole') drawDipole3D(S, V, t, p, still, k3);
+      if (p.mode === 'birth') { drawBirth(S, V, t, p, still, k3, VIEW_R, KIT); drawDipoleProbe3D(S, V, t, p, still, k3); }
+      else if (p.mode === 'dipole') drawDipole3D(S, V, t, p, still, k3);
       else drawPlaneWave3D(S, V, t, p, still, k3);
       if (isAxesShown() && k3 > 0.15) {
         const fade = Math.min(1, (k3 - 0.15) / 0.35);
-        AXES = axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.05, ly: 0.95, lz: 0.95, step: 0.5, labels: ['x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: fade, snap: still });
+        AXES = axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.05, ly: 0.95, lz: 0.95, step: 0.5, labels: ['x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: p.mode === 'birth' ? 0.42 * fade : fade, snap: still });
       }
       return;
     }
 
-    if (p.mode === 'dipole') drawDipole2D(S, t, p, still);
+    if (p.mode === 'birth') { drawBirth(S, null, t, p, still, 0, VIEW_R, KIT); drawProbe2D(S, t, p, still); }
+    else if (p.mode === 'dipole') drawDipole2D(S, t, p, still);
     else drawPlaneWave2D(S, t, p, still);
     if (!still) drawPlaneAxes(S.P, M, { unit: 'm', k: 1 });
   },
