@@ -1086,6 +1086,7 @@ body.has-rail:not(.lesson):not(.present) .ink-dock {
 body.no-sim .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 14px); }
 body.lesson .ink-dock, body.present .ink-dock { bottom: calc(env(safe-area-inset-bottom) + 56px); }
 body.deriving .ink-dock { opacity: 0 !important; pointer-events: none !important; }
+body.ink-away .ink-dock { display: none; }   /* lezione su schermo stretto: la didascalia lo coprirebbe */
 
 .ink-toggle-btn {
   pointer-events: auto; display: inline-flex; align-items: center; gap: 7px;

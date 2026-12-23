@@ -29,7 +29,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   (TeX del menu). Con più voci «Deriva» apre il menu (`derivemenu.js`). Modello: `projectile` (5 formule). Da estendere agli altri.
 - **Lezione guidata** (2026-12-19, `guide.js`): `exp.lesson = { base, steps }`, si apre dalla scheda Teoria; didascalia in basso, passi
   con `set`, `play`, `stop`, `sym`, `derive`, `goal` (`only` blocca gli altri parametri). I parametri dell'utente non si salvano né si
-  perdono (`saveParams` tace durante la lezione). `host.ready` ferma la dimostrazione di `law.js` prima che la lezione sia attiva: dopo riscriverebbe i parametri del passo. Colori nelle formule: `$[vel v_x]$`. Modello: `projectile`.
+  perdono (`saveParams` tace durante la lezione). `host.ready` ferma la dimostrazione di `law.js` prima che la lezione sia attiva: dopo riscriverebbe i parametri del passo. In lezione sotto i 990 px «Annota» sparisce (`syncInkAway`, `body.ink-away`, scelta dell'utente 2026-12-23): resta la Mano, i tratti restano. Colori nelle formule: `$[vel v_x]$`. Modello: `projectile`.
 - **Ciclo**: un solo `requestAnimationFrame` in `main.js`, `dt` limitato a 0,05 s; `exp.timeScale` ed `exp.dt` per i tempi.
 - **Camera 2D**: `Camera.toScreen/toWorld/fit`, margini da `cam.padFn()`; la Deriva e l'ispettore riservano spazio lì.
 - **3D**: `view3d.js` (camera ortografica/giradischi, `exp.orbit`), `space3d.js` (piani coordinati sfumati), `manim3d.js`

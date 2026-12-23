@@ -739,8 +739,10 @@ const guide = new Guide({
     app.sizeSel = null;
     if (!insp.open) insp.setOpen(true);
     insp.setLesson(true);
+    syncInkAway();
   },
   end(instant) {
+    syncInkAway();
     derive.close(true);
     insp.setLesson(app.mode === 'lesson');
     if (!beforeGuide.open) insp.setOpen(false);
@@ -1177,6 +1179,7 @@ function resize() {
   cam.setViewport(w, h);
   resize3d(w, h, dpr);
   insp.sync();
+  syncInkAway();
   Panel.clampAll();
   // Su smartphone la barra indirizzi di Safari fa oscillare innerHeight di < 90 px:
   // non ri-inquadrare la scena né ricostruire/chiudere i controlli rapidi o gli slider aperti.
@@ -1978,7 +1981,18 @@ document.addEventListener('pointerdown', e => {
   if (!penPop.classList.contains('hidden') && !e.target.closest('#penPop, #toolSeg [data-tool=pen], #inkDotBtn')) togglePenPop(false);
 }, true);
 
+// In lezione, dove la didascalia (760 px al centro) coprirebbe «Annota», il pulsante sparisce e con lui gli strumenti: resta la Mano.
+// I tratti già scritti restano sulla scena; il vassoio, se era aperto, si ritrova aperto alla fine.
+const INK_AWAY_W = 990;
+function syncInkAway() {
+  const away = guide.active && innerWidth < INK_AWAY_W;
+  document.body.classList.toggle('ink-away', away);
+  if (!away) return;
+  togglePenPop(false);
+  if (app.tool !== 'hand') setTool('hand');
+}
 function setTool(t, startup = false) {
+  if (t !== 'hand' && document.body.classList.contains('ink-away')) return;   // tasti P, E, L
   // Un secondo tocco sulla penna apre il pannello di tipo e spessore.
   if (!startup && t === 'pen' && app.tool === 'pen') togglePenPop();
   else if (t !== 'pen') togglePenPop(false);
