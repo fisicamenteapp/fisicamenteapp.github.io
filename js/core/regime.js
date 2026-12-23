@@ -1,10 +1,13 @@
 import { tex, texBox } from './manim.js';
+import { freeStrip } from './strip.js';
 
 // Condizioni sulla scena: quando un parametro supera una soglia, il nome della nuova condizione sostituisce il precedente.
 // L'esperimento espone regime(s, p) → { key, title, why, color } oppure null: key cambia solo al passaggio di soglia
-// (i numeri dentro why possono aggiornarsi a ogni fotogramma), color è un colore di grandezza (M.vec) o assente;
-// up (px, facoltativo) alza la scritta dove in basso passa già un asse.
+// (i numeri dentro why possono aggiornarsi a ogni fotogramma), color è un colore di grandezza (M.vec), un #rrggbb o assente;
+// up (px, facoltativo) alza la scritta dove in basso passa già un asse; strip: true la mette in alto, tra i cursori e le formule
+// (quando in basso c'è un corpo pieno, come la Terra); se lì non c'è posto torna in basso.
 const IN = 0.5, OUT = 0.22, SHIFT = 10;
+const hueOf = (M, k) => M.vec[k] ?? (k?.[0] === '#' ? k : M.text);
 const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const smooth = t => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
 
@@ -29,10 +32,10 @@ export class RegimeNote {
   alpha(now) { return this.cur ? smooth((now - this.cur.t0) / IN) : 0; }
 
   // In alto a sinistra (c.top: y in px), dove la formula trascinabile ha preso il posto dei cursori; a destra dei numeri dell'asse.
-  head(P, c, alpha, dy, w) {
-    const M = P.M, x = (P.cam.padFn?.().left ?? 24) + 68;
+  head(P, c, alpha, dy, w, x = (P.cam.padFn?.().left ?? 24) + 68) {
+    const M = P.M;
     let y = c.top - dy;
-    for (const [src, size, color] of [[c.title, 19, M.vec[c.color] ?? M.text], [c.why, 15, M.text]]) {
+    for (const [src, size, color] of [[c.title, 19, hueOf(M, c.color)], [c.why, 15, M.text]]) {
       if (!src) continue;
       const B = texBox(P, src, size), k = Math.min(1, (w - 68) / B.w);
       tex(P, x, y - B.top * k, src, { size: size * k, color, align: 'left', halo: M.bg, alpha });
@@ -44,8 +47,12 @@ export class RegimeNote {
   lines(P, c, alpha, dy) {
     const M = P.M, pad = P.cam.padFn?.() ?? { bottom: 124, left: 24, right: 24 }, x = pad.left + 8, w = P.cam.w - pad.right - x - 8;
     if (w < 120) return;
-    if (c.top != null) { this.head(P, c, alpha, dy, w); return; }
-    const rows = [[c.title, 19, M.vec[c.color] ?? M.text], [c.why, 15, M.text]].filter(r => r[0]).map(([src, size, color]) => {
+    if (c.strip) {
+      const Z = freeStrip(P.cam), room = Z.x1 - Z.x0 - 24;
+      if (room >= 170) { this.head(P, { ...c, top: Z.top + 14 }, alpha, dy, room + 68, Z.x0 + 12); return; }
+    }
+    if (c.top != null && !c.strip) { this.head(P, c, alpha, dy, w); return; }
+    const rows = [[c.title, 19, hueOf(M, c.color)], [c.why, 15, M.text]].filter(r => r[0]).map(([src, size, color]) => {
       const B = texBox(P, src, size), k = Math.min(1, w / B.w);
       return { src, size: size * k, color, w: B.w * k, top: B.top * k, bot: B.bot * k };
     });

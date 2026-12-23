@@ -3,6 +3,7 @@ import { tex, mixHex } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { elements, conicPts } from '../core/grav.js';
+import { stars, earth, trail } from '../core/sky.js';
 
 // Il cannone di Newton (Principia, libro III): dalla cima di una montagna altissima si spara in orizzontale.
 // Dati veri della Terra; distanze in km, tempi in minuti, velocità in km/s.
@@ -74,7 +75,7 @@ export default {
   init(p) {
     // Il colpo appena finito resta tra i precedenti (se ha volato davvero).
     if (lastSim && lastSim.path.length > 4) {
-      shots.push({ v: lastSim.v, path: lastSim.path });
+      shots.push({ v: lastSim.v, path: lastSim.path.slice(-6000) });   // qualche giro basta
       if (shots.length > 6) shots.shift();
     }
     const s = { t: 0, x: 0, y: r0(p), vx: p.v * 60, vy: 0, v: p.v, path: [[0, r0(p)]], landed: false, gone: false, tEnd: p.tMax };
@@ -138,22 +139,9 @@ export default {
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, ctx = P.ctx, sc = P.cam.scale;
     if (!ui.snapshot) SC = sc;
-    const [ox, oy] = P.S(0, 0), Rpx = RE * sc;
-
-    // La Terra: disco pieno con l'atmosfera appena accennata e qualche meridiano tenue.
-    ctx.save();
-    const glow = ctx.createRadialGradient(ox, oy, Rpx, ox, oy, Rpx * 1.06);
-    glow.addColorStop(0, mixHex(M.body.blue, M.bg, 0.3) + '88'); glow.addColorStop(1, M.body.blue + '00');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(ox, oy, Rpx * 1.06, 0, 7); ctx.fill();
-    ctx.fillStyle = mixHex(M.body.blue, M.bg, M.dark ? 0.55 : 0.4); ctx.beginPath(); ctx.arc(ox, oy, Rpx, 0, 7); ctx.fill();
-    ctx.strokeStyle = M.body.blue; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.globalAlpha = 0.25; ctx.lineWidth = 1;
-    for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.ellipse(ox, oy, Rpx * k / 4, Rpx, 0, 0, 7); ctx.stroke(); }
-    ctx.restore();
-
-    // La montagna di Newton, in cima, alta h.
-    const hw = Math.max(p.h * 0.8, 300);
-    P.poly([[-hw, Math.sqrt(RE * RE - hw * hw)], [hw, Math.sqrt(RE * RE - hw * hw)], [0, r0(p)]], { fill: M.solid, stroke: M.solidEdge, width: 1.4 });
+    stars(P);
+    earth(P, 0, 0, RE * sc);
+    mountain(P, M, p.h);
 
     // Orbita circolare di riferimento (tenue) e, a richiesta, l'orbita prevista per questo colpo.
     P.line(circle(r0(p)), { color: 'muted', width: 1, dash: [3, 7], alpha: 0.35 });
@@ -164,14 +152,13 @@ export default {
 
     // Colpi precedenti, grigi, con la loro velocità.
     if (p.keepShots) for (const sh of shots) {
-      if (Math.abs(sh.v - p.v) < 1e-9 && sh.path === s.path) continue;
-      P.line(sh.path, { color: 'muted', width: 1.4, alpha: 0.55 });
+      trail(P, sh.path, 'muted', { rest: 0.5, tail: 0, thin: 1.7 });
       const e = sh.path[sh.path.length - 1], [a, b] = P.S(e[0], e[1]);
       tex(P, a + 8, b - 10, `${tn(sh.v, 1)}\\ \\mathrm{km/s}`, { size: 13, color: M.muted, halo: M.bg, align: 'left' });
     }
 
     // Il colpo di adesso.
-    P.line(s.path.concat([[s.x, s.y]]), { color: 'vel', width: 2.4 });
+    trail(P, s.path, 'vel', { head: [s.x, s.y], rest: 0.62, thin: 2.4, width: 4.2 });
     const [bx, by] = P.S(s.x, s.y);
     ctx.save(); ctx.fillStyle = M.text; ctx.beginPath(); ctx.arc(bx, by, 5, 0, 7); ctx.fill(); ctx.restore();
     const v = Math.hypot(s.vx, s.vy) / 60;
@@ -181,7 +168,7 @@ export default {
     }
     // Il cannone, sulla vetta.
     const [cx, cy] = P.S(0, r0(p));
-    ctx.save(); ctx.translate(cx, cy); ctx.fillStyle = M.text; ctx.fillRect(-4, -9, 22, 7); ctx.beginPath(); ctx.arc(0, -4, 5, 0, 7); ctx.fill(); ctx.restore();
+    gun(ctx, M, cx, cy, clamp(p.h * sc / 90, 0.5, 1));
     if (s.t === 0) {
       tex(P, cx, cy - 30, symVal(P, 'h', uq('km', p.h, 0)), { size: 15, color: M.text, halo: M.bg });
       if (!ui.snapshot) {
@@ -194,12 +181,12 @@ export default {
   // Condizione mostrata sulla scena: la velocità di sparo contro quella circolare e quella di fuga.
   regime(s, p) {
     const vc = vCirc(p), el = elements(0, r0(p), p.v * 60, 0, GM);
-    if (!el.bound) return { key: 'esc', color: 'applied', title: '\\text{Sfugge alla Terra}', why: 'v\\ge v_f' };
-    if (Math.abs(p.v - vc) / vc < 0.005) return { key: 'circ', color: 'acc', title: '\\text{Orbita circolare}', why: 'v\\approx v_c' };
-    if (p.v > vc) return { key: 'ell', color: 'acc', title: '\\text{Orbita ellittica}', why: 'v_c<v<v_f' };
+    if (!el.bound) return { strip: true, key: 'esc', color: 'applied', title: '\\text{Sfugge alla Terra}', why: 'v\\ge v_f' };
+    if (Math.abs(p.v - vc) / vc < 0.005) return { strip: true, key: 'circ', color: 'acc', title: '\\text{Orbita circolare}', why: 'v\\approx v_c' };
+    if (p.v > vc) return { strip: true, key: 'ell', color: 'acc', title: '\\text{Orbita ellittica}', why: 'v_c<v<v_f' };
     return el.a * (1 - el.e) < RE
-      ? { key: 'fall', color: 'weight', title: '\\text{Ricade a terra}', why: 'v<v_c' }
-      : { key: 'low', color: 'acc', title: '\\text{Orbita ellittica, più bassa dall’altro lato}', why: 'v<v_c' };
+      ? { strip: true, key: 'fall', color: 'weight', title: '\\text{Ricade a terra}', why: 'v<v_c' }
+      : { strip: true, key: 'low', color: 'acc', title: '\\text{Orbita ellittica, più bassa dall’altro lato}', why: 'v<v_c' };
   },
 
   formulas(s, p) {
@@ -237,6 +224,8 @@ $$\\frac{v_c^2}{R + h} = \\frac{G M}{(R + h)^2} \\quad\\Rightarrow\\quad v_c = \
 </ul>
 <div class="box">La traiettoria parabolica del moto del proiettile è solo un'approssimazione: è un piccolo pezzo di ellisse, quando la Terra si può considerare piatta.</div>
 
+<p>Sulla scena la Terra, la montagna e le orbite sono in scala; il cannone e il proiettile no, altrimenti non si vedrebbero. La Terra non ruota e l'aria non frena il colpo.</p>
+
 <h3>Prova con la simulazione</h3>
 <ol>
   <li>Spara con velocità crescenti: i colpi precedenti restano disegnati, come nella figura di Newton.</li>
@@ -253,3 +242,31 @@ $$\\frac{v_c^2}{R + h} = \\frac{G M}{(R + h)^2} \\quad\\Rightarrow\\quad v_c = \
 };
 
 function circle(r, n = 180) { const pts = []; for (let i = 0; i <= n; i++) pts.push([r * Math.cos(2 * Math.PI * i / n), r * Math.sin(2 * Math.PI * i / n)]); return pts; }
+
+// La montagna di Newton, alta h: versante in luce, versante in ombra e cima innevata (profilo in frazioni di base e altezza).
+const LEFT = [[-1, 0], [-0.74, 0.2], [-0.6, 0.27], [-0.4, 0.55], [-0.27, 0.66], [-0.1, 0.93], [-0.05, 1]];
+const RIGHT = [[0.05, 1], [0.13, 0.9], [0.24, 0.72], [0.43, 0.5], [0.55, 0.36], [0.8, 0.15], [1, 0]];
+const RIDGE = [[0.05, 1], [-0.02, 0.84], [0.07, 0.7], [-0.03, 0.5], [0.1, 0.31], [0.02, 0.14], [0.12, 0]];
+const SNOW = [[-0.27, 0.66], [-0.17, 0.72], [-0.1, 0.64], [-0.02, 0.73], [0.05, 0.66], [0.13, 0.75], [0.24, 0.72]];
+function mountain(P, M, h) {
+  const hw = Math.min(Math.max(h * 0.8, 300), 0.42 * RE);   // altissima: la base non può superare il globo
+  // Ogni punto poggia sulla curvatura del suolo: x lungo la base, y dalla superficie in su.
+  const W = q => q.map(([u, v]) => { const x = u * hw, g = Math.sqrt(RE * RE - x * x); return [x, g + (RE + h - g) * v]; });
+  const day = M.dark ? '#6d6f7a' : '#e4ddcc', dark = M.dark ? '#33353d' : '#b9b09a', edge = M.dark ? '#a9abb5' : M.solidEdge;
+  P.poly(W([...LEFT, ...RIGHT]), { fill: day });
+  P.poly(W([...RIDGE, ...RIGHT.slice(1).reverse()]), { fill: dark });
+  P.poly(W([...LEFT.slice(4), ...RIGHT.slice(0, 3), ...SNOW.slice(1, -1).reverse()]), { fill: M.dark ? '#e6e8ee' : '#fffdf6' });
+  P.line(W([...LEFT, ...RIGHT]), { color: edge, width: 1.1 });
+}
+
+// Il cannone sulla vetta, in px: la bocca è nel punto di sparo.
+function gun(ctx, M, x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.fillStyle = M.dark ? '#24262d' : '#4a463c'; ctx.strokeStyle = M.text; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(-34, 7); ctx.lineTo(-19, -1); ctx.lineTo(-13, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-27, -6.5); ctx.lineTo(-4, -4.5); ctx.lineTo(-4, -6); ctx.lineTo(0, -6); ctx.lineTo(0, 6); ctx.lineTo(-4, 6); ctx.lineTo(-4, 4.5); ctx.lineTo(-27, 6.5);
+  ctx.quadraticCurveTo(-32, 0, -27, -6.5); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-17, 6, 7.5, 0, 7); ctx.fillStyle = M.bg; ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < 2; i++) { const c = Math.cos(i * Math.PI / 2 + 0.4) * 7, s = Math.sin(i * Math.PI / 2 + 0.4) * 7; ctx.moveTo(-17 - c, 6 - s); ctx.lineTo(-17 + c, 6 + s); } ctx.stroke();
+  ctx.restore();
+}
