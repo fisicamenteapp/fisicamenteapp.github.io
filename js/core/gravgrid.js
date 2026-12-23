@@ -68,6 +68,7 @@ const VERT = `
   uniform int uCube;
   uniform vec3 uRamp[15];
   uniform vec3 uTint, uBg;
+  uniform vec2 uProbe;
   attribute vec3 aT;
   attribute float aP;                        // lato del nastro (−1, 1)
   varying float vSide, vA, vW, vHalo;
@@ -103,6 +104,9 @@ const VERT = `
       for (int i = 0; i < 3; i++) { if (i >= uN) break; vec3 d = massAt(i).xyz - p; float w = massAt(i).w / (dot(d, d) + 1e-3); w = w * w * w; sum += w * rampAt(gt, 5 * i); tot += w; }
       vCol = sum / tot;
     }
+    // La griglia è lo sfondo: tinta spenta, che si accende un po' solo vicino alle masse, dove la deformazione racconta qualcosa.
+    float hot = 1.0 - smoothstep(0.06, 0.46, nr.x / uR);
+    vCol = mix(dot(vCol, vec3(0.30, 0.55, 0.15)) * vec3(0.97, 1.0, 1.06), vCol, (uN > 1 ? 0.62 : 0.30) + 0.22 * hot);
     vCol = mix(vCol, uTint, uTintK);
     float halo = 1.5;
     if (uCube == 0) {
@@ -111,6 +115,10 @@ const VERT = `
       // Accanto a una massa restano più visibili: lì la griglia si deforma.
       float far = smoothstep(0.16, 0.74, 0.5 + 0.5 * (vc.z - v0.z) / uR);
       a *= mix(1.0, uBack, far * (1.0 - 0.55 * (1.0 - smoothstep(0.12, 0.42, nr.x / uR))));
+      a *= mix(0.60, 1.0, hot);
+      // Attorno alla massa di prova sfuma senza bordo: una campana, non un riquadro.
+      vec2 o = (vec2(0.5, -0.5) * c0.xy / c0.w + 0.5) * uRes - uProbe;
+      a *= 1.0 - 0.80 * exp(-dot(o, o) / 7200.0);
       halo = 2.8 * uDark * smoothstep(1.5, 5.0, nr.x / rn);
     }
     a *= calm(c0);
@@ -141,9 +149,9 @@ const FRAG = `
 const uniforms = () => ({
   uM: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uRad: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() },
   uN: { value: 0 }, uR: { value: 1 },
-  uS: { value: 1 }, uW: { value: 3 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uAge: { value: 0 },
+  uS: { value: 1 }, uW: { value: 2.3 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uAge: { value: 0 },
   uBack: { value: 0.05 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
-  uRes: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3() },
+  uRes: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Vector3() }, uProbe: { value: new THREE.Vector2(-1e4, 0) }, uTint: { value: new THREE.Vector3() },
   uRamp: { value: Array.from({ length: 15 }, (_, i) => i).map(() => new THREE.Vector3()) }, uQuiet: { value: [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4(-1e4, 0, 0, 0)) },
 });
 
@@ -247,7 +255,8 @@ export function gravGridReset() { fall = 0.6; }
 export const gravGridAt = f => { fall = f; };
 
 // ms: [{ x, y, GM, r, ramp? }] fino a 3 masse nel piano z = 0; R: raggio del volume mostrato; quiet: rettangoli
-// [x, y, mezza larghezza, mezza altezza] in px dove la griglia si attenua.
+// [x, y, mezza larghezza, mezza altezza] in px dove la griglia si attenua, in quest'ordine: nomi delle masse, condizione,
+// massa di prova (attorno a lei la griglia sfuma in largo), punte delle frecce.
 export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [], showCube = true } = {}) {
   if (!st.active || !ms.length || alpha <= 0.004) return;
   let mt = 0, cx = 0, cy = 0;
@@ -264,15 +273,17 @@ export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [],
     mesh.geometry = grid(); mesh.renderOrder = -20 + g; mesh.onAfterRender = CLEAR;
     ink(mesh.material);
     setCommon(u, ms, ramp, quiet);
+    const pr = quiet[ms.length + 1];
+    if (pr) u.uProbe.value.set(pr[0], pr[1]); else u.uProbe.value.set(-1e4, 0);
     u.uS.value = R / CELLS; u.uAge.value = age; u.uAlpha.value = a;
     if (!showCube) continue;
     const G = cubeGeo(n + g, SPOTS[(n + g) % SPOTS.length], (n + g) % 2);
     const edge = take('gravCube', ribbon), u2 = edge.material.uniforms, face = take('gravFaces', faces), u3 = face.material.uniforms;
     edge.geometry = G.edges; edge.renderOrder = -10;
     setCommon(u2, ms, ramp, quiet);
-    u2.uCube.value = 1; u2.uAge.value = age; u2.uAlpha.value = a; u2.uW.value = 2.2; u2.uTintK.value = 1; paint(u2.uTint.value, st.M.text);
+    u2.uCube.value = 1; u2.uAge.value = age; u2.uAlpha.value = 0.70 * a; u2.uW.value = 2; u2.uTintK.value = 1; paint(u2.uTint.value, st.M.text);
     face.geometry = G.faces;
     setCommon(u3, ms, ramp, quiet);
-    u3.uAge.value = age; u3.uAlpha.value = 0.16 * a; paint(u3.uTint.value, st.M.text);
+    u3.uAge.value = age; u3.uAlpha.value = 0.10 * a; paint(u3.uTint.value, st.M.text);
   }
 }
