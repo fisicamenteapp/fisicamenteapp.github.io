@@ -22,7 +22,7 @@ const GOAL_HOLD = 0.35;   // s in cui la condizione deve restare vera col dito a
 
 export class Guide {
   constructor(host) {
-    this.host = host;       // ciò che serve da main.js: enter, play, pause, derive, begin, end, tex
+    this.host = host;       // ciò che serve da main.js: ready, enter, play, pause, derive, begin, end, tex
     this.active = false;
     const el = this.el = document.createElement('section');
     el.id = 'guide';
@@ -58,6 +58,7 @@ export class Guide {
   open(id, lesson, i = 0) {
     if (!lesson?.steps?.length) return;
     if (this.active) this.close();
+    this.host.ready();   // prima di `active`: qui i parametri sono ancora quelli dell'utente e si salvano
     this.id = id; this.lesson = lesson; this.steps = lesson.steps;
     this.i = -1;
     this.active = true;

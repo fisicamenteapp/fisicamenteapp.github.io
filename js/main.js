@@ -730,6 +730,8 @@ function renderTheory() {
 let beforeGuide = null;   // ciò che la lezione cambia e che alla fine torna com'era
 const guide = new Guide({
   tex: el => window.renderMathInElement?.(el, { delimiters: [{ left: '$', right: '$', display: false }], throwOnError: false }),
+  // La dimostrazione della formula trascinabile finisce prima della lezione: dopo riscriverebbe i parametri del passo.
+  ready() { law.stopDemo?.(); },
   begin() {
     beforeGuide = { params: { ...app.params }, open: insp.open };
     stopSweep(); closeParamPopover(); tour.close();

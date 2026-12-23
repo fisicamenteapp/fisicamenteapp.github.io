@@ -1114,7 +1114,7 @@ export default {
     steps: [
       {
         title: 'Leggere la superficie in 3D',
-        say: 'Il colore codifica la quota $z$: dal blu in basso all’oro e al corallo in alto. Le linee sul piano base sono le **curve di livello** $f(x, y) = c$ proiettate dall’alto.',
+        say: 'Il colore codifica la quota $z$: dal blu in basso all’oro e al corallo in alto. Le linee sul piano base sono le curve di livello $f(x, y) = c$ proiettate dall’alto.',
       },
       {
         title: 'Tagliare la sella con il piano z = c',
