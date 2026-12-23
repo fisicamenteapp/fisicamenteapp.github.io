@@ -9,12 +9,14 @@ import { camera3d, background3d, orbit3d, axes3d } from '../core/view3d.js';
 import { space3d } from '../core/space3d.js';
 import * as m3 from '../core/manim3d.js';
 import {
-  C0, C_VIS, C_HAND, V_MAX_HAND, HAND_BOX, PARAMS, PRESETS, handAt, handAccel,
-  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG, hertzField2D, fieldAtProbe,
+  C0, C_VIS, PARAMS, PRESETS,
+  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG,
   init, step, done, snapshot, stateAt, resumeFrom, sample, formulas, graphs, THEORY,
 } from './emwave-phys.js';
+import { drawBirth, resetBirth, birthField, birthRegime, handY, handGoal, birthFormulas, BIRTH_DERIVE } from './emwave-birth.js';
 
 const stage = new Stage();
+const KIT = { grab: false, symbol: drawBSymbol, flow: p => flowArg(p) };   // servono anche alla nascita del campo
 let warmTimer = 0;                           // setTimeout del riscaldamento 3D, annullato in unmount
 const X_EXT = 2.10;      // semilunghezza dell'onda lungo x (ampia e leggibile)
 const N_COMB = 46;       // vettori equispaziati che disegnano la sinusoide (niente contorno)
@@ -26,238 +28,8 @@ const edgeFade = r => 1 - smooth01(0.82 * dipR(), dipR(), r);   // sfumano solo 
 
 let CAM = null;
 let LAST_P = null;
+let AXES = null;                              // nomi degli assi del fotogramma prima (px)
 
-/* ---------------- Carica mossa a mano (libera nel piano xy) ---------------- */
-
-const H_DT = 1 / 75;                         // passo in tempo ritardato lungo le linee
-const H_R0 = 0.07;                           // raggio da cui partono le linee (m)
-const H_NMAX = 1200;                         // punti massimi per linea (passo che si allarga lontano)
-let H_N = 0;                                 // punti usati nel fotogramma corrente
-const handR = () => Math.max(3.2, VIEW_R);   // lunghezza delle linee della carica a mano (m)
-const HAND_W = 40;                           // molla dell'arresto, quando si lascia la carica (rad/s)
-const HAND_K = 22;                           // correzione di posizione mentre si trascina (1/s)
-const N_HAND_2D = 24;
-// In 3D: un ventaglio pieno nel piano della carica (la stessa figura del 2D, vista in prospettiva) e due coni
-// più tenui a ±50° che danno il volume senza affollare la scena. [ux, uy, uz, peso]
-const HAND_DIRS_3D = (() => {
-  const out = [];
-  for (let k = 0; k < 24; k++) { const a = ((k + 0.5) / 24) * 2 * Math.PI; out.push([Math.cos(a), Math.sin(a), 0, 1]); }
-  for (const el of [50, -50]) {
-    const ce = Math.cos(el * Math.PI / 180), se = Math.sin(el * Math.PI / 180);
-    for (let k = 0; k < 8; k++) { const a = ((k + (el > 0 ? 0 : 0.5)) / 8) * 2 * Math.PI; out.push([ce * Math.cos(a), ce * Math.sin(a), se, 0.55]); }
-  }
-  return out;
-})();
-
-let HAND = newHand();
-function newHand() {
-  return {
-    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, tx: 0, ty: 0, tz: 0, fx: 0, fy: 0, fz: 0, hist: [], lastT: 0, grab: false,
-    // Dito: ultima posizione (p1, all'istante tEv) e velocità media degli ultimi ~30 ms (vf).
-    p1: [0, 0, 0], vf: [0, 0, 0], tEv: 0,
-  };
-}
-function resetHand() { HAND = newHand(); }
-
-// Un passo per fotogramma: la carica è legata al dito da una molla smorzata criticamente (niente rimbalzi,
-// accelerazione finita, quindi pieghe con uno spessore). Nessun limite di velocità: segue il dito anche oltre c.
-function stepHand(now) {
-  const H = HAND;
-  if (!H.hist.length) {
-    H.hist.push({ t: now, x: H.x, y: H.y, z: H.z, vx: 0, vy: 0, vz: 0 });
-    H.lastT = now;
-    return;
-  }
-  const dtAll = Math.min(now - H.lastT, 0.05);
-  if (dtAll < 1 / 400) return;
-  const n = Math.ceil(dtAll / 0.003), dt = dtAll / n, w = HAND_W, w2 = w * w, kv = 1 - Math.exp(-dt / 0.02);
-  for (let i = 0; i < n; i++) {
-    if (H.grab) {
-      // Gli eventi del dito arrivano a gradini (uno per fotogramma, proprio prima del disegno): seguire la loro
-      // posizione darebbe velocità a scatti, che sulle linee lontane (spostamento v⊥·τ) diventano un tremolio.
-      // La carica segue invece la velocità del dito, mediata su ~50 ms, più una piccola correzione che la tiene
-      // sotto il polpastrello: velocità continua, linee che scorrono lisce.
-      const ts = H.lastT + (i + 1) * dt, since = ts - H.tEv;
-      if (since > 0.03) { const d = 1 - Math.exp(-dt / 0.02); for (let k = 0; k < 3; k++) H.vf[k] -= H.vf[k] * d; }
-      const ex = Math.min(Math.max(since, 0), 0.03);
-      const goal = [0, 1, 2].map(k => H.p1[k] + H.vf[k] * ex), pos = [H.x, H.y, H.z];
-      const want = [0, 1, 2].map(k => H.vf[k] + HAND_K * (goal[k] - pos[k]));
-      H.vx += (want[0] - H.vx) * kv; H.vy += (want[1] - H.vy) * kv; H.vz += (want[2] - H.vz) * kv;
-    } else {
-      // Lasciata: si ferma sull'ultimo punto con una molla smorzata criticamente (lo stop è uno strattone pulito).
-      H.vx += (w2 * (H.tx - H.x) - 2 * w * H.vx) * dt;
-      H.vy += (w2 * (H.ty - H.y) - 2 * w * H.vy) * dt;
-      H.vz += (w2 * (H.tz - H.z) - 2 * w * H.vz) * dt;
-    }
-    const v = Math.hypot(H.vx, H.vy, H.vz);
-    if (v > V_MAX_HAND) { const g = V_MAX_HAND / v; H.vx *= g; H.vy *= g; H.vz *= g; }
-    H.x += H.vx * dt; H.y += H.vy * dt; H.z += H.vz * dt;
-  }
-  H.lastT = now;
-  H.hist.push({ t: now, x: H.x, y: H.y, z: H.z, vx: H.vx, vy: H.vy, vz: H.vz });
-  const keep = handR() / C_HAND + 0.4;   // cronologia necessaria (s)
-  while (H.hist.length > 2 && H.hist[1].t < now - keep) H.hist.shift();
-}
-
-// Linee «a corda»: il punto a distanza R lungo la direzione û sta in r(t − R/c) + R·û, cioè ripete con ritardo
-// la posizione della carica. Vicino alla carica coincide con la costruzione di Purcell; lontano è più docile
-// (non estrapola la velocità), quindi uno strattone produce una piega netta che corre via a velocità c.
-const HB = 7, _hb = new Float64Array(HB * H_NMAX);
-function handBase(t) {
-  // Passo in tempo ritardato: fine vicino alla carica (pieghe nitide), più largo lontano, dove le linee sono dritte.
-  const Rmax = handR();
-  let tau = H_R0 / C_HAND, i = 0;
-  for (; i < H_NMAX; i++) {
-    const q = handAt(HAND.hist, t - tau), j = HB * i, R = C_HAND * tau;
-    _hb[j] = q.x; _hb[j + 1] = q.y; _hb[j + 2] = q.z;
-    _hb[j + 3] = q.vx * tau; _hb[j + 4] = q.vy * tau; _hb[j + 5] = q.vz * tau; _hb[j + 6] = R;
-    if (R >= Rmax) { i++; break; }
-    tau += H_DT * Math.max(1, R / 2.5);
-  }
-  H_N = i;
-}
-const hbR = i => _hb[HB * i + 6];
-
-// Intensità (0..1) lungo una linea: decresce con la distanza e si accende dove la linea è piegata (radiazione).
-// Luce lungo una linea: decresce con la distanza e si accende solo dove la corda si piega (curvatura), non dove
-// è soltanto inclinata: così dopo uno strattone brilla la piega che corre via, non tutta la scena.
-function kinkRamp(pts3, n, Rs, ux, uy, uz, out, kink, dim) {
-  const P = (i, k) => pts3[dim * i + k];
-  for (let i = 0; i < n; i++) {
-    let ang = 0;
-    if (i > 0 && i < n - 1) {
-      const ax = P(i, 0) - P(i - 1, 0), ay = P(i, 1) - P(i - 1, 1), az = dim === 3 ? P(i, 2) - P(i - 1, 2) : 0;
-      const bx = P(i + 1, 0) - P(i, 0), by = P(i + 1, 1) - P(i, 1), bz = dim === 3 ? P(i + 1, 2) - P(i, 2) : 0;
-      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
-      if (la > 1e-9 && lb > 1e-9) ang = Math.acos(clamp((ax * bx + ay * by + az * bz) / (la * lb), -1, 1));
-    }
-    kink[i] = Math.min(1, ang * 4);   // ~15° di piega tra due tratti: luce piena
-  }
-  // Un filo di morbidezza: la luce si allarga di un punto per lato, senza sfarfallare da un fotogramma all'altro.
-  for (let i = 0; i < n; i++) {
-    const kk = Math.max(kink[i], 0.6 * (i > 0 ? kink[i - 1] : 0), 0.6 * (i < n - 1 ? kink[i + 1] : 0));
-    const r = Rs[i], base = (0.5 - 0.22 * Math.min(1, r / 2.6)) * (0.35 + 0.65 * edgeFade(r));
-    out[i] = Math.max(base, Math.min(1, 0.35 + 0.65 * kk) * (kk > 0.06 ? 1 : 0));
-  }
-}
-
-// Una linea della carica a mano. Se la carica ha superato c (segue il dito, che può essere più veloce della luce),
-// alcuni punti tornerebbero indietro lungo û e la linea si ripiegherebbe: si tengono solo i punti che avanzano,
-// e al loro posto resta uno «strappo» dritto. Con v < c non si scarta nulla.
-function buildHandLines(t, dim) {
-  handBase(t);
-  const lines = [];
-  const nDirs = dim === 3 ? HAND_DIRS_3D.length : N_HAND_2D;
-  const flat = new Float32Array(dim * H_N), Rs = new Float32Array(H_N);
-  for (let k = 0; k < nDirs; k++) {
-    let ux, uy, uz, wgt = 1;
-    if (dim === 3) [ux, uy, uz, wgt] = HAND_DIRS_3D[k];
-    else { const th = ((k + 0.5) / nDirs) * 2 * Math.PI; ux = Math.cos(th); uy = Math.sin(th); uz = 0; }
-    let n = 0, best = -Infinity;
-    for (let i = 0; i < H_N; i++) {
-      const j = HB * i, R = _hb[j + 6];
-      const zq = dim === 3 ? _hb[j + 2] : 0;
-      const prog = _hb[j] * ux + _hb[j + 1] * uy + zq * uz + R;   // avanzamento lungo û (v⊥ non conta)
-      if (prog <= best + 1e-4) continue;
-      best = prog;
-      // Linee come corde attaccate alla carica: il punto a distanza R ripete la posizione che la carica aveva
-      // all'istante t − R/c. Lo spostamento non supera mai quello della carica (niente linee impazzite lontano)
-      // e la piega di radiazione corre lungo la corda a velocità c.
-      flat[dim * n] = _hb[j] + R * ux;
-      flat[dim * n + 1] = _hb[j + 1] + R * uy;
-      if (dim === 3) flat[3 * n + 2] = zq + R * uz;
-      Rs[n] = R; n++;
-    }
-    if (n < 2) continue;
-    const val = new Float32Array(n), kink = new Float32Array(n);
-    kinkRamp(flat, n, Rs, ux, uy, uz, val, kink, dim);
-    const R = Rs.slice(0, n);
-    if (dim === 3) {
-      if (wgt < 1) for (let i = 0; i < n; i++) val[i] *= wgt;
-      lines.push({ pts: flat.slice(0, 3 * n), ramp: val, dir: 1, kink, R, u: [ux, uy, uz] });
-      continue;
-    }
-    // Sui tratti dritti basta un punto ogni cinque: il disegno (colore per tratto, impulsi) costa molto meno,
-    // e le pieghe restano campionate a piena risoluzione.
-    const pts = [], mags = [], Rk = [], kk = [];
-    for (let i = 0; i < n; i++) {
-      const bent = kink[i] > 0.02 || (i > 0 && kink[i - 1] > 0.02) || (i < n - 1 && kink[i + 1] > 0.02);
-      if (!bent && i % 5 && i !== n - 1) continue;
-      pts.push([flat[2 * i], flat[2 * i + 1]]); mags.push(Math.pow(1000, val[i])); Rk.push(R[i]); kk.push(kink[i]);
-    }
-    lines.push({ pts, mags, dir: 1, kink: kk, R: Float32Array.from(Rk), u: [ux, uy, 0] });
-  }
-  return lines;
-}
-
-// Gusci di radiazione: ogni strattone (massimo locale di |a| nella cronologia) emette una sfera di luce di raggio
-// c·τ centrata nella posizione ritardata. Sul guscio E_rad ∝ n̂ × (n̂ × a) segue i meridiani attorno ad a e
-// B = n̂ × E / c ∝ a × n̂ gira sui paralleli: sono gli anelli di B che si allontanano dalla carica.
-const A_SHELL = 35;   // accelerazione minima (m/s²) perché un guscio si disegni
-function radShells(t) {
-  const out = [], h = HAND.hist;
-  if (h.length < 4) return out;
-  const tauMax = handR() / C_HAND, dT = 1 / 120;
-  let m2 = 0, m1 = 0, a1 = null;
-  for (let tau = 0; tau <= tauMax + dT; tau += dT) {
-    const a = handAccel(h, t - tau), m = Math.hypot(a.ax, a.ay, a.az);
-    if (m1 > A_SHELL && m1 >= m2 && m1 > m) {
-      const tauP = tau - dT, R = C_HAND * tauP;
-      if (R > 0.25) out.push({ R, m: m1, a: [a1.ax / m1, a1.ay / m1, a1.az / m1], c: handAt(h, t - tauP) });
-    }
-    m2 = m1; m1 = m; a1 = a;
-  }
-  // Solo gli strattoni veri: i più intensi, ben separati tra loro (almeno 0,15 s), al massimo tre.
-  out.sort((x, y) => y.m - x.m);
-  const pick = [];
-  for (const sh of out) {
-    if (pick.length >= 3) break;
-    if (pick.every(q => Math.abs(q.R - sh.R) > 0.15 * C_HAND)) pick.push(sh);
-  }
-  return pick;
-}
-const shellAlpha = sh => Math.min(1, sh.m / 35) * edgeFade(sh.R) * (0.5 + 0.5 * Math.min(1, 1.6 / sh.R));
-
-function drawShells3D(t, M, k) {
-  for (const sh of radShells(t)) {
-    const w = shellAlpha(sh) * k;
-    if (w < 0.04) continue;
-    const c = [sh.c.x, sh.c.y, sh.c.z];
-    for (const th of [90 * deg, 55 * deg, 125 * deg]) {
-      const st = Math.sin(th), ct = Math.cos(th), wt = w * (th === 90 * deg ? 1 : 0.6);
-      const cc = c.map((v, i) => v + sh.a[i] * sh.R * ct);
-      ringAround(cc, sh.a, sh.R * st, M.vec.B, 1.7, wt * 0.6, th === 90 * deg ? 4 : 2, 1, wt * 0.95);
-    }
-  }
-}
-
-// 2D: il guscio tagliato dal piano xy è una circonferenza; B è perpendicolare al foglio (⊙ / ⊗), più forte dove
-// la direzione di osservazione è perpendicolare all'accelerazione.
-function drawShells2D(P, M, t, xpProbe) {
-  const ctx = P.ctx;
-  for (const sh of radShells(t)) {
-    const w = shellAlpha(sh);
-    if (w < 0.04) continue;
-    const [cx, cy] = P.S(sh.c.x, sh.c.y), rPx = sh.R * P.cam.scale;
-    ctx.save();
-    ctx.strokeStyle = M.vec.B; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.22 * w; ctx.setLineDash([4, 6]);
-    ctx.beginPath(); ctx.arc(cx, cy, rPx, 0, 2 * Math.PI); ctx.stroke();
-    ctx.restore();
-    const nSym = clamp(Math.round((2 * Math.PI * rPx) / 70), 8, 28);
-    for (let j = 0; j < nSym; j++) {
-      const ph = ((j + 0.5) / nSym) * 2 * Math.PI, nx = Math.cos(ph), ny = Math.sin(ph);
-      const bz = sh.a[0] * ny - sh.a[1] * nx;
-      if (Math.abs(bz) < 0.3) continue;
-      const wx = sh.c.x + sh.R * nx, wy = sh.c.y + sh.R * ny;
-      if (Math.abs(wx - xpProbe) < 0.14 && Math.abs(wy) < 0.14) continue;
-      const [sx, sy] = P.S(wx, wy);
-      drawBSymbol(ctx, sx, sy, 3.4 + 3.4 * Math.abs(bz), bz > 0, M, w * Math.abs(bz), 1.5);
-    }
-  }
-}
-
-
-const waveClock = (s, p) => (p.mode === 'dipole' && p.drive === 'hand' ? performance.now() / 1000 : s.t);
 const visAmp = p => 0.44 + 0.56 * (clamp(p.E0, 10, 300) / 300);
 // LaggedStart di Manim per il pettine dell'onda: g (0 → 1) avanza, le frecce crescono da sinistra a destra.
 const waveGrow = (g, i) => { const u = clamp((g * 1.6 - (0.6 * i) / N_COMB) / 1, 0, 1); return u * u * (3 - 2 * u); };
@@ -593,58 +365,6 @@ function buildHertzLoops(t, p, LEVELS = [0.24, 0.54, 0.82]) {
   return loops;
 }
 
-// Scia degli ultimi 0,6 s: aiuta a leggere quale strattone ha prodotto quale piega.
-function handTrail(span = 0.6) {
-  const h = HAND.hist, out = [];
-  if (!h.length) return out;
-  const t1 = h[h.length - 1].t;
-  for (let i = h.length - 1; i >= 0 && h[i].t > t1 - span; i -= 2) out.push([h[i].x, h[i].y, (t1 - h[i].t) / span, h[i].z]);
-  return out;
-}
-
-function drawHandTrail2D(P, M) {
-  const tr = handTrail(), ctx = P.ctx;
-  if (tr.length < 2) return;
-  ctx.save();
-  ctx.strokeStyle = M.pos; ctx.lineCap = 'round'; ctx.lineWidth = 2.4;
-  for (let i = 1; i < tr.length; i++) {
-    const [a, b] = P.S(tr[i - 1][0], tr[i - 1][1]), [c, d] = P.S(tr[i][0], tr[i][1]);
-    if (Math.hypot(c - a, d - b) < 0.3) continue;
-    ctx.globalAlpha = 0.42 * (1 - tr[i][2]) ** 2;
-    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// Carica alla Manim, come in «Cariche»: disco con alone (anche in 3D, disegnato sopra la scena), etichetta q e,
-// mentre si muove, la velocità in unità di c.
-function drawHandDisk(P, M, a, b, k = 1) {
-  const ctx = P.ctx, r = 15;
-  ctx.save();
-  ctx.globalAlpha = k;
-  if (HAND.grab) {
-    ctx.globalAlpha = (M.dark ? 0.28 : 0.18) * k; ctx.fillStyle = M.pos;
-    ctx.beginPath(); ctx.arc(a, b, r + 9, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = k;
-  }
-  chargeDisk(ctx, a, b, HAND.grab ? r * 1.09 : r, 1, M, false);
-  ctx.restore();
-  const beta = Math.hypot(HAND.vx, HAND.vy, HAND.vz) / C_HAND;
-  // Oltre c la carica segue il dito ma non è più fisica: l'etichetta lo dice.
-  const vb = (beta < 10 ? beta.toFixed(2) : beta.toFixed(1)).replace('.', '{,}');
-  const lab = beta < 0.04 ? 'q' : beta < 1 ? `q\\qquad v = ${vb}\\,c` : `q\\qquad v = ${vb}\\,c > c`;
-  tex(P, a, b + r + 16, lab, { size: 16, color: M.text, halo: M.bg, alpha: k });
-}
-
-function drawHandCharge(P, M, V, gl, k) {
-  if (gl) {
-    const tr = handTrail();
-    if (tr.length > 2) m3.tube(tr.map(([x, y, , z]) => [x, y, z]).reverse(), { color: M.pos, widthPx: 2.4, alpha: 0.5 * k, fadeTail: true });
-  }
-  const [qx, qy] = P.S(...V.p(HAND.x, HAND.y, HAND.z));
-  drawHandDisk(P, M, qx, qy, k);
-}
-
 // Lunghezza delle frecce della sonda: lineare per campi piccoli, poi satura dolcemente (mai fuori scena).
 const PROBE_LMAX = 0.62;
 function probeVec3(v, sc) {
@@ -655,11 +375,7 @@ function probeVec3(v, sc) {
 }
 
 function drawDipoleSource3D(P, M, V, t, p, gl, k) {
-  const qy = dipoleChargeState(t, p, HAND.hist).y;
-  if (p.drive === 'hand') {
-    drawHandCharge(P, M, V, gl, k);
-    return;
-  }
+  const qy = dipoleChargeState(t, p).y;
   const qOff = qy * 0.42;
   if (gl) {
     m3.rod([0, -0.10, 0], [0, 0.10, 0], 0.011, { color: M.muted, alpha: 0.65 * k });
@@ -681,11 +397,13 @@ function dipoleProbeVecs(fp, p) {
   return { ex, ey, ez, bx, by, bz, sx: (fp.nx ?? 1) * sLen, sy: (fp.ny ?? 0) * sLen, sz: (fp.nz ?? 0) * sLen };
 }
 
+const probeField = (x, t, p) => (p.mode === 'birth' ? birthField(x, t, p) : dipoleFieldAt(x, t, p));
+
 function drawDipoleProbe3D(S, V, t, p, still, k) {
   if (p.showProbe === false) return;
   const { P, M } = S;
   const xp = clamp(p.xp, -1.6, 1.6);
-  const fp = dipoleFieldAt(xp, t, p, HAND.hist), pv = dipoleProbeVecs(fp, p);
+  const fp = probeField(xp, t, p), pv = dipoleProbeVecs(fp, p);
   const gl = m3.is3dActive() && !still;
 
   if (gl) {
@@ -706,10 +424,16 @@ function drawDipoleProbe3D(S, V, t, p, still, k) {
     const [ex, eyS] = P.S(...V.p(xp + pv.ex, pv.ey, pv.ez));
     const [bx, byS] = P.S(...V.p(xp + pv.bx, pv.by, pv.bz));
     const [sxP, syP] = P.S(...V.p(xp + pv.sx, pv.sy, pv.sz));
+    // S corre lungo l'asse x: vicino a «x (m)» la sua scritta sale con gradualità invece di finirci sopra.
+    const sl = p.showS && tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force, k), ax = AXES?.find(q => q.i === 0);
+    if (sl && ax) {
+      const w = texBox(P, sl.text, 15).w / 2 + 30, near = 1 - smooth01(w, w + 40, Math.abs(sl.x - ax.x));
+      sl.y -= near * Math.max(0, 27 - Math.max(0, ax.y - sl.y)) * (1 - smooth01(20, 44, sl.y - ax.y));
+    }
     labelAvoid(P, M, [
       p.showE && tipLabel(P, ox, oy, ex, eyS, LBL.E(fp), M.field, k),
       p.showB && tipLabel(P, ox, oy, bx, byS, LBL.B(fp), M.vec.B, k),
-      p.showS && tipLabel(P, ox, oy, sxP, syP, LBL.S(fp), M.force, k),
+      sl,
     ]);
   }
 }
@@ -735,14 +459,6 @@ function create3(key, sig, n) {
   const t = R.now - c.t0, lag = Math.min(0.045, 0.75 / Math.max(1, n)), create = { t, run: 0.95, lag };
   if (t > create.run + n * lag + 0.1) create.run = 0;
   return create;
-}
-
-// Fase del flusso legata alla distanza di emissione (non alla lunghezza d'arco): quando passa una piega gli
-// impulsi la seguono senza saltare.
-function handFlowPhase(L, dim) {
-  const tau = L.R;
-  if (dim === 3) { L.tau = tau; L.sp = 0.42; }
-  else L.phi = { tau, T: tau[tau.length - 1], closed: false };
 }
 
 // Spaccato 3D: metà lontana del volume, come angoli rispetto al piano della sezione (il campo è simmetrico attorno all'asse y).
@@ -777,7 +493,7 @@ function drawDipole3D(S, V, t, p, still, k) {
   const gl = m3.is3dActive() && !still;
   const fronts = magneticWaveFronts(t, p);
 
-  if (p.drive !== 'hand' && gl) {
+  if (gl) {
     // Anelli chiusi di Hertz (E) nel piano meridiano, vivi come le linee di «Cariche»; anelli di B all'equatore.
     if (p.showFronts !== false && p.showE) {
       // La metà lontana cambia lato quando la camera gira: vicino al profilo sfuma, così non salta.
@@ -802,73 +518,17 @@ function drawDipole3D(S, V, t, p, still, k) {
         }
       }
     }
-  } else if (gl) {
-    // Carica a mano: linee a corda in 3D e anelli di B sui gusci di radiazione.
-    if (p.showE !== false) {
-      const lines = buildHandLines(t, 3);
-      for (const L of lines) handFlowPhase(L, 3);
-      m3.fieldLines(lines, { alpha: k, fog: 0.6 * k, fogR: 2.6, ramp: M.rampE, widthPx: 2.0, flow: flowArg(p), create: create3('hand', 'hand', lines.length) });
-    }
-    if (p.showB) drawShells3D(t, M, k);
   }
 
   drawDipoleSource3D(P, M, V, t, p, gl, k);
   drawDipoleProbe3D(S, V, t, p, still, k);
 }
 
-function drawDipole2D(S, t, p, still) {
-  const { P, M } = S;
-  const ctx = P.ctx;
-  const qy = dipoleChargeState(t, p, HAND.hist).y;
-  const fronts = magneticWaveFronts(t, p);
-  const scVis = (1.15 * visAmp(p)) / Math.max(p.E0, 1);
-  const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
-
-  if (p.drive !== 'hand') {
-    // Anelli chiusi di Hertz (E), vivi e tracciati con la Create di Manim alla prima comparsa.
-    if (p.showFronts !== false && p.showE) {
-      const lines = hertzLines(t, p, 2), r = stage.R.fieldLines('hertz', 'hertz', lines);
-      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: M.rampE, width: 1.8, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
-    }
-
-    // Livello 3 — Campo magnetico B_φ (⊙ / ⊗) lungo i massimi di flusso.
-    if (p.showB) {
-      const elevs = [0];
-      for (const fr of fronts) {
-        if (fr.alpha < 0.05 || fr.r < 0.22) continue;
-        for (const side of [1, -1]) {
-          for (const al of elevs) {
-            const sinTh = Math.cos(al), wx = side * fr.r * sinTh, wy = fr.r * Math.sin(al);
-            if (Math.abs(wx - xpProbe) < 0.14 && Math.abs(wy) < 0.14) continue;
-            const [cx, cy] = P.S(wx, wy);
-            drawBSymbol(ctx, cx, cy, (3.8 + 3.2 * fr.frac) * (0.65 + 0.35 * sinTh), side * fr.sg > 0, M, fr.alpha * 0.88, 1.55);
-          }
-        }
-      }
-    }
-
-    const qOff = qy * 0.42;
-    P.line([[0, -0.10], [0, 0.10]], { color: M.muted, width: 3.0, alpha: 0.72 });
-    const [px0, py0] = P.S(0, qOff), [px1, py1] = P.S(0, -qOff);
-    chargeDisk(ctx, px0, py0, 9.5, 1, M, false);
-    chargeDisk(ctx, px1, py1, 9.5, -1, M, false);
-  } else {
-    // Carica a mano: linee a corda; la piega (radiazione) si accende e corre via a velocità c.
-    const lines = buildHandLines(t, 2);
-    drawHandTrail2D(P, M);
-    if (p.showE !== false) {
-      for (const L of lines) handFlowPhase(L, 2);
-      const r = stage.R.fieldLines('hand', 'hand', lines);
-      drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: M.rampE, width: 1.7, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
-    }
-    // B dei gusci di radiazione (⊙ / ⊗ lungo il fronte che si allontana).
-    if (p.showB) drawShells2D(P, M, t, xpProbe);
-    const [qx, qyS] = P.S(HAND.x, HAND.y);
-    drawHandDisk(P, M, qx, qyS);
-  }
-
-  if (p.showProbe !== false) {
-    const xp = xpProbe, fp = dipoleFieldAt(xp, t, p, HAND.hist), pv = dipoleProbeVecs(fp, p);
+function drawProbe2D(S, t, p, still) {
+  const { P, M } = S, ctx = P.ctx;
+  if (p.showProbe === false) return;
+  {
+    const xp = clamp(p.xp, -1.6, 1.6), fp = probeField(xp, t, p), pv = dipoleProbeVecs(fp, p);
     const [ox, oy] = P.S(xp, 0), [ex, eyS] = P.S(xp + pv.ex, pv.ey);
     const labels = [];
     if (p.showE && Math.hypot(ex - ox, eyS - oy) > 6) {
@@ -890,12 +550,51 @@ function drawDipole2D(S, t, p, still) {
   }
 }
 
+function drawDipole2D(S, t, p, still) {
+  const { P, M } = S;
+  const ctx = P.ctx;
+  const qy = dipoleChargeState(t, p).y;
+  const fronts = magneticWaveFronts(t, p);
+  const scVis = (1.15 * visAmp(p)) / Math.max(p.E0, 1);
+  const xpProbe = p.showProbe !== false ? clamp(p.xp, -1.6, 1.6) : 99;
+
+  // Anelli chiusi di Hertz (E), vivi e tracciati con la Create di Manim alla prima comparsa.
+  if (p.showFronts !== false && p.showE) {
+    const lines = hertzLines(t, p, 2), r = stage.R.fieldLines('hertz', 'hertz', lines);
+    drawFieldLinesM(P, lines, M, { lo: 1, hi: 1000, ramp: M.rampE, width: 1.8, alpha: 0.95, progress: r.progress, flow: flowArg(p) });
+  }
+
+  // Livello 3 — Campo magnetico B_φ (⊙ / ⊗) lungo i massimi di flusso.
+  if (p.showB) {
+    const elevs = [0];
+    for (const fr of fronts) {
+      if (fr.alpha < 0.05 || fr.r < 0.22) continue;
+      for (const side of [1, -1]) {
+        for (const al of elevs) {
+          const sinTh = Math.cos(al), wx = side * fr.r * sinTh, wy = fr.r * Math.sin(al);
+          if (Math.abs(wx - xpProbe) < 0.14 && Math.abs(wy) < 0.14) continue;
+          const [cx, cy] = P.S(wx, wy);
+          drawBSymbol(ctx, cx, cy, (3.8 + 3.2 * fr.frac) * (0.65 + 0.35 * sinTh), side * fr.sg > 0, M, fr.alpha * 0.88, 1.55);
+        }
+      }
+    }
+  }
+
+  const qOff = qy * 0.42;
+  P.line([[0, -0.10], [0, 0.10]], { color: M.muted, width: 3.0, alpha: 0.72 });
+  const [px0, py0] = P.S(0, qOff), [px1, py1] = P.S(0, -qOff);
+  chargeDisk(ctx, px0, py0, 9.5, 1, M, false);
+  chargeDisk(ctx, px1, py1, 9.5, -1, M, false);
+
+  drawProbe2D(S, t, p, still);
+}
+
 /* ---------------- Esportazione esperimento ---------------- */
 
 export default {
   id: 'emwave',
   title: 'Onde elettromagnetiche',
-  subtitle: 'Onda piana 3D (E ⟂ B), polarizzazione, Poynting e dipolo oscillante',
+  subtitle: 'Onda piana 3D (E ⟂ B), nascita del campo da una carica in moto, dipolo oscillante',
   axes: true,
   autoPlay: true,
   dt: 1 / 120,
@@ -904,20 +603,22 @@ export default {
   graphs,
   theory: THEORY,
 
-  view() {
+  view(p) {
+    if (p?.mode === 'birth') return { xmin: -3.4, xmax: 3.4, ymin: -1.95, ymax: 1.95 };
     return { xmin: -2.15, xmax: 2.15, ymin: -1.25, ymax: 1.25 };
   },
 
   drawBackground: background3d('emwave', { default3d: true, labels: false }),
+  regime(s, p) { return p.mode === 'birth' ? birthRegime(p, s.t) : null; },
   orbit(dx, dy, p) { return orbit3d('emwave', !!p?.show3d, dx, dy); },
 
   mount() {
     stage.reset();
-    resetHand();
+    resetBirth();
     clearTimeout(warmTimer);
     warmTimer = setTimeout(() => m3.warm3d(), 800);
   },
-  unmount() { resetHand(); clearTimeout(warmTimer); },
+  unmount() { resetBirth(); LAST_P = null; clearTimeout(warmTimer); },
 
   init(p) { return init(p); },
   step(s, dt, p) { step(s, dt, p); },
@@ -925,10 +626,15 @@ export default {
   snapshot(s) { return snapshot(s); },
   stateAt(a, b, f) { return stateAt(a, b, f); },
   resumeFrom(s) { return resumeFrom(s); },
-  sample(s, p) { return sample(s, p, HAND.hist); },
-  formulas(s, p) { return formulas(s, p, HAND.hist, waveClock(s, p)); },
+  sample(s, p) {
+    if (p.mode !== 'birth') return sample(s, p);
+    const f = birthField(p.xp, s.t, p);
+    return { t: s.t, Ey: f.Ey, Ez: 0, By_nT: 0, Bz_nT: f.Bz * 1e9, S: Math.abs(f.S) };
+  },
+  formulas(s, p) { return p.mode === 'birth' ? birthFormulas(p, s.t) : formulas(s, p); },
 
-  derivation() {
+  derivation(p) {
+    if (p?.mode === 'birth') return BIRTH_DERIVE;
     return {
       title: 'Campi, velocità della luce e vettore di Poynting',
       steps: [
@@ -960,59 +666,31 @@ export default {
     }
   },
 
-  // La carica a mano si afferra direttamente (gesto proprio, senza soglia e senza ricalcolare il pannello).
-  // In 2D segue il dito nel piano xy; in 3D scorre sul piano parallelo allo schermo che passa per la carica,
-  // così resta sotto il dito con qualunque inquadratura (anche girando la camera).
+  // La carica a mano si afferra direttamente (gesto proprio, senza soglia e senza ricalcolare il pannello) e va su e giù;
+  // lasciata, torna sopra la carica ferma.
   pointerDown({ wx, wy, sx, sy, api }) {
     const p = LAST_P;
-    if (!p || p.mode !== 'dipole' || p.drive !== 'hand') return null;
-    const V = p.show3d ? CAM : null, H = HAND;
-    const q0 = [H.x, H.y, V ? H.z : 0];
-    const [qx, qy] = V ? V.p(...q0) : [q0[0], q0[1]];
-    const [a, b] = api.cam.toScreen(qx, qy);
+    if (!p || p.mode !== 'birth' || p.birth !== 'hand') return null;
+    const V = p.show3d ? CAM : null, y0 = handY(), at = y => (V ? V.p(0, y, 0) : [0, y]);
+    const [a, b] = api.cam.toScreen(...at(y0));
     if (Math.hypot(a - sx, b - sy) > 40) return null;
-    // Scala prospettica alla profondità della carica: uno spostamento dr lungo l'asse destro dello schermo
-    // si vede lungo dr·persp; lo stesso vale per l'asse in alto.
-    let persp = 1, R = null, U = null;
-    if (V) {
-      R = V.r; U = V.u;
-      const e = 0.05, p1 = V.p(q0[0] + R[0] * e, q0[1] + R[1] * e, q0[2] + R[2] * e);
-      persp = Math.max(0.2, Math.hypot(p1[0] - qx, p1[1] - qy) / e);
-    }
-    H.grab = true;
-    H.tx = H.x; H.ty = H.y; H.tz = q0[2];
-    H.p1 = [H.tx, H.ty, H.tz]; H.vf = [0, 0, 0]; H.tEv = performance.now() / 1000;
+    const gain = 0.1 / Math.max(0.02, at(y0 + 0.1)[1] - at(y0)[1]);   // metri di scena per metro di schermo, con la prospettiva
+    KIT.grab = true;
     return {
-      move: ({ wx: x, wy: y }) => {
-        const dX = x - wx, dY = y - wy;
-        let t3 = V
-          ? [0, 1, 2].map(k => q0[k] + (R[k] * dX + U[k] * dY) / persp)
-          : [q0[0] + dX, q0[1] + dY, 0];
-        const now = performance.now() / 1000, gap = Math.max(now - H.tEv, 1 / 240);
-        const pNew = [clamp(t3[0], -HAND_BOX.x, HAND_BOX.x), clamp(t3[1], -HAND_BOX.y, HAND_BOX.y), clamp(t3[2], -HAND_BOX.z, HAND_BOX.z)];
-        const a = 1 - Math.exp(-gap / 0.05);   // velocità del dito mediata su ~50 ms
-        for (let k = 0; k < 3; k++) H.vf[k] += ((pNew[k] - H.p1[k]) / gap - H.vf[k]) * a;
-        H.p1 = pNew; H.tEv = now;
-      },
-      up: () => { H.grab = false; [H.tx, H.ty, H.tz] = H.p1; H.vf = [0, 0, 0]; },
+      move: ({ wy: y }) => handGoal(y0 + (y - wy) * gain),
+      up: () => { KIT.grab = false; handGoal(0); },
     };
   },
 
   draw(P0, s, p, ui) {
     const S = stage.begin(P0, ui), M = S.M, still = !!ui?.snapshot;
-    const t = waveClock(s, p);
+    const t = s.t;
     LAST_P = p;
     {
       // Raggio visibile: l'angolo della vista più lontano dall'origine (in 3D un po' di margine per la prospettiva).
       const b = P0.cam.bounds(), far = Math.max(Math.hypot(b.x0, b.y0), Math.hypot(b.x1, b.y0), Math.hypot(b.x0, b.y1), Math.hypot(b.x1, b.y1));
       VIEW_R = clamp(far * (p.show3d ? 1.1 : 1.06), 2.4, 25);
     }
-    if (window.fisica) { window.fisica.emHand = HAND; window.fisica.emCam = CAM; window.fisica.emLines = buildHandLines; }   // solo con ?debug
-    if (p.mode === 'dipole' && p.drive === 'hand') {
-      if (!p.show3d && !HAND.grab) HAND.tz = 0;
-      stepHand(t);
-    }
-
     const V = camera3d(S, 'emwave', !!p.show3d, 22 * deg, -28 * deg, { up: 'y' });
     CAM = p.show3d ? V : null;
     const k3 = V.k ?? 0;
@@ -1020,16 +698,18 @@ export default {
     if (k3 > 0.001) {
       const { x0, x1 } = P0.cam.bounds(), span = Math.max(x1 - x0, 1);
       space3d(S.P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 8) });
-      if (p.mode === 'dipole') drawDipole3D(S, V, t, p, still, k3);
+      if (p.mode === 'birth') { drawBirth(S, V, t, p, still, k3, VIEW_R, KIT); drawDipoleProbe3D(S, V, t, p, still, k3); }
+      else if (p.mode === 'dipole') drawDipole3D(S, V, t, p, still, k3);
       else drawPlaneWave3D(S, V, t, p, still, k3);
       if (isAxesShown() && k3 > 0.15) {
         const fade = Math.min(1, (k3 - 0.15) / 0.35);
-        axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.05, ly: 0.95, lz: 0.95, step: 0.5, labels: ['x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: fade, snap: still });
+        AXES = axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.05, ly: 0.95, lz: 0.95, step: 0.5, labels: ['x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: p.mode === 'birth' ? 0.42 * fade : fade, snap: still });
       }
       return;
     }
 
-    if (p.mode === 'dipole') drawDipole2D(S, t, p, still);
+    if (p.mode === 'birth') { drawBirth(S, null, t, p, still, 0, VIEW_R, KIT); drawProbe2D(S, t, p, still); }
+    else if (p.mode === 'dipole') drawDipole2D(S, t, p, still);
     else drawPlaneWave2D(S, t, p, still);
     if (!still) drawPlaneAxes(S.P, M, { unit: 'm', k: 1 });
   },
