@@ -1,5 +1,5 @@
 import { tn, clamp } from '../core/math.js';
-import { palette, drawPlaneGrid, drawPlaneAxes, tex, rampColor, arrowS } from '../core/manim.js';
+import { isDark, palette, drawPlaneGrid, drawPlaneAxes, tex, rampColor, arrowS } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
@@ -7,7 +7,7 @@ import * as m3 from '../core/manim3d.js';
 import { gravGrid, gravGridReset } from '../core/gravgrid.js';
 import { planet } from '../core/grav.js';
 import { keyRoom } from '../core/keyroom.js';
-import { over, holeOf, cinema, rsOf, M_MAX, mountHole, unmountHole, holeFrame, drawSky, drawFallingPlane, drawBody, bodyColor, drawRays, holeRegime, lensDisc, accretion, shadow } from './gfield-hole.js';
+import { over, holeOf, pulling, cinema, rsOf, bodyRad as rad, mountHole, unmountHole, holeFrame, drawSky, drawFallingPlane, drawBody, drawRs, bodyColor, drawRays, holeRegime, lensDisc, accretion, shadow } from './gfield-hole.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
@@ -26,7 +26,6 @@ const RAMPS = {
 };
 
 const masses = p => [1, 2, 3].map(i => ({ i, m: p['m' + i], x: p['x' + i], y: p['y' + i] })).filter(q => q.m > 0);
-const rad = m => 0.12 + 0.1 * Math.cbrt(m);
 const radOf = (p, q) => (holeOf(p) === q.i ? rsOf(q.m) : rad(q.m));
 function gAt(p, x, y) {
   let gx = 0, gy = 0, phi = 0;
@@ -59,7 +58,6 @@ export default {
     { key: 'y3', label: 'y₃', unit: 'm', min: -6, max: 6, step: 0.05, value: 2.5, hidden: true, tune: true },
     { key: 'px', label: 'x della prova', unit: 'm', min: -8, max: 8, step: 0.05, value: 3, hidden: true },
     { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
-    { key: 'bh', label: 'Buco nero', min: 0, max: 3, step: 1, value: 0, hidden: true, live: true },   // massa collassata (0 = nessuna)
     { key: 'bhWas', label: 'Campo prima del collasso', min: 0, max: 7, step: 1, value: 0, hidden: true, live: true },
     { key: 'showVec', showIf: p => !p.show3d, type: 'toggle', label: 'Vettori del campo', value: true, live: true },
     { key: 'showEquip', showIf: p => !p.show3d, type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
@@ -80,12 +78,13 @@ export default {
     { id: 'two_masses', label: 'Due masse uguali', values: { m1: 10, m2: 10, m3: 0, x1: -2, y1: 0, x2: 2, y2: 0, px: 0, py: 3, v0: 0 } },
     { label: 'Terra e Luna', values: { m1: 16, m2: 2, m3: 0, x1: -1.5, y1: 0, x2: 2.5, y2: 0, px: 1, py: 2, v0: 2.4, phi: 0 } },
     { label: 'Tre masse', values: { m1: 10, m2: 6, m3: 8, x1: -2.5, y1: -1, x2: 2.5, y2: -1, x3: 0, y3: 2.5, px: 3.8, py: 0.5, v0: 2.8, phi: 105 } },
-  ].map(c => ({ ...c, values: { ...c.values, bh: 0 } })),
+  ],
 
   view(p) {
-    const bh = holeOf(p);
+    const bh = holeOf(p), pu = pulling();
+    if (pu) { const X = p['x' + pu], Y = p['y' + pu]; return { xmin: X - 3.1, xmax: X + 3.4, ymin: Y - 2.2, ymax: Y + 2.2 }; }
     if (bh) {                                  // più vicino, ma con la massa di prova nel quadro
-      const X = p['x' + bh], Y = p['y' + bh], w = cinema(p) ? 1.95 : clamp(Math.hypot(p.px - X, p.py - Y) + 0.4, 2.4, 4.4);
+      const X = p['x' + bh], Y = p['y' + bh], rs = rsOf(p['m' + bh]), w = cinema(p) ? 12.3 * rs : Math.max(7.2 * rs, Math.min(8.6, Math.hypot(p.px - X, p.py - Y) + 0.6));
       return { xmin: X - w, xmax: X + w, ymin: Y - 0.7 * w, ymax: Y + 0.7 * w };
     }
     const k = p.show3d ? 0 : keyRoom.slide();   // orbite tra i cursori a sinistra e le formule a destra
@@ -195,7 +194,7 @@ export default {
     const gRef = G * mTot / 9;   // campo a 3 m da tutta la massa: riferimento per colori e frecce
     const g = gAt(p, s.x, s.y);
     const gl = k3 > 0.001 && m3.is3dActive() && !S.snap;
-    const h = holeFrame(p, { dt: S.R?.dt ?? 0, still: S.still, snap: S.snap, rad });
+    const h = holeFrame(p, { dt: S.R?.dt ?? 0, still: S.still, snap: S.snap });
     if (!S.snap) HOLE = h;
     if (h) h.V = V;
     if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm' });
@@ -233,10 +232,11 @@ export default {
         const rq = rad(q.m);
         const col = q.i === 1 ? 'blue' : q.i === 2 ? 'red' : 'green';
         if (h?.i === q.i) {
-          lensDisc({ c: [h.x, h.y, 0], rs: h.rs, alpha: h.disc * k3 });
+          lensDisc({ c: [h.x, h.y, 0], rs: h.dark, alpha: h.disc * k3 });
           shadow(P, V, { c: [h.x, h.y, 0], rs: h.rs, disc: 0, ring: p.showDisc ? 0 : h.ring, alpha: k3 });
           if (p.showDisc) accretion({ c: [h.x, h.y, 0], rs: h.rs, time: S.still ? 0 : h.clock, grow: h.form, alpha: k3 * h.sky });
-          if (h.light > 0.01) m3.sphere([h.x, h.y, 0], h.size, { color: bodyColor(M, h, col), mesh: true, glow: !h.fall, alpha: h.light * k3 });
+          if (h.light > 0.01) m3.sphere([h.x, h.y, 0], h.size, { color: bodyColor(M, h, col), mesh: true, flat: true, alpha: h.light * k3 });
+          if (h.fall < 0.5) drawRs(P, M, h, k3 * (1 - 2 * h.fall), V);
         } else m3.sphere([q.x, q.y, 0], rq, { color: col, mesh: true, glow: true, alpha: S.born('m' + q.i) * k3 });
         const [sx, sy] = V.S(P, q.x, q.y, -rq);
         if (!(h?.i === q.i && p.showDisc && h.fall > 0.3)) tex(P, sx, sy + 22, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.90 * k3 });
@@ -337,7 +337,7 @@ export default {
         drawBody(P, M, h, col, S.born('m' + q.i));
       } else planet(P, q.x, q.y, rad(q.m) * cam.scale, col, { alpha: S.born('m' + q.i) });
       const [a, b] = P.S(q.x, q.y);
-      tex(P, a, b + rad(q.m) * cam.scale + 14, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 });
+      tex(P, a, b + (h?.i === q.i && h.fall ? 2.6 * h.dark : rad(q.m)) * cam.scale + 16, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 });
     }
 
     // Traiettoria e massa di prova, con il campo nel punto in cui si trova.
@@ -357,7 +357,7 @@ export default {
 
   // Condizione mostrata sulla scena: il segno dell'energia della massa di prova (si conserva: le masse sono fisse).
   regime(s, p) {
-    if (holeOf(p) && HOLE?.fall >= 1) return holeRegime(p, holeOf(p), s);
+    if (holeOf(p) && HOLE?.fall >= 1) return holeRegime(p, holeOf(p), s, (isDark() ? palette({ bg: '#0b0b0d' }) : palette({ bg: '#f6f3ea' })).vec.tension);
     if (HOLE) return null;
     if (s.hit || !masses(p).length) return null;
     const phi = gAt(p, s.x, s.y).phi, E = 0.5 * (s.vx ** 2 + s.vy ** 2) + phi, tex = `E=\\frac{v^2}{2}+\\varphi=${tn(E, 2)}`;
@@ -411,11 +411,12 @@ $$\\frac{\\Delta L}{L} \\approx +\\frac{G M \\tau^2}{r^3}\\ \\text{ verso la mas
 <h3>Quando nemmeno la luce esce</h3>
 <p>La velocità di fuga dalla superficie di un corpo cresce se il corpo si <b>rimpicciolisce</b>, anche a massa uguale. Quando arriva alla velocità della luce $c$, il raggio vale</p>
 $$r_s = \\frac{2 G M}{c^2} \\qquad \\text{raggio di Schwarzschild}$$
-<p>(la formula di Newton dà per caso lo stesso risultato della relatività generale). Un corpo chiuso dentro il proprio $r_s$ è un <b>buco nero</b>. Non conta solo la massa: conta quanto è <b>compatto</b>. Il Sole dovrebbe stare entro 3 km, la Terra entro 9 mm.</p>
+<p>(la formula di Newton dà per caso lo stesso risultato della relatività generale). Un corpo chiuso dentro il proprio $r_s$ è un <b>buco nero</b>. Non conta solo la massa: conta quanto è <b>compatto</b>, cioè quanta massa sta in quanto spazio. Ci si arriva in due modi. Con il Sole: a massa uguale, lo si schiaccia entro circa 3 km; oppure, tenendo il suo raggio, ci si mettono dentro circa 236 000 masse solari.</p>
+<p>Qui succede nel secondo modo. Continuando a tirare la massa oltre il massimo il raggio del corpo resta fermo, la densità cresce e con lei $r_s$: è il cerchio viola che si allarga all'interno. Il corpo cede un attimo prima che il cerchio tocchi la superficie: nessuna pressione può reggere un corpo fermo di densità uniforme più piccolo di $\\tfrac98\\,r_s$ (<b>limite di Buchdahl</b>). Da lì in poi il raggio che conta è $r_s$, e se la massa cresce ancora cresce con lei.</p>
 <p><b>Fuori non cambia niente.</b> Il campo all'esterno dipende solo dalla massa: se il Sole diventasse un buco nero, la Terra continuerebbe la stessa orbita, al buio. Un buco nero non risucchia tutto; solo chi arriva entro pochi $r_s$ non trova più orbite stabili.</p>
 <p><b>La luce curva.</b> Un raggio che passa lontano, a distanza $b$, devia di $2 r_s/b$. A $1{,}5\\,r_s$ potrebbe girare in tondo; i raggi mirati a meno di $\\tfrac{3\\sqrt3}{2}\\,r_s \\approx 2{,}6\\,r_s$ cadono dentro: è il disco nero che si vede. Il filo chiaro sul bordo è luce che ha girato attorno per oltre mezzo giro, e una stella dietro il buco nero si vede due volte, da una parte e dall'altra.</p>
 <p><b>Il disco luminoso</b> (Vista 3D) è materia che gira attorno al buco nero e si scalda. È piatto: l'arco sopra l'ombra è la sua parte <i>dietro</i>, che si vede perché i raggi passano sopra e curvano verso di noi; quello sotto è la faccia inferiore. Comincia a $3\\,r_s$, l'ultima orbita stabile.</p>
-<p class="note"><i>Che cosa è semplificato.</i> Qui $G = 1$ e la luce va a $c = 50$ m/s, così 200 kg hanno $r_s = 0{,}16$ m. Stelle, ombra e disco vengono dalle traiettorie vere dei fotoni attorno a una massa che non ruota; colori e filamenti del disco sono di fantasia, e la differenza di luce tra il lato che si avvicina e quello che si allontana è attenuata. La griglia e la massa di prova seguono Newton, che vicino a $r_s$ non basta più. Un collasso vero non torna indietro: qui basta riabbassare la massa.</p>
+<p class="note"><i>Che cosa è semplificato.</i> Qui $G = 1$ e la luce va a $c = 40$ m/s, così il corpo cede a circa 501 kg, con $r_s = 0{,}63$ m. Il raggio è bloccato apposta: fino a 200 kg i corpi si disegnano più grandi se hanno più massa, solo per distinguerli; oltre, la massa si accumula nello stesso volume. Un corpo così compatto apparirebbe più grande, perché la luce curva: qui si disegna il suo raggio vero. Stelle, ombra e disco vengono dalle traiettorie vere dei fotoni attorno a una massa che non ruota; colori e filamenti del disco sono di fantasia, e la differenza di luce tra il lato che si avvicina e quello che si allontana è attenuata. La griglia e la massa di prova seguono Newton, che vicino a $r_s$ non basta più. Un collasso vero non torna indietro: qui basta riabbassare la massa.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

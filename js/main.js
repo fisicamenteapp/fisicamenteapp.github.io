@@ -862,6 +862,7 @@ const api = {
   open: id => { if (hasExperimentId(id)) loadExperiment(id); },
   has: id => hasExperimentId(id),
   live: () => { commitView(); return app.sim; },   // stato vero, da cui riprendere (lascia la moviola)
+  sync: () => syncParams(),   // i cursori riprendono i valori
   touch: () => { app.formulasDirty = true; },
   play: () => { if (!app.running) togglePlay(); },
   stopSweep: () => stopSweep(),
