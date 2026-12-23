@@ -14,6 +14,7 @@ export const PARAMS = [
     key: 'mode', type: 'select', label: 'Sorgente', value: 'plane', refit: true, live: true,
     options: [
       { label: 'Onda piana', value: 'plane' },
+      { label: 'Nascita del campo', value: 'birth' },
       { label: 'Dipolo oscillante', value: 'dipole' },
     ],
   },
@@ -27,22 +28,29 @@ export const PARAMS = [
     ],
   },
   {
-    key: 'drive', type: 'select', label: 'Moto della carica', value: 'auto', live: true,
-    showIf: p => p.mode === 'dipole',
+    key: 'birth', type: 'select', label: 'Moto della carica', value: 'film', live: true, showIf: p => p.mode === 'birth',
     options: [
-      { label: 'Armonico', value: 'auto' },
+      { label: 'Ferma, parte, si ferma', value: 'film' },
+      { label: 'Ferma', value: 'still' },
+      { label: 'Velocità costante', value: 'move' },
+      { label: 'Si ferma di colpo', value: 'stop' },
+      { label: 'Oscilla', value: 'osc' },
       { label: 'A mano', value: 'hand' },
     ],
   },
-  { key: 'lambda', label: 'Lunghezza d\'onda λ', unit: 'm', min: 0.7, max: 3.2, step: 0.05, value: 1.6, quick: true, live: true, showIf: p => p.mode === 'plane' || p.drive !== 'hand' },
-  { key: 'E0', label: 'Ampiezza campo E₀', unit: 'V/m', min: 10, max: 300, step: 5, value: 120, quick: true, live: true },
-  { key: 'amp', label: 'Ampiezza oscillazione', unit: 'm', min: 0.06, max: 0.42, step: 0.02, value: 0.22, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
+  { key: 'beta', label: 'Velocità v/c', unit: '', min: 0.1, max: 0.8, step: 0.05, value: 0.5, quick: true, live: true, showIf: p => p.mode === 'birth' && p.birth !== 'still' && p.birth !== 'hand' },
+  { key: 'dtA', label: 'Durata dello strattone Δt', unit: 'ns', min: 0.4, max: 2.4, step: 0.1, value: 1, quick: true, live: true, showIf: p => p.mode === 'birth' && (p.birth === 'film' || p.birth === 'stop') },
+  { key: 'q', label: 'Carica q', unit: 'nC', min: 2, max: 20, step: 1, value: 10, quick: true, live: true, showIf: p => p.mode === 'birth' },
+  { key: 'lambda', label: 'Lunghezza d\'onda λ', unit: 'm', min: 0.7, max: 3.2, step: 0.05, value: 1.6, quick: true, live: true, showIf: p => p.mode !== 'birth' || p.birth === 'osc' },
+  { key: 'E0', label: 'Ampiezza campo E₀', unit: 'V/m', min: 10, max: 300, step: 5, value: 120, quick: true, live: true, showIf: p => p.mode !== 'birth' },
+  { key: 'amp', label: 'Ampiezza oscillazione', unit: 'm', min: 0.06, max: 0.42, step: 0.02, value: 0.22, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'xp', label: 'Posizione sonda x', unit: 'm', min: -1.6, max: 1.6, step: 0.05, value: 0.45, quick: true, live: true },
+  { key: 'yp', label: 'Posizione sonda y', unit: 'm', min: -1.2, max: 1.2, step: 0.05, value: 0.8, live: true, showIf: p => p.mode === 'birth' },
   { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, refit: true, live: true },
   { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'waveE', value: true, live: true },
   { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
-  { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' && p.drive !== 'hand' },
+  { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'flow', type: 'toggle', label: 'Flusso lungo le linee di campo', short: 'Flusso', icon: 'streamlines', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
 ];
@@ -51,8 +59,13 @@ export const PRESETS = [
   { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', drive: 'auto', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
-  { label: 'Scuoti la carica a mano', values: { mode: 'dipole', drive: 'hand', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: false, showE: true, showB: true, showS: true, showFronts: false, showProbe: true } },
+  { label: 'Dall\'inizio alla fine', values: { mode: 'birth', birth: 'film', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: false } },
+  { label: 'Carica ferma', values: { mode: 'birth', birth: 'still', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.8, yp: 0.6, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'In moto uniforme', values: { mode: 'birth', birth: 'move', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Si ferma di colpo', values: { mode: 'birth', birth: 'stop', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.4, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Oscilla', values: { mode: 'birth', birth: 'osc', beta: 0.4, dtA: 1, lambda: 1.6, q: 10, xp: 1.2, yp: 0, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
+  { label: 'Muovila tu', values: { mode: 'birth', birth: 'hand', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 1.1, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: false } },
+  { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
 ];
 
 export function graphs(s, p) {
@@ -60,7 +73,9 @@ export function graphs(s, p) {
   return [
     {
       title: 'Campo elettrico',
-      series: ell
+      series: p.mode === 'birth'
+        ? [{ key: 'Ex', label: 'Ex (V/m)', color: 'vel' }, { key: 'Ey', label: 'Ey (V/m)', color: 'E' }]
+        : ell
         ? [{ key: 'Ey', label: 'Ey (V/m)', color: 'E' }, { key: 'Ez', label: 'Ez (V/m)', color: 'vel' }]
         : [{ key: 'Ey', label: 'Ey (V/m)', color: 'E' }],
     },
@@ -114,68 +129,8 @@ export function planeField(x, t, p) {
   return { Ex: 0, Ey, Ez, By, Bz, Emag, Bmag, S, nx: 1, ny: 0, uE, uB, u: uE + uB };
 }
 
-// Carica mossa a mano. Segue il dito senza ritardo, anche più veloce di c: è una scelta didattica (le pieghe
-// restano lente e leggibili), e quando succede l'etichetta della carica segnala v > c.
-export const C_HAND = 1.5;               // velocità della luce visiva per la carica a mano (m/s): le pieghe si seguono a occhio
-export const V_MAX_HAND = 25;            // (m/s) solo un tetto di sicurezza: la carica segue il dito, anche oltre c
-export const HAND_BOX = { x: 1.5, y: 0.95, z: 0.9 };
-const A_REF = 45;                          // accelerazione (m/s²) che produce E₀ a r₀ = 0,65 m
-
-// Stato della carica all'istante t dalla cronologia {t, x, y, z, vx, vy, vz} (interpolazione lineare tra i fotogrammi).
-const K6 = ['x', 'y', 'z', 'vx', 'vy', 'vz'];
-export function handAt(hist, t) {
-  if (!hist || !hist.length) return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
-  const a0 = hist[0];
-  if (t <= a0.t) return { x: a0.x, y: a0.y, z: a0.z, vx: 0, vy: 0, vz: 0 };
-  const last = hist[hist.length - 1];
-  if (t >= last.t) return { ...last };
-  let lo = 0, hi = hist.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (hist[mid].t <= t) lo = mid; else hi = mid;
-  }
-  const a = hist[lo], b = hist[hi], u = (t - a.t) / Math.max(b.t - a.t, 1e-9), out = { t };
-  for (const k of K6) out[k] = a[k] + (b[k] - a[k]) * u;
-  return out;
-}
-
-// Accelerazione media su ±25 ms (smussa il rumore del dito senza cancellare gli strattoni).
-export function handAccel(hist, t) {
-  const h = 0.025, a = handAt(hist, t - h), b = handAt(hist, t + h);
-  return { ax: (b.vx - a.vx) / (2 * h), ay: (b.vy - a.vy) / (2 * h), az: (b.vz - a.vz) / (2 * h) };
-}
-
-// Tempo ritardato: |P − r(t_r)| = c (t − t_r). Con v < c l'iterazione è una contrazione e converge in pochi passi.
-export function handRetarded(hist, t, px, py, pz = 0) {
-  let tr = t;
-  for (let i = 0; i < 10; i++) {
-    const q = handAt(hist, tr);
-    tr = t - Math.hypot(px - q.x, py - q.y, pz - q.z) / C_HAND;
-  }
-  return tr;
-}
-
-// Campo di radiazione (non relativistico) nel punto (px, py, 0): E_rad ∝ n × (n × a) / r, B = n × E / c.
-export function handFieldAt(px, py, t, p, hist) {
-  const tr = handRetarded(hist, t, px, py, 0), q = handAt(hist, tr);
-  let nx = px - q.x, ny = py - q.y, nz = -q.z;
-  const R = Math.max(Math.hypot(nx, ny, nz), 1e-6);
-  nx /= R; ny /= R; nz /= R;
-  const { ax, ay, az } = handAccel(hist, tr), na = nx * ax + ny * ay + nz * az;
-  const k = (p.E0 / A_REF) * (0.65 / Math.max(R, 0.22));
-  let Ex = (na * nx - ax) * k, Ey = (na * ny - ay) * k, Ez = (na * nz - az) * k;
-  const m = Math.hypot(Ex, Ey, Ez), lim = 2 * p.E0;
-  if (m > lim) { Ex *= lim / m; Ey *= lim / m; Ez *= lim / m; }
-  const Emag = Math.min(m, lim);
-  const Bx = (ny * Ez - nz * Ey) / C0, By = (nz * Ex - nx * Ez) / C0, Bz = (nx * Ey - ny * Ex) / C0;
-  const Bmag = Math.hypot(Bx, By, Bz), S = (Emag * Emag) / (MU0 * C0);
-  const uE = 0.5 * EPS0 * Emag * Emag, uB = (Bmag * Bmag) / (2 * MU0);
-  return { Ex, Ey, Ez, Bx, By, Bz, Emag, Bmag, S, nx, ny, nz, uE, uB, u: uE + uB };
-}
-
-export function dipoleChargeState(t, p, handHist = null) {
+export function dipoleChargeState(t, p) {
   const sp = waveSpecs(p);
-  if (p.drive === 'hand') { const q = handAt(handHist, t); return { x: q.x, y: q.y, z: q.z, v: q.vy }; }
   const y = p.amp * Math.sin(sp.omegaVis * t);
   const v = p.amp * sp.omegaVis * Math.cos(sp.omegaVis * t);
   return { x: 0, y, v };
@@ -183,8 +138,7 @@ export function dipoleChargeState(t, p, handHist = null) {
 
 // Campo radiato hertziano sull'asse x da una carica oscillante lungo y:
 // zona lontana E_theta ∝ sin(θ)/r, B_phi = E_theta/c, I ∝ sin²(θ)/r² (r₀ = 0,65 m riferimento).
-export function dipoleFieldAt(x, t, p, handHist = null) {
-  if (p.drive === 'hand') return handFieldAt(x, 0, t, p, handHist);
+export function dipoleFieldAt(x, t, p) {
   const sp = waveSpecs(p);
   const r = Math.abs(x);
   const rEff = Math.max(0.22, r);
@@ -222,9 +176,9 @@ export function hertzField2D(rho, y, t, p) {
   return { E_rho, E_y, Emag: Math.hypot(E_rho, E_y) };
 }
 
-export function fieldAtProbe(t, p, handHist = null) {
+export function fieldAtProbe(t, p) {
   return p.mode === 'dipole'
-    ? dipoleFieldAt(p.xp, t, p, handHist)
+    ? dipoleFieldAt(p.xp, t, p)
     : planeField(p.xp, t, p);
 }
 
@@ -237,8 +191,8 @@ export const snapshot = s => ({ t: s.t, tEnd: s.tEnd });
 export const stateAt = (a, b, f) => ({ t: a.t + (b.t - a.t) * f, tEnd: a.tEnd });
 export const resumeFrom = s => ({ t: s.t, tEnd: s.tEnd });
 
-export function sample(s, p, handHist = null) {
-  const f = fieldAtProbe(s.t, p, handHist);
+export function sample(s, p) {
+  const f = fieldAtProbe(s.t, p);
   return {
     t: s.t,
     Ey: f.Ey,
@@ -251,10 +205,10 @@ export function sample(s, p, handHist = null) {
 
 /* ---------------- Formule nel pannello ---------------- */
 
-export function formulas(s, p, handHist = null, liveT = null) {
+export function formulas(s, p) {
   const sp = waveSpecs(p);
-  const t = liveT ?? s.t;
-  const f = fieldAtProbe(t, p, handHist);
+  const t = s.t;
+  const f = fieldAtProbe(t, p);
   const out = [];
 
   out.push({ h: 'Relazioni fondamentali nel vuoto' });
@@ -327,14 +281,24 @@ $$c = \\frac{1}{\\sqrt{\\varepsilon_0\\,\\mu_0}} \\approx 3{,}00\\cdot 10^{8}\\ 
 <p>Metà dell'energia dell'onda è elettrica e metà magnetica: $u_E = \\frac{1}{2}\\varepsilon_0 E^2 = u_B = \\frac{B^2}{2\\mu_0}$. Il flusso di energia per unità di superficie e di tempo è il <b>vettore di Poynting</b></p>
 $$\\vec S = \\frac{1}{\\mu_0}\\,(\\vec E \\times \\vec B) \\qquad I = \\langle S\\rangle = \\frac{1}{2}\\,c\\,\\varepsilon_0\\,E_0^2$$
 
-<h3>Radiazione da una carica accelerata</h3>
-<p>Una carica ferma o a velocità costante non irradia onde. Quando invece una carica <b>oscilla o accelera</b>, le linee del suo campo non si adattano istantaneamente a distanza $r$: il cambiamento viaggia a velocità finita $c$ (tempo ritardato $t_{\\mathrm{rit}} = t - r/c$), generando un'onda elettromagnetica trasversale che trasporta energia nello spazio.</p>
+<h3>Nascita del campo: carica ferma, in moto, accelerata</h3>
+<p>Il campo in un punto non dipende da dove si trova la carica adesso, ma da dov'era quando è partita l'informazione che arriva lì ora: è l'istante ritardato $t'$, con $c\\,(t - t') = R(t')$. Con $\\vec\\beta = \\vec v/c$, $\\hat n$ dalla posizione ritardata al punto e $\\kappa = 1 - \\hat n\\cdot\\vec\\beta$, i <b>potenziali di Liénard-Wiechert</b> danno</p>
+$$\\vec E = \\frac{q}{4\\pi\\varepsilon_0}\\left[\\frac{(\\hat n - \\vec\\beta)(1-\\beta^2)}{\\kappa^3 R^2} + \\frac{\\hat n\\times[(\\hat n - \\vec\\beta)\\times\\dot{\\vec\\beta}]}{c\\,\\kappa^3 R}\\right]_{rit}\\qquad \\vec B = \\frac{1}{c}\\,\\hat n\\times\\vec E$$
+<ul>
+  <li><b>Ferma</b> ($\\beta = 0$): resta il campo di Coulomb, radiale e immobile. $B = 0$.</li>
+  <li><b>Velocità costante:</b> il <b>campo di velocità</b> ($\\propto 1/R^2$) viaggia con la carica e punta sempre alla sua posizione attuale. Attorno alla traiettoria compare $B = \\dfrac{v}{c^2}\\,E\\sin\\theta$, ad anelli. Non parte nessuna onda.</li>
+  <li><b>Accelerata:</b> si aggiunge il <b>campo di accelerazione</b> ($\\propto 1/R$). La notizia del cambiamento si allarga come un guscio a velocità $c$: fuori il campo è ancora quello vecchio (punta dove la carica <i>sarebbe</i> arrivata: il cerchietto tratteggiato), dentro è quello nuovo. Ogni linea resta continua, perciò nel guscio si piega: la <b>piega è l'onda</b>, con $\\vec E$ trasversale, $\\vec B$ perpendicolare e $\\vec S$ verso l'esterno.</li>
+</ul>
+<p>Per $\\beta \\ll 1$ il campo di accelerazione vale $E_a = \\dfrac{q\\,a\\sin\\theta}{4\\pi\\varepsilon_0\\,c^2 R}$: massimo di lato, nullo lungo l'accelerazione. La potenza irraggiata è quella di <b>Larmor</b>, $P = \\dfrac{q^2a^2}{6\\pi\\varepsilon_0c^3}$. Una carica che oscilla manda un guscio a ogni inversione: uno dopo l'altro sono l'onda del dipolo.</p>
+<p><b>Che cosa è vero e che cosa è adattato.</b> Distanze, $v/c$, $E$, $B$ e $S$ sono quelli veri. Il tempo è rallentato: un secondo sullo schermo vale circa 3 ns (5 ns con la carica a mano). Lo spessore del guscio è quello vero, $c\\,\\Delta t$. Luminosità e lunghezza delle frecce crescono meno del campo, perché si vedano insieme i valori grandi e piccoli. La carica c'è da sempre: la sua carica si conserva, quindi il campo elettrico non nasce dal nulla; nascono $\\vec B$ e l'onda.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
   <li><b>Onda piana 3D:</b> ruota la camera con il dito sullo sfondo vuoto per osservare i piani ortogonali di $\\vec E$ (oro) e $\\vec B$ (viola). Premi Play per vedere la propagazione.</li>
   <li><b>Polarizzazione circolare:</b> attiva la modalità Circolare e guarda lungo l'asse $x$: vedrai la punta di $\\vec E$ disegnare un cerchio completo sul piano della sonda.</li>
-  <li><b>Scuoti la carica a mano:</b> scegli il moto «A mano» e trascina la carica rossa in qualunque direzione, poi fermala di colpo. Dentro la sfera di raggio $c\\,\\Delta t$ le linee partono già dalla nuova posizione, fuori ancora da quella vecchia: la <b>piega</b> che le raccorda è la radiazione, e corre via alla velocità della luce. Più brusco è lo strattone, più la piega è netta e intensa ($E_{\\mathrm{rad}} \\propto a\\sin\\theta / r$). Sul guscio che si allontana compaiono anche gli anelli di $\\vec B$, attorno alla direzione dell'accelerazione. Nella simulazione $c$ è rallentata a 1,5 m/s per seguire le pieghe a occhio, e la carica resta attaccata al dito anche se lo muovi più veloce: quando $v > c$ (lo segnala l'etichetta) le linee mostrano uno strappo, una situazione impossibile per una carica vera.</li>
+  <li><b>Nascita del campo:</b> guarda «Dall'inizio alla fine» e fermalo quando il primo guscio è a metà strada: fuori le linee puntano ancora alla posizione di partenza.</li>
+  <li><b>Strattone più brusco:</b> in «Si ferma di colpo» riduci $\\Delta t$: il guscio si assottiglia e il campo dentro la piega cresce.</li>
+  <li><b>Muovila tu:</b> trascina la carica. Muovila piano e vedrai soprattutto gli anelli di $\\vec B$; dalle uno strattone e partirà un guscio. La carica insegue il dito ma non supera mai $0{,}8\\,c$.</li>
 </ol>
 
 <h3>Esercizi</h3>

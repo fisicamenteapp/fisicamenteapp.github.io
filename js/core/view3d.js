@@ -373,9 +373,10 @@ export function axes3d(P, V, { origin = [0, 0, 0], lx = 3, ly = 3, lz = 2.5, ste
         const t = tips[i], lbl = labels[i];
         if (!t || !lbl) continue;
         if (placed.some(r => Math.abs(r.x - t.tx) < 28 && Math.abs(r.y - t.ty) < 22)) continue;
-        placed.push({ x: t.tx, y: t.ty });
+        placed.push({ x: t.tx, y: t.ty, i });
         tex(P, t.tx, t.ty, lbl, { size, color: M.text, halo: M.bg, alpha: k });
       }
+      return placed;                               // dove sono finiti i nomi degli assi: chi scrive sulla scena può evitarli
     }
     return;
   }
