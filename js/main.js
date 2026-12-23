@@ -576,12 +576,16 @@ let kpSig = '';
 let kpSyncs = [];
 function refreshKeyParams(force = false) {
   // I parametri già nella formula trascinabile non si ripetono tra i cursori.
-  const kps = pickKeyParams(app.exp, app.params, guide.active ? guide.step?.goal?.only : undefined).filter(d => !lawState.keys.has(d.key));
+  // In una prova della lezione ci sono sempre quelli che chiede di muovere, e il riquadro si apre se era ridotto.
+  const asked = (guide.active && guide.step?.goal?.only) || [];
+  const kps = pickKeyParams(app.exp, app.params, asked).filter(d => !lawState.keys.has(d.key));
+  const forceOpen = kps.some(d => asked.includes(d.key));
   const textKps = pickTextParams(app.exp, app.params);
-  const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',');
+  const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',') + '|' + guide.active + forceOpen;
   if (force || sig !== kpSig) {
     kpSig = sig;
     kpSyncs = buildKeyParams($('keyParams'), kps, d => app.params[d.key], (d, v) => { setParam(d, v); syncParams(); }, {
+      guided: guide.active, forceOpen,
       textDefs: textKps,
       getText: d => app.params[d.key],
       setText: (d, v) => {

@@ -146,7 +146,7 @@ export const LAWS = {
   mirrors: () => [[`f=${F('<R>', '2')}`, 'f='], [`q=${F('<so|p>\\,f', '<so|p>-f')}`, 'q=', keep]],
 
   /* Matematica */
-  numbers: p => (p.scene && p.scene !== 'sets' ? [] : ({ add: [['x+<a>=<b>', /^x[+-]/]], mul: [['<m>\\,x=<c>', /^\d+x=/]], sq: [['x^2=<s>', 'x^2=', no]] }[p.eq] ?? [])),
+  numbers: p => (p.scene && p.scene !== 'sets' ? [] : ({ add: [['x+<a>=<b>', /^x[+-]/]], mul: [['<m|a>\\,x=<c|b>', /^\d+x=/]], sq: [['x^2=<s|a>', 'x^2=', no]] }[p.eq] ?? [])),
   functions: p => (p.scene === 'elem' ? [['y=<a>\\,f(<b>\\,(x-<c>))+<d>', 'y=af(', no]] : []),
   explog: p => ({ prod: [['\\log_2(u\\,v)=\\log_2<u>+\\log_2<v>', '\\log_2(uv)=']] }[p.scene] ?? []),
   sequences: p => ({ limit: [['|a_n-L|\\lt<eps>\\ \\ \\text{per}\\ n\\ge N', '\\varepsilon=', no]] }[p.scene] ?? []),
