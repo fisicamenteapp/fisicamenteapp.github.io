@@ -1,20 +1,22 @@
 // Fenditure (singola e doppia): un'onda piana arriva da sinistra su una parete in x = 0 con una o due aperture.
 // Oltre la parete l'onda è la somma delle onde circolari di tanti punti delle aperture (principio di Huygens–Fresnel):
-// U = Σ Δy · √(1/(λ r)) · (1 + cos θ)/2 · e^{i(k r + π/4)}. Il regime si calcola una volta per cella (fasore) e
-// a ogni fotogramma basta ruotarlo nel tempo; il fronte che avanza si ottiene dalla distanza dal punto più vicino.
+// U = Σ Δy · √(1/(λ r)) · (1 + cos θ)/2 · e^{i(k r + π/4)}. Il regime si calcola una volta su una griglia fissata nel mondo
+// (solo metà piano: la figura è simmetrica) e a ogni fotogramma basta ruotarlo nel tempo; il fronte che avanza si ottiene
+// dalla distanza dal punto più vicino.
 import { tn, clamp } from '../core/math.js';
 import { tex } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, symVal, brace, angleMark } from '../core/annot.js';
-import { freeStrip } from '../core/strip.js';
 import { scopeTrace } from '../core/osc.js';
 
+const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a.toFixed(3)})`;
 const TWO_PI = 2 * Math.PI;
 const V = 2;            // velocità dell'onda (m/s): fissa, conta solo λ
-const XL = -7;          // l'onda piana parte da qui
-const T_ARR = -XL / V;  // istante in cui arriva alla parete
-const CELLS = 52000;   // più fitte che in «Due sorgenti»: il regime è in cache, a ogni fotogramma resta poco
-const VIEW = { xmin: -7, xmax: 23, ymin: -9.8, ymax: 9.8 };
+const XL = -7;          // bordo sinistro dell'onda piana disegnata
+const LEAD = 2.6;       // a t = 0 l'onda ha già passato la parete da LEAD secondi: si vede subito che si apre
+const CELLS = 60000;    // celle di mezzo piano alla risoluzione piena; mentre un parametro cambia ne bastano un quarto
+const VIEW = { xmin: -7, xmax: 23, ymin: -12.4, ymax: 10.7 };
+const YF = 9.8;         // mezza altezza della figura: parete, onda e schermo finiscono qui
 const DEG = 180 / Math.PI;
 
 // Punti di Huygens delle aperture: centri delle aperture e larghezza.
@@ -25,7 +27,7 @@ function huygens(p, n) {
   return { pts, dy };
 }
 
-// Fasore di regime (C, S) nel punto (x, y), con x > 0: z(t) = C sin ωT − S cos ωT, T = t − T_ARR.
+// Fasore di regime (C, S) nel punto (x, y), con x > 0: z(t) = C sin ωT − S cos ωT, T = t + LEAD.
 function phasor(H, lam, x, y) {
   const k = TWO_PI / lam, e2 = H.dy * H.dy;
   let Cs = 0, Ss = 0, rmin = Infinity;
@@ -41,41 +43,49 @@ function phasor(H, lam, x, y) {
 // Valore dell'onda all'istante t: a sinistra l'onda piana, a destra la somma di Huygens (con il fronte che entra morbido).
 function valueAt(H, p, x, y, t) {
   const f = V / p.lam, w = TWO_PI * f;
-  if (x < 0) { const tau = t - (x - XL) / V; return tau < 0 ? 0 : Math.min(1, tau * f * 2) * Math.sin(w * tau); }
-  const [Cs, Ss, rmin] = phasor(H, p.lam, x, y), T = t - T_ARR, ta = T - rmin / V;
+  if (x < 0) return Math.sin(w * (t + LEAD - x / V));
+  const [Cs, Ss, rmin] = phasor(H, p.lam, x, y), T = t + LEAD, ta = T - rmin / V;
   if (ta < 0) return 0;
   return Math.min(1, ta * f * 0.7) * (Cs * Math.sin(w * T) - Ss * Math.cos(w * T));
 }
 
-// Guadagno del disegno: lontano dalle aperture l'onda è debole (≈ n a / √(λ r)); la si porta vicino a 1 a r ≈ 5 m.
-const gainOf = (p, n) => clamp(Math.sqrt(5 * p.lam) / (n * p.a), 1, 4);
+// Ampiezza tipica a distanza r (≈ n a / √(λ r), al più 1): il disegno la compensa quasi tutta, altrimenti lontano dalla
+// parete non si vedrebbe più nulla. Le formule dicono sempre il valore vero.
+const ampRef = (p, n, r) => Math.min(1, n * p.a / Math.sqrt(p.lam * Math.max(r, 1e-3)));
+const smooth = u => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
 
 // Posizioni teoriche (Fraunhofer) sullo schermo: y = L tan θ con sin θ = m λ / s.
 const yOn = (p, s) => (Math.abs(s) < 1 ? p.L * Math.tan(Math.asin(s)) : null);
 
+// Ordine spento dal primo minimo della singola fenditura: solo se quel minimo esiste (a > λ).
+const missing = p => p.a > p.lam && Math.abs(p.d / p.a - Math.round(p.d / p.a)) < 0.02;
+
 export function makeSlits(n) {
   const stage = new Stage();
   let buf = null, cache = null, scr = null;
+  const bandC = [255, 225, 90];   // luce delle frange: la banda è scura in tutti e due i temi
   const two = n === 2;
   const keyOf = p => `${p.lam}|${p.a}|${two ? p.d : 0}`;
 
-  // Campo di regime per cella, ricalcolato solo quando cambiano parametri o inquadratura.
-  function fieldCache(p, cam, CELL, w, h) {
-    const [ax, ay] = cam.toWorld(0.5 * CELL, 0.5 * CELL), [bx, by] = cam.toWorld(1.5 * CELL, 1.5 * CELL);
-    const key = `${keyOf(p)}|${w}|${h}|${ax.toFixed(4)}|${ay.toFixed(4)}|${(bx - ax).toFixed(5)}`;
-    if (cache?.key === key) return cache;
-    const H = huygens(p, n), N = w * h, Cs = new Float32Array(N), Ss = new Float32Array(N), R = new Float32Array(N);
-    const sx = bx - ax, sy = by - ay;
-    for (let j = 0; j < h; j++) {
-      const y = ay + j * sy;
-      for (let i = 0; i < w; i++) {
-        const x = ax + i * sx;
-        if (x < 0) continue;
-        const [c, s, r] = phasor(H, p.lam, x, y), k = j * w + i;
-        Cs[k] = c; Ss[k] = s; R[k] = r;
+  // Campo di regime su celle di lato h, da x = XL a xEnd e da y = 0 a YF. Con un parametro in movimento la griglia è larga;
+  // quando si ferma si rifà fine.
+  function fieldCache(p, xEnd, still) {
+    const key = `${keyOf(p)}|${xEnd}`, now = performance.now();
+    if (cache?.key === key && (cache.fine || (!still && now - cache.t < 160))) return cache;
+    const fine = still || !cache || cache.key === key;
+    const area = (xEnd - XL) * YF, h = Math.max(p.lam / 12, Math.sqrt(area / CELLS)) * (fine ? 1 : 2);
+    const W = Math.ceil((xEnd - XL) / h), Hh = Math.ceil(YF / h), N = W * Hh, i0 = Math.ceil(-XL / h - 0.5);
+    const H = huygens(p, n), Cs = new Float32Array(N), Ss = new Float32Array(N), R = new Float32Array(N), A = new Float32Array(N);
+    for (let j = 0; j < Hh; j++) {
+      const y = (j + 0.5) * h, edge = 1 - smooth((y - YF * 0.8) / (YF * 0.2));
+      for (let i = 0; i < W; i++) {
+        const x = XL + (i + 0.5) * h, k = j * W + i;
+        if (i < i0) { A[k] = edge * 0.6 * smooth((x - XL) / 2); continue; }
+        const [c, s, r] = phasor(H, p.lam, x, y), g = Math.pow(ampRef(p, n, r), -0.85);
+        Cs[k] = c * g; Ss[k] = s * g; R[k] = r; A[k] = edge;
       }
     }
-    cache = { key, Cs, Ss, R, ax, ay, sx, sy };
+    cache = { key, t: now, fine, h, W, Hh, i0, Cs, Ss, R, A };
     return cache;
   }
 
@@ -86,7 +96,7 @@ export function makeSlits(n) {
     const H = huygens(p, n), K = 400, ys = [], I = [];
     let mx = 1e-12;
     for (let i = 0; i <= K; i++) {
-      const y = VIEW.ymin + (VIEW.ymax - VIEW.ymin) * i / K, [c, s] = phasor(H, p.lam, p.L, y), v = c * c + s * s;
+      const y = -YF + 2 * YF * i / K, [c, s] = phasor(H, p.lam, p.L, y), v = c * c + s * s;
       ys.push(y); I.push(v); mx = Math.max(mx, v);
     }
     scr = { key, ys, I: I.map(v => v / mx) };
@@ -139,7 +149,7 @@ export function makeSlits(n) {
     handles(s, p) {
       return [
         { id: 'probe', x: p.px, y: p.py },
-        { id: 'screen', x: p.L, y: VIEW.ymin + 0.9 },
+        { id: 'screen', x: p.L, y: -YF * 0.86 },
         two ? { id: 'slit', x: 0, y: p.d / 2 } : { id: 'slit', x: 0, y: p.a / 2 },
       ];
     },
@@ -155,56 +165,49 @@ export function makeSlits(n) {
 
     draw(P, s, p, ui) {
       const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx, t = s.t, f = V / p.lam, w = TWO_PI * f;
-      const cPos = M.vec.vel, cNeg = M.vec.friction, cI = M.vec.acc, cA = M.vec.normal, cTh = M.vec.applied;
+      const cW = M.vec.vel, cI = M.vec.acc, cA = M.vec.normal, cTh = M.vec.applied, T = t + LEAD;
 
-      // Campo: celle colorate (blu le creste, arancio le valli), come in «Due sorgenti».
-      const CELL = Math.max(3, Math.ceil(Math.sqrt(cam.w * cam.h / CELLS)));
-      const W = Math.ceil(cam.w / CELL), Hh = Math.ceil(cam.h / CELL);
+      // Onda: si disegnano solo le creste, nel colore di λ; valli e zone di annullamento restano del fondo.
+      const xEnd = p.showScreen ? p.L : VIEW.xmax - 1, F = fieldCache(p, xEnd, ui.snapshot), { W, Hh } = F;
       if (!buf || buf.width !== W || buf.height !== Hh) { buf = document.createElement('canvas'); buf.width = W; buf.height = Hh; }
-      const F = fieldCache(p, cam, CELL, W, Hh);
       const bctx = buf.getContext('2d'), img = bctx.createImageData(W, Hh), d = img.data;
-      const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-      const [pr, pg, pb] = rgb(cPos), [nr, ng, nb] = rgb(cNeg);
-      const T = t - T_ARR, sw = Math.sin(w * T), cw = Math.cos(w * T);
-      // Guadagno: dietro la parete l'onda è più debole; la si rinforza un po' perché resti leggibile lontano.
-      const gain = gainOf(p, n);
-      for (let j = 0; j < Hh; j++) {
-        for (let i = 0; i < W; i++) {
-          const x = F.ax + i * F.sx, k = j * W + i;
+      const [pr, pg, pb] = [1, 3, 5].map(i => parseInt(cW.slice(i, i + 2), 16));
+      const sw = Math.sin(w * T), cw = Math.cos(w * T), row = new Float32Array(F.i0);
+      for (let i = 0; i < F.i0; i++) row[i] = Math.sin(w * (T - (XL + (i + 0.5) * F.h) / V));
+      for (let j = 0, k = 0; j < Hh; j++) {
+        for (let i = 0; i < W; i++, k++) {
           let z;
-          if (x < 0) { const tau = t - (x - XL) / V; z = tau < 0 ? 0 : Math.min(1, tau * f * 2) * Math.sin(w * tau); }
+          if (i < F.i0) z = row[i];
           else {
             const ta = T - F.R[k] / V;
-            z = ta < 0 ? 0 : gain * Math.min(1, ta * f * 0.7) * (F.Cs[k] * sw - F.Ss[k] * cw);
+            z = ta <= 0 ? 0 : Math.min(1, ta * f * 0.7) * (F.Cs[k] * sw - F.Ss[k] * cw);
           }
-          const a = Math.min(1, Math.abs(z)), q = k * 4;
-          if (z >= 0) { d[q] = pr; d[q + 1] = pg; d[q + 2] = pb; } else { d[q] = nr; d[q + 1] = ng; d[q + 2] = nb; }
-          d[q + 3] = Math.round(255 * 0.55 * Math.pow(a, 1.15));
+          if (z <= 0) continue;
+          const q = k * 4;
+          d[q] = pr; d[q + 1] = pg; d[q + 2] = pb;
+          d[q + 3] = 235 * F.A[k] * Math.min(1, z * Math.sqrt(z));
         }
       }
       bctx.putImageData(img, 0, 0);
       ctx.save();
       ctx.globalAlpha = S.grow('field', 0.8);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(buf, 0, 0, W * CELL, Hh * CELL);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      const [fx, fy] = P.S(XL, 0), fw = W * F.h * cam.scale, fh = Hh * F.h * cam.scale;
+      ctx.beginPath(); ctx.rect(fx, fy - fh, (xEnd - XL) * cam.scale, 2 * fh); ctx.clip();
+      ctx.drawImage(buf, fx, fy, fw, fh);
+      ctx.translate(0, 2 * fy); ctx.scale(1, -1);
+      ctx.drawImage(buf, fx, fy, fw, fh);
       ctx.restore();
 
       // Parete con le aperture.
-      const gW = S.grow('wall', 0.7), cen = slitCenters(p, n), gaps = cen.map(c => [c - p.a / 2, c + p.a / 2]);
-      const segs = [];
-      let y0 = VIEW.ymin - 5;
-      for (const [g0, g1] of gaps) { segs.push([y0, g0]); y0 = g1; }
-      segs.push([y0, VIEW.ymax + 5]);
-      ctx.save();
-      ctx.globalAlpha = gW; ctx.fillStyle = M.text;
-      const wpx = 7;
-      for (const [u0, u1] of segs) {
-        if (u1 <= u0) continue;
-        const [xa, ya] = P.S(0, u1), [, yb] = P.S(0, u0);
-        ctx.fillRect(xa - wpx / 2, ya, wpx, yb - ya);
+      const gW = S.grow('wall', 0.7), cen = slitCenters(p, n);
+      let y0 = -YF;
+      for (const y1 of [...cen.map(c => c - p.a / 2), YF]) {
+        if (y1 > y0) P.line([[0, y0 * gW], [0, y1 * gW]], { color: M.text, width: 5 });
+        y0 = y1 + p.a;
       }
-      ctx.restore();
 
+      const paths = two && (p.showTrace || ui.active === 'probe');
       const g = S.grow('annot', 0.9);
       // Graffe: a (verde) sull'apertura, d tra i centri nella doppia fenditura.
       if (!two) brace(P, [0, -p.a / 2], [0, p.a / 2], symVal(P, 'a', uq('m', p.a)), { color: cA, grow: g, gap: 10 });
@@ -213,66 +216,89 @@ export function makeSlits(n) {
         if (p.a * cam.scale > 26) brace(P, [0, p.d / 2 - p.a / 2], [0, p.d / 2 + p.a / 2], 'a', { side: -1, color: cA, grow: g, gap: 8, size: 15 });
       }
 
-      // Schermo con le frange e la curva dell'intensità.
+      // Lunghezza d'onda: il passo delle creste, sopra l'onda che arriva.
+      brace(P, [-4.6, YF * 0.95], [-4.6 + p.lam, YF * 0.95], '\\lambda', { side: 1, color: cW, grow: g, gap: 5, size: 18 });
+
+      // Lo schermo di taglio, le frange come si vedono di fronte e, accanto, il grafico dell'intensità.
+      const fr = p.L + 0.5, frW = 1.5, num = fr + frW + 0.65, base = num + 0.75, amp = 3;
       if (p.showScreen) {
-        const sc = screenI(p), gs = S.grow('screen', 0.9);
-        const [xs] = P.S(p.L, 0), sPx = 10;
+        const sc = screenI(p), gs = S.grow('screen', 0.9), K = sc.ys.length;
+        P.line([[p.L, -YF * gs], [p.L, YF * gs]], { color: M.text, width: 3 });
+        // Le frange si accendono quando l'onda arriva: ritardo = distanza dal centro delle aperture.
+        const lit = y => smooth((T - Math.hypot(p.L, y) / V) * f * 0.35);
+        const [xa, yt] = P.S(fr, YF), [xb, yb] = P.S(fr + frW, -YF);
         ctx.save();
-        ctx.globalAlpha = 0.55 * gs; ctx.fillStyle = M.muted;
-        const [, yt] = P.S(0, VIEW.ymax), [, yb] = P.S(0, VIEW.ymin);
-        ctx.fillRect(xs - sPx / 2, yt, sPx, yb - yt);
+        ctx.fillStyle = M.dark ? '#000' : M.text; ctx.globalAlpha = gs; ctx.fillRect(xa, yt, xb - xa, yb - yt);
+        const gr = ctx.createLinearGradient(0, yb, 0, yt);
+        for (let i = 0; i < K; i++) gr.addColorStop(i / (K - 1), rgba(bandC, Math.pow(sc.I[i] * lit(sc.ys[i]), 0.6)));
+        ctx.fillStyle = gr; ctx.fillRect(xa, yt, xb - xa, yb - yt);
+        ctx.strokeStyle = M.muted; ctx.globalAlpha = 0.6 * gs; ctx.lineWidth = 1; ctx.strokeRect(xa, yt, xb - xa, yb - yt);
         ctx.restore();
-        // Le frange si accendono quando l'onda arriva: ritardo ≈ distanza dal centro delle aperture.
-        const lit = y => clamp((T - Math.hypot(p.L, y) / V) * f * 0.35, 0, 1);
+        P.line([[base, -YF], [base, YF]], { color: 'muted', width: 1, alpha: 0.5 * gs });
+        // Prima che l'onda arrivi il profilo è già accennato; poi si accende.
+        P.line(sc.ys.map((y, i) => [base + amp * sc.I[i] * gs, y]), { color: cI, width: 1.4, alpha: 0.35 * gs });
+        const on = sc.ys.map((y, i) => [base + amp * sc.I[i] * lit(y) * gs, y]);
         ctx.save();
-        ctx.fillStyle = cI;
-        for (let i = 0; i < sc.ys.length - 1; i++) {
-          const I = sc.I[i] * lit(sc.ys[i]);
-          if (I < 0.004) continue;
-          const [, ya] = P.S(0, sc.ys[i + 1]), [, yb2] = P.S(0, sc.ys[i]);
-          ctx.globalAlpha = gs * Math.min(1, Math.pow(I, 0.6));
-          ctx.fillRect(xs - sPx / 2, ya, sPx, yb2 - ya + 0.6);
-        }
+        ctx.beginPath(); ctx.moveTo(...P.S(base, -YF));
+        for (const q of on) ctx.lineTo(...P.S(...q));
+        ctx.lineTo(...P.S(base, YF)); ctx.closePath();
+        ctx.fillStyle = cI; ctx.globalAlpha = 0.16 * gs; ctx.fill();
         ctx.restore();
-        const amp = 4.2, pts = sc.ys.map((y, i) => [p.L + 0.35 + amp * sc.I[i] * lit(y) * gs, y]);
-        P.line([[p.L + 0.35, VIEW.ymin], [p.L + 0.35, VIEW.ymax]], { color: 'muted', width: 1, alpha: 0.5 * gs });
-        P.line(pts, { color: cI, width: 2.4, alpha: gs });
-        const [la, lb] = P.S(p.L + 0.35 + amp * 0.5, VIEW.ymax - 0.7);
-        tex(P, la, Math.max(lb, freeStrip(P.cam, ui.snapshot).clear + 14), 'I(y)', { size: 16, color: cI, halo: M.bg, alpha: gs });
-        // Distanza L in basso.
-        brace(P, [0, VIEW.ymin + 0.4], [p.L, VIEW.ymin + 0.4], symVal(P, 'L', uq('m', p.L)), { side: 1, color: M.text, grow: gs, gap: 4, size: 15 });
+        P.line(on, { color: cI, width: 2.4, alpha: gs * lit(0) });
+        const [la, lb] = P.S(base + amp * 0.5, YF);
+        tex(P, la, lb - 14, 'I(y)', { size: 17, color: cI, halo: M.bg, alpha: gs });
+        brace(P, [0, -YF], [p.L, -YF], symVal(P, 'L', uq('m', p.L)), { side: 1, color: M.text, grow: gs, gap: 6, size: 16 });
       }
 
-      // Direzioni teoriche: minimi a sin θ = mλ/a (singola) o massimi a sin θ = mλ/d (doppia).
+      // Direzioni teoriche: minimi a sin θ = mλ/a (singola) o massimi a sin θ = mλ/d (doppia). Solo la prima attraversa
+      // l'onda; le altre si leggono dal numero d'ordine accanto alle frange.
       if (p.showRays) {
-        const gr = S.grow('rays', 1), s0 = two ? p.d : p.a, list = [];
-        for (let m = 1; m <= 8; m++) { const y = yOn(p, m * p.lam / s0); if (y == null || Math.abs(y) > VIEW.ymax) break; list.push([m, y]); }
-        const rays = two ? [[0, 0], ...list, ...list.map(([m, y]) => [-m, -y])] : [...list, ...list.map(([m, y]) => [-m, -y])];
-        for (const [m, y] of rays) {
-          P.line([[0, 0], [p.L * gr, y * gr]], { color: cTh, width: 1.3, dash: [6, 6], alpha: 0.75 });
-          if (gr > 0.95 && Math.abs(m) <= 3) {
-            const [a, b] = P.S(p.L, y);
-            tex(P, a - 18, b, `${m}`, { size: 14, color: cTh, halo: M.bg, align: 'right', alpha: 0.9 });
-          }
+        const gr = S.grow('rays', 1), s0 = two ? p.d : p.a, y1 = yOn(p, p.lam / s0);
+        if (y1 != null) {
+          const e = Math.min(1, YF * 0.8 / y1);
+          for (const q of [1, -1]) P.line([[0, 0], [p.L * e * gr, q * y1 * e * gr]], { color: cTh, width: 2, dash: [7, 6] });
+          const th = Math.atan2(y1, p.L), rA = 96, [ox, oy] = P.S(0, 0);
+          P.line([[0, 0], [rA * 1.25 / cam.scale, 0]], { color: cTh, width: 1.4, alpha: 0.8 * gr });
+          angleMark(P, 0, 0, rA, 0, th, '', { color: cTh, grow: gr });
+          if (!paths) tex(P, ox + rA * Math.cos(th) - 16 * Math.sin(th), oy - rA * Math.sin(th) - 16 * Math.cos(th), '\\theta_1', { size: 18, color: cTh, halo: M.bg, alpha: gr });
         }
-        if (list.length) {
-          const th = Math.atan2(list[0][1], p.L);
-          angleMark(P, 0, 0, 62, 0, th, '\\theta_1', { color: cTh, grow: gr, size: 16 });
+        if (p.showScreen) {
+          let last = two ? 0 : -1e9;
+          const put = (m, y) => {
+            const [a, b] = P.S(num, y);
+            P.line([[p.L, y], [fr + frW, y]], { color: cTh, width: 1.4, alpha: 0.9 * gr });
+            tex(P, a, b, `${m}`.replace('-', '−'), { size: 14, color: cTh, halo: M.bg, alpha: gr });
+          };
+          if (two) put(0, 0);
+          for (let m = 1; m <= 20; m++) {
+            const y = yOn(p, m * p.lam / s0);
+            if (y == null || y > YF - 0.2) break;
+            if ((y - last) * cam.scale < 17) continue;
+            last = y; put(m, y); put(-m, -y);
+          }
         }
       }
 
       // Sonda.
+      // Doppia fenditura: con la sonda in uso si vedono i due cammini di cui conta la differenza.
+      if (paths) for (const [i, c] of cen.entries()) {
+        P.line([[0, c], [p.px, p.py]], { color: M.text, width: 1.8 });
+        const [a, b] = P.S(p.px * 0.55, c + (p.py - c) * 0.55);
+        tex(P, a, b + (i ? -15 : 15), i ? 'r_1' : 'r_2', { size: 17, color: M.text, halo: M.bg });
+      }
       const clean = typeof document !== 'undefined' && document.body.classList.contains('clean-capture');
       if (!clean || p.showTrace) {
         const [qa, qb] = P.S(p.px, p.py);
         if (p.showTrace) {
-          const H = probeH(p);
-          scopeTrace(P, qa, qb, tt => valueAt(H, p, p.px, p.py, tt) * gain, t, { win: 3 / f, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+          const H = probeH(p), gain = p.px < 0 ? 1 : 1 / ampRef(p, n, Math.hypot(p.px, p.py));
+          // La traccia si ferma prima dello schermo: non deve coprire le frange.
+          const Wpx = p.showScreen ? clamp(P.S(p.L, 0)[0] - qa - 44, 120, 260) : 260;
+          scopeTrace(P, qa, qb, tt => valueAt(H, p, p.px, p.py, tt) * gain, t, { win: 3 / f * Wpx / 260, Wpx, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
         }
         P.circle(p.px, p.py, 5, { fill: 'weight' });
       }
       P.handle(p.px, p.py, ui.active === 'probe');
-      if (p.showScreen) P.handle(p.L, VIEW.ymin + 0.9, ui.active === 'screen');
+      if (p.showScreen) P.handle(p.L, -YF * 0.86, ui.active === 'screen');
       P.handle(0, two ? p.d / 2 : p.a / 2, ui.active === 'slit');
     },
 
@@ -280,7 +306,7 @@ export function makeSlits(n) {
     regime(s, p) {
       const a = `a=${uq('m', p.a)}`, l = `\\lambda=${uq('m', p.lam)}`, k = p.d / p.a;
       if (two && p.d < p.lam) return { key: 'one', color: 'weight', title: '\\text{Solo il massimo centrale}', why: `d=${uq('m', p.d)}<${l}` };
-      if (two && Math.abs(k - Math.round(k)) < 0.02) return { key: 'miss' + Math.round(k), color: 'applied', title: `\\text{Manca l’ordine }m=\\pm${Math.round(k)}`, why: `d=${Math.round(k)}\\,a` };
+      if (two && missing(p)) return { key: 'miss' + Math.round(k), color: 'applied', title: `\\text{Manca l’ordine }m=\\pm${Math.round(k)}`, why: `d=${Math.round(k)}\\,a` };
       if (two) return { key: 'many', color: 'normal', title: '\\text{Più massimi di interferenza}', why: `d=${uq('m', p.d)}\\ge ${l}` };
       return p.a <= p.lam
         ? { key: 'open', color: 'normal', title: '\\text{Nessun minimo di diffrazione}', why: `${a}\\le ${l}` }
@@ -308,7 +334,7 @@ export function makeSlits(n) {
           { key: true, tex: `\\Delta y\\approx\\dfrac{\\lambda L}{${A('d')}}=${uq('m', dy)}` },
           { h: 'Inviluppo della singola fenditura' },
           { tex: `${A('a')}\\,\\sin\\theta=m\\,\\lambda\\ \\Rightarrow\\ \\text{frange spente dove cade un minimo}` },
-          Math.abs(ratio - Math.round(ratio)) < 0.02 && { tex: `${A('d')}=${Math.round(ratio)}\\,${A('a')}:\\ \\text{manca l'ordine } m=\\pm${Math.round(ratio)}`, cls: 'warn' });
+          missing(p) && { tex: `${A('d')}=${Math.round(ratio)}\\,${A('a')}:\\ \\text{manca l'ordine } m=\\pm${Math.round(ratio)}`, cls: 'warn' });
       }
       // Sonda: differenza di cammino dalle due fenditure (doppia) o intensità relativa.
       const H = probeH(p), [c, sn] = phasor(H, lam, Math.max(0.01, p.px), p.py);
