@@ -4,18 +4,25 @@ import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
+import { gravGrid, gravGridReset } from '../core/gravgrid.js';
 import { planet } from '../core/grav.js';
 import { keyRoom } from '../core/keyroom.js';
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
-// In Vista 3D mostra il "fiume di spazio" di Gullstrand–Painlevé: un reticolo lagrangiano deformato su GPU.
+// In Vista 3D una griglia dello spazio cade sulle masse (js/core/gravgrid.js), con un cubo che mostra la marea.
 const stage = new Stage();
 const G = 1, EPS = 0.05;                       // costante e "ammorbidimento" vicino alle masse
 const deg = Math.PI / 180;
 const VA = { min: 34, max: 110 };
-let SC = 50, CAM = null, k3Last = 0, flowClock = 0;
+let SC = 50, CAM = null, k3Last = 0;
 let equipCache = { key: '', segs: null };
+
+// Reticolo 3D: colore secondo l'intensità del campo. Con più masse ogni regione ha la tinta della massa su cui cade.
+const RAMPS = {
+  dark: [['#2f8db0', '#3fb0d2', '#6ad3ea', '#9ff0e6', '#e6fffb'], ['#84413a', '#a85348', '#cf7667', '#f3ac9b', '#ffe6dc'], ['#48693c', '#5c864d', '#7dae6a', '#b2dc9e', '#ecffdf']],
+  light: [['#7fb0c8', '#4b96b8', '#1f7ba3', '#0f5f86', '#0a4563'], ['#dc9a8c', '#d0705e', '#c24a3a', '#a03224', '#7a2018'], ['#9dbb88', '#76a05c', '#558439', '#3d6826', '#2b4c19']],
+};
 
 const masses = p => [1, 2, 3].map(i => ({ i, m: p['m' + i], x: p['x' + i], y: p['y' + i] })).filter(q => q.m > 0);
 const rad = m => 0.12 + 0.1 * Math.cbrt(m);
@@ -52,8 +59,9 @@ export default {
     { key: 'py', label: 'y della prova', unit: 'm', min: -6, max: 6, step: 0.05, value: 0, hidden: true },
     { key: 'showVec', showIf: p => !p.show3d, type: 'toggle', label: 'Vettori del campo', value: true, live: true },
     { key: 'showEquip', showIf: p => !p.show3d, type: 'toggle', label: 'Superfici equipotenziali', value: true, live: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D (Fiume di spazio)', value: false, live: true, refit: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D (griglia che cade)', value: false, live: true, refit: true },
     { key: 'showFlow', showIf: p => !!p.show3d, type: 'toggle', label: 'Flusso dello spazio', short: 'Flusso', value: true, live: true },
+    { key: 'showCube', showIf: p => !!p.show3d, type: 'toggle', label: 'Cubo di spazio che cade', short: 'Cubo', icon: 'cube', value: true, live: true },
   ],
 
   presets: [
@@ -143,7 +151,7 @@ export default {
       forces, a: [g.gx, g.gy], v: [s.vx, s.vy] }];
   },
 
-  mount(api) { stage.reset(); equipCache = { key: '', segs: null }; flowClock = 0; keyRoom.on(api); },
+  mount(api) { stage.reset(); equipCache = { key: '', segs: null }; gravGridReset(); keyRoom.on(api); },
   unmount() { keyRoom.off(); },
 
   drawBackground(ctx, cam, colors) {
@@ -178,37 +186,27 @@ export default {
     const gl = k3 > 0.001 && m3.is3dActive() && !S.snap;
     if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm' });
 
-    // Vista 3D: il fiume di spazio di Gullstrand–Painlevé.
+    // Vista 3D: la griglia dello spazio che cade sulle masse.
     if (gl) {
-      if (!S.still && p.showFlow) flowClock += Math.min(0.05, Math.max(0, S.R?.dt ?? 0));
       keyRoom.veil(P, M.bg, k3);
       m3.floor({ up: 'z', step: 2 });
-      axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.36, snap: S.snap });
+      axes3d(P, V, { origin: [0, 0, 0], lx: 5, ly: 5, lz: 3.2, step: 2, alpha: k3 * 0.26, snap: S.snap });
 
-      const b = cam.bounds();
-      const span = Math.max(b.x1 - b.x0, b.y1 - b.y0);
-      const maxAbs = Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.y0), Math.abs(b.y1));
-      const halfReq = Math.max(span * 0.85, maxAbs * 1.25);
-      // Passo 2.0 alla scala standard; raddoppia (2, 4, 8...) in forte zoom-out o pan lontano.
-      const step = halfReq <= 17.5 ? 2.0 : 2.0 * (2 ** Math.ceil(Math.log2(halfReq / 16)));
-      const ringsXY = Math.max(5, Math.min(8, Math.ceil(halfReq / step)));
-      const ringsZ = 2;
-      const halfExtent = ringsXY * step;
-      const subdiv = ringsXY <= 5 ? 12 : (ringsXY <= 7 ? 10 : 8);
-
-      const masses3 = ms.map(q => ({ x: q.x, y: q.y, z: 0, GM: G * q.m, r: rad(q.m) }));
-      m3.gravLattice(masses3, {
-        ringsXY,
-        ringsZ,
-        step,
-        subdiv,
-        cycle: 3.2,
-        time: flowClock,
-        staticMode: S.still || !p.showFlow,
-        alpha: k3,
-        nodes: true,
-        rMax: halfExtent * 1.15,
-      });
+      // Volume mostrato: segue lo zoom (il reticolo si vede sempre) e contiene comunque tutte le masse.
+      const sep = ms.reduce((a, q) => Math.max(a, ...ms.map(o => Math.hypot(q.x - o.x, q.y - o.y))), 0);
+      const R = Math.max(0.46 * cam.h / cam.scale, 1.15 * sep, 3 * rad(mTot));
+      const masses3 = ms.map(q => ({ x: q.x, y: q.y, GM: G * q.m, r: rad(q.m), ramp: ms.length > 1 ? RAMPS[M.dark ? 'dark' : 'light'][q.i - 1] : null }));
+      const pad = cam.padFn?.() ?? { left: 24, bottom: 124 };
+      const quiet = ms.map(q => { const [a, c] = V.S(P, q.x, q.y, -rad(q.m)); return [a, c + 22, 46, 8]; });
+      quiet.push([pad.left + 100, cam.h - pad.bottom - 66, 100, 44]);
+      // Attorno alla massa di prova e alle punte di g e v la griglia si attenua.
+      const tip = (ux, uy, n, L, half) => { if (n > 1e-9) { const [a, c] = V.S(P, s.x + ux / n * L, s.y + uy / n * L, 0); quiet.push([a, c, half, half]); } };
+      tip(1, 0, 1, 0, 6);
+      if (ui.sel !== 'probe') tip(g.gx, g.gy, g.g, arrowPx(g.g, gRef * 4, { min: 34, max: 110 }) / cam.scale, 14);
+      const vNow = Math.hypot(s.vx, s.vy);
+      tip(s.vx, s.vy, vNow, arrowPx(vNow, 20, VA) / cam.scale, 14);
+      gravGrid(masses3, { R, quiet, dt: S.still || !p.showFlow ? 0 : Math.min(0.05, S.R?.dt ?? 0), alpha: k3, showCube: !!p.showCube,
+        gLo: G * mTot / R ** 2, gHi: 70 * G * mTot / R ** 2, ramp: RAMPS[M.dark ? 'dark' : 'light'][0] });
 
       // Masse sorgente con alone morbido in tema scuro.
       for (const q of ms) {
@@ -367,11 +365,14 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 <p>L'energia per unità di massa della massa di prova, $E = \\tfrac12 v^2 + \\varphi$, si conserva. Se $E < 0$ resta legata e torna indietro; se $E \\ge 0$ si allontana per sempre. Il confine è la <b>velocità di fuga</b>:</p>
 $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
 
-<h3>Vista 3D: il fiume di spazio (Gullstrand–Painlevé)</h3>
-<p>In relatività generale la caduta libera si può visualizzare come lo spazio stesso che scorre verso la massa come l'acqua verso uno scarico (coordinate di Gullstrand–Painlevé). Per una singola massa sferica la velocità di scorrimento radiale coincide esattamente con la velocità di fuga:</p>
+<h3>Vista 3D: la griglia che cade</h3>
+<p>Immagina di riempire lo spazio con una griglia di puntini fermi, molto lontano dalla massa, e di lasciarli cadere. Ogni punto della griglia scende con la velocità di chi parte da fermo da lontanissimo, che è la velocità di fuga percorsa al contrario:</p>
 $$v(r) = \\sqrt{\\frac{2 G M}{r}} \\qquad\\Longrightarrow\\qquad a = v\\,\\frac{dv}{dr} = -\\frac{G M}{r^2}$$
-<p>Un reticolo di celle trascinato da questa corrente si stira in direzione radiale e si restringe in direzione tangenziale man mano che si avvicina al pozzo; con due o tre masse la corrente si divide attorno ai punti di sella (come $L_1$), mostrando visivamente i diversi bacini d'attrazione. Il colore segue il potenziale gravitazionale: freddo lontano, caldo vicino alla massa. Puoi trascinare la scena per ruotarla, spostare le masse e la sonda sul piano equatoriale $z=0$, e usare il pulsante <b>Flusso</b> per congelare o riavviare la corrente.</p>
-<p class="note"><i>Nota didattica:</i> è una visualizzazione esatta della metrica spaziale statica in coordinate di Gullstrand–Painlevé per una massa sferica; per più masse si usa il campo di flusso $\\vec v = \\sqrt{-2\\varphi}\\,\\hat g$ come analogia newtoniana intuitiva.</p>
+<p>La griglia quindi cade proprio con l'accelerazione $\\vec g$: vicino alla massa, dove il campo è più intenso, le celle corrono di più. Il movimento è al rallentatore, per poterlo seguire.</p>
+<p><b>La marea.</b> Segui il cubo che cade. Il lato vicino alla massa è attirato più di quello lontano, perciò il cubo si <b>allunga</b> verso la massa; i lati, che puntano tutti verso il centro, si avvicinano e lo <b>stringono</b>. È lo stesso effetto che alza le maree sulla Terra.</p>
+<p><b>Più masse.</b> Ogni regione ha il colore della massa su cui va a finire. Dove due colori si toccano l'influenza si divide: un punto appena di qua cade su una massa, uno appena di là cade sull'altra.</p>
+<p class="note"><i>Che cosa è vero e che cosa è un'immagine.</i> Il campo di questa pagina è quello di Newton, e la griglia è un modo di vederlo. In relatività generale l'immagine diventa esatta per <b>una massa sola</b>, sferica e che non ruota: si può descrivere la gravità come spazio che scorre verso la massa con la velocità scritta sopra (coordinate di Gullstrand–Painlevé). Con <b>due o tre masse</b> non è più così: la direzione della caduta è quella del campo totale $\\vec g$ e la velocità è $\\sqrt{-2\\varphi}$, una scelta che aiuta a vedere dove l'influenza si divide, non una soluzione della relatività.</p>
+<p>Trascina per girare la scena. «Flusso» ferma la griglia, «Cubo» toglie il cubo.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
