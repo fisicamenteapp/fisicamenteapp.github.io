@@ -31,6 +31,7 @@ import orbits from './orbits.js';
 import cannon from './cannon.js';
 import gfield from './gfield.js';
 import threebody from './threebody.js';
+import stars from './stars.js';
 import stevin from './stevin.js';
 import archimedes from './archimedes.js';
 import bernoulli from './bernoulli.js';
@@ -60,7 +61,7 @@ export const AREAS = [
   { id: 'sistemi', title: 'Sistemi e urti', experiments: [collision1d, collision2d, masscenter, pulleys], soon: [] },
   { id: 'rigido', title: 'Corpo rigido', experiments: [lever, rolling, inertia, angmom], soon: [] },
   { id: 'oscillazioni', title: 'Oscillazioni e onde', experiments: [spring, pendulum, string, sources, slit1, slit2], soon: [] },
-  { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody], soon: [] },
+  { id: 'gravitazione', title: 'Gravitazione', experiments: [orbits, cannon, gfield, threebody, stars], soon: [] },
   { id: 'fluidi', title: 'Fluidi', experiments: [stevin, archimedes, bernoulli], soon: [] },
   { id: 'termo', title: 'Termodinamica', experiments: [gas, cycles], soon: [] },
   { id: 'em', title: 'Elettromagnetismo', experiments: [charges, potential, bfield, lorentz, emwave, circuits], soon: [] },

@@ -1425,6 +1425,8 @@ body.deriving #pins { top: calc(var(--head-h) + 10px); }
   transform: translate(-50%, -50%) scale(1.1);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
 }
+/* Esperimenti con una barra del tempo propria sulla scena (stars.js) */
+body.own-time #timeline, body.own-time #clock { display: none; }
 /* Inviti discreti sotto la condizione sulla scena (gfield-hole.js): testo, non pastiglie; tocco di 44 px */
 .scene-links { position: fixed; z-index: 14; left: calc(env(safe-area-inset-left) + 32px); bottom: calc(env(safe-area-inset-bottom) + 118px); display: flex; gap: 22px; animation: links-in .8s .4s both; }
 .scene-links.hidden { display: none; }

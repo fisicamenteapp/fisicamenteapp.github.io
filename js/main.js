@@ -861,6 +861,8 @@ const api = {
   fit: () => fitView(),
   open: id => { if (hasExperimentId(id)) loadExperiment(id); },
   has: id => hasExperimentId(id),
+  live: () => { commitView(); return app.sim; },   // stato vero, da cui riprendere (lascia la moviola)
+  touch: () => { app.formulasDirty = true; },
   play: () => { if (!app.running) togglePlay(); },
   stopSweep: () => stopSweep(),
   view: () => viewSim(),

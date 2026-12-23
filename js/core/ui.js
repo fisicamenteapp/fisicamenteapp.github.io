@@ -4,6 +4,13 @@ import { icons } from './icons.js';
 import { unitView, unitDec } from './units.js';
 import { mathHTML } from './mathlabel.js';
 
+// Corsa del cursore: lineare di norma; con `log: true` nel parametro ogni tratto uguale moltiplica per lo stesso fattore (masse delle stelle).
+export function rangeOf(def) {
+  if (!def.log) return { min: def.min, max: def.max, step: def.step, to: v => v, from: x => x };
+  const q = Math.log(def.max / def.min);
+  return { min: 0, max: 1000, step: 1, to: v => 1000 * Math.log(Math.max(def.min, v) / def.min) / q, from: x => (x >= 1000 ? def.max : x <= 0 ? def.min : +(def.min * Math.exp(q * x / 1000)).toPrecision(2)) };
+}
+
 // Limiti "duri" per i valori digitati: si può uscire dall'intervallo dello slider,
 // ma non dare valori senza senso (masse negative, g nulla…).
 function hardLimits(def) {
@@ -52,6 +59,7 @@ export function paramControl(def, opts) {
 
   const row = document.createElement('div');
   row.className = 'param';
+  const Rg = rangeOf(def);
   row.innerHTML = `
     <div class="param-head">
       <span class="param-label">${mathHTML(def.label)}</span>
@@ -62,7 +70,7 @@ export function paramControl(def, opts) {
       </span>
     </div>
     <div class="slider">
-      <input type="range" min="${def.min}" max="${def.max}" step="${def.step}">
+      <input type="range" min="${Rg.min}" max="${Rg.max}" step="${Rg.step}">
       <div class="slider-ends"><span></span><span></span></div>
     </div>`;
   const range = row.querySelector('input[type=range]');
@@ -77,9 +85,9 @@ export function paramControl(def, opts) {
 
   const sync = () => {
     const v = opts.get();
-    range.value = v;
+    range.value = Rg.to(v);
     // Tratto percorso del binario (css: .slider), da 0 a 1.
-    range.style.setProperty('--f', Math.min(1, Math.max(0, (v - def.min) / ((def.max - def.min) || 1))).toFixed(4));
+    range.style.setProperty('--f', Math.min(1, Math.max(0, (Rg.to(v) - Rg.min) / ((Rg.max - Rg.min) || 1))).toFixed(4));
     if (!valBtn.querySelector('input')) valBtn.textContent = show(v);
     pinBtn?.classList.toggle('on', !!opts.pin.isOn());
     if (animBtn) {
@@ -89,7 +97,7 @@ export function paramControl(def, opts) {
     }
   };
 
-  range.oninput = () => { opts.onUser?.(); opts.set(parseFloat(range.value)); sync(); };
+  range.oninput = () => { opts.onUser?.(); opts.set(Rg.from(parseFloat(range.value))); sync(); };
   touchSlider(row.querySelector('.slider'), range, { over: def });
   animBtn && (animBtn.onclick = () => { opts.animate(); sync(); });
   pinBtn && (pinBtn.onclick = () => { opts.pin.toggle(); sync(); });
