@@ -125,7 +125,7 @@ function look(p, i, { m = p['m' + i], fall = 0, sky = null, live = false, back =
 
 // Cielo dietro la scena: mentre la massa cresce le stelle si spostano già, perché fuori dal corpo conta solo la massa.
 export function drawSky(P, V, h, disc = false) {
-  const { cam } = P, pad = cam.padFn?.() ?? { left: 24, bottom: 124 }, b = cam.h - pad.bottom, text = h.fall ? [[pad.left, b - 146, pad.left + 312, b - 40]] : [];
+  const { cam } = P, pad = cam.padFn?.() ?? { left: 24, bottom: 124 }, b = cam.h - pad.bottom, text = h.fall ? [[pad.left, b - 146, pad.left + 312, b + 14]] : [];
   lensSky(P, V, { c: [h.x, h.y, 0], rs: h.rs, alpha: h.sky, quiet: text, disc });
 }
 

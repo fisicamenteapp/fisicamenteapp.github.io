@@ -150,16 +150,17 @@ function paintSky(M, G, V, cam, dpr, on, thin, quiet, disc) {
   const g = layer.getContext('2d'), S = catalogue(), L = on ? lensFor(G.d) : null, { h, k, sx, sy } = G, { r, u, f } = V;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cam.w, cam.h);
   const hx = sx - k * h[0] / h[2], hy = sy + k * h[1] / h[2], lim = Math.hypot(cam.w, cam.h);
-  const A = M.dark ? [0.46, 0.68, 0.9, 1] : [0.42, 0.6, 0.78, 0.9];
-  const tints = M.dark ? ['#e8ecf4', '#a9c8f5', '#f5d9a0'] : ['#3a372f', '#1f5f86', '#8a4a12'];
+  const A = M.dark ? [0.46, 0.68, 0.9, 1] : [0.62, 0.85, 1, 1];
+  const tints = M.dark ? ['#e8ecf4', '#a9c8f5', '#f5d9a0'] : ['#1d1b16', '#0f5f96', '#b4530a'];
   const dots = new Map(), arcs = new Map(), at = (map, id) => { let p = map.get(id); if (!p) map.set(id, p = new Path2D()); return p; };
+  const ink = M.dark ? 1 : 1.45;            // sulla carta i segni sottili si perdono: più inchiostro
   const plot = (dx, dy, dz, m, tint, mt, mr) => {
     if (dz > -0.12) return;                 // dietro chi guarda, o troppo di lato
     const X = sx - k * dx / dz, Y = sy + k * dy / dz;
     if (X < -20 || Y < -20 || X > cam.w + 20 || Y > cam.h + 20) return;
     for (const q of quiet) if (X > q[0] && Y > q[1] && X < q[2] && Y < q[3]) return;
     if (disc && hitsDisc(G, [dx, dy, dz], [r[2], u[2], f[2]])) return;
-    let w = 2 * RHO[m] * mr, len = 2 * RHO[m] * mt, a = A[m] * thin;
+    let w = 2 * RHO[m] * ink * mr, len = 2 * RHO[m] * ink * mt, a = A[m] * thin;
     if (w < WID[0]) { a *= w / WID[0]; w = WID[0]; }
     if (len < WID[0]) { a *= len / WID[0]; len = WID[0]; }
     const ia = Math.min(NA, Math.round(a * NA)); if (ia < 1) return;
@@ -210,6 +211,9 @@ export function shadowPx(P, V, c, rs) {
 // B_C e 1,03 B_C, perciò è così sottile. disc: opacità del disco (0 in 3D, dove lo disegna lensDisc); ring: quanto è acceso l'anello.
 const TURN = Array.from({ length: 13 }, (_, i) => 1 - 0.052 * i).map(f => [f * Math.PI, f ** 6]).map(([al, a]) => {
   let lo = B_C * 1.0001, hi = 40; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (nearDeflection(m) > al) lo = m; else hi = m; } return [lo, a]; });
+// Fili dell'incisione: deviazione da 150° a 12°, uno ogni 5°, sempre più tenui.
+const LINES = Array.from({ length: 29 }, (_, i) => 152 - 5 * i).map(g => { const al = g * Math.PI / 180; let lo = B_C * 1.0001, hi = 60; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (nearDeflection(m) > al) lo = m; else hi = m; } return [lo, 0.85 * (g / 152) ** 0.8]; });
+const GOLD_INK = '#b06a12';
 export const INK = '#17150f';
 export function shadow(P, V, { c, rs, disc = 1, ring = 1, alpha = 1 }) {
   const M = P.M ?? palette(P.c), ctx = P.ctx, G = rig(P, V, c, rs), edge = rim(G, B_C);
@@ -225,10 +229,13 @@ export function shadow(P, V, { c, rs, disc = 1, ring = 1, alpha = 1 }) {
       const w = Math.max(1.5, (TURN[0][0] / B_C - 1) * s.r);
       ctx.globalAlpha = ring * alpha; ctx.strokeStyle = '#fff6e2'; ctx.lineWidth = w; trace(ctx, rim(G, B_C * (1 + w / 2 / s.r))); ctx.stroke();
     } else {
-      // Tavola d'atlante: la luce è la carta lasciata bianca, chiusa da un filo d'inchiostro.
-      const w = Math.max(2.4, 0.05 * s.r);
-      ctx.globalAlpha = ring * alpha; ctx.strokeStyle = M.bg; ctx.lineWidth = w; trace(ctx, rim(G, B_C * (1 + w / 2 / s.r))); ctx.stroke();
-      ctx.strokeStyle = gold; ctx.lineWidth = 1.1; trace(ctx, rim(G, B_C * (1 + (w + 0.5) / s.r))); ctx.stroke();
+      // Tavola incisa: ogni filo unisce i raggi che deviano della stessa quantità, a passi uguali. Vicino all'ombra la deviazione cresce in fretta
+      // e i fili si infittiscono da soli; la luce che ha girato attorno è la carta più bianca, chiusa tra il nero e un filo d'oro.
+      const w = Math.max(3, 0.055 * s.r), b0 = B_C * (1 + (w + 1) / s.r);
+      ctx.strokeStyle = GOLD_INK;
+      LINES.forEach(([b, a], n) => { if (b < b0 * 1.012) return; ctx.globalAlpha = ring * alpha * a; ctx.lineWidth = n % 5 ? 0.9 : 1.5; trace(ctx, rim(G, b, 96)); ctx.stroke(); });
+      ctx.globalAlpha = ring * alpha; ctx.strokeStyle = '#fffdf5'; ctx.lineWidth = w; trace(ctx, rim(G, B_C * (1 + w / 2 / s.r), 96)); ctx.stroke();
+      ctx.strokeStyle = GOLD_INK; ctx.lineWidth = 2.2; trace(ctx, rim(G, b0, 96)); ctx.stroke();
     }
   }
   ctx.restore();
@@ -333,8 +340,8 @@ const DISC_FRAG = `
       return vec4(c * (0.50 + 0.5 * d), a * clamp(0.55 + 0.6 * d, 0.0, 1.0));
     }
     float line = smoothstep(0.62, 1.0, d);                                                     // tavola incisa: tratti d'inchiostro lungo le orbite
-    vec3 wash = mix(uBg, vec3(0.84, 0.50, 0.16), clamp(1.55 - 1.35 * tone, 0.12, 0.75));       // la parte più calda resta carta chiara
-    return vec4(mix(wash, vec3(0.42, 0.20, 0.06), 0.8 * line), a);
+    vec3 wash = mix(vec3(1.0, 0.985, 0.94), vec3(0.83, 0.41, 0.08), clamp(1.95 - 1.75 * tone, 0.04, 0.95));       // la parte più calda resta carta chiara
+    return vec4(mix(wash, vec3(0.33, 0.13, 0.03), 0.86 * line), a);
   }
   void main() {
     float rho = length(vP), psi = atan(rho / uL), b = uL * sin(psi) / sqrt(1.0 - 1.0 / uL);
@@ -349,7 +356,7 @@ const DISC_FRAG = `
     }
     // Dietro la materia resta il filo di luce che ha girato attorno.
     float ring = smoothstep(0.0, uPx, b - ${B_C.toFixed(4)}) * (1.0 - smoothstep(max(0.076, 1.4 * uPx), max(0.1, 2.4 * uPx), b - ${B_C.toFixed(4)})) * uGrow;
-    vec3 rc = uDark > 0.5 ? vec3(1.0, 0.965, 0.886) : uBg;
+    vec3 rc = uDark > 0.5 ? vec3(1.0, 0.965, 0.886) : vec3(0.69, 0.415, 0.07);   // su carta un filo d'oro
     c += (1.0 - a) * ring * rc; a += (1.0 - a) * ring;
     if (a < 0.004) discard;
     gl_FragColor = vec4(c / a, a * uA);
