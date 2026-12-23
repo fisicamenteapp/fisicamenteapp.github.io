@@ -18,7 +18,7 @@ const VA = { min: 34, max: 110 };
 let SC = 50, CAM = null, k3Last = 0;
 let equipCache = { key: '', segs: null };
 
-// Reticolo 3D: colore secondo l'intensità del campo. Con più masse ogni regione ha la tinta della massa su cui cade.
+// Reticolo 3D: colore secondo l'intensità del campo. Con più masse ogni zona ha la tinta della massa che attira di più.
 const RAMPS = {
   dark: [['#2f8db0', '#3fb0d2', '#6ad3ea', '#9ff0e6', '#e6fffb'], ['#84413a', '#a85348', '#cf7667', '#f3ac9b', '#ffe6dc'], ['#48693c', '#5c864d', '#7dae6a', '#b2dc9e', '#ecffdf']],
   light: [['#7fb0c8', '#4b96b8', '#1f7ba3', '#0f5f86', '#0a4563'], ['#dc9a8c', '#d0705e', '#c24a3a', '#a03224', '#7a2018'], ['#9dbb88', '#76a05c', '#558439', '#3d6826', '#2b4c19']],
@@ -366,12 +366,13 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
 
 <h3>Vista 3D: la griglia che cade</h3>
-<p>Immagina di riempire lo spazio con una griglia di puntini fermi, molto lontano dalla massa, e di lasciarli cadere. Ogni punto della griglia scende con la velocità di chi parte da fermo da lontanissimo, che è la velocità di fuga percorsa al contrario:</p>
-$$v(r) = \\sqrt{\\frac{2 G M}{r}} \\qquad\\Longrightarrow\\qquad a = v\\,\\frac{dv}{dr} = -\\frac{G M}{r^2}$$
-<p>La griglia quindi cade proprio con l'accelerazione $\\vec g$: vicino alla massa, dove il campo è più intenso, le celle corrono di più. Il movimento è al rallentatore, per poterlo seguire.</p>
-<p><b>La marea.</b> Segui il cubo che cade. Il lato vicino alla massa è attirato più di quello lontano, perciò il cubo si <b>allunga</b> verso la massa; i lati, che puntano tutti verso il centro, si avvicinano e lo <b>stringono</b>. È lo stesso effetto che alza le maree sulla Terra.</p>
-<p><b>Più masse.</b> Ogni regione ha il colore della massa su cui va a finire. Dove due colori si toccano l'influenza si divide: un punto appena di qua cade su una massa, uno appena di là cade sull'altra.</p>
-<p class="note"><i>Che cosa è vero e che cosa è un'immagine.</i> Il campo di questa pagina è quello di Newton, e la griglia è un modo di vederlo. In relatività generale l'immagine diventa esatta per <b>una massa sola</b>, sferica e che non ruota: si può descrivere la gravità come spazio che scorre verso la massa con la velocità scritta sopra (coordinate di Gullstrand–Painlevé). Con <b>due o tre masse</b> non è più così: la direzione della caduta è quella del campo totale $\\vec g$ e la velocità è $\\sqrt{-2\\varphi}$, una scelta che aiuta a vedere dove l'influenza si divide, non una soluzione della relatività.</p>
+<p>Immagina di riempire lo spazio con una griglia di particelle ferme e di lasciarle andare tutte insieme. Ognuna cade con l'accelerazione $\\vec g$ del punto in cui si trova. Dopo un tempo breve $\\tau$ si è spostata di</p>
+$$\\vec u \\approx \\tfrac12\\,\\vec g\\,\\tau^2$$
+<p>Le particelle vicine alla massa si spostano di più, quelle lontane quasi niente: la griglia si deforma. A fine caduta ne subentra una nuova, ancora ferma. Con più masse $\\vec g$ è la somma dei loro campi, e la tinta dice quale massa attira di più in quella zona: dove cambia, l'influenza si divide.</p>
+<p><b>La marea.</b> Segui il cubo che cade. Il lato vicino alla massa è attirato più di quello lontano, perciò il cubo si <b>allunga</b> verso la massa. I lati cadono tutti verso lo stesso centro, perciò si avvicinano e il cubo si <b>stringe</b>. Se un lato è lungo $L$, all'inizio della caduta:</p>
+$$\\frac{\\Delta L}{L} \\approx +\\frac{G M \\tau^2}{r^3}\\ \\text{ verso la massa} \\qquad \\frac{\\Delta L}{L} \\approx -\\frac{G M \\tau^2}{2 r^3}\\ \\text{ di lato}$$
+<p>Si allunga il doppio di quanto si stringe in ciascuna delle due direzioni laterali: all'inizio la forma cambia, il volume no. Vicino alla massa queste formule non bastano più, e la simulazione calcola la caduta intera.</p>
+<p class="note"><i>Che cosa si vede.</i> È la gravità di Newton: a deformarsi è una griglia di particelle che cadono, non lo spazio stesso. La deformazione non è esagerata, è quella vera dopo il tempo $\\tau$, mostrata circa tre volte più lentamente. Se allontani lo zoom, $\\tau$ cresce, così la caduta si vede anche da lontano. In relatività generale la marea resta la parte della gravità che non sparisce nemmeno per chi cade insieme alla griglia: è il segno della curvatura.</p>
 <p>Trascina per girare la scena. «Flusso» ferma la griglia, «Cubo» toglie il cubo.</p>
 
 <h3>Prova con la simulazione</h3>

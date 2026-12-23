@@ -105,10 +105,10 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Meno pastiglie, in tutta l'app** (2026-12-22): sopra i 680 px la quickbar è una colonna dietro «Mostra» (`body.qb-open`), nella striscia ha la pastiglia solo il caso scelto, Dimostra e Lezione sono voci di testo. Sul telefono resta la disposizione di prima. L'utente vuole meno affollamento ma non la pagina spoglia: il primo prototipo (`prototipi/proiettile.html`) «perde completamente l'identità».
   telefono col pannello aperto; lì torna `#scenarioBtn`. I pannelli partono da `--head-h` (non `--bar-h`) e la scena da `cam.padFn().top`, che comprende `casesHeight()`: niente quote fisse in alto.
 
-- **Griglia che cade** (2026-12-23, `js/core/gravgrid.js`, scelta dell'utente: reticolo più un cubo piccolo; il telo elastico è scartato). Reticolo cubico uniforme in y = n·e^{H·T}, con T tempo di
-  caduta sulla massa e n direzione d'arrivo: il tempo lo contrae e basta, a metà passo coincide con sé stesso, quindi non riparte mai. Con più masse un reticolo per massa, risalendo la corrente
-  vera (RK2 nel vertex shader): si toccano dove l'influenza si divide, ognuno nella tinta della sua massa (`RAMPS` in `gfield.js`). Il raggio del volume segue lo zoom. Linee opache con alone del fondo e
-  `gl_FragDepth`, poi `clearDepth`: masse e frecce sempre davanti. `quiet` (7 rettangoli in px) attenua la griglia attorno alle scritte. `gravGridAt(cicli, caduta)` la porta a un istante per le prove.
+- **Griglia che cade** (2026-12-23, `js/core/gravgrid.js`, scelta dell'utente: deformazione dalla fisica, più un cubo piccolo; scartati telo elastico e «fiume di spazio»). I nodi sono particelle
+  lasciate da ferme nel campo newtoniano di tutte le masse (x'' = g, salto della rana nel vertex shader): al primo ordine la cella si allunga verso la massa il doppio di quanto si stringe su ogni lato.
+  A fine caduta una griglia nuova, ferma, subentra in dissolvenza. Raggio del volume e τ seguono lo zoom; tinta della massa che attira di più (`RAMPS` in `gfield.js`). Linee opache con alone del
+  fondo e `gl_FragDepth`, poi `clearDepth`: masse e frecce sempre davanti. `quiet` (7 rettangoli in px) attenua attorno alle scritte. `gravGridAt(f)` la porta a un istante per le prove.
   I moduli 3D in file propri usano `kit3d` di `manim3d.js`.
 
 ## Trappole note (gotchas)
