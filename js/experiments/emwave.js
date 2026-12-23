@@ -745,34 +745,31 @@ function handFlowPhase(L, dim) {
   else L.phi = { tau, T: tau[tau.length - 1], closed: false };
 }
 
-const HERTZ_PLANES = [[0, 1], [Math.PI / 4, 0.62], [Math.PI / 2, 0.5], [(3 * Math.PI) / 4, 0.62]];
+// Spaccato 3D: metà lontana del volume, come angoli rispetto al piano della sezione (il campo è simmetrico attorno all'asse y).
+const HERTZ_BACK = [1, 2, 3, 4, 5].map(i => (Math.PI * i) / 6);
 
 // Anelli di Hertz come linee di campo vere: verso del campo (dir), luce per livello, chiusi quando lo sono.
-function hertzLines(t, p, dim) {
-  const out = [];
-  // In 3D un solo anello per lobo: ripetuto su 4 piani meridiani resta leggibile.
-  for (const lp of buildHertzLoops(t, p, dim === 3 ? [0.5] : undefined)) {
+// dim 3: { cut, back } = sezione sul piano xy e, dietro (z del segno di far), gli stessi anelli ruotati attorno all'asse.
+function hertzLines(t, p, dim, far = -1) {
+  const out = [], cut = [], back = [];
+  for (const lp of buildHertzLoops(t, p, dim === 3 ? [0.3, 0.65] : undefined)) {
     const env = edgeFade(lp.rMid);
     if (env < 0.05) continue;
     const dir = lp.closed ? lp.sgC : -lp.sgC, v = clamp((0.42 + 0.5 * lp.level) * (0.35 + 0.65 * env), 0, 1);
     const src = lp.closed ? [...lp.pts, lp.pts[0]] : lp.pts, n = src.length;
     if (dim === 3) {
-      // Il campo è simmetrico attorno all'asse y del dipolo: gli stessi anelli in 4 piani meridiani (8 semipiani),
-      // il piano frontale pieno e gli altri più tenui, così si legge il volume.
-      const near = clamp(1.8 / lp.rMid, 0.28, 1);   // lontano dal dipolo: contesto, non protagonista
-      for (const [phi, wgt] of HERTZ_PLANES) {
-        const c = Math.cos(phi), sn = Math.sin(phi);
-        for (const side of [1, -1]) {
-          const pts = new Float32Array(3 * n), ramp = new Float32Array(n).fill(v * wgt * near);
-          src.forEach(([rho, y], i) => { pts[3 * i] = side * rho * c; pts[3 * i + 1] = y; pts[3 * i + 2] = side * rho * sn; });
-          out.push({ pts, ramp, dir });
-        }
-      }
+      const near = clamp(1.8 / lp.rMid, 0.4, 1), turn = (phi, w, list) => {   // lontano dal dipolo: contesto, non protagonista
+        const c = Math.cos(phi), sn = Math.sin(phi) * far, pts = new Float32Array(3 * n), ramp = new Float32Array(n).fill(v * near * w);
+        src.forEach(([rho, y], i) => { pts[3 * i] = rho * c; pts[3 * i + 1] = y; pts[3 * i + 2] = rho * sn; });
+        list.push({ pts, ramp, dir });
+      };
+      turn(0, 1, cut); turn(Math.PI, 1, cut);
+      if (lp.level < 0.5) for (const phi of HERTZ_BACK) turn(phi, 0.8, back);
       continue;
     }
     for (const side of [1, -1]) out.push({ pts: src.map(([rho, y]) => [side * rho, y]), mags: new Array(n).fill(Math.pow(1000, v)), dir });
   }
-  return out;
+  return dim === 3 ? { cut, back } : out;
 }
 
 function drawDipole3D(S, V, t, p, still, k) {
@@ -783,23 +780,24 @@ function drawDipole3D(S, V, t, p, still, k) {
   if (p.drive !== 'hand' && gl) {
     // Anelli chiusi di Hertz (E) nel piano meridiano, vivi come le linee di «Cariche»; anelli di B all'equatore.
     if (p.showFronts !== false && p.showE) {
-      const lines = hertzLines(t, p, 3);
-      m3.fieldLines(lines, { alpha: k, fog: 0.5 * k, fogR: 2.6, ramp: M.rampE, widthPx: 1.9, flow: flowArg(p), create: create3('hertz', 'hertz', lines.length) });
+      // La metà lontana cambia lato quando la camera gira: vicino al profilo sfuma, così non salta.
+      const side = V.f[2], { cut, back } = hertzLines(t, p, 3, side >= 0 ? -1 : 1), flow = flowArg(p), soft = flow && { ...flow, k: flow.k * 0.5 };
+      m3.fieldLines(back, { alpha: 0.3 * k * smooth01(0.05, 0.4, Math.abs(side)), fog: 0.6 * k, fogR: 2.6, widthPx: 1.5 });
+      m3.fieldLines(cut, { alpha: k, fog: 0.25 * k, fogR: 2.6, widthPx: 2.4, flow: soft, create: create3('hertz', 'hertz', cut.length) });
     }
 
     if (p.showB) {
       for (const fr of fronts) {
         const a = fr.alpha * k * clamp(1.8 / fr.r, 0.3, 1);
         if (a < 0.05 || fr.r < 0.24) continue;
-        // B_φ ∝ sin θ: anelli attorno all'asse del dipolo all'equatore e a ±35° di latitudine (più tenui).
-        for (const lat of [0, 35 * deg, -35 * deg]) {
-          const w = Math.cos(lat), rr = fr.r * w, yc = fr.r * Math.sin(lat), al = a * (lat ? 0.32 : 1);
-          ringAround([0, yc, 0], [0, 1, 0], rr, M.vec.B, lat ? 1.1 : 1.5, al * 0.55, 0);
-          if (lat) continue;
+        // B_φ è massimo all'equatore: un cerchio per fronte, sul piano orizzontale.
+        const rr = fr.r;
+        ringAround([0, 0, 0], [0, 1, 0], rr, M.vec.B, 1.7, a * 0.6, 0);
+        {
           const spanA = 64 * deg;
           for (const aMid of [45 * deg, 225 * deg]) {
-            m3.arcArrow([0, yc, 0], rr, aMid - fr.sg * spanA * 0.5, aMid + fr.sg * spanA * 0.5,
-              { axis: 'y', color: M.vec.B, widthPx: 2.1, tipPx: 8.8, alpha: al * 0.9 });
+            m3.arcArrow([0, 0, 0], rr, aMid - fr.sg * spanA * 0.5, aMid + fr.sg * spanA * 0.5,
+              { axis: 'y', color: M.vec.B, widthPx: 2.1, tipPx: 8.8, alpha: a * 0.9 });
           }
         }
       }

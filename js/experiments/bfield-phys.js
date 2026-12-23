@@ -414,7 +414,7 @@ export function computeLines2D(spec, box, drag = false) {
   return out;
 }
 
-// Vista 3D dei fili: mezza altezza disegnata (m) e foglio su cui stanno le linee di campo, [x0, y0, x1, y1].
+// Vista 3D dei fili: mezza altezza minima disegnata (m) e zona attorno ai fili inquadrata all'inizio, [x0, y0, x1, y1].
 export const WIRE_Z = 0.4;
 export function wireSheet(spec) {
   const X = spec.wires.map(w => w.x), Y = spec.wires.map(w => w.y), d = 0.4;
@@ -441,14 +441,10 @@ export function computeLines3D(spec, box, drag = false) {
   };
 
   if (spec.mode === 'wires') {
-    // Un foglio perpendicolare ai fili con tutte le linee; con un filo solo anche due serie di anelli più piccoli, sopra e sotto.
-    const b = wireSheet(spec), one = spec.wires.filter(w => Math.abs(w.I) >= 1e-6).length === 1;
-    const w0 = spec.wires.find(w => Math.abs(w.I) >= 1e-6), rMax = (b[2] - b[0]) / 2;
-    for (const L of computeLines2D(spec, b, drag)) {
-      const r = one ? Math.hypot(L.pts[0][0] - w0.x, L.pts[0][1] - w0.y) : 0;
-      if (r > rMax) continue;
-      for (const z of one && r < rMax * 0.42 ? [0, -WIRE_Z * 0.62, WIRE_Z * 0.62] : [0]) {
-        const g = to3D(L.pts, (x, y) => rampT(Math.hypot(...fieldWires2D(spec.wires, x, y))), z, 0);
+    // Il campo è lo stesso a ogni quota: le linee del piano ripetute su tre strati, a z = −1, 0, 1 (la scala in z la dà la vista).
+    for (const L of computeLines2D(spec, box, drag)) {
+      for (const z of [0, 1, -1]) {
+        const g = to3D(L.pts, (x, y) => 0.4 + 0.6 * rampT(Math.hypot(...fieldWires2D(spec.wires, x, y))), z, 0);
         out.push({ pts: g.pts, ramp: g.ramp, dir: L.dir });
       }
     }

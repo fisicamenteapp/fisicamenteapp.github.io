@@ -1369,12 +1369,15 @@ function createFieldLineMesh() {
       uAlpha: { value: 1 },
       uFogNear: { value: 0 }, uFogFar: { value: 1 }, uFogAmt: { value: 0 }, uFogMin: { value: 0.2 },
       uT: { value: 0 }, uRun: { value: 0 }, uLag: { value: 0 },
+      uFade: { value: new THREE.Vector4(0, 0, 0, 0) }, uLayer: { value: new THREE.Vector2(1, 1) },
       uFlowT: { value: 0 }, uFlowK: { value: 0 }, uGlow: { value: new THREE.Vector3(1, 1, 1) },
     },
     vertexShader: `
       uniform vec2 uViewport;
       uniform float uHalfW, uAlpha, uFogNear, uFogFar, uFogAmt, uFogMin, uT, uRun, uLag, uFlowT, uFlowK;
       uniform vec3 uRamp[5];
+      uniform vec4 uFade;
+      uniform vec2 uLayer;
       attribute vec3 aTan;
       attribute vec2 aOff;
       attribute float aSide, aRamp, aT, aLine, aKind, aPhi;
@@ -1402,6 +1405,12 @@ function createFieldLineMesh() {
         vSide = aSide; vPhi = aPhi; vKind = aKind;
         float fog = clamp((-mv.z - uFogNear) / max(1e-6, uFogFar - uFogNear), 0.0, 1.0);
         vAlpha = uAlpha * mix(1.0, uFogMin, fog * uFogAmt);
+        // Dissolvenza radiale nel piano xy (centro, inizio, fine) e strati: a |z| locale = 1 trasparenza e raggio si riducono.
+        if (uFade.w > 0.0) {
+          float lz = clamp(abs(position.z), 0.0, 1.0), q = mix(1.0, uLayer.y, lz);
+          float rd = length((modelMatrix * vec4(position, 1.0)).xy - uFade.xy);
+          vAlpha *= mix(1.0, uLayer.x, lz) * (1.0 - smoothstep(uFade.z * q, uFade.w * q, rd));
+        }
         float r = clamp(aRamp, 0.0, 1.0) * 4.0;
         if (r < 1.0) vColor = mix(uRamp[0], uRamp[1], r);
         else if (r < 2.0) vColor = mix(uRamp[1], uRamp[2], r - 1.0);
@@ -1439,15 +1448,19 @@ function createFieldLineMesh() {
 // Disegna un fascio di linee. opts: alpha, widthPx, fog (0..1: quanto conta la nebbia), fogNear/fogFar
 // (distanze dalla camera in unità scena; di base ±R attorno al centro ottico), create: { t, run, lag } per la regia.
 // flow = { t, k }: impulsi che scorrono lungo le linee nel verso del campo (t orologio in s, k presenza 0..1).
-export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null, flow = null } = {}) {
+// fade = { x, y, r0, r1 }: le linee sfumano tra r0 e r1 dal centro (senza, nessuna dissolvenza); layer = [trasparenza, raggio]
+// relativi degli strati a |z| = 1; zScale: scala in z della geometria, per strati che seguono lo zoom senza ricalcoli.
+export function fieldLines(lines, { alpha = 1, widthPx = 1.8, fog = 1, fogR = null, fogMin = 0.16, create = null, ramp = null, flow = null, fade = null, layer = null, zScale = 1 } = {}) {
   if (!st.active || !lines?.length || alpha <= 0.004) return;
   const mesh = take('flines', createFieldLineMesh);
-  mesh.geometry = fieldLineGeo(lines);
+  mesh.geometry = fieldLineGeo(lines); mesh.scale.set(1, 1, zScale);
   const u = mesh.material.uniforms, M = st.M;
   u.uViewport.value.set(st.w, st.h);
   u.uHalfW.value = widthPx / 2;
   (ramp ?? M.rampE).forEach((hex, i) => u.uRamp.value[i].set(...srgbArr(hex)));
   u.uAlpha.value = alpha * (M.lineA ?? 0.9);
+  if (fade) u.uFade.value.set(fade.x, fade.y, fade.r0, fade.r1); else u.uFade.value.set(0, 0, 0, 0);
+  u.uLayer.value.set(layer?.[0] ?? 1, layer?.[1] ?? 1);
   const R = fogR ?? st.D * 0.25;
   u.uFogNear.value = st.D - R; u.uFogFar.value = st.D + R;
   u.uFogAmt.value = fog; u.uFogMin.value = fogMin;

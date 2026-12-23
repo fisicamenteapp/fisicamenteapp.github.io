@@ -118,6 +118,29 @@ function fieldLines() {
   return (B.lines = computeLines2D(B.spec, B.linesBox, !!B.drag));
 }
 
+// Fili in 3D. Allontanandosi il campo continua e i fili si allungano con lo schermo: mezza altezza dei fili, quota degli
+// strati e raggio visibile seguono lo zoom, le linee si ricalcolano solo a gradini (una scala ogni 1,5) e si scambiano in dissolvenza.
+function wireView() {
+  const cam = B.api.cam, half = Math.min(cam.w, cam.h * 1.3) / 2 / cam.scale, ws = B.spec.wires, n = Math.max(1, ws.length);
+  const x = ws.reduce((a, w) => a + w.x, 0) / n, y = ws.reduce((a, w) => a + w.y, 0) / n;
+  const [px, py] = B.V ? B.V.focusPt() : [cam.cx, cam.cy];
+  const r = half * 0.98 + Math.hypot(px - x, py - y);
+  return { x, y, r, Z: Math.max(WIRE_Z, half * 0.42), lev: Math.ceil(Math.log(Math.max(r, 0.05)) / Math.log(1.5) - 1e-6) };
+}
+const wireZ = () => wireView().Z;
+function wireLines3(v) {
+  const key = stateKey(B.spec) + '|' + v.lev, c = B.w3 ??= {};
+  if (key !== c.key) {
+    const S = 1.5 ** v.lev, zoomed = c.lev !== undefined && c.lev !== v.lev && c.core === stateKey(B.spec);
+    c.old = zoomed && !A.still && !A.rm ? c.cur : null; c.t0 = A.now;
+    c.key = key; c.lev = v.lev; c.core = stateKey(B.spec);
+    c.cur = computeLines3D(B.spec, [v.x - S, v.y - S, v.x + S, v.y + S], !!B.drag);
+  }
+  const u = c.old ? rate.smooth(clamp((A.now - c.t0) / 0.4, 0, 1)) : 1;
+  if (u >= 1) c.old = null;
+  return { cur: c.cur, old: c.old, u };
+}
+
 function fieldLines3() {
   const view = viewBox(), cur = B.l3Box;
   const fits = cur && view[0] >= cur[0] && view[1] >= cur[1] && view[2] <= cur[2] && view[3] <= cur[3];
@@ -499,12 +522,12 @@ function drawSources3D(P, V, PP, k, gl, span) {
   const M = A.M, spec = B.spec;
   if (spec.mode === 'wires') {
     // Fili in verticale: un cilindro sottile, il verso della corrente con due frecce e il nome in cima.
-    const Z = WIRE_Z, sc = P.cam.scale;
+    const Z = wireZ(), sc = P.cam.scale;
     for (const w of spec.wires) {
-      const col = w.I >= 0 ? M.pos : M.neg, d = Math.sign(w.I), r = Math.max(3.2 / sc, wireRadius(w.I) * 0.32), a = k * (B.drag?.o === w ? 0.7 : 1);
+      const col = w.I >= 0 ? M.pos : M.neg, d = Math.sign(w.I), r = Math.max(2.3 / sc, wireRadius(w.I) * 0.32), a = k * (B.drag?.o === w ? 0.7 : 1);
       if (gl) {
         m3.rod([w.x, w.y, -Z], [w.x, w.y, Z], r, { color: col, alpha: 0.9 * a });
-        if (d) for (const z of [-0.62 * Z, 0.5 * Z]) m3.arrow([w.x, w.y, z - d * 0.05], [w.x, w.y, z + d * 0.05], { color: col, widthPx: 3, tipPx: 15, alpha: a });
+        if (d) for (const z of [-0.62 * Z, 0.5 * Z]) m3.arrow([w.x, w.y, z - d * Z * 0.125], [w.x, w.y, z + d * Z * 0.125], { color: col, widthPx: 3, tipPx: 15, alpha: a });
       } else V.line(P, [[w.x, w.y, -Z], [w.x, w.y, Z]], { color: col, width: 4, alpha: 0.9 * a });
       // Il punto in cui il filo buca il foglio; cerchiato se il filo è selezionato.
       if (w.id === B.sel) V.line(P, V.ring([w.x, w.y, 0], Math.max(0.03, r * 2.6), 'z', 40), { color: M.sel, width: 2.2, alpha: k });
@@ -569,11 +592,6 @@ function draw3D(P, V, ui) {
   const PP = planePainter(P, V), { x0, y0, x1, y1 } = P.cam.bounds(), span = Math.max(x1 - x0, y1 - y0);
   const wires = B.spec.mode === 'wires';
   if (!wires) space3d(P, V, { origin: [0, 0, 0], up: 'y', step: niceStep(span / 10) });
-  else {
-    const [a, b, c, d] = wireSheet(B.spec);
-    V.poly(P, [[a, b, 0], [c, b, 0], [c, d, 0], [a, d, 0]], { fill: M.text, stroke: M.muted, width: 1.2, alpha: 0.05 * k });
-    V.line(P, [[a, b, 0], [c, b, 0], [c, d, 0], [a, d, 0], [a, b, 0]], { color: 'muted', width: 1.2, alpha: 0.4 * k });
-  }
   const f2 = still ? 0 : clamp(1 - k / 0.12, 0, 1);
   if (f2 > 0) faded(P.ctx, P.cam, f2, g => {
     const Q = Object.create(P);
@@ -584,15 +602,26 @@ function draw3D(P, V, ui) {
 
   if (show.lines) {
     const sig = sigOf(B.spec);
-    const l3 = fieldLines3(), r = create3(sig, l3), fogR = Math.max(0.25, span * 0.58);
+    const wv = wires ? wireView() : null, w3 = wires ? wireLines3(wv) : null;
+    const l3 = wires ? w3.cur : fieldLines3(), r = create3(sig, l3), fogR = Math.max(0.25, span * 0.58);
     const lines2 = k < 0.999 ? fieldLines() : B.lines;
     RL.fieldLines('lines', sig, lines2);
     if (gl) {
       const flow = flowArg();
       if (k < 0.999) m3.fieldLines(planarAs3(lines2), { alpha: 1 - k, fog: k, fogR, ramp: M.rampB, flow });
-      if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR, ramp: M.rampB, flow });
-      m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, ramp: M.rampB, flow });
-    } else drawLines3Canvas(P, V, l3, k, fogR);
+      if (wires) {
+        // Strato centrale pieno, quelli sopra e sotto più tenui e raccolti; tutto sfuma verso il bordo dello schermo.
+        const o = { fog: 0.55 * k, fogR: wv.r * 1.3, fogMin: 0.3, widthPx: 2.3, ramp: M.rampB, flow: flow && { ...flow, k: flow.k * 0.5 },
+          fade: { x: wv.x, y: wv.y, r0: wv.r * 0.5, r1: wv.r }, layer: [0.5, 0.66], zScale: wv.Z * 0.72 };
+        const old = r.old ?? w3.old, u = r.old ? 1 - r.oldAlpha : w3.u;
+        if (old && u < 1) m3.fieldLines(old, { ...o, alpha: (1 - u) * k });
+        m3.fieldLines(l3, { ...o, alpha: (r.old ? 1 : u) * k, create: r.create });
+      } else {
+        if (r.old) m3.fieldLines(r.old, { alpha: r.oldAlpha * k, fog: k, fogR, ramp: M.rampB, flow });
+        m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, ramp: M.rampB, flow });
+      }
+    } else if (wires) drawLines3Canvas(P, V, l3.filter((_, i) => i % 3 === 0), k, fogR);
+    else drawLines3Canvas(P, V, l3, k, fogR);
   }
 
   drawSources3D(P, V, PP, k, gl, span);
@@ -630,14 +659,14 @@ function segDist2(px, py, [ax, ay], [bx, by]) {
 }
 
 function hit3D(sx, sy, cam) {
-  const S = (x, y, z = 0) => cam.toScreen(...B.V.p(x, y, z)), tol = 16, show = B.spec.show;
+  const WZ = wireZ(), S = (x, y, z = 0) => cam.toScreen(...B.V.p(x, y, z)), tol = 16, show = B.spec.show;
   if (show.probe) { const [a, b] = S(B.spec.probe.x, B.spec.probe.y); if (Math.hypot(sx - a, sy - b) < tol * 2.0) return { probe: true }; }
   if (show.showCompass) { const [a, b] = S(B.spec.compass.x, B.spec.compass.y); if (Math.hypot(sx - a, sy - b) < tol * 2.0) return { compass: true }; }
   if (B.spec.mode === 'wires') {
     for (const w of [...B.spec.wires].reverse()) {
       const [a, b] = S(w.x, w.y);
       if (Math.hypot(sx - a, sy - b) < Math.max(12, wireRadius(w.I) * cam.scale) + tol) return { wire: w };
-      if (segDist2(sx, sy, S(w.x, w.y, -WIRE_Z), S(w.x, w.y, WIRE_Z)) < 14) return { wire: w };
+      if (segDist2(sx, sy, S(w.x, w.y, -WZ), S(w.x, w.y, WZ)) < 14) return { wire: w };
     }
   }
   if (B.spec.mode === 'magnet') {
@@ -738,7 +767,7 @@ export default {
     if (!w) return null;
     let x = w.x, top = w.y + wireRadius(w.I);
     if (B.is3 && B.V) {
-      const pr = B.V.p(w.x, w.y, WIRE_Z);
+      const pr = B.V.p(w.x, w.y, wireZ());
       x = pr[0];
       top = pr[1] + 14 / B.api.cam.scale;
     }
