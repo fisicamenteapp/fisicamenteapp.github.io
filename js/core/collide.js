@@ -1,7 +1,8 @@
 // Strumenti comuni del modulo "Sistemi e urti".
 //   contact:  contatto molla-smorzatore tarato per dare esattamente il coefficiente di restituzione e scelto;
 //   momentumRows: i vettori quantità di moto messi coda-punta, "prima" e "ora", con la somma tratteggiata;
-//   kBars:    barre impilate dell'energia cinetica (più l'energia elastica del contatto), "prima" e "ora";
+//   energyBars: barre orizzontali dell'energia cinetica (più l'energia elastica del contatto), "prima" e "ora";
+//   closeUp, windowOn: la camera che si avvicina all'urto e poi tiene i corpi nel quadro;
 //   slowmo:   fattore del rallentatore vicino all'urto.
 import { palette, tex, arrowS } from './manim.js';
 
@@ -32,7 +33,7 @@ export function slowmo(inContact, ttc, since, slow = 0.08) {
 }
 
 // Righe di vettori coda-punta in coordinate schermo. rows: [{ label, origin: [x, y], vecs: [{ x, y, color }] }],
-// componenti in px (y verso l'alto). Sotto ogni riga la somma, tratteggiata: se la quantità di moto si conserva
+// componenti in px (y verso l'alto); dy scosta una freccia che tornerebbe sopra la precedente; fan: tutte dalla stessa origine. Sotto ogni riga la somma, tratteggiata: se la quantità di moto si conserva
 // è identica in tutte le righe.
 export function momentumRows(P, rows, { title = '\\vec p', alpha = 1, sumColor } = {}) {
   const M = P.M ?? palette(P.c), ctx = P.ctx, sc = sumColor ?? M.text;
@@ -40,7 +41,8 @@ export function momentumRows(P, rows, { title = '\\vec p', alpha = 1, sumColor }
     const [ox, oy] = row.origin;
     let x = ox, y = oy;
     for (const v of row.vecs) {
-      if (Math.hypot(v.x, v.y) > 1.5) arrowS(ctx, x, y, x + v.x, y - v.y, v.color, { width: 3, tip: 11, alpha, halo: M.bg });
+      const d = v.dy ?? 0, a = row.fan ? ox : x, b = (row.fan ? oy : y) + d;
+      if (Math.hypot(v.x, v.y) > 1.5) arrowS(ctx, a, b, a + v.x, b - v.y, v.color, { width: 3, tip: 11, alpha, halo: M.bg });
       x += v.x; y -= v.y;
     }
     // Somma: dalla coda del primo alla punta dell'ultimo, appena staccata (nel 1D sta sotto la riga).
@@ -53,38 +55,48 @@ export function momentumRows(P, rows, { title = '\\vec p', alpha = 1, sumColor }
   if (rows[0] && title) tex(P, rows[0].titleAt?.[0] ?? rows[0].origin[0], rows[0].titleAt?.[1] ?? rows[0].origin[1] - 26, title, { size: 17, color: M.text, halo: M.bg, align: 'left', alpha });
 }
 
-// Barre impilate in coordinate schermo, base in (x, yBase). groups: [{ label, parts: [{ v, color }] }]; Eref: energia
-// che corrisponde all'altezza h. Una tacca tratteggiata segna l'energia del primo gruppo, per vedere cosa si perde.
-export function kBars(P, groups, Eref, { x, yBase, h = 110, w = 22, gap = 26, alpha = 1, title = 'K' } = {}) {
+// Barre orizzontali impilate in coordinate schermo, una riga per istante. rows: [{ label, parts: [{ v, color }], lost }];
+// Eref: energia lunga w. La tacca tratteggiata segna l'energia della prima riga; lost: il pezzo che manca resta a contorno, col suo nome.
+export function energyBars(P, rows, Eref, { x, y, w, h = 14, gap = 10, alpha = 1, title = 'K', titleX = x - 80 } = {}) {
   const M = P.M ?? palette(P.c), ctx = P.ctx;
   if (!(Eref > 0)) return;
-  const H = v => Math.max(0, v) / Eref * h;
+  const X = v => Math.max(0, v) / Eref * w, sum = r => r.parts.reduce((a, q) => a + Math.max(0, q.v), 0);
+  const ref = X(sum(rows[0])), H = rows.length * (h + gap) - gap;
   ctx.save();
-  groups.forEach((g, i) => {
-    const bx = x + i * (w + gap);
-    let y = yBase;
-    for (const part of g.parts) {
-      const hh = H(part.v);
-      ctx.globalAlpha = 0.85 * alpha; ctx.fillStyle = part.color;
-      ctx.fillRect(bx, y - hh, w, hh);
-      y -= hh;
+  rows.forEach((r, i) => {
+    const b = y + i * (h + gap);
+    let a = x;
+    for (const q of r.parts) { const d = X(q.v); ctx.globalAlpha = 0.85 * alpha; ctx.fillStyle = q.color; ctx.fillRect(a, b, d, h); a += d; }
+    r.end = a - x;
+    if (r.lost && ref - r.end > 3) {
+      ctx.globalAlpha = 0.6 * alpha * r.lost; ctx.strokeStyle = M.muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.strokeRect(a + .5, b + .5, ref - r.end - 1, h - 1); ctx.setLineDash([]);
     }
   });
-  // Livello iniziale.
   ctx.globalAlpha = 0.6 * alpha; ctx.strokeStyle = M.text; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
-  const top = yBase - H(groups[0].parts.reduce((a, q) => a + q.v, 0));
-  ctx.beginPath(); ctx.moveTo(x - 4, top); ctx.lineTo(x + groups.length * (w + gap) - gap + 4, top); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + ref, y - 4); ctx.lineTo(x + ref, y + H + 4); ctx.stroke();
   ctx.setLineDash([]); ctx.globalAlpha = 0.45 * alpha; ctx.strokeStyle = M.muted;
-  ctx.beginPath(); ctx.moveTo(x - 6, yBase); ctx.lineTo(x + groups.length * (w + gap) - gap + 6, yBase); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + H + 4); ctx.stroke();
   ctx.restore();
-  groups.forEach((g, i) => tex(P, x + i * (w + gap) + w / 2, yBase + 13, g.label, { size: 13, color: M.muted, halo: M.bg, alpha }));
-  if (title) tex(P, x - 10, top - 4, title, { size: 17, color: M.text, halo: M.bg, align: 'right', alpha });
+  rows.forEach((r, i) => {
+    const c = y + i * (h + gap) + h / 2;
+    tex(P, x - 10, c, r.label, { size: 14, color: M.muted, halo: M.bg, align: 'right', alpha });
+    if (r.lost && ref - r.end > 52) tex(P, x + (r.end + ref) / 2, c, '\\text{persa}', { size: 13, color: M.muted, halo: M.bg, alpha: alpha * r.lost });
+  });
+  if (title) tex(P, titleX, y + H / 2, title, { size: 18, color: M.text, halo: M.bg, align: 'left', alpha });
 }
 
-// Riquadro tenue del colore di fondo dietro al bilancio, per staccarlo dalla griglia.
-export function panelBg(P, x, y, w, h, alpha = 1) {
-  const M = P.M ?? palette(P.c), ctx = P.ctx;
-  ctx.save(); ctx.globalAlpha = 0.7 * alpha; ctx.fillStyle = M.bg;
-  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, 8) : ctx.rect(x, y, w, h); ctx.fill();
-  ctx.restore();
+const ease = u => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+// Quanto la camera è vicina all'urto (0 lontana, 1 addosso): entra prima del contatto, resta finché dura, poi si allontana.
+// ttc e since come in slowmo (s).
+export const closeUp = (inContact, ttc, since) => (inContact ? 1 : ttc < 0.6 ? ease(1 - ttc / 0.6) : since < 0.5 ? ease(1 - since / 0.5) : 0);
+export const mix = (a, b, u) => a + (b - a) * u;
+export { ease };
+
+// Finestra larga almeno W che contiene [lo, hi], spostata il meno possibile rispetto a quella che parte da a0.
+export function windowOn(a0, W, lo, hi, maxOut = 5) {
+  const w = Math.min(Math.max(W, hi - lo), W * maxOut);
+  if (hi - lo > w) { const c = (lo + hi) / 2; return [c - w / 2, c + w / 2]; }
+  const a = Math.min(Math.max(a0, hi - w), lo);
+  return [a, a + w];
 }

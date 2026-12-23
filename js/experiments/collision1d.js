@@ -1,14 +1,15 @@
-import { rk4, tn, clamp, deg } from '../core/math.js';
-import { blockM, ballM, tex } from '../core/manim.js';
+import { rk4, tn, clamp, deg, niceStep } from '../core/math.js';
+import { blockM, ballM, tex, texWidth, isAxesShown, reducedMotion } from '../core/manim.js';
 import { crate } from '../core/shapes.js';
-import { uq } from '../core/units.js';
-import { Stage, C, CT, arrowPx, arrowMag, brace, angleMark, symVal, degTeX } from '../core/annot.js';
-import { contact, slowmo, momentumRows, kBars, panelBg } from '../core/collide.js';
+import { uq, unitView } from '../core/units.js';
+import { Stage, C, CT, arrowPx, arrowMag, brace, angleMark } from '../core/annot.js';
+import { contact, slowmo, momentumRows, energyBars, closeUp, ease, mix, windowOn } from '../core/collide.js';
 import { coilSpring, wallM } from '../core/osc.js';
 import { freeStrip } from '../core/strip.js';
 
 const stage = new Stage();
 const V = { min: 34, max: 120 };              // frecce delle velocità (px)
+const UP = 24;                                 // la freccia della velocità sta sopra il corpo (px)
 const TC = 0.06, G = 9.81;
 const REC_COMP = 0.16, REC_REST = 0.72;       // molla compressa -> rilassata nel rinculo (m)
 const Y_BAL = 0.85, R_BUL = 0.12;             // quota a riposo del blocco e raggio del proiettile nel pendolo balistico
@@ -16,6 +17,10 @@ let SC = 60;
 
 const guided = () => document.body.classList.contains('guided');
 const deriving = () => document.body.classList.contains('deriving');
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
+// Sotto il suolo c'è una fascia in px per il bilancio (sul telefono la condizione le sta sotto); nella dimostrazione ci vanno le formule.
+const strip = p => (deriving() ? 176 : !p.showBal ? 84 : phone() ? 238 : 156);
+let appCam = null;
 const isCarts = p => p.scene === 'carts';
 const isRecoil = p => p.scene === 'recoil';
 const isBall = p => p.scene === 'ballistic';
@@ -66,6 +71,86 @@ function force(s, p) {
   return k * d + c * (s.v1 - s.v2);
 }
 
+// Tempo che manca al contatto e tempo dalla sua fine (s), per il rallentatore e per la camera.
+function phase(s, p) {
+  if (isBall(p)) {
+    const ttc = !s.stuck ? Math.max(0, (-width(p.m2) / 2 - R_BUL - s.x1) / Math.max(s.v1, 0.1)) : Infinity, inC = s.stuck && s.t - s.tc0 < 0.08;
+    return { inC, ttc, since: s.stuck && !inC ? s.t - s.tc0 - 0.08 : Infinity };
+  }
+  const closing = s.v1 - s.v2, inC = s.tc0 != null && s.t - s.tc0 < 1.5 * TC;
+  return { inC, ttc: s.tc0 == null && closing > 0 ? -overlap(s, p) / closing : Infinity, since: s.tc0 != null && !inC ? s.t - s.tc0 - 1.5 * TC : Infinity };
+}
+
+// Inquadratura: il suolo resta fermo sullo schermo; la camera si avvicina all'urto durante il rallentatore e poi torna larga.
+function frame(s, p) {
+  const near = p.slowmo && !reducedMotion(), room = { bottom: strip(p) }, lead = 0.3 * (p.slowmo ? slowmoOf(s, p) : 1);
+  const w1 = width(p.m1), w2 = width(p.m2), f = phase(s, p);
+  // Da vicino i corpi stanno a sinistra delle formule chiave.
+  const pad = appCam?.padFn?.(), Z = pad && freeStrip(appCam), side = pad ? Math.max(0, appCam.w - pad.right - Z.x1) : 0;
+  let u0 = 0;   // 1: anche da lontano i corpi restano a sinistra delle formule, che scendono fin sopra di loro
+  const blend = (a, b, u) => ({ xmin: mix(a[0], b[0], u), xmax: mix(a[1], b[1], u), ymin: 0, ymax: mix(a[2], b[2], u), ay: 0, tau: 0.3, room: { ...room, right: Math.max(u, u0) * side } });
+  if (isBall(p)) {
+    const id = ideal(p), out = id.thMax > Math.PI / 2, r = p.L + w2 / 2 + 0.3;
+    const wide = [Math.min(-3.5, out ? -r : 0), Math.max(4.4, r), Y_BAL + p.L + (out ? -p.L * Math.cos(id.thMax) + w2 / 2 : 0) + 0.25];
+    const x0 = -3, hit = -w2 / 2 - R_BUL, u = !near ? 0 : s.stuck ? closeUp(f.inC, Infinity, f.since) : ease((s.x1 - x0) / (hit - x0));
+    const lo = s.stuck ? s.x2 - w2 : s.x1 - 0.3, hi = s.x2 + w2;
+    return blend(wide, [Math.min(-w2 / 2 - 1.6, lo), Math.max(w2 / 2 + 1.6, hi), Y_BAL + 1.35], u);
+  }
+  const lo = Math.min(s.x1, s.x1 + s.v1 * lead) - w1 / 2, hi = Math.max(s.x2, s.x2 + s.v2 * lead) + w2 / 2, h = Math.max(height(p.m1), height(p.m2));
+  if (side > 0) u0 = ease((Z.clear + 10 - (appCam.h - pad.bottom - room.bottom - h * (appCam.w - pad.left - pad.right) / 10 - UP - 20)) / 30);
+  // Accanto a chi va verso il bordo resta il posto per la sua freccia.
+  const aw = pad ? appCam.w - pad.left - pad.right : 976, tail = (v, w) => 0.5 + (v > 0 ? Math.max(0, arrowPx(v, vref(p), V) + 34 - w * SC / 2) * Math.max(10, hi - lo) / aw : 0);
+  const wide = [...windowOn(mix(-5, isRecoil(p) ? -4 : -4.7, u0), mix(10, 8, u0), lo - tail(-s.v1, w1), hi + tail(s.v2, w2)), h + 1];
+  const u = !near ? 0 : isRecoil(p) ? 1 - ease((recGap(s, p) - REC_REST) / 1.6) : closeUp(f.inC, f.ttc, f.since);
+  const xc = isRecoil(p) ? 0 : s.xc ?? (Number.isFinite(f.ttc) ? s.x1 + w1 / 2 + s.v1 * f.ttc : (s.x1 + s.x2) / 2), m = isRecoil(p) ? 1.2 : 0.9;
+  return blend(wide, [Math.min(xc - w1 - m, lo - 0.2), Math.max(xc + w2 + m, hi + 0.2), h + 0.6], u);
+}
+
+function slowmoOf(s, p) {
+  if (isRecoil(p)) {
+    // Dopo il distacco le velocità sono costanti: la distanza dà il tempo trascorso.
+    const d = recGap(s, p) - REC_REST;
+    return slowmo(d < 0, Infinity, d / Math.max(s.v2 - s.v1, 1e-6));
+  }
+  const f = phase(s, p);
+  return slowmo(f.inC, f.ttc, f.since);
+}
+
+// Numeri dell'asse x subito sotto il suolo.
+function floorTicks(P, M) {
+  const { cam, ctx } = P, y = P.S(0, 0)[1];
+  // Terreno pieno: assi e griglia non passano dietro al bilancio.
+  ctx.save(); ctx.fillStyle = M.bg; ctx.fillRect(0, y, cam.w, cam.h - y); ctx.restore();
+  P.ground(0);
+  if (!isAxesShown() || !cam.padFn || deriving()) return;
+  const pad = cam.padFn(), st = niceStep(80 / cam.scale), U = unitView('m'), { x0, x1 } = cam.bounds(), dec = Math.max(0, -Math.floor(Math.log10(st * U.f) + 1e-9));
+  ctx.save(); ctx.strokeStyle = M.muted; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4; ctx.beginPath();
+  const xs = [];
+  for (let i = Math.ceil(x0 / st); i * st <= x1; i++) {
+    const a = P.S(i * st, 0)[0];
+    if (a < pad.left + 14 || a > cam.w - pad.right - 14) continue;
+    ctx.moveTo(a, y); ctx.lineTo(a, y + 6); xs.push([a, i]);
+  }
+  ctx.stroke(); ctx.restore();
+  for (const [a, i] of xs) tex(P, a, y + 16, `${tn(i * st * U.f, dec)}${i === 0 ? `\\ \\mathrm{${U.name}}` : ''}`, { size: 13, color: M.muted, halo: M.bg, alpha: 0.85 });
+}
+
+// Bilancio nella fascia sotto il suolo, a destra della condizione: p coda-punta e barre di K, prima e ora con la stessa scala.
+// note: la condizione, che sta a sinistra e decide da dove si comincia.
+// fan: partenza da fermi, le due frecce uguali e opposte escono dallo stesso punto.
+// ps: [prima, ora, …altre quantità di moto da far stare nella scala]; ks: righe di energyBars.
+function balance(P, S, note, ps, labels, ks, Eref, fan = false) {
+  const { cam } = P, M = S.M, pad = cam.padFn(), aw = cam.w - pad.left - pad.right, g = S.grow('bal', 0.7), y0 = cam.h - pad.bottom - (phone() ? 238 : 156);
+  const nw = note ? Math.max(texWidth(P, note.title, 19), note.why ? texWidth(P, note.why, 15) : 0) + 34 : 0;
+  const tx = phone() ? pad.left + 6 : pad.left + Math.max(aw * 0.47, Math.min(nw, aw * 0.68)), x = tx + 88, w = Math.min(430, cam.w - pad.right - 14 - x);
+  let lo = 0, hi = 0;
+  for (const v of ps) { let c = 0; for (const q of v) { c = fan ? q[0] : c + q[0]; lo = Math.min(lo, c); hi = Math.max(hi, c); } }
+  const k = w / Math.max(hi - lo, 1e-9), ox = x - lo * k;
+  momentumRows(P, labels.map((label, i) => ({ label, origin: [ox, y0 + 42 + 27 * i], labelAt: [x - 10, y0 + 45 + 27 * i], sumOffset: [0, 10], titleAt: [tx, y0 + 58],
+    fan, vecs: ps[i].map(([v, color], j) => ({ x: v * k, y: 0, color, dy: !fan && ps[i][1] && ps[i][0][0] * ps[i][1][0] < 0 ? (j ? 3 : -4) : 0 })) })), { title: '\\vec p', alpha: g });
+  energyBars(P, ks, Eref, { x, y: y0 + 97, w, titleX: tx, alpha: g });
+}
+
 const beforeHit = (s, p) => isCarts(p) && s.tc0 == null && overlap(s, p) <= 0;
 
 export default {
@@ -73,7 +158,7 @@ export default {
   title: 'Urti in una dimensione',
   subtitle: 'Elastici, anelastici, rinculo con molla e pendolo balistico',
   dt: 1 / 2000,
-  gridLabels: () => !guided() && !deriving(),   // lì passano la condizione o le formule
+  gridLabels: false,   // i numeri di x stanno sotto il suolo (floorTicks)
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'carts', refit: true, options: [
@@ -106,24 +191,8 @@ export default {
     { label: 'Pendolo balistico', values: { scene: 'ballistic', m1: 0.2, m2: 1.8, v1: 30, L: 2.0, tMax: 5 } },
   ],
 
-  view(p) {
-    if (isBall(p)) {
-      const top = Y_BAL + p.L + 0.85, span = Math.max(3.6, p.L * 1.35);
-      if (guided() && !deriving()) return { xmin: -span - 1.1, xmax: span - 0.2, ymin: -0.2 * top, ymax: 1.4 * top };   // in lezione il soffitto sta sotto il bilancio e la condizione sotto il suolo
-      return { xmin: -span - 1.1, xmax: span - 0.2, ymin: -0.35, ymax: top };
-    }
-    return { xmin: -5, xmax: 5, ymin: -0.8, ymax: 3.4 };
-  },
-
-  follow(s, p) {
-    if (isBall(p)) return null;
-    const w1 = width(p.m1) / 2, w2 = width(p.m2) / 2;
-    return {
-      mode: 'contain',
-      pts: [[s.x1 - w1, 0], [s.x1 + w1, height(p.m1)], [s.x2 - w2, 0], [s.x2 + w2, height(p.m2)]],
-      padPx: 14, maxOut: 5,
-    };
-  },
+  view(p, s) { return frame(s ?? this.init(p), p); },
+  follow(s, p) { return frame(s, p); },
 
   init(p) {
     if (isRecoil(p)) {
@@ -179,30 +248,12 @@ export default {
     };
     const [x1, v1, x2, v2] = rk4([s.x1, s.v1, s.x2, s.v2], dt, f);
     Object.assign(s, { x1, v1, x2, v2, t: s.t + dt });
-    if (s.tc0 == null && overlap(s, p) > 0) s.tc0 = s.t;
+    if (s.tc0 == null && overlap(s, p) > 0) { s.tc0 = s.t; s.xc = s.x1 + width(p.m1) / 2; }
   },
 
   done: s => s.t >= s.tEnd,
 
-  timeScale(s, p) {
-    if (!p.slowmo) return 1;
-    if (isRecoil(p)) {
-      const inC = recGap(s, p) < REC_REST;
-      return slowmo(inC, inC ? 0 : Infinity, inC ? Infinity : 0.3);
-    }
-    if (isBall(p)) {
-      const hitX = -width(p.m2) / 2 - R_BUL;
-      const ttc = !s.stuck ? Math.max(0, (hitX - s.x1) / Math.max(s.v1, 0.1)) : Infinity;
-      const inC = s.stuck && s.t - s.tc0 < 0.08;
-      const since = s.stuck && !inC ? s.t - s.tc0 - 0.08 : Infinity;
-      return slowmo(inC, ttc, since);
-    }
-    const d = overlap(s, p), closing = s.v1 - s.v2;
-    const inC = s.tc0 != null && s.t - s.tc0 < 1.5 * TC;
-    const ttc = s.tc0 == null && closing > 0 ? -d / closing : Infinity;
-    const since = s.tc0 != null && !inC ? s.t - s.tc0 - 1.5 * TC : Infinity;
-    return slowmo(inC, ttc, since);
-  },
+  timeScale: (s, p) => (p.slowmo ? slowmoOf(s, p) : 1),
 
   sample(s, p) {
     const p1 = p.m1 * s.v1, p2 = p.m2 * s.v2, K1 = 0.5 * p.m1 * s.v1 ** 2, K2 = 0.5 * p.m2 * s.v2 ** 2;
@@ -221,7 +272,7 @@ export default {
     const r = vref(p), h = [];
     for (const [i, x, v, m] of [[1, p.x1, p.v1, p.m1], [2, p.x2, p.v2, p.m2]]) {
       const L = arrowPx(v, r, V) / SC * Math.sign(v || 1);
-      h.push({ id: 'v' + i, x: x + (Math.abs(v) < 1e-9 ? 0.6 * Math.sign(i === 1 ? 1 : -1) : L), y: height(m) + 0.35 });
+      h.push({ id: 'v' + i, x: x + (Math.abs(v) < 1e-9 ? 0.6 * Math.sign(i === 1 ? 1 : -1) : L), y: height(m) + UP / SC });
     }
     h.push({ id: 'c1', x: p.x1, y: height(p.m1) / 2 }, { id: 'c2', x: p.x2, y: height(p.m2) / 2 });
     return h;
@@ -253,9 +304,9 @@ export default {
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
-    if (!ui.snapshot) SC = sc;
+    if (!ui.snapshot) { SC = sc; appCam = P.cam; }
     const fresh = s.t === 0, c1 = M.body.blue, c2 = M.body.red;
-    P.ground(0);
+    floorTicks(P, M);
 
     // ---- Pendolo balistico ----
     if (isBall(p)) {
@@ -271,7 +322,7 @@ export default {
         P.line([[-0.4, Y_BAL], [xReach, Y_BAL]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.4 });
         P.line([[-0.4, yMax], [xReach, yMax]], { color: 'normal', width: 1.2, dash: [5, 4], alpha: 0.7 });
         if (id.hmax * sc > 18) {
-          brace(P, [xReach - 0.15, Y_BAL], [xReach - 0.15, yMax], symVal(P, 'h_{\\max}', uq('m', id.hmax)),
+          brace(P, [xReach - 0.15, Y_BAL], [xReach - 0.15, yMax], 'h_{\\max}',
             { side: -1, gap: 6, grow: S.grow('braceH', 0.75), color: M.vec.normal, alpha: 0.9 });
         }
       }
@@ -281,7 +332,7 @@ export default {
       P.circle(0, yPiv, 3.5, { fill: 'text' });
       if (Math.abs(s.th) > 0.03) {
         angleMark(P, 0, yPiv, Math.min(48, 0.35 * p.L * sc), -Math.PI / 2, -Math.PI / 2 + s.th,
-          symVal(P, '\\theta', degTeX(Math.abs(s.th))), { color: M.text, alpha: 0.9 });
+          '\\theta', { color: M.text, alpha: 0.9 });
       }
 
       // Blocco sospeso m₂ (ruotato con il filo).
@@ -292,29 +343,18 @@ export default {
       // Proiettile m₁ prima dell'impatto (con freccia v₁).
       if (!s.stuck) {
         ballM(P, M, s.x1, Y_BAL, { r: R_BUL, color: 'blue', grow: S.born('bul') });
-        const Lv = arrowPx(s.v1, Math.max(s.v1, 10), { min: 45, max: deriving() ? 55 : 110 }) / sc;
+        const Lv = arrowPx(s.v1, Math.max(s.v1, 10), { min: 45, max: 90 }) / sc;
         P.arrow(s.x1, Y_BAL + R_BUL + 0.14, s.x1 + Lv, Y_BAL + R_BUL + 0.14, { color: 'vel', key: 'vbul', width: 3.2, label: 'v_1' });
       }
 
-      // Bilancio di p e K (si vede chiaramente che p si conserva nell'urto mentre K crolla!).
-      if (p.showBal && !deriving()) {
-        const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
-        const Z = freeStrip(P.cam, ui.snapshot);   // accanto ai cursori, prima delle formule chiave
-        const P0 = p.m1 * id.v1, K0 = 0.5 * p.m1 * id.v1 * id.v1;
-        const x0 = Math.max(pad.left + 70, Z.x0 + 50), w = 220, y0 = pad.top + 50;
-        panelBg(P, x0 - 64, y0 - 44, w + 64 + 130, 145, g);
-        const ks = 120 / Math.max(P0, 1e-6);
-        const pCur = s.stuck ? (p.m1 + p.m2) * s.w * p.L * Math.cos(s.th) : P0;
-        momentumRows(P, [
-          { label: '\\text{prima}', origin: [x0 + 25, y0], labelAt: [x0 - 4, y0], sumOffset: [0, 9], vecs: [{ x: P0 * ks, y: 0, color: c1 }] },
-          { label: '\\text{dopo}', origin: [x0 + 25, y0 + 48], labelAt: [x0 - 4, y0 + 48], sumOffset: [0, 9], vecs: [{ x: (s.stuck ? P0 : pCur) * ks, y: 0, color: c2 }] },
-        ], { title: 'p_{\\text{urto}}', alpha: g, titleAt: null });
-        const Kcur = s.stuck ? 0.5 * (p.m1 + p.m2) * (s.w * p.L) ** 2 : K0;
-        const Ucur = s.stuck ? (p.m1 + p.m2) * G * p.L * (1 - Math.cos(s.th)) : 0;
-        kBars(P, [
+      // p si conserva nell'urto, K crolla; poi K diventa energia potenziale.
+      if (p.showBal && !ui.snapshot && !deriving()) {
+        const MT = p.m1 + p.m2, P0 = p.m1 * id.v1, K0 = 0.5 * p.m1 * id.v1 * id.v1, done = s.stuck ? S.grow('dopo', 0.5) : 0;
+        const Kcur = s.stuck ? 0.5 * MT * (s.w * p.L) ** 2 : K0, Ucur = s.stuck ? MT * G * p.L * (1 - Math.cos(s.th)) : 0;
+        balance(P, S, this.regime(s, p), [[[P0, c1]], [[P0, s.stuck ? c2 : c1]]], ['\\text{prima}', s.stuck ? '\\text{dopo}' : '\\text{ora}'], [
           { label: '\\text{prima}', parts: [{ v: K0, color: c1 }] },
-          { label: '\\text{ora}', parts: [{ v: Kcur, color: c2 }, { v: Ucur, color: M.vec.normal }] },
-        ], K0, { x: x0 + w + 25, yBase: y0 + 80, h: 100, w: 18, gap: 22, alpha: g });
+          { label: '\\text{ora}', parts: [{ v: Kcur, color: s.stuck ? c2 : c1 }, { v: Ucur, color: M.vec.normal }], lost: done },
+        ], K0);
       }
       return;
     }
@@ -334,13 +374,21 @@ export default {
 
     for (const [i, x, , m, col] of bodies) {
       blockM(P, M, x, height(m) / 2, { w: width(m), h: height(m), color: col, grow: S.born('c' + i) });
-      tex(P, ...P.S(x, height(m) * (guided() ? 0.76 : 0.5)), `m_${i}`, { size: 16, color: M.text, halo: M.bg, alpha: 0.9 });
+      tex(P, ...P.S(x, height(m) * 0.5), `m_${i}`, { size: 16, color: M.text, halo: M.bg, alpha: 0.9 });
     }
 
-    const r = vref(p);
+    const r = vref(p), joined = isCarts(p) && p.e <= 0.001 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
+    // Attaccati: un corpo solo, una sola velocità.
+    if (joined && Math.abs(s.v1) > 1e-3) {
+      const xa = (s.x1 - width(p.m1) / 2 + s.x2 + width(p.m2) / 2) / 2, y = Math.max(height(p.m1), height(p.m2)) + UP / sc;
+      P.arrow(xa, y, xa + arrowPx(s.v1, r, V) / sc * Math.sign(s.v1), y, { color: 'text', key: 'vv', width: 3.5, label: "v'" });
+    }
     for (const [i, x, v, m] of bodies) {
-      if (Math.abs(v) < 1e-3) continue;
-      const L = arrowPx(v, r, V) / sc * Math.sign(v), y = height(m) + 0.35;
+      if (joined || Math.abs(v) < 1e-3) continue;
+      const L = arrowPx(v, r, V) / sc * Math.sign(v), o = i === 1 ? 2 : 1, mo = p['m' + o], xo = s['x' + o];
+      // Se la punta o il suo nome finirebbero contro il corpo più alto, la freccia gli passa sopra.
+      const hits = s.t > 0 && height(mo) > height(m) && (xo - x) * v > 0 && Math.abs(xo - x) - width(mo) / 2 < Math.abs(L) + 40 / sc;
+      const [up] = S.smooth('su' + i, [hits ? 1 : 0], 0.15), y = height(m) + up * Math.max(0, height(mo) - height(m)) + UP / sc;
       P.arrow(x, y, x + L, y, { color: i === 1 ? c1 : c2, key: 'v' + i, width: 3.5, label: `v_${i}` });
     }
 
@@ -348,36 +396,29 @@ export default {
     if (p.showForce && F > 1e-6 && ui.sel !== 'c1' && ui.sel !== 'c2') {
       const Fpk = isRecoil(p) ? recK(p) * (REC_REST - REC_COMP)
         : Math.sqrt(contact(p.m1, p.m2, p.e).k * p.m1 * p.m2 / (p.m1 + p.m2)) * Math.max(Math.abs(p.v1 - p.v2), 0.1);
-      const L = arrowPx(F, Fpk, { min: 30, max: 90 }) / sc, xc = (s.x1 + width(p.m1) / 2 + s.x2 - width(p.m2) / 2) / 2;
-      const y = Math.min(height(p.m1), height(p.m2)) * 0.45;
-      P.arrow(xc, y, xc + L, y, { color: 'applied', key: 'F21', width: 3, label: 'F_{12}' });
-      P.arrow(xc, y, xc - L, y, { color: 'applied', key: 'F12', width: 3, label: 'F_{21}' });
+      // Dai bordi esterni, così non coprono i nomi dei corpi.
+      const L = arrowPx(F, Fpk, { min: 30, max: 90 }) / sc, y = Math.min(height(p.m1), height(p.m2)) * 0.5;
+      const xa = s.x1 - width(p.m1) / 2, xb = s.x2 + width(p.m2) / 2;
+      P.arrow(xb, y, xb + L, y, { color: 'applied', key: 'F21', width: 3, label: 'F_{12}' });
+      P.arrow(xa, y, xa - L, y, { color: 'applied', key: 'F12', width: 3, label: 'F_{21}' });
     }
 
-    if (p.showBal && !(isRecoil(p) && deriving())) {   // nella dimostrazione del rinculo il bilancio toccherebbe i carrelli
-      const pad = P.cam.padFn?.() ?? { top: 70, left: 20 }, g = S.grow('bal', 0.7);
-      const id = ideal(p), Z = freeStrip(P.cam, ui.snapshot), tight = Z.x0 > pad.left + 40;   // accanto ai cursori il bilancio si stringe
-      const p0a = isRecoil(p) ? 0 : p.v1, p0b = isRecoil(p) ? 0 : p.v2;
-      const pmax = Math.max(Math.abs(p.m1 * p0a) + Math.abs(p.m2 * p0b), Math.abs(p.m1 * id.u1) + Math.abs(p.m2 * id.u2), 1e-6);
-      const w = tight ? 200 : 300, ks = w / 2 / pmax, x0 = Math.max(pad.left + 70, Z.x0 + 50), oX = x0 + w / 2, y0 = pad.top + 50;
-      panelBg(P, x0 - 64, y0 - 44, w + 64 + 150, 150, g);
-      const row = (label, v1, v2, y) => ({ label, origin: [oX, y], labelAt: [x0 - 4, y], sumOffset: [0, 9],
-        vecs: [{ x: p.m1 * v1 * ks, y: 0, color: c1 }, { x: p.m2 * v2 * ks, y: 0, color: c2 }] });
-      momentumRows(P, [row('\\text{prima}', p0a, p0b, y0), row('\\text{ora}', s.v1, s.v2, y0 + 48)], { title: '\\vec p_1+\\vec p_2', alpha: g, titleAt: null });
-      const K10 = isRecoil(p) ? 0 : 0.5 * p.m1 * p.v1 ** 2, K20 = isRecoil(p) ? 0 : 0.5 * p.m2 * p.v2 ** 2;
-      const Uel0 = isRecoil(p) ? p.E0 : 0;
-      const comp = isRecoil(p) ? Math.max(0, REC_REST - recGap(s, p)) : Math.max(0, overlap(s, p));
-      const UelNow = isRecoil(p) ? 0.5 * recK(p) * comp * comp : (comp > 0 && p.e > 0.001 ? 0.5 * contact(p.m1, p.m2, p.e).k * comp * comp : 0);
-      kBars(P, [
-        { label: '\\text{prima}', parts: isRecoil(p) ? [{ v: Uel0, color: M.vec.spring }] : [{ v: K10, color: c1 }, { v: K20, color: c2 }] },
-        { label: '\\text{ora}', parts: [{ v: 0.5 * p.m1 * s.v1 ** 2, color: c1 }, { v: 0.5 * p.m2 * s.v2 ** 2, color: c2 }, { v: UelNow, color: M.vec.spring }] },
-      ], K10 + K20 + Uel0, { x: x0 + w + (tight ? 28 : 40), yBase: y0 + 82, h: 105, w: 18, gap: 22, alpha: g });
+    if (p.showBal && !ui.snapshot && !deriving()) {
+      const id = ideal(p), rec = isRecoil(p), k0 = rec ? [0, 0] : [p.v1, p.v2], pp = (a, b) => [[p.m1 * a, c1], [p.m2 * b, c2]];
+      const comp = Math.max(0, rec ? REC_REST - recGap(s, p) : overlap(s, p));
+      const el = rec ? 0.5 * recK(p) * comp * comp : comp > 0 && p.e > 0.001 ? 0.5 * contact(p.m1, p.m2, p.e).k * comp * comp : 0;
+      const K = (a, b) => [{ v: 0.5 * p.m1 * a * a, color: c1 }, { v: 0.5 * p.m2 * b * b, color: c2 }], Eref = 0.5 * p.m1 * k0[0] ** 2 + 0.5 * p.m2 * k0[1] ** 2 + (rec ? p.E0 : 0);
+      const after = isCarts(p) && p.e < 0.999 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
+      balance(P, S, this.regime(s, p), [pp(...k0), pp(s.v1, s.v2), pp(id.u1, id.u2)], ['\\text{prima}', '\\text{ora}'], [
+        { label: '\\text{prima}', parts: rec ? [{ v: p.E0, color: M.vec.spring }] : K(...k0) },
+        { label: '\\text{ora}', parts: [...K(s.v1, s.v2), { v: el, color: M.vec.spring }], lost: after ? S.grow('persa', 0.5) : 0 },
+      ], Eref, rec);
     }
 
     const ts = this.timeScale(s, p);
     if (ts < 0.97 && ui.api?.running) {
-      const pad = P.cam.padFn?.() ?? { top: 70 };
-      tex(P, P.cam.w / 2, pad.top + (p.showBal ? 172 : 20), '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
+      const Z = freeStrip(P.cam, ui.snapshot);
+      tex(P, (Z.x0 + Z.x1) / 2, Z.top + 16, '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
     }
 
     if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
@@ -393,8 +434,8 @@ export default {
       const h = `\\frac{v'^2}{2g}=${uq('m', id.hmax)}`;
       if (id.hmax >= 2.5 * p.L) return { key: 'loop', color: 'normal', title: '\\text{Giro completo}', why: `${h}\\ge\\frac{5}{2}L` };
       if (id.loop) return { key: 'rod', color: 'tension', title: '\\text{Gira solo con una sospensione rigida}', why: `2L\\le ${h}<\\frac{5}{2}L` };
-      if (id.hmax > p.L) return { key: 'over', color: 'tension', title: '\\text{Supera l’orizzontale: un filo si affloscerebbe}', why: `${h}>L` };
-      return { key: 'swing', color: 'normal', title: '\\text{Risale e torna indietro}', why: guided() ? null : `${h}\\le L` };
+      if (id.hmax > p.L) return { key: 'over', color: 'tension', title: '\\text{Oltre l’orizzontale un filo si affloscia}', why: `${h}>L` };
+      return { key: 'swing', color: 'normal', title: '\\text{Risale e torna indietro}', why: `${h}\\le L` };
     }
     if (id.miss) return { key: 'miss', color: 'weight', title: '\\text{I carrelli non si toccano}', why: `v_1=${uq('m/s', p.v1)}\\le v_2=${uq('m/s', p.v2)}` };
     if (p.e === 0) return { key: 'stick', color: 'friction', title: '\\text{Restano attaccati}', why: `e=0:\\ v_1'=v_2'=${uq('m/s', id.u1)}` };

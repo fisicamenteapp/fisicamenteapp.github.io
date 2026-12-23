@@ -139,6 +139,7 @@ export class Painter {
 }
 
 // Fondo della scena alla Manim: quasi nero (o carta) con la griglia del NumberPlane.
+// labels: { foot } toglie i numeri di y negli ultimi foot px in basso, dove passa la condizione.
 // labels: numeri delle linee principali lungo i bordi sinistro e inferiore dell'area libera.
 // labels: true (numeri su entrambi gli assi), false (nessuno) o 'x' (solo l'asse x).
 export function drawGrid(ctx, cam, c, labels = true) {
@@ -166,7 +167,7 @@ export function drawGrid(ctx, cam, c, labels = true) {
     }
     if (labels !== 'x') for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
       const b = Math.round(cam.toScreen(0, y)[1]) + .5;
-      if (b >= pad.top + 16 && b <= B - 30) { ctx.moveTo(L - 24, b); ctx.lineTo(L - 10, b); }
+      if (b >= pad.top + 16 && b <= B - Math.max(30, labels.foot ?? 0)) { ctx.moveTo(L - 24, b); ctx.lineTo(L - 10, b); }
     }
     ctx.stroke(); ctx.restore();
   }
@@ -177,7 +178,7 @@ export function drawGrid(ctx, cam, c, labels = true) {
   }
   if (labels !== 'x') for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
     const [, b] = cam.toScreen(0, y);
-    if (b < pad.top + 16 || b > cam.h - pad.bottom - 30) continue;
+    if (b < pad.top + 16 || b > cam.h - pad.bottom - Math.max(30, labels.foot ?? 0)) continue;
     // Con i quadretti il numero sta sopra la riga, senza sta accanto alla tacca (lo zero resta sopra il suo asse).
     const zero = Math.abs(y) < step / 2;
     tex(P, pad.left + (bare ? 11 : 8), bare && !zero ? b : b - 9, lab(y), { size: 13, color: M.muted, halo: M.bg, align: 'left', alpha: 0.85 });
