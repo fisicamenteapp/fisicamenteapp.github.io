@@ -5,7 +5,7 @@
 // cella si deforma col tensore di marea ½ τ² T: accanto a una massa +2GM/r³ verso di lei, −GM/r³ su ciascun lato, traccia nulla.
 // A fine caduta subentra in dissolvenza una griglia nuova, ancora ferma: nessuno scatto, perché parte da velocità zero.
 //
-// Le linee sono opache, con un alone del colore di fondo che stacca quella davanti da quella dietro; svanire è assottigliarsi
+// Sul fondo scuro le linee sono opache, con un alone del colore di fondo che stacca quella davanti da quella dietro; svanire è assottigliarsi
 // verso il fondo, quindi non serve ordinare trasparenze. Alla fine si pulisce la profondità: masse, massa di prova e frecce
 // restano sempre davanti.
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -64,11 +64,10 @@ const CALM = `
 const VERT = `
   ${FLOW}
   ${CALM}
-  uniform float uS, uW, uD, uGlo, uGhi, uAlpha, uAge, uBack, uTintK;
+  uniform float uS, uW, uD, uGlo, uGhi, uAlpha, uAge, uBack, uTintK, uDark;
   uniform int uCube;
   uniform vec3 uRamp[15];
-
-  uniform vec3 uTint;
+  uniform vec3 uTint, uBg;
   attribute vec3 aT;
   attribute float aP;                        // lato del nastro (−1, 1)
   varying float vSide, vA, vW, vHalo;
@@ -84,11 +83,13 @@ const VERT = `
     float a = uAlpha;
     vec3 x = uCube == 1 ? position : uC + position * uS;
     if (uCube == 0) a *= 1.0 - smoothstep(0.70, 1.0, length(x - uC) / uR);
-    if (a < 0.015) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; return; }
+    // Un vertice svanito resta comunque al suo posto: spostarlo altrove tirerebbe schegge visibili dal vertice accanto.
+    vSide = aP; vA = 0.0; vW = 0.5; vHalo = 0.0; vCol = uBg; vN = vec2(0.0, 1.0);
+    if (a < 0.015) { gl_Position = projectionMatrix * modelViewMatrix * vec4(x, 1.0); return; }
     p = release(x, uAge); q = release(x + 0.01 * uR * aT, uAge);
     vec2 nr = near(p);
     float rn = max(nr.y, 0.03 * uR);
-    if (uCube == 0) a *= smoothstep(0.6 * rn, 0.95 * rn, nr.x);
+    if (uCube == 0) a *= smoothstep(0.6 * rn, 1.7 * rn, nr.x);
     vec4 v0 = modelViewMatrix * vec4(p, 1.0), v1 = modelViewMatrix * vec4(q, 1.0), vc = modelViewMatrix * vec4(uC, 1.0);
     vec4 c0 = projectionMatrix * v0, c1 = projectionMatrix * v1;
     vec2 d = (c1.xy / c1.w - c0.xy / c0.w) * uRes;
@@ -106,15 +107,17 @@ const VERT = `
     float halo = 1.5;
     if (uCube == 0) {
       // Nitide davanti, tenui sul fondo del volume; attorno alle scritte la griglia si fa da parte.
-      a *= mix(1.0, uBack, smoothstep(0.28, 0.95, 0.5 + 0.5 * (vc.z - v0.z) / uR));
-      halo = 3.2 * smoothstep(1.5, 5.0, nr.x / rn);
+      // Su carta niente alone (vedi ink): la profondità la danno tinta e spessore.
+      // Accanto a una massa restano più visibili: lì la griglia si deforma.
+      float far = smoothstep(0.16, 0.74, 0.5 + 0.5 * (vc.z - v0.z) / uR);
+      a *= mix(1.0, uBack, far * (1.0 - 0.55 * (1.0 - smoothstep(0.12, 0.42, nr.x / uR))));
+      halo = 2.8 * uDark * smoothstep(1.5, 5.0, nr.x / rn);
     }
     a *= calm(c0);
     halo *= smoothstep(0.05, 0.6, a);
-    vW = 0.5 * uW * pow(clamp(uD / max(1e-3, -v0.z), 0.4, 2.4), 1.4) * mix(0.45, 1.0, clamp(a, 0.0, 1.0));
-    vHalo = halo; vA = a; vSide = aP; vN = nn;
-    if (a < 0.015 || c0.w < 1e-3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    c0.xy += nn * aP * (vW + halo + 0.7) * 2.0 / uRes * c0.w;
+    vW = 0.5 * uW * pow(clamp(uD / max(1e-3, -v0.z), 0.4, 2.4), 2.0) * mix(0.45, 1.0, clamp(a, 0.0, 1.0));
+    vHalo = halo; vA = a; vN = nn;
+    if (a > 0.015 && c0.w > 1e-3) c0.xy += nn * aP * (vW + halo + 0.7) * 2.0 / uRes * c0.w;
     gl_Position = c0;
   }
 `;
@@ -139,7 +142,7 @@ const uniforms = () => ({
   uM: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uRad: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() },
   uN: { value: 0 }, uR: { value: 1 },
   uS: { value: 1 }, uW: { value: 3 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uAge: { value: 0 },
-  uBack: { value: 0.18 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
+  uBack: { value: 0.05 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
   uRes: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3() },
   uRamp: { value: Array.from({ length: 15 }, (_, i) => i).map(() => new THREE.Vector3()) }, uQuiet: { value: [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4(-1e4, 0, 0, 0)) },
 });
@@ -213,6 +216,14 @@ function cubeGeo(n0, f, slot = 0) {
   return Object.assign(cube, { n: n0, R, cx, cy, edges: strips(lines), faces: box });
 }
 
+// Su carta le linee si sommano come inchiostro: negli incroci resta il tratto più scuro, così una linea sfumata non taglia
+// quella dietro. Sul fondo scuro invece quella davanti copre.
+function ink(m) {
+  m.blending = st.dark ? THREE.NormalBlending : THREE.CustomBlending;
+  m.blendEquation = st.dark ? THREE.AddEquation : THREE.MinEquation;
+  m.depthWrite = st.dark;
+}
+
 const CLEAR = r => r.clearDepth();
 // Punti di partenza dei cubi (in unità di R dal centro del volume), uno per ogni caduta: lontani dalle scritte.
 const SPOTS = [[-0.46, 0.08, 0.36], [0.24, 0.38, 0.37], [-0.46, -0.32, 0.12], [0.02, 0.13, 0.57]];
@@ -251,6 +262,7 @@ export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [],
     if (a < 0.01) continue;
     const mesh = take('gravGrid', ribbon), u = mesh.material.uniforms;
     mesh.geometry = grid(); mesh.renderOrder = -20 + g; mesh.onAfterRender = CLEAR;
+    ink(mesh.material);
     setCommon(u, ms, ramp, quiet);
     u.uS.value = R / CELLS; u.uAge.value = age; u.uAlpha.value = a;
     if (!showCube) continue;
