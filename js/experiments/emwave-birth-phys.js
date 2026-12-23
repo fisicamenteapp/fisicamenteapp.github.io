@@ -17,7 +17,7 @@ const q = new Float64Array(Q), TAU = 2 * Math.PI;
 // di emissione da campionare, dal più recente: sono fissi nel tempo, così ogni vertice di una linea viaggia liscio a velocità c.
 const rampS = u => u * u * (3 - 2 * u), rampI = u => u * u * u * (1 - u / 2);
 
-function linear(c, segs, x0, T) {               // segs: [{ dur, b }], raccordi morbidi [{ dur, to }]
+function linear(c, segs, x0, T, axis = 0) {               // segs: [{ dur, b }], raccordi morbidi [{ dur, to }]
   const S = [], legs = [], jerks = [];
   let t = 0, x = x0, b = segs[0].b;
   for (const g of segs) {
@@ -26,7 +26,7 @@ function linear(c, segs, x0, T) {               // segs: [{ dur, b }], raccordi 
     t += g.dur;
   }
   return {
-    c, legs, jerks, T, axis: 0,
+    c, legs, jerks, T, axis,
     grid(t, tMin, o) {
       let n = 0;
       for (let i = S.length - 1; i >= 0 && n < o.length - 2; i--) {
@@ -43,11 +43,11 @@ function linear(c, segs, x0, T) {               // segs: [{ dur, b }], raccordi 
       let g = S[0];
       for (let i = 1; i < S.length && tt >= S[i].t; i++) g = S[i];
       const d = tt - g.t, db = g.b1 - g.b0;
-      o[1] = o[3] = o[5] = 0;
-      if (!db || d < 0 || d > g.dur) { const bb = d > g.dur ? g.b1 : g.b0; o[2] = bb; o[4] = 0; o[0] = d > g.dur && db ? g.x + c * g.dur * (g.b0 + g.b1) / 2 + bb * c * (d - g.dur) : g.x + bb * c * d; return o; }
+      o[1 - axis] = o[3 - axis] = o[5 - axis] = 0;
+      if (!db || d < 0 || d > g.dur) { const bb = d > g.dur ? g.b1 : g.b0; o[2 + axis] = bb; o[4 + axis] = 0; o[axis] = d > g.dur && db ? g.x + c * g.dur * (g.b0 + g.b1) / 2 + bb * c * (d - g.dur) : g.x + bb * c * d; return o; }
       const u = d / g.dur;
-      o[2] = g.b0 + db * rampS(u); o[4] = db * 6 * u * (1 - u) / g.dur;
-      o[0] = g.x + c * g.dur * (g.b0 * u + db * rampI(u));
+      o[2 + axis] = g.b0 + db * rampS(u); o[4 + axis] = db * 6 * u * (1 - u) / g.dur;
+      o[axis] = g.x + c * g.dur * (g.b0 * u + db * rampI(u));
       return o;
     },
   };
@@ -82,6 +82,9 @@ export function motionOf(p) {
   if (p.birth === 'still') return linear(c, [{ dur: 1e9, b: 0 }], 0, Infinity);
   if (p.birth === 'move') { const X = 3.1, T = 2 * X / Math.max(0.05, b * c); return linear(c, [{ dur: 1e9, b }], -X, T); }
   if (p.birth === 'stop') { const w = 2.2; return linear(c, [{ dur: w, b }, { dur: d, to: 0 }, { dur: 1e9, b: 0 }], -b * c * (w + d / 2), w + d + 4.2); }
+  if (p.birth === 'chain') {                      // una scossa: va, torna e resta ferma dov'era. Poi l'onda è sola
+    return linear(c, [{ dur: 1.2, b: 0 }, { dur: d, to: b }, { dur: 1.6 * d, to: -b }, { dur: d, to: 0 }, { dur: 1e9, b: 0 }], 0, 1.2 + 3.6 * d + 4.4, 1);
+  }
   if (p.birth === 'osc') return oscill(c, b, p.lambda, 1.2);
   const run = 1.7 / (b * c);                    // film intero: ferma, parte, moto uniforme, si ferma
   return linear(c, [{ dur: 1.6, b: 0 }, { dur: d, to: b }, { dur: run, b }, { dur: d, to: 0 }, { dur: 1e9, b: 0 }], -0.9, 1.6 + 2 * d + run + 3.6);
@@ -204,4 +207,19 @@ export function fieldAt(m, t, x, y, z, kq, o, guess = null, tol = 1e-9) {
   emitted(q, 0, dx / R, dy / R, z / R, R, kq, m.c, o);
   o.tr = tr;
   return o;
+}
+
+/* ---------------- Catena E ↔ B ---------------- */
+// Maglia circolare di raggio rho, centro (x, y, 0), nel piano di u (nel piano del moto) e w (nel piano, oppure z): media lungo il giro
+// della componente tangente di E (oppure di c₀B), cioè circuitazione / 2πρ. È la circuitazione vera, che le leggi di Maxwell legano
+// alla variazione del flusso dell'altro campo attraverso la maglia. kind: 0 = E, 1 = B.
+export function loopMean(m, t, x, y, ux, uy, wx, wy, wz, rho, kind, kq, o, N = 20) {
+  let sum = 0, g = null;
+  for (let i = 0; i < N; i++) {
+    const c = Math.cos(i / N * TAU), s = Math.sin(i / N * TAU);
+    fieldAt(m, t, x + rho * (c * ux + s * wx), y + rho * (c * uy + s * wy), rho * s * wz, kq, o, g, 1e-6); g = o.tr;
+    const k = 3 * kind;
+    sum += o[k] * (c * wx - s * ux) + o[k + 1] * (c * wy - s * uy) + o[k + 2] * c * wz;
+  }
+  return sum / N;
 }

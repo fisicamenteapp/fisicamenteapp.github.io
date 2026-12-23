@@ -4,7 +4,7 @@ import { clamp, tn } from '../core/math.js';
 import { chargeDisk, tex, arrowS } from '../core/manim.js';
 import { C, CT } from '../core/annot.js';
 import * as m3 from '../core/manim3d.js';
-import { Q, KE, C0, MU0, BIRTH_BOX, HandMotion, motionOf, aberrate, emitted, fieldAt } from './emwave-birth-phys.js';
+import { Q, KE, C0, MU0, BIRTH_BOX, HandMotion, motionOf, aberrate, emitted, fieldAt, loopMean } from './emwave-birth-phys.js';
 
 const TAU = 2 * Math.PI, DEG = TAU / 360;
 const sm = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
@@ -31,7 +31,7 @@ class Tris {
     this.a[j] = a0; this.a[j + 1] = a1; this.a[j + 2] = a2;
   }
 }
-const G = { cut: new Ribbon(), back: new Ribbon(8192), ring: new Ribbon(), sv: new Ribbon(256), tipE: new Tris(), tipB: new Tris(), tipS: new Tris(), veil: new Tris(8192), bowl: new Tris(4096), trail: new Ribbon(128), front: new Ribbon(1024) };
+const G = { cut: new Ribbon(), back: new Ribbon(8192), ring: new Ribbon(), sv: new Ribbon(256), tipE: new Tris(), tipB: new Tris(), tipS: new Tris(), veil: new Tris(8192), bowl: new Tris(4096), trail: new Ribbon(128), front: new Ribbon(1024), chE: new Ribbon(1024), chB: new Ribbon(1024), tcE: new Tris(), tcB: new Tris() };
 
 /* ---------------- Direzioni e moto ---------------- */
 
@@ -78,13 +78,14 @@ function history(m, t, Rmax) {
   NS = 0;
   const put = tr => { m.at(tr, q); S.set(q, Q * NS); TR[NS++] = tr; };
   put(t0);
-  for (let i = 0; i < n && NS < S_MAX - 1; i++) put(GR[i]);
-  put(t1);
+  for (let i = 0; i < n && NS < S_MAX - 2; i++) put(GR[i]);
+  if (n < S_MAX - 2) put(t1);                      // storia troppo lunga: la linea finisce prima, senza salti
 }
 
 /* ---------------- Costruzione della scena ---------------- */
 
-let View = null, PX = 0.005;
+// ZM: quanto si è allontanata la vista. Raggi degli anelli, frecce e soglie di luce la seguono: il campo resta leggibile a ogni zoom.
+let View = null, PX = 0.005, ZM = 1;
 function tip(B, x, y, z, ux, uy, uz, px, a) {     // punta di freccia rivolta a chi guarda
   const n0 = View ? View.f[0] : 0, n1 = View ? View.f[1] : 0, n2 = View ? View.f[2] : 1, L = px * PX, W = L * 0.42;
   let sx = uy * n2 - uz * n1, sy = uz * n0 - ux * n2, sz = ux * n1 - uy * n0;
@@ -114,10 +115,10 @@ function eLines(m, t, kq, Rmax, back) {
         nz = d2[1] * s;
       }
       emitted(S, j, nx, ny, nz, r, kq, m.c, f);
-      const rad = Math.hypot(f[6], f[7], f[8]), hot = osc ? rad / (rad + 130) : rad / (rad + 45 + 25 / r), fade = 1 - sm((osc ? 0.4 : 0.62) * Rmax, Rmax, r);
-      const X = S[j] + r * nx, Y = S[j + 1] + r * ny, dep = vf ? 0.5 + 0.5 * sm(-0.32 * Rmax, 0.2 * Rmax, X * vf[0] + Y * vf[1] + r * nz * vf[2]) : 1, a = dep * (0.42 + 0.58 * Math.exp(-r / 0.9)) * oldness(m, t, TR[i]) * fade;
+      const rad = Math.hypot(f[6], f[7], f[8]) * ZM, hot = osc ? rad / (rad + 130) : rad / (rad + 45 + 25 / r), fade = 1 - sm((osc ? 0.4 : 0.62) * Rmax, Rmax, r);
+      const X = S[j] + r * nx, Y = S[j + 1] + r * ny, dep = vf ? 0.5 + 0.5 * sm(-0.32 * Rmax, 0.2 * Rmax, X * vf[0] + Y * vf[1] + r * nz * vf[2]) : 1, a = dep * (0.42 + 0.58 * Math.exp(-r / (0.9 * ZM))) * oldness(m, t, TR[i]) * fade;
       R.pt(X, Y, r * nz, Math.max(a, 0.95 * hot * fade * dep), hot * fade * (0.35 + 0.65 * dep));
-      if (!back && i) for (const T of TIPS) if (pr < T && r >= T) {
+      if (!back && i) for (const T0 of TIPS) { const T = T0 * ZM; if (!(pr < T && r >= T)) continue;
         const g = (T - pr) / (r - pr), e = Math.hypot(f[0], f[1]) || 1;
         tip(G.tipE, px + (X - px) * g, py + (Y - py) * g, 0, f[0] / e, f[1] / e, 0, 11, a * 1.25 * (1 - sm(0.1, 0.45, hot)));
       }
@@ -148,17 +149,24 @@ function ring(cx, cy, dx, dy, r, a, sense, nTip, w = 0) {
   }
 }
 const dots = [];
-const bA = cb => clamp(Math.pow(cb / 110, 0.6), 0, 1);
+const bA = cb => clamp(Math.pow(cb / 130, 0.45), 0, 1);
 
-const NEAR = [[0, 0.22, 1, 2], [0, 0.42, 1, 2], [0, 0.7, 1, 2], [0, 1.05, 1, 2], [0, 1.5, 0.8, 0], [-0.5, 0.45, 0.5, 0], [0.5, 0.45, 0.5, 0], [-0.5, 0.85, 0.5, 0], [0.5, 0.85, 0.5, 0]];
+// Anelli attorno alla traiettoria, avanti e indietro: stanno sulle superfici di uguale B (sinθ/d² costante), quindi lontano dalla
+// carica si restringono come fa il campo. [scostamento lungo il moto, raggio, peso, frecce]
+const NEAR = [[0, 0.24, 1, 2], [0, 0.45, 1, 2], [0, 0.75, 1, 2], [0, 1.15, 1, 2], [0, 1.7, 0.9, 2]];
+for (const [x, list] of [[0.3, [0.75, 1.15, 1.7]], [0.6, [1.15, 1.7]], [0.92, [1.7]]]) for (const r0 of list) {
+  let lo = 0.55 * r0, hi = r0;                     // (x² + ρ²)^3/2 = r₀² ρ, ramo esterno
+  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if ((x * x + m * m) ** 1.5 < r0 * r0 * m) lo = m; else hi = m; }
+  for (const d of [1, -1]) NEAR.push([d * x, lo, 0.95, 1]);
+}
 // Anelli che viaggiano con la carica: l'intensità è il campo vero in quel punto, quindi si accendono solo quando la notizia è arrivata.
 function nearRings(m, t, kq, x, y, dx, dy, k = 1) {
-  for (const [off, r, w, n] of NEAR) {
-    if (!View && off) continue;
+  for (const [o1, r1, w, n] of NEAR) {
+    const off = o1 * ZM, r = r1 * ZM;
     const cx = x + dx * off, cy = y + dy * off;
     fieldAt(m, t, cx - dy * r, cy + dx * r, 0, kq, f);
-    const keep = 1 - sm(6, 40, Math.hypot(f[6], f[7]));   // dentro la piega parlano gli anelli del guscio
-    ring(cx, cy, dx, dy, r, k * w * keep * bA(Math.abs(f[5])), f[5] < 0 ? -1 : 1, n);
+    const keep = 1 - sm(6, 40, Math.hypot(f[6], f[7]) * ZM);   // dentro la piega parlano gli anelli del guscio
+    ring(cx, cy, dx, dy, r, k * w * keep * bA(Math.abs(f[5]) * ZM * ZM), f[5] < 0 ? -1 : 1, n);
   }
 }
 const SHELL = [38, 64, 90, 116, 142];
@@ -173,11 +181,11 @@ function shell(m, t, kq, tr, dx, dy, Rmax, sOn, bOn, k = 1, eq = false) {
     const c = Math.cos(g * DEG), s = Math.sin(g * DEG) * side, nx = dx * c - dy * s, ny = dy * c + dx * s;
     emitted(S, j, nx, ny, 0, r, kq, m.c, f);
     const rad = Math.hypot(f[6], f[7]), bz = f[5];
-    if (side > 0 && bOn && (!eq || !View || g === 90)) ring(x0 + dx * r * c, y0 + dy * r * c, dx, dy, r * Math.abs(s), a * bA(rad) * (g === 90 ? 1 : 0.62), bz < 0 ? -1 : 1, g === 90 ? 4 : 0, 0.6);
+    if (side > 0 && bOn && (!eq || !View || g === 90)) ring(x0 + dx * r * c, y0 + dy * r * c, dx, dy, r * Math.abs(s), a * bA(rad * ZM) * (g === 90 ? 1 : 0.62), bz < 0 ? -1 : 1, g === 90 ? 4 : 0, 0.6);
     if (!sOn) continue;
-    const L = 0.34 * Math.tanh(rad * r / 190) * Math.min(1, rad * r / 60), al = a * sm(0.04, 0.12, L);
+    const l1 = 0.34 * Math.tanh(rad * r / 190) * Math.min(1, rad * r / 60), al = a * sm(0.04, 0.12, l1), L = l1 * ZM;
     if (al < 0.02) continue;
-    const b = r + 0.06, e = b + L; m.at(tr, q);
+    const b = r + 0.06 * ZM, e = b + L; m.at(tr, q);
     G.sv.begin(); G.sv.pt(q[0] + b * nx, q[1] + b * ny, 0, 0.05 * al); G.sv.pt(q[0] + (e - 5 * PX) * nx, q[1] + (e - 5 * PX) * ny, 0, al);
     tip(G.tipS, q[0] + e * nx, q[1] + e * ny, 0, nx, ny, 0, 12, al);
   }
@@ -195,7 +203,7 @@ function bowl(m, t, kq, tr, dx, dy, Rmax, k = 1) {
     for (let j = 0; j <= BN; j++) {
       const an = j / BN * TAU, nx = ce * Math.cos(an), ny = ce * Math.sin(an);
       emitted(S, Q * (S_MAX - 1), nx, ny, nz, r, kq, m.c, f);
-      const g = Math.hypot(f[6], f[7], f[8]) * Math.sqrt(r), rim = 1 - Math.abs(nx * vf[0] + ny * vf[1] + nz * vf[2]);
+      const g = Math.hypot(f[6], f[7], f[8]) * Math.sqrt(r * ZM), rim = 1 - Math.abs(nx * vf[0] + ny * vf[1] + nz * vf[2]);
       BV[o + 4 * j] = x0 + r * nx; BV[o + 4 * j + 1] = y0 + r * ny; BV[o + 4 * j + 2] = r * nz; BV[o + 4 * j + 3] = w * (g / (g + 150)) * (0.12 + 0.88 * rim * rim * rim);
       if (!i || !j) continue;
       const a = o + 4 * j - 4, b = o + 4 * j, c = p + 4 * j - 4, d = p + 4 * j;
@@ -216,7 +224,7 @@ function front(m, t, te, dx, dy, Rmax) {
   const r = m.c * (t - te);
   if (r < 0.1 || r > Rmax) return;
   m.at(te, q);
-  const w = sm(0.1, 0.3, r) * (1 - sm(0.5 * Rmax, 0.9 * Rmax, r)) / (1 + 0.35 * r);
+  const w = sm(0.1, 0.3, r) * (1 - sm(0.5 * Rmax, 0.9 * Rmax, r)) / (1 + 0.35 * r / ZM);
   G.front.begin();
   for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU, nx = Math.cos(a), ny = Math.sin(a), s = nx * dy - ny * dx; G.front.pt(q[0] + r * nx, q[1] + r * ny, 0, w * s * s, 0.6 * w * s * s); }
 }
@@ -248,7 +256,7 @@ function magnetic(m, t, kq, Rmax, sOn, bOn) {
 
 // Velo di luce nel piano: campo di accelerazione. In 3D sul reticolo naturale (istante di emissione, direzione).
 const VN = 72, RV = new Float64Array(6 * (VN + 1));
-const veilA = (rad, r) => { const g = rad * Math.sqrt(r); return g / (g + 170); };
+const veilA = (rad, r) => { const g = rad * Math.sqrt(r * ZM); return g / (g + 170); };
 function veil3(m, t, kq, Rmax) {
   let cur = 0;
   for (let i = 0; i < NS; i++) {
@@ -282,6 +290,54 @@ function veil2(P, m, t, kq, color, k, Rmax) {
   IM.x.putImageData(IM.d, 0, 0);
   const [a, b] = P.S(x0, y1), [c, d] = P.S(x1, y0), ctx = P.ctx;
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(IM.c, a, b, c - a, d - b); ctx.restore();
+}
+
+/* ---------------- Catena E ↔ B ---------------- */
+// Maglie alternate di E (nel piano) e di B (in piedi), agganciate l'una all'altra e ferme nello spazio, lungo la direzione in cui
+// l'onda è più forte. Ognuna si accende con la circuitazione vera: B che varia dentro la maglia oro, E che varia dentro la viola.
+const LINK = { r: 0.33, d: 0.455, x0: 0.7 }, CH = [];
+export const hasChain = p => p.birth === 'chain' || (!!p.showChain && (p.birth === 'stop' || p.birth === 'osc'));
+function chain(m, t, kq, Rmax) {
+  const n = Math.min(26, Math.floor((Math.min(Rmax * 0.72, 3.3 * Math.max(1, ZM)) - LINK.x0) / LINK.d) + 1);
+  CH.length = 0;
+  for (let side = 1; side > -2; side -= 2) for (let i = 0; i < n; i++) {
+    const ux = m.axis ? side : 0, uy = m.axis ? 0 : -side, wx = -uy, wy = ux;
+    const kind = i % 2, x = LINK.x0 + i * LINK.d, cx = ux * x, cy = uy * x, v = loopMean(m, t, cx, cy, ux, uy, kind ? 0 : wx, kind ? 0 : wy, kind, LINK.r, kind, kq, f);
+    const a = clamp(Math.abs(v) * x / 95, 0, 1) ** 0.75, R = kind ? G.chB : G.chE, T = kind ? G.tcB : G.tcE, sg = Math.sign(v), vf = View?.f;
+    const P3 = (c, z) => [cx + LINK.r * (c * ux + (kind ? 0 : z * wx)), cy + LINK.r * (c * uy + (kind ? 0 : z * wy)), kind ? LINK.r * z : 0];
+    R.begin();
+    for (let j = 0; j <= 48; j++) {
+      const c = Math.cos(j / 48 * TAU), z = Math.sin(j / 48 * TAU), q3 = P3(c, z);
+      const near = vf ? ((q3[0] - cx) * vf[0] + (q3[1] - cy) * vf[1] + q3[2] * vf[2]) / LINK.r : 1;
+      R.pt(q3[0], q3[1], q3[2], (0.16 + 0.84 * a) * (0.55 + 0.45 * sm(-0.7, 0.3, near)), a);
+    }
+    if (a > 0.06) for (let h = 0; h < 3; h++) {
+      const an = (h + 0.25) / 3 * TAU, c = Math.cos(an), z = Math.sin(an), q3 = P3(c, z);
+      tip(T, q3[0], q3[1], q3[2], sg * (-z * ux + (kind ? 0 : c * wx)), sg * (-z * uy + (kind ? 0 : c * wy)), kind ? sg * c : 0, 9 + 7 * a, sm(0.06, 0.3, a));
+    }
+    CH.push(kind, cx, cy, a, sg, ux, uy);
+  }
+}
+function drawChain(P, M, V, gl, k, at, kit) {
+  const col = [M.vec.E, M.vec.B], hot = M.dark ? [M.rampE[4], M.rampB[4]] : col;
+  [[G.chE, G.tcE], [G.chB, G.tcB]].forEach(([R, T], i) => {
+    if (gl) {
+      m3.ribbons(R, { color: col[i], hot: hot[i], widthPx: 2.8, glowPx: 12, glowA: M.dark ? 0.42 : 0.26, alpha: k, order: 7 });
+      m3.tris(T.p, T.a, T.n, { color: hot[i], alpha: k, order: 8 });
+    } else {
+      paint(P, R, R.h, col[i], 11, 0.22 * k, 5); paint(P, R, R.a, col[i], 3, k); if (!i) paintTris(P, T, hot[i], k);   // di taglio il verso di B lo dicono ⊙ e ⊗
+    }
+  });
+  for (let i = 0; i < CH.length; i += 7) {
+    const kind = CH[i], x = CH[i + 1], y = CH[i + 2], a = CH[i + 3], sg = CH[i + 4], ux = CH[i + 5], uy = CH[i + 6];
+    if (!V && kind) for (const e of [1, -1]) {   // in 2D la maglia di B è di taglio: buca il foglio ai due estremi
+      const ex = x + e * LINK.r * ux, ey = y + e * LINK.r * uy, [u, v] = P.S(ex, ey);
+      kit.symbol(P.ctx, u, v, 5 + 4 * a, sg * e > 0, M, (0.3 + 0.7 * a) * k, 1.8);
+    }
+    if (a < 0.25) continue;
+    const [u, v] = V ? at(x, y, kind ? LINK.r : 0) : at(x, y + (kind ? 0.12 : 0));
+    tex(P, u, v - (kind || !V ? 15 : 0), kind ? '\\vec B' : '\\vec E', { size: 18, color: hot[kind], halo: M.bg, alpha: k * sm(0.25, 0.6, a) });
+  }
 }
 
 /* ---------------- Disegno ---------------- */
@@ -332,38 +388,41 @@ export function birthProbe(p, tAbs, x = p.xp, y = p.yp) {
 export function drawBirth(St, V, tAbs, p, still, k3, viewR, kit) {
   const { P, M } = St, ctx = P.ctx, m = birthMotion(p), kq = KE * p.q, gl = V && m3.is3dActive();
   if (m.hand && !still) tickHand(St.R.frame);
-  const t = birthTime(m, tAbs), Rmax = clamp(viewR * 1.45, 3.4, 18), grow = still ? 1 : St.grow('birth:' + p.birth, 0.7), k = loopFade(m, tAbs) * grow * (V ? k3 : 1);
-  View = V; PX = 1 / P.cam.scale; dots.length = 0;
+  const t = birthTime(m, tAbs), Rmax = clamp(viewR * 1.45, 3.4, 30), grow = still ? 1 : St.grow('birth:' + p.birth, 0.7), k = loopFade(m, tAbs) * grow * (V ? k3 : 1);
+  View = V; PX = 1 / P.cam.scale; ZM = clamp(viewR / 4.4, 0.45, 6); dots.length = 0;
   for (const g in G) G[g].clear();
   history(m, t, Rmax);
-  if (p.showE !== false) { eLines(m, t, kq, Rmax, false); if (gl) { eLines(m, t, kq, Rmax, true); veil3(m, t, kq, Rmax); bowls(m, t, kq, Rmax); } }
+  if (p.showE !== false) { eLines(m, t, kq, Rmax, false); if (gl) { if (p.birth !== 'chain') eLines(m, t, kq, Rmax, true); veil3(m, t, kq, Rmax); bowls(m, t, kq, Rmax); } }
   if (p.showE !== false) fronts(m, t, Rmax);
   trail(m, t);
-  if (p.showB !== false || p.showS !== false) magnetic(m, t, kq, Rmax, p.showS !== false, p.showB !== false);
+  const linked = hasChain(p), only = p.birth === 'chain', dim = linked ? 0.42 : 1;   // con la catena il resto fa da sfondo
+  if ((p.showB !== false || p.showS !== false) && !only) magnetic(m, t, kq, Rmax, p.showS !== false && !linked, p.showB !== false);
+  if (linked) chain(m, t, kq, Rmax);
 
-  const R = M.rampE, hotE = M.dark ? R[4] : R[4], B = M.vec.B;
+  // Su carta niente tinte cupe: E e B nei loro colori pieni e il velo in un oro chiaro, che non si sporca di beige.
+  const D = M.dark, R = M.rampE, lineE = D ? R[3] : R[2], hotE = D ? R[4] : R[2], glow = D ? M.vec.E : '#f0a42c', B = M.vec.B, hotB = D ? M.rampB[4] : B;
   if (gl) {
-    m3.tris(G.bowl.p, G.bowl.a, G.bowl.n, { color: M.vec.E, alpha: (M.dark ? 0.5 : 0.42) * k, order: 1 });
-    m3.tris(G.veil.p, G.veil.a, G.veil.n, { color: M.vec.E, hot: R[4], alpha: (M.dark ? 0.74 : 0.55) * k, order: 1 });
-    m3.ribbons(G.front, { color: R[4], widthPx: 1.5, glowPx: 9, glowA: 0.3, alpha: 0.85 * k, order: 3 });
-    m3.ribbons(G.trail, { color: M.pos, widthPx: 5, alpha: 0.8 * k, order: 5 });
-    m3.ribbons(G.back, { color: R[2], hot: R[3], widthPx: 1.2, alpha: 0.26 * k, order: 2 });
-    m3.ribbons(G.ring, { color: B, hot: M.rampB[4], widthPx: 2.3, glowPx: 8, glowA: 0.3, alpha: k, order: 3 });
-    m3.ribbons(G.cut, { color: R[3], hot: hotE, widthPx: 2.1, glowPx: 10, glowA: 0.42, alpha: k, order: 4 });
-    m3.ribbons(G.sv, { color: M.force, widthPx: 2.4, alpha: 0.95 * k, order: 5 });
-    m3.tris(G.tipE.p, G.tipE.a, G.tipE.n, { color: R[3], alpha: k, order: 5 });
-    m3.tris(G.tipB.p, G.tipB.a, G.tipB.n, { color: B, alpha: k, order: 5 });
-    m3.tris(G.tipS.p, G.tipS.a, G.tipS.n, { color: M.force, alpha: 0.95 * k, order: 6 });
+    m3.tris(G.bowl.p, G.bowl.a, G.bowl.n, { color: glow, alpha: (D ? 0.5 : 0.3) * k * dim, order: 1 });
+    m3.tris(G.veil.p, G.veil.a, G.veil.n, { color: glow, hot: D ? R[4] : glow, alpha: (D ? 0.74 : 0.6) * k * dim, order: 1 });
+    m3.ribbons(G.front, { color: hotE, widthPx: 1.5, glowPx: 9, glowA: 0.3, alpha: 0.85 * k * dim, order: 3 });
+    m3.ribbons(G.trail, { color: M.pos, widthPx: 5, alpha: 0.8 * k * dim, order: 5 });
+    m3.ribbons(G.back, { color: R[2], hot: R[3], widthPx: 1.2, alpha: 0.26 * k * dim, order: 2 });
+    m3.ribbons(G.ring, { color: B, hot: hotB, widthPx: 2.3, glowPx: 8, glowA: 0.3, alpha: k * dim, order: 3 });
+    m3.ribbons(G.cut, { color: lineE, hot: hotE, widthPx: 2.1, glowPx: 10, glowA: 0.42, alpha: k * dim, order: 4 });
+    m3.ribbons(G.sv, { color: M.force, widthPx: 2.4, alpha: 0.95 * k * dim, order: 5 });
+    m3.tris(G.tipE.p, G.tipE.a, G.tipE.n, { color: lineE, alpha: k * dim, order: 5 });
+    m3.tris(G.tipB.p, G.tipB.a, G.tipB.n, { color: B, alpha: k * dim, order: 5 });
+    m3.tris(G.tipS.p, G.tipS.a, G.tipS.n, { color: M.force, alpha: 0.95 * k * dim, order: 6 });
   } else if (V) {
-    paint(P, G.cut, G.cut.a, R[3], 2, k); paint(P, G.ring, G.ring.a, B, 2, k);
+    paint(P, G.cut, G.cut.a, lineE, 2, k * dim); paint(P, G.ring, G.ring.a, B, 2, k * dim);
   } else {
     if (p.showE !== false) {
-      veil2(P, m, t, kq, M.vec.E, k * (M.dark ? 1 : 0.85), Rmax);
-      paint(P, G.cut, G.cut.a, R[3], 2, k);
-      paint(P, G.cut, G.cut.h, R[3], 9, 0.2 * k, 5);
-      paint(P, G.cut, G.cut.h, hotE, 2.6, k);
-      paint(P, G.front, G.front.a, hotE, 1.5, 0.85 * k);
-      paintTris(P, G.tipE, R[3], k);
+      veil2(P, m, t, kq, glow, k * (0.4 + 0.6 * dim) * (M.dark ? 1 : 0.85), Rmax);
+      paint(P, G.cut, G.cut.a, lineE, 2, k * dim);
+      paint(P, G.cut, G.cut.h, lineE, 9, 0.2 * k * dim, 5);
+      paint(P, G.cut, G.cut.h, hotE, 2.6, k * dim);
+      paint(P, G.front, G.front.a, hotE, 1.5, 0.85 * k * dim);
+      paintTris(P, G.tipE, lineE, k * dim);
     }
     const [px, py] = P.S(p.xp, p.yp);
     for (let i = 0; i < dots.length; i += 4) {
@@ -377,10 +436,12 @@ export function drawBirth(St, V, tAbs, p, still, k3, viewR, kit) {
   }
   const at = (x, y, z = 0) => (V ? P.S(...V.p(x, y, z)) : P.S(x, y));
 
+  if (linked) drawChain(P, M, V, gl, k, at, kit);
+
   // Dove il campo lontano crede ancora che sia la carica: il cerchietto tratteggiato è il centro delle linee vecchie.
   m.at(t, q);
   const cx = q[0], cy = q[1], beta = Math.hypot(q[2], q[3]), [a, b] = at(cx, cy);
-  for (let i = 0; i < m.jerks.length; i++) {
+  for (let i = 0; i < m.jerks.length && !m.axis; i++) {   // nella scossa la carica torna dov'era: niente da segnare
     const j = m.jerks[i], g = m.legs[i], x = g.x + g.b * m.c * (t - g.t), gh = k * sm(0.1, 0.24, Math.abs(x - cx)) * (1 - sm(0.7, 0.95, m.c * (t - j.t0) / Math.max(viewR, 1.6)));
     if (t < j.t0 || gh < 0.02) continue;
     const [u, v] = at(x, 0);
@@ -392,33 +453,34 @@ export function drawBirth(St, V, tAbs, p, still, k3, viewR, kit) {
   }
   let lab = chargeLabel(a, b, M, k);
   if (beta > 0.02) {                               // la causa di tutto: v, in unità di c
-    const L = (0.18 + 0.9 * beta) * sm(0.02, 0.1, beta), ux = q[2] / beta, uy = q[3] / beta, [u, v] = at(cx + ux * L, cy + uy * L);
+    const L = ZM * (0.18 + 0.9 * beta) * sm(0.02, 0.1, beta), ux = q[2] / beta, uy = q[3] / beta, [u, v] = at(cx + ux * L, cy + uy * L);
     if (!still) {
-      if (gl) m3.arrow([cx + ux * 0.1, cy + uy * 0.1, 0], [cx + ux * L, cy + uy * L, 0], { color: M.vec.vel, widthPx: 3.6, tipPx: 13, alpha: k, halo: true });
+      if (gl) m3.arrow([cx + ux * 0.1 * ZM, cy + uy * 0.1 * ZM, 0], [cx + ux * L, cy + uy * L, 0], { color: M.vec.vel, widthPx: 3.6, tipPx: 13, alpha: k, halo: true });
       else if (Math.hypot(u - a, v - b) > 24) arrowS(ctx, a, b, u, v, M.vec.vel, { width: 3.6, tip: 13, halo: M.bg, alpha: k });
     }
     lab = { ...lab, x: u + (ux < 0 ? -44 : 44), y: v + (V ? 18 : -20), text: `v = ${beta.toFixed(2).replace('.', '{,}')}\\,c` };
   }
+  const rq = clamp(15 * Math.pow(ZM, -0.45), 8, 16);   // da lontano la carica non deve coprire il campo
   const inView = a > -20 && a < P.cam.w + 20;
   if (inView) {
     ctx.save(); ctx.globalAlpha = k;
     if (m.hand) { ctx.save(); ctx.globalAlpha = (M.dark ? 0.26 : 0.18) * k; ctx.fillStyle = M.pos; ctx.beginPath(); ctx.arc(a, b, kit.grab ? 25 : 21, 0, TAU); ctx.fill(); ctx.restore(); }
-    ctx.fillStyle = M.bg; ctx.beginPath(); ctx.arc(a, b, 18, 0, TAU); ctx.fill();   // un respiro attorno: le linee non toccano il bordo
-    chargeDisk(ctx, a, b, 15, 1, M, false); ctx.restore();
+    ctx.fillStyle = M.bg; ctx.beginPath(); ctx.arc(a, b, rq + 3, 0, TAU); ctx.fill();   // un respiro attorno: le linee non toccano il bordo
+    chargeDisk(ctx, a, b, rq, 1, M, false); ctx.restore();
   }
   if (!still && p.showProbe !== false) probe(St, V, gl, tAbs, p, k, at, kit, lab);
   else if (!still && inView) kit.labels(P, M, [lab]);
 }
 const chargeLabel = (a, b, M, k) => ({ x: a, y: b + (View ? 36 : -34), text: 'v = 0', color: M.vec.vel, alpha: k, size: 17 });
 
-const PL = 0.6, len = (v, s) => PL * Math.tanh(v / s);
+const PL = 0.6, len = (v, s) => ZM * PL * Math.tanh(v / s);
 function probe(St, V, gl, tAbs, p, k, at, kit, ch) {
   const { P, M } = St, ctx = P.ctx, x = p.xp, y = p.yp, F = birthProbe(p, tAbs), [ox, oy] = at(x, y);
-  const eL = len(F.E, 230) / (F.E || 1), bL = Math.sign(F.Bz) * len(F.B * C0, 230), sL = 0.5 * Math.tanh(F.S / 90) / (F.S || 1);
+  const eL = len(F.E, 230) / (F.E || 1), bL = Math.sign(F.Bz) * len(F.B * C0, 230), sL = ZM * 0.5 * Math.tanh(F.S / 90) / (F.S || 1);
   const L = [ch];
   const vec = (on, dx, dy, dz, color, text) => {
     const d = Math.hypot(dx, dy, dz);
-    if (!on || d < 0.03) return;
+    if (!on || d < 0.03 * ZM) return;
     const [u, v] = at(x + dx, y + dy, dz);
     if (gl) m3.arrow([x, y, 0], [x + dx, y + dy, dz], { color, widthPx: 3, tipPx: 11.5, alpha: 0.98 * k, halo: true });
     else arrowS(ctx, ox, oy, u, v, color, { width: 3, tip: 11, halo: M.bg, alpha: k });
@@ -428,10 +490,10 @@ function probe(St, V, gl, tAbs, p, k, at, kit, ch) {
   vec(p.showS !== false, F.Sx * sL, F.Sy * sL, 0, M.force, `S = ${tn(F.S, F.S < 10 ? 1 : 0)}\\ \\mathrm{W/m^2}`);
   const bt = `B = ${F.B < 5e-10 ? 0 : tn(F.B * 1e9, 0)}\\ \\mathrm{nT}`;
   if (p.showB !== false) {
-    if (V && Math.abs(bL) > 0.03) vec(true, 0, 0, bL, M.vec.B, bt);
+    if (V && Math.abs(bL) > 0.03 * ZM) vec(true, 0, 0, bL, M.vec.B, bt);
     else L.push({ x: ox, y: oy + 30, text: bt, color: M.vec.B, size: 15, alpha: k });
   }
-  if (!V && p.showB !== false && Math.abs(bL) > 0.02) kit.symbol(ctx, ox, oy, 6 + 6 * Math.abs(bL), bL > 0, M, k, 1.9);
+  if (!V && p.showB !== false && Math.abs(bL) > 0.02 * ZM) kit.symbol(ctx, ox, oy, 6 + 6 * Math.abs(bL) / ZM, bL > 0, M, k, 1.9);
   else kit.dot(ctx, ox, oy, M);
   kit.labels(P, M, L);
 }
@@ -446,6 +508,7 @@ let reg = null;
 const WHY = {
   still: { title: '\\mathrm{Solo\\ campo\\ elettrico}', color: 'E', why: 'v = 0\\quad\\Rightarrow\\quad B = 0' },
   move: { title: '\\mathrm{Nasce\\ il\\ campo\\ magnetico}', color: 'B', why: 'B = \\dfrac{v}{c^2}\\,E\\sin\\theta' },
+  self: { title: "\\mathrm{L'onda\\ va\\ avanti\\ da\\ sola}", color: 'acc', why: '\\vec E\\ \\mathrm{che\\ varia\\ genera}\\ \\vec B,\\quad \\vec B\\ \\mathrm{che\\ varia\\ genera}\\ \\vec E' },
   wave: { title: "\\mathrm{L'onda\\ si\\ stacca}", color: 'acc', why: 'a \\neq 0\\quad\\Rightarrow\\quad E_a \\propto \\dfrac{a\\sin\\theta}{R}' },
 };
 export function birthRegime(p, tAbs) {
@@ -454,7 +517,7 @@ export function birthRegime(p, tAbs) {
   const beta = Math.hypot(q[2], q[3]);
   let last = -1e9;
   if (m.hand) { const k = m.peaks[m.peaks.length - 1]; if (k) last = k.t; } else if (m.lambda) last = t > m.wait ? t : -1e9; else for (const j of m.jerks) if (t >= j.t0) last = Math.max(last, Math.min(t, j.t1));
-  const old = reg?.key, key = m.c * (t - last) < 1.35 ? 'wave' : beta > (old === 'move' ? 0.02 : 0.05) ? 'move' : 'still';
+  const old = reg?.key, far = m.c * (t - last), key = p.birth === 'chain' && far > 0.35 && far < 3.8 ? 'self' : far < 1.35 ? 'wave' : beta > (old === 'move' ? 0.02 : 0.05) ? 'move' : 'still';
   // Un cambio vale solo se dura: niente lampeggi mentre la mano rallenta e riparte.
   if (!reg || reg.p !== p.birth) reg = { key, p: p.birth, cand: key, t0: now };
   else if (key === reg.key) reg.cand = key;
@@ -469,6 +532,12 @@ export function birthFormulas(p, tAbs) {
   const m = birthMotion(p), t = birthTime(m, tAbs), F = { ...birthProbe(p, tAbs) };
   m.at(t, q);
   const b = Math.hypot(q[2], q[3]);
+  if (hasChain(p)) return [
+    { h: 'La catena E ↔ B nel vuoto' },
+    { key: true, tex: `\\oint ${C('E', '\\vec E')}\\cdot d\\vec l = -\\dfrac{d\\Phi_B}{dt}` },
+    { key: true, tex: `\\oint ${C('B', '\\vec B')}\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\dfrac{d\\Phi_E}{dt}` },
+    { tex: `c = \\dfrac{1}{\\sqrt{\\mu_0\\varepsilon_0}}\\qquad ${C('E', 'E')} = c\\,${C('B', 'B')}` },
+  ];
   return [
     { h: 'Dalla carica al campo' },
     { key: true, tex: `${C('E', '\\vec E')} = \\dfrac{q}{4\\pi\\varepsilon_0}\\left[\\dfrac{(\\hat n-\\vec\\beta)(1-\\beta^2)}{\\kappa^3R^2} + \\dfrac{\\hat n\\times[(\\hat n-\\vec\\beta)\\times\\dot{\\vec\\beta}]}{c\\,\\kappa^3R}\\right]_{rit}` },

@@ -10,11 +10,11 @@ import { space3d } from '../core/space3d.js';
 import * as m3 from '../core/manim3d.js';
 import {
   C0, C_VIS, PARAMS, PRESETS,
-  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG, 
+  waveSpecs, planeField, dipoleChargeState, dipoleFieldAt, hertzStreamG,
   init, step, done, snapshot, stateAt, resumeFrom, sample, formulas, graphs, THEORY,
 } from './emwave-phys.js';
 import {
-  drawBirth, resetBirth, birthProbe, birthRegime, handPos, handGoal, birthFormulas, BIRTH_DERIVE,
+  drawBirth, resetBirth, birthProbe, birthRegime, handPos, handGoal, birthFormulas, BIRTH_DERIVE, hasChain,
 } from './emwave-birth.js';
 
 const stage = new Stage();
@@ -699,7 +699,7 @@ export default {
       CAM = p.show3d ? V : null;
       if (on) space3d(S.P, V, { origin: [0, 0, 0], up: 'z', step: 1 });
       drawBirth(S, on ? V : null, s.t, p, still, k3, VIEW_R, KIT);
-      if (on && isAxesShown()) axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.4, ly: 1.4, lz: 0.9, step: 0.5, labels: ['x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: 0.3 * k3, snap: still });
+      if (on && isAxesShown()) axes3d(S.P, V, { origin: [0, 0, 0], lx: 2.4, ly: 1.4, lz: 0.9, step: 0.5, labels: [hasChain(p) ? null : 'x\\ (\\mathrm{m})', 'y', 'z'], size: 15, alpha: 0.3 * k3, snap: still });
       else if (!on && !still) drawPlaneAxes(S.P, M, { unit: 'm', k: 1 });
       return;
     }

@@ -34,12 +34,13 @@ export const PARAMS = [
       { label: 'Ferma', value: 'still' },
       { label: 'Velocità costante', value: 'move' },
       { label: 'Si ferma di colpo', value: 'stop' },
+      { label: 'Una scossa sola', value: 'chain' },
       { label: 'Oscilla', value: 'osc' },
       { label: 'A mano', value: 'hand' },
     ],
   },
   { key: 'beta', label: 'Velocità v/c', unit: '', min: 0.1, max: 0.8, step: 0.05, value: 0.5, quick: true, live: true, showIf: p => p.mode === 'birth' && p.birth !== 'still' && p.birth !== 'hand' },
-  { key: 'dtA', label: 'Durata dello strattone Δt', unit: 'ns', min: 0.4, max: 2.4, step: 0.1, value: 1, quick: true, live: true, showIf: p => p.mode === 'birth' && (p.birth === 'film' || p.birth === 'stop') },
+  { key: 'dtA', label: 'Durata dello strattone Δt', unit: 'ns', min: 0.4, max: 2.4, step: 0.1, value: 1, quick: true, live: true, showIf: p => p.mode === 'birth' && (p.birth === 'film' || p.birth === 'stop' || p.birth === 'chain') },
   { key: 'q', label: 'Carica q', unit: 'nC', min: 2, max: 20, step: 1, value: 10, quick: true, live: true, showIf: p => p.mode === 'birth' },
   { key: 'lambda', label: 'Lunghezza d\'onda λ', unit: 'm', min: 0.7, max: 3.2, step: 0.05, value: 1.6, quick: true, live: true, showIf: p => p.mode !== 'birth' || p.birth === 'osc' },
   { key: 'E0', label: 'Ampiezza campo E₀', unit: 'V/m', min: 10, max: 300, step: 5, value: 120, quick: true, live: true, showIf: p => p.mode !== 'birth' },
@@ -50,6 +51,7 @@ export const PARAMS = [
   { key: 'showE', type: 'toggle', label: 'Campo elettrico E', short: 'Campo E', icon: 'waveE', value: true, live: true },
   { key: 'showB', type: 'toggle', label: 'Campo magnetico B', short: 'Campo B', icon: 'waveB', value: true, live: true },
   { key: 'showS', type: 'toggle', label: 'Vettore di Poynting S', short: 'Poynting S', icon: 'poynting', value: true, live: true },
+  { key: 'showChain', type: 'toggle', label: 'Catena E ↔ B', short: 'Catena E↔B', icon: 'contours', value: false, live: true, showIf: p => p.mode === 'birth' && (p.birth === 'stop' || p.birth === 'osc') },
   { key: 'showFronts', type: 'toggle', label: 'Anelli di Hertz (E ↔ B)', short: 'Anelli E↔B', icon: 'contours', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'flow', type: 'toggle', label: 'Flusso lungo le linee di campo', short: 'Flusso', icon: 'streamlines', value: true, live: true, showIf: p => p.mode === 'dipole' },
   { key: 'showProbe', type: 'toggle', label: 'Sonda sull\'asse', short: 'Sonda', icon: 'probe', value: true, live: true },
@@ -59,12 +61,13 @@ export const PRESETS = [
   { label: 'Onda piana lineare', values: { mode: 'plane', pol: 'linear', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione circolare', values: { mode: 'plane', pol: 'circular', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
   { label: 'Polarizzazione ellittica', values: { mode: 'plane', pol: 'elliptical', lambda: 1.6, E0: 120, xp: 0.45, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Dall\'inizio alla fine', values: { mode: 'birth', birth: 'film', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: false } },
-  { label: 'Carica ferma', values: { mode: 'birth', birth: 'still', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.8, yp: 0.6, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'In moto uniforme', values: { mode: 'birth', birth: 'move', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Si ferma di colpo', values: { mode: 'birth', birth: 'stop', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.4, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Oscilla', values: { mode: 'birth', birth: 'osc', beta: 0.4, dtA: 1, lambda: 1.6, q: 10, xp: 1.2, yp: 0, show3d: true, showE: true, showB: true, showS: true, showProbe: true } },
-  { label: 'Muovila tu', values: { mode: 'birth', birth: 'hand', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 1.1, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: false } },
+  { label: 'Dall\'inizio alla fine', values: { mode: 'birth', birth: 'film', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: false, showChain: false } },
+  { label: 'Carica ferma', values: { mode: 'birth', birth: 'still', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.8, yp: 0.6, show3d: true, showE: true, showB: true, showS: true, showProbe: true, showChain: false } },
+  { label: 'In moto uniforme', values: { mode: 'birth', birth: 'move', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.2, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: true, showChain: false } },
+  { label: 'Si ferma di colpo', values: { mode: 'birth', birth: 'stop', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 0.4, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: true, showChain: false } },
+  { label: 'L\'onda va da sola: E ↔ B', values: { mode: 'birth', birth: 'chain', beta: 0.4, dtA: 1, lambda: 1.2, q: 10, xp: 1.2, yp: 0.8, show3d: true, showE: true, showB: true, showS: true, showProbe: false, showChain: false } },
+  { label: 'Oscilla', values: { mode: 'birth', birth: 'osc', beta: 0.4, dtA: 1, lambda: 1.6, q: 10, xp: 1.2, yp: 0, show3d: true, showE: true, showB: true, showS: true, showProbe: false, showChain: true } },
+  { label: 'Muovila tu', values: { mode: 'birth', birth: 'hand', beta: 0.5, dtA: 1, lambda: 1.2, q: 10, xp: 1.1, yp: 0.7, show3d: true, showE: true, showB: true, showS: true, showProbe: false, showChain: false } },
   { label: 'Dipolo oscillante (radiazione)', values: { mode: 'dipole', lambda: 1.4, E0: 120, amp: 0.24, xp: 0.85, show3d: true, showE: true, showB: true, showS: true, showFronts: true, showProbe: true } },
 ];
 
@@ -289,6 +292,10 @@ $$\\vec E = \\frac{q}{4\\pi\\varepsilon_0}\\left[\\frac{(\\hat n - \\vec\\beta)(
   <li><b>Velocità costante:</b> il <b>campo di velocità</b> ($\\propto 1/R^2$) viaggia con la carica e punta sempre alla sua posizione attuale. Attorno alla traiettoria compare $B = \\dfrac{v}{c^2}\\,E\\sin\\theta$, ad anelli. Non parte nessuna onda.</li>
   <li><b>Accelerata:</b> si aggiunge il <b>campo di accelerazione</b> ($\\propto 1/R$). La notizia del cambiamento si allarga come un guscio a velocità $c$: fuori il campo è ancora quello vecchio (punta dove la carica <i>sarebbe</i> arrivata: il cerchietto tratteggiato), dentro è quello nuovo. Ogni linea resta continua, perciò nel guscio si piega: la <b>piega è l'onda</b>, con $\\vec E$ trasversale, $\\vec B$ perpendicolare e $\\vec S$ verso l'esterno.</li>
 </ul>
+<h3>Perché l'onda va avanti da sola: E ↔ B</h3>
+<p>In «L'onda va da sola» la carica dà una scossa e torna ferma: da lì in poi non fa più nulla, eppure l'onda prosegue. Nel vuoto bastano due leggi:</p>
+$$\\oint \\vec E\\cdot d\\vec l = -\\frac{d\\Phi_B}{dt}\\qquad \\oint \\vec B\\cdot d\\vec l = \\mu_0\\varepsilon_0\\,\\frac{d\\Phi_E}{dt}$$
+<p>Dove $\\vec B$ varia, attorno gira un $\\vec E$ (<b>Faraday</b>, maglie oro). Dove $\\vec E$ varia, attorno gira un $\\vec B$ (<b>Ampère-Maxwell</b>, maglie viola). Ogni maglia è agganciata alla successiva, che sta un po' più avanti: così la perturbazione passa di maglia in maglia, a velocità $c = 1/\\sqrt{\\mu_0\\varepsilon_0}$. Le maglie sono ferme nello spazio e servono a leggere il campo: la loro luce è la circuitazione vera in quell'istante. $\\vec E$ e $\\vec B$ non si danno il cambio: crescono e calano insieme, in fase, e ognuno regge l'altro.</p>
 <p>Per $\\beta \\ll 1$ il campo di accelerazione vale $E_a = \\dfrac{q\\,a\\sin\\theta}{4\\pi\\varepsilon_0\\,c^2 R}$: massimo di lato, nullo lungo l'accelerazione. La potenza irraggiata è quella di <b>Larmor</b>, $P = \\dfrac{q^2a^2}{6\\pi\\varepsilon_0c^3}$. Una carica che oscilla manda un guscio a ogni inversione: uno dopo l'altro sono l'onda del dipolo.</p>
 <p><b>Che cosa è vero e che cosa è adattato.</b> Distanze, $v/c$, $E$, $B$ e $S$ sono quelli veri. Il tempo è rallentato: un secondo sullo schermo vale circa 3 ns (5 ns con la carica a mano). Lo spessore del guscio è quello vero, $c\\,\\Delta t$. Luminosità e lunghezza delle frecce crescono meno del campo, perché si vedano insieme i valori grandi e piccoli. La carica c'è da sempre: la sua carica si conserva, quindi il campo elettrico non nasce dal nulla; nascono $\\vec B$ e l'onda.</p>
 
@@ -298,6 +305,7 @@ $$\\vec E = \\frac{q}{4\\pi\\varepsilon_0}\\left[\\frac{(\\hat n - \\vec\\beta)(
   <li><b>Polarizzazione circolare:</b> attiva la modalità Circolare e guarda lungo l'asse $x$: vedrai la punta di $\\vec E$ disegnare un cerchio completo sul piano della sonda.</li>
   <li><b>Nascita del campo:</b> guarda «Dall'inizio alla fine» e fermalo quando il primo guscio è a metà strada: fuori le linee puntano ancora alla posizione di partenza.</li>
   <li><b>Strattone più brusco:</b> in «Si ferma di colpo» riduci $\\Delta t$: il guscio si assottiglia e il campo dentro la piega cresce.</li>
+  <li><b>L'onda va da sola:</b> dopo la scossa la carica è ferma ($v = 0$), ma le maglie di $\\vec E$ e $\\vec B$ continuano ad accendersi una dopo l'altra verso l'esterno.</li>
   <li><b>Muovila tu:</b> trascina la carica. Muovila piano e vedrai soprattutto gli anelli di $\\vec B$; dalle uno strattone e partirà un guscio. La carica insegue il dito ma non supera mai $0{,}8\\,c$.</li>
 </ol>
 
