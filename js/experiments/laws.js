@@ -24,6 +24,7 @@ export const HUES = {
   gas: { T0: 'acc', Ttarget: 'acc' }, cycles: { TH: 'weight', TC: 'vel', p1: 'weight', p2: 'weight' }, lorentz: { B: 'tension', v0: 'vel' },
   pulleys: { m1: 'vel', m2: 'weight', Mp: 'friction' }, incline: p => ({ m: 'vel', m2: 'weight', mus: 'friction', alpha: p.scene === 'pulley' ? 'spring' : 'acc' }),
   uniform: p => (p.scene === 'pair' ? { x0: 'weight', v: 'weight', a: 'acc', x0b: 'vel', vb: 'vel', ab: 'acc' } : { x0: 'normal', v: 'vel', a: 'acc' }),
+  circuits: { emf: 'tension', ri: 'applied', R1: 'applied', R2: 'applied', R3: 'applied', C: 'normal' },
   relative: p => ({ phi: p.A ? 'spring' : 'acc', V: 'friction', t: 'tension' }), lever: { m1: 'vel', d1: 'vel', m2: 'weight', d2: 'weight', xf: 'normal' },
   inertia: p => (p.scene === 'pair' ? { mm: 'acc', r: 'vel', r2: 'weight' } : { mm: 'vel', r: 'normal' }), masscenter: { m1: 'vel', m2: 'weight', m3: 'normal', mp: 'vel', mb: 'weight', d: 'normal' }, spring: { m: 'vel' }, pendulum: { L: 'spring' }, sources: { v: 'normal', f1: 'vel', vs: 'vel' },
   slit1: { a: 'normal', lam: 'vel', L: 'weight' }, slit2: { d: 'normal', lam: 'vel', L: 'weight' },
@@ -126,7 +127,8 @@ export const LAWS = {
       parallel: [[`R_{\\text{eq}}=${F('<R1>\\,<R2>', '<R1>+<R2>')}`, 'R_eq='], I],
       mixed: [[`R_{\\parallel}=${F('<R2>\\,<R3>', '<R2>+<R3>')}`, 'R_\\parallel='], ['R_{\\text{eq}}=<R1>+R_{\\parallel}', 'R_eq='], I],
       rc: [['\\tau=<R1|R>\\,<C>', '\\tau=RC'], [`I=${F('<emf>-V_C', 'R')}`, /^I=\\d?frac\\varepsilon-V_CR$/]],
-      rc_ac: [[`f_c=${F('1', '2\\pi R_{\\text{tot}}\\,<C>')}`, 'f_c=']],
+      rc_ac: [[`f_c=${F('1', `2\\pi\\,${p.ri ? '(<R1|R>+<ri|r_i>)' : '<R1|R>'}\\,<C>`)}`, 'f_c='], [`X_C=${F('1', '2\\pi\\,<freq|f>\\,<C>')}`, 'X_C='],
+        [`I_0=${F('<emf|\\varepsilon_0>', `\\sqrt{${p.ri ? '(R+r_i)' : 'R'}^2+X_C^2}`)}`, 'I_0=']],
     }[p.scene];
   },
   refraction: p => ({

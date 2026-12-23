@@ -331,6 +331,9 @@ function getFlatMat(hex, alpha = 1, polyOffset = 0, writeDepth = null) {
       }
     `,
   });
+  if (st.flatMatCache.size > 260) {
+    for (const [k, v] of st.flatMatCache) { v.dispose(); st.flatMatCache.delete(k); if (st.flatMatCache.size <= 180) break; }
+  }
   st.flatMatCache.set(key, m);
   return m;
 }
@@ -690,8 +693,9 @@ export function lattice3d({ origin = [0, 0, 0], step = 1, rings = 4, alpha = 1 }
   });
 }
 
+// flat (qui, in rod e in prism): corpo piatto alla Manim, tinta unita opaca e contorno netto, senza luci né riflessi.
 // Sfera ManimGL con shader add_light, reticolo SurfaceMesh nitido in GREY_A e glow opzionale.
-export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 0, spinAxis = 'z', mesh = true, glow = false } = {}) {
+export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 0, spinAxis = 'z', mesh = true, glow = false, flat = false } = {}) {
   if (!st.active || r <= 0 || alpha <= 0.01) return;
   const hex = resolveHex(st.P, color);
   const cx = c[0], cy = c[1], cz = c[2] ?? 0;
@@ -714,7 +718,7 @@ export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 
   }
   const { s, sp } = g.userData;
   s.scale.setScalar(r);
-  s.material = getSurfaceMat(hex, alpha, glow ? [0.42, 0.45, 0.18] : [0.30, 0.36, 0.34]);
+  s.material = flat ? getFlatMat(hex, alpha, 1) : getSurfaceMat(hex, alpha, glow ? [0.42, 0.45, 0.18] : [0.30, 0.36, 0.34]);
   s.renderOrder = alpha < 0.88 ? 2 : 0;
 
   if (mesh) {
@@ -818,7 +822,7 @@ export function cylinder(c, r, w, { color = 'solid', edge = null, alpha = 0.92, 
 // Cilindro pieno di raggio r tra i centri delle basi a e b (asse qualunque), con le due corone di contorno.
 // Serve per i corpi orientati liberamente nello spazio, come il magnete a barra.
 const _yAxis = new THREE.Vector3(0, 1, 0), _rodDir = new THREE.Vector3();
-export function rod(a, b, r, { color = 'solid', edge = null, alpha = 0.92 } = {}) {
+export function rod(a, b, r, { color = 'solid', edge = null, alpha = 0.92, flat = false } = {}) {
   if (!st.active || r <= 0 || alpha <= 0.01) return;
   const ax = a[0], ay = a[1], az = a[2] ?? 0, dx = b[0] - ax, dy = b[1] - ay, dz = (b[2] ?? 0) - az;
   const len = Math.hypot(dx, dy, dz);
@@ -829,7 +833,7 @@ export function rod(a, b, r, { color = 'solid', edge = null, alpha = 0.92 } = {}
   m.position.set(ax + dx / 2, ay + dy / 2, az + dz / 2);
   m.quaternion.setFromUnitVectors(_yAxis, _rodDir.set(dx / len, dy / len, dz / len));
   m.scale.set(r, len, r);
-  m.material = getSurfaceMat(hex, alpha, [0.30, 0.36, 0.34]);
+  m.material = flat ? getFlatMat(hex, alpha, 1) : getSurfaceMat(hex, alpha, [0.30, 0.36, 0.34]);
   m.renderOrder = alpha < 0.88 ? 2 : 0;
   // Base ortonormale perpendicolare all'asse, per le corone delle due basi.
   const ux = dx / len, uy = dy / len, uz = dz / len;
@@ -840,10 +844,22 @@ export function rod(a, b, r, { color = 'solid', edge = null, alpha = 0.92 } = {}
     drawSegments3d(st.circleSegs, { color: edgeHex, widthPx: 1.4, alpha: alpha * 0.8,
       transform: (x, y) => [cx + r * (x * e1[0] + y * e2[0]), cy + r * (x * e1[1] + y * e2[1]), cz + r * (x * e1[2] + y * e2[2])] });
   }
+  if (flat) {
+    // Le due generatrici di contorno viste dalla camera: senza sfumature sono loro a dire dove finisce il cilindro.
+    const vx = st.camPos[0] - ax - dx / 2, vy = st.camPos[1] - ay - dy / 2, vz = st.camPos[2] - az - dz / 2;
+    const va = vx * ux + vy * uy + vz * uz, wx = vx - va * ux, wy = vy - va * uy, wz = vz - va * uz, wl = Math.hypot(wx, wy, wz);
+    if (wl > r * 1.001) {
+      const c = r / wl, q = Math.sqrt(1 - c * c), sx = uy * wz - uz * wy, sy = uz * wx - ux * wz, sz = ux * wy - uy * wx;
+      for (const sg of [-1, 1]) {
+        const ox = r * (c * wx + sg * q * sx) / wl, oy = r * (c * wy + sg * q * sy) / wl, oz = r * (c * wz + sg * q * sz) / wl;
+        drawSegments3d([ax + ox, ay + oy, az + oz, b[0] + ox, b[1] + oy, (b[2] ?? 0) + oz], { color: edgeHex, widthPx: 1.6, alpha: alpha * 0.9 });
+      }
+    }
+  }
 }
 
 // Prisma estruso lungo z tra z0 e z1 con shader add_light (bassa ombra come VCube/Prism di ManimGL) e spigoli SDF.
-export function prism(poly, z0, z1, { color = 'solid', edge = null, alpha = 0.92 } = {}) {
+export function prism(poly, z0, z1, { color = 'solid', edge = null, alpha = 0.92, flat = false } = {}) {
   if (!st.active || !poly || poly.length < 3 || alpha <= 0.01) return;
   const dz = Math.abs(z1 - z0);
   if (dz < 1e-6) return;
@@ -863,7 +879,7 @@ export function prism(poly, z0, z1, { color = 'solid', edge = null, alpha = 0.92
   const m = take('prismMesh', () => new THREE.Mesh());
   m.position.set(0, 0, zMin);
   m.geometry = geo;
-  m.material = getSurfaceMat(hex, alpha, isStruct ? [0.13, 0.16, 0.28] : [0.26, 0.34, 0.26]);
+  m.material = getSurfaceMat(hex, alpha, flat ? [0.09, 0, 0.16] : isStruct ? [0.13, 0.16, 0.28] : [0.26, 0.34, 0.26]);
   m.renderOrder = alpha < 0.88 ? 2 : 0;
 
   drawSegments3d(edgePairs, {

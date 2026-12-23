@@ -179,7 +179,7 @@ function solveParallel({ emf, ri, R1, R2, swMain, sw1, sw2 }) {
       { x: 0.1, y: -1.7, label: 'B', eq: 'I_1 + I_2 = I', side: 'below' },
     ],
     loops: [
-      { cx: -1.92, cy: 0.42, rx: 0.92, ry: 0.82, eq: 'V_1 = V_{AB}', active: swMain && sw1 },
+      { cx: -1.55, cy: 0.72, rx: 1.1, ry: 0.72, eq: ri > 1e-6 ? '\\varepsilon - I r_i - V_1 = 0' : '\\varepsilon - V_1 = 0', active: swMain && sw1 },
       { cx: 1.5, cy: 0.0, rx: 0.88, ry: 1.05, eq: 'V_1 = V_2', active: swMain && sw1 && sw2 },
     ],
   };
@@ -266,7 +266,7 @@ function solveMixed({ emf, ri, R1, R2, R3, swMain, sw3 }) {
       { x: 1.05, y: 1.7, label: 'A', eq: 'I = I_2 + I_3', side: 'above', dx: 44 },
     ],
     loops: [
-      { cx: -1.68, cy: 0.0, rx: 1.12, ry: 0.96, eq: '\\varepsilon - V_1 - V_{AB} = 0', active: swMain },
+      { cx: -1.25, cy: -0.85, rx: 1.5, ry: 0.8, eq: '\\varepsilon - V_1 - V_{AB} = 0', active: swMain },
       { cx: 2.18, cy: 0.0, rx: 0.72, ry: 1.05, eq: 'V_2 = V_3', active: swMain && sw3 },
     ],
   };
@@ -474,6 +474,21 @@ function solveRCAC({ emf, ri, R1, C_F, freq, swMain, q, t }) {
   };
 }
 
+// Durata (s) mostrata dai grafici sulla scena: il primo numero tondo (1, 2, 5, 10…) che contiene 5τ, o due periodi in alternata.
+// A gradini, così trascinando R o C si vede la curva allungarsi, invece di vedere cambiare solo i numeri dell'asse.
+export function traceSpan(p) {
+  const need = (p.scene === 'rc_ac' ? 2 / Math.max(0.05, p.freq ?? 0.5)
+    : (Math.max(1, p.R1) + (p.rcMode === 'discharge' ? 0 : Math.max(0, p.ri))) * p.C * 1e-6 * 5) * 0.999;
+  const d = 10 ** Math.floor(Math.log10(need));
+  return [1, 2, 5, 10].find(k => k * d >= need) * d;
+}
+// Campioni dei grafici: circa 500 per finestra (la corrente in mA). Crescono solo in coda, così la moviola li ritrova.
+function trace(st, p, sol, vin) {
+  const last = st.trVC?.[st.trVC.length - 1];
+  if (!last || st.t - last[0] < traceSpan(p) / 500) return;
+  st.trVin.push([st.t, vin]); st.trVC.push([st.t, sol.VC]); st.trI.push([st.t, sol.I * 1000]);
+}
+
 // Avanzamento esatto dello stato nel passo dt (nessuna instabilità anche con τ piccolo).
 export function stepCircuit(st, dt, p) {
   if (dt <= 0) return;
@@ -524,18 +539,10 @@ export function stepCircuit(st, dt, p) {
         st.EJ += 0.5 * (i0 * i0 + i1 * i1) * Rtot * h;
       }
       st.t = t1;
-      st.flowPhase += h;
     }
 
     const sol = solveCircuit(p, st);
-    st.trVin?.push([st.t, sol.vin]);
-    st.trVC?.push([st.t, sol.VC]);
-    st.trI?.push([st.t, sol.I * 1000]);
-    if (st.trVC && st.trVC.length > 2400) {
-      st.trVin?.shift();
-      st.trVC.shift();
-      st.trI.shift();
-    }
+    trace(st, p, sol, sol.vin);
     return;
   }
 
@@ -563,16 +570,8 @@ export function stepCircuit(st, dt, p) {
     }
     const sol = solveCircuit(p, st);
     st.t += dt;
-    st.flowPhase += dt;
-    const vin = mode === 'charge' ? sol.Vterm : mode === 'discharge' ? 0 : sol.VC;
-    st.trVin?.push([st.t, vin]);
-    st.trVC?.push([st.t, sol.VC]);
-    st.trI?.push([st.t, sol.I * 1000]); // mA per il grafico sulla scena
-    if (st.trVC && st.trVC.length > 2400) {
-      st.trVin?.shift();
-      st.trVC.shift();
-      st.trI.shift();
-    }
+    const vin = mode === 'charge' ? emf : null;   // staccato: niente curva
+    trace(st, p, sol, vin);
     return;
   }
 
@@ -581,7 +580,6 @@ export function stepCircuit(st, dt, p) {
   st.Wgen += sol.Pgen * dt;
   st.EJ += (sol.Pext + sol.Pri) * dt;
   st.t += dt;
-  st.flowPhase += dt;
 }
 
 // Formattazione compatta e pulita per grandezze elettriche (auto-scala mA/µA, mC/µC, mJ/µJ, mW/W).
