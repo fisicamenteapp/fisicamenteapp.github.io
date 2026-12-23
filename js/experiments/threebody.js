@@ -1,20 +1,32 @@
 import { tn, clamp } from '../core/math.js';
-import { tex } from '../core/manim.js';
+import { tex, isDark } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
-import { scaleOf, scaleParam, planet, star } from '../core/grav.js';
+import { scaleOf, scaleParam } from '../core/grav.js';
+import { stars, sun, world, trail } from '../core/sky.js';
 
 // Il problema dei tre corpi: tre masse che si attraggono a vicenda. Nessuna formula chiusa: solo il calcolo passo
 // passo, con il passo che si accorcia negli incontri ravvicinati. Unità a scelta (sistema solare o G = 1).
 const stage = new Stage();
 const EPS = 1e-3;
 const VA = { min: 30, max: 100 };
-const COLORS = ['blue', 'red', 'green'], KEYS = ['vel', 'weight', 'normal'];
-let SC = 50;
+const CAP = 12000;   // punti di scia tenuti per corpo (fino al doppio, poi si tolgono i più vecchi a blocchi)
+const KEYS = ['vel', 'weight', 'normal'];
+let SC = 50, cmSide = 0;
 
 const bodiesOf = p => [0, 1, 2].map(i => ({ i, m: p['m' + (i + 1)], x: p['x' + (i + 1)], y: p['y' + (i + 1)], vx: p['vx' + (i + 1)], vy: p['vy' + (i + 1)] }));
 const vref = p => Math.max(...bodiesOf(p).map(b => Math.hypot(b.vx, b.vy)), 1e-6) * 1.2;
-const rad = (m, M) => 0.03 + 0.07 * Math.cbrt(m / M);
+// Raggio disegnato (px): non in scala, ma chi ha più massa è più grande anche quando le distanze sono enormi.
+// Due corpi che partono vicini (stella doppia, Terra e Luna) si rimpiccioliscono, così tra loro resta spazio.
+function rad(b, bs, sc) {
+  const M = Math.max(...bs.map(q => q.m)), k = Math.cbrt(b.m / M), r = Math.max((0.03 + 0.07 * k) * sc, 5 + 10 * k);
+  const d = Math.min(...bs.filter(q => q.i !== b.i && q.m > 0).map(q => Math.hypot(q.x - b.x, q.y - b.y)));
+  return Math.min(r, Math.max(0.7 * r, 0.3 * d * sc));
+}
+// Fa luce chi ha una massa da stella rispetto al corpo più grande; gli altri sono pianeti o sonde illuminati da lui.
+const shines = (b, M) => b.m >= M / 20;
+// Una stella sola è il Sole, gialla; con più stelle ognuna tiene il suo colore.
+const hue = (b, bs) => { const M = Math.max(...bs.map(q => q.m)); return shines(b, M) && bs.filter(q => shines(q, M)).length === 1 && bs.some(q => q.m > 0 && q !== b) ? (isDark() ? '#FFD84A' : '#d4a514') : KEYS[b.i]; };
 
 // Accelerazioni di tutti i corpi (stato piatto: x, y, vx, vy per ognuno) in un buffer preallocato.
 const _rk = { tmp: new Float64Array(12), k1: new Float64Array(12), k2: new Float64Array(12), k3: new Float64Array(12), k4: new Float64Array(12) };
@@ -106,12 +118,20 @@ export default {
 
   init(p) {
     const bs = bodiesOf(p);
-    return { t: 0, tuned: false, st: bs.flatMap(b => [b.x, b.y, b.vx, b.vy]), trails: bs.map(b => [[b.x, b.y]]), tEnd: p.tMax };
+    return { t: 0, tuned: false, st: bs.flatMap(b => [b.x, b.y, b.vx, b.vy]), trails: bs.map(b => [[b.x, b.y]]), drop: [0, 0, 0],
+      gap: Math.max(0.01, 0.002 * Math.max(...bs.map(b => Math.hypot(b.x, b.y)))), tEnd: p.tMax };
   },
 
-  snapshot(s) { return { t: s.t, st: s.st.slice(), n: s.trails.map(t => t.length), tEnd: s.tEnd }; },
-  stateAt(sim, snap) { return { t: snap.t, st: snap.st, trails: sim.trails.map((t, i) => t.slice(0, snap.n[i])), tEnd: snap.tEnd }; },
-  resumeFrom(sim, snap) { sim.t = snap.t; sim.st = snap.st.slice(); sim.trails.forEach((t, i) => { t.length = snap.n[i]; }); },
+  // n conta tutti i punti nati, anche quelli già tolti in testa (s.drop).
+  snapshot(s) { return { t: s.t, st: s.st.slice(), n: s.trails.map((t, i) => s.drop[i] + t.length), tEnd: s.tEnd }; },
+  stateAt(sim, snap) { return { t: snap.t, st: snap.st, trails: sim.trails.map((t, i) => t.slice(0, Math.max(0, snap.n[i] - sim.drop[i]))), drop: sim.drop, tEnd: snap.tEnd }; },
+  resumeFrom(sim, snap) {
+    sim.t = snap.t; sim.st = snap.st.slice();
+    sim.trails.forEach((t, i) => {
+      t.length = Math.max(0, snap.n[i] - sim.drop[i]);
+      if (!t.length) { t.push([sim.st[4 * i], sim.st[4 * i + 1]]); sim.drop[i] = snap.n[i] - 1; }
+    });
+  },
 
   step(s, dt, p) {
     const ms = [p.m1, p.m2, p.m3], G = scaleOf(p).G, n = ms.length, len = s.st.length;
@@ -140,7 +160,8 @@ export default {
     }
     for (let i = 0; i < n; i++) {
       const tr = s.trails[i], last = tr[tr.length - 1], x = s.st[4 * i], yy = s.st[4 * i + 1];
-      if (Math.hypot(x - last[0], yy - last[1]) > 0.01) tr.push([x, yy]);
+      if (Math.hypot(x - last[0], yy - last[1]) > s.gap) tr.push([x, yy]);
+      if (tr.length > 2 * CAP) { tr.splice(0, CAP); s.drop[i] += CAP; }
     }
   },
 
@@ -195,24 +216,24 @@ export default {
       const d = (a, b) => Math.hypot(st[4 * a] - st[4 * b], st[4 * a + 1] - st[4 * b + 1], EPS);
       const E = 0.5 * (rel(2) ** 2 + rel(3) ** 2) - G * (1 + ms[i] / M) * (ms[j] / d(i, j) + ms[k] / d(i, k));
       if (E > 0 && Math.hypot(rel(0), rel(1)) > 1.5 * d(j, k) && rel(0) * rel(2) + rel(1) * rel(3) > 0)
-        return { key: 'esc' + i, color: KEYS[i], title: `\\text{Il corpo ${i + 1} lascia il sistema}`, why: `E_${i + 1}>0\\text{ rispetto agli altri due}` };
+        return { key: 'esc' + i, color: hue({ i, m: ms[i] }, bodiesOf(p)), title: `\\text{Il corpo ${i + 1} lascia il sistema}`, why: `E_${i + 1}>0\\text{ rispetto agli altri due}` };
     }
     return null;
   },
 
   // Ogni corpo per il diagramma di corpo libero: l'attrazione di ciascuno degli altri due.
   bodies(s, p, { size }) {
-    const bs = bodiesOf(p), G = scaleOf(p).G, st = s.st, Mmax = Math.max(...bs.map(b => b.m));
+    const bs = bodiesOf(p), G = scaleOf(p).G, st = s.st;
     return bs.filter(b => b.m > 0).map(b => {
       const i = b.i, x = st[4 * i], y = st[4 * i + 1], forces = [];
       let ax = 0, ay = 0;
       for (const o of bs) {
         if (o.i === i || o.m <= 0) continue;
         const dx = st[4 * o.i] - x, dy = st[4 * o.i + 1] - y, r2 = dx * dx + dy * dy + EPS * EPS, r = Math.sqrt(r2), F = G * b.m * o.m / r2;
-        forces.push({ name: `F_{${i + 1}${o.i + 1}}`, fx: F * dx / r, fy: F * dy / r, color: KEYS[o.i] });
+        forces.push({ name: `F_{${i + 1}${o.i + 1}}`, fx: F * dx / r, fy: F * dy / r, color: hue(o, bs) });
         ax += F * dx / r / b.m; ay += F * dy / r / b.m;
       }
-      return { key: 'b' + i, title: `il corpo ${i + 1}`, x, y, rPx: Math.max(11, rad(b.m, Mmax) * SC * size('b' + i)), m: b.m, color: KEYS[i],
+      return { key: 'b' + i, title: `il corpo ${i + 1}`, x, y, rPx: Math.max(11, rad(b, bs, SC) * size('b' + i)), m: b.m, color: hue(b, bs),
         forces, a: [ax, ay], v: [st[4 * i + 2], st[4 * i + 3]] };
     });
   },
@@ -224,31 +245,44 @@ export default {
     if (!ui.snapshot) SC = sc;
     const bs = bodiesOf(p), Mmax = Math.max(...bs.map(b => b.m)), Mtot = bs.reduce((a, b) => a + b.m, 0);
 
-    if (p.showTrails) bs.forEach((b, i) => { if (b.m > 0) P.line(s.trails[i].concat([[s.st[4 * i], s.st[4 * i + 1]]]), { color: KEYS[i], width: 1.8, alpha: 0.6 }); });
+    const at = i => [s.st[4 * i], s.st[4 * i + 1]], radius = b => rad(b, bs, sc) * (ui.size?.('b' + b.i) ?? 1), lit = bs.filter(b => b.m > 0 && shines(b, Mmax));
+    stars(P);
+    if (p.showTrails) for (const b of bs) if (b.m > 0) trail(P, s.trails[b.i], hue(b, bs), { head: at(b.i), width: Math.min(5, 1.5 + radius(b) * 0.3) });
 
     // Centro di massa: resta fermo (o si muove di moto rettilineo uniforme) qualunque cosa facciano i corpi.
+    let cmLabel = null;
     if (p.showCM && Mtot > 0) {
       let cx = 0, cy = 0; bs.forEach((b, i) => { cx += b.m * s.st[4 * i]; cy += b.m * s.st[4 * i + 1]; });
       const [a, c] = P.S(cx / Mtot, cy / Mtot);
-      ctx.save(); ctx.strokeStyle = M.text; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.arc(a, c, 7, 0, 7); ctx.moveTo(a - 10, c); ctx.lineTo(a + 10, c); ctx.moveTo(a, c - 10); ctx.lineTo(a, c + 10); ctx.stroke(); ctx.restore();
-      tex(P, a + 16, c - 12, '\\mathrm{CM}', { size: 13, color: M.muted, halo: M.bg, align: 'left' });
+      ctx.save(); ctx.strokeStyle = M.text; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.8;
+      ctx.beginPath(); ctx.arc(a, c, 5, 0, 7); ctx.moveTo(a - 9, c); ctx.lineTo(a + 9, c); ctx.moveTo(a, c - 9); ctx.lineTo(a, c + 9); ctx.stroke(); ctx.restore();
+      // Il nome sta nell'angolo più libero; cambia posto solo se un corpo gli arriva addosso.
+      const spot = k => [a + (k % 2 ? -1 : 1) * 25, c + (k < 2 ? -1 : 1) * 17];
+      const room = k => Math.min(...bs.filter(b => b.m > 0).map(b => { const [x, y] = P.S(...at(b.i)), [u, v] = spot(k); return Math.hypot(x - u, y - v) - radius(b); }));
+      if (room(cmSide) < 16) cmSide = [0, 1, 2, 3].reduce((m, k) => (room(k) > room(m) + 6 ? k : m), cmSide);
+      const to = spot(cmSide), d = S.smooth('cm', [to[0] - a, to[1] - c], 0.12);   // insegue il nuovo angolo, non salta
+      cmLabel = [a + d[0], c + d[1], clamp((room(cmSide) - 4) / 10, 0, 1)];
     }
 
     bs.forEach((b, i) => {
       if (b.m <= 0) return;
-      const x = s.st[4 * i], y = s.st[4 * i + 1], r = Math.max(9, rad(b.m, Mmax) * sc) * (ui.size?.('b' + i) ?? 1);
-      if (b.m >= Mmax * 50 && Mmax > 0) star(P, x, y, r); else planet(P, x, y, r, COLORS[i], { alpha: S.born('b' + i) });
+      const x = s.st[4 * i], y = s.st[4 * i + 1], r = radius(b), col = P.col(hue(b, bs)), alpha = S.born('b' + i);
+      if (shines(b, Mmax)) sun(P, x, y, r, col, { alpha });
+      else {
+        const near = lit.reduce((m, o) => (Math.hypot(at(o.i)[0] - x, at(o.i)[1] - y) < Math.hypot(at(m.i)[0] - x, at(m.i)[1] - y) ? o : m), lit[0]);
+        world(P, x, y, r, col, { alpha, light: Math.atan2(at(near.i)[1] - y, at(near.i)[0] - x) });
+      }
       // Velocità iniziali (trascinabili) a simulazione ferma.
       if (s.t === 0) {
         const v = Math.hypot(b.vx, b.vy);
-        if (v > 1e-9) { const L = arrowPx(v, vref(p), VA) / sc; P.arrow(b.x, b.y, b.x + b.vx / v * L, b.y + b.vy / v * L, { color: KEYS[i], key: 'v' + i, width: 2.6 }); }
+        if (v > 1e-9) { const L = arrowPx(v, vref(p), VA) / sc; P.arrow(b.x, b.y, b.x + b.vx / v * L, b.y + b.vy / v * L, { color: hue(b, bs), key: 'v' + i, width: 2.6 }); }
         const [a, c] = P.S(x, y);
-        // Due corpi vicini (Terra e Luna): il secondo nome va sopra.
-        const near = bs.some((o, j) => j < i && o.m > 0 && Math.hypot(o.x - b.x, o.y - b.y) * sc < 34);
+        // Due corpi vicini (Terra e Luna): il secondo nome va sopra. Così anche quando la freccia va in giù.
+        const near = -b.vy > Math.abs(b.vx) || bs.some((o, j) => j < i && o.m > 0 && Math.hypot(o.x - b.x, o.y - b.y) * sc < 34);
         tex(P, a, near ? c - r - 12 : c + r + 14, `m_${i + 1}`, { size: 14, color: M.text, halo: M.bg });
       }
     });
+    if (cmLabel?.[2] > 0.02) tex(P, cmLabel[0], cmLabel[1], '\\mathrm{CM}', { size: 13, color: M.muted, halo: M.bg, alpha: cmLabel[2] });
     if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
@@ -290,6 +324,8 @@ export default {
 
 <h3>La fionda gravitazionale</h3>
 <p>Una sonda che passa vicino a un pianeta, nel sistema del pianeta, entra ed esce con la stessa velocità: cambia solo direzione. Ma il pianeta si muove attorno al Sole: se la sonda gli passa <b>dietro</b>, esce trascinata nel suo verso e, vista dal Sole, è più veloce. L'energia che guadagna la cede il pianeta, che rallenta di pochissimo perché ha una massa enorme. Così le sonde Voyager hanno raggiunto i pianeti esterni.</p>
+
+<p>Sulla scena le distanze sono in scala, i corpi no: sarebbero punti invisibili. Chi ha più massa è disegnato più grande; le stelle fanno luce, pianeti e sonde mostrano la metà illuminata.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>

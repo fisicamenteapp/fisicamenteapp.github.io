@@ -102,6 +102,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Prove precedenti** (`js/core/traces.js`): `traces: [chiavi]` nell'esperimento, poi `ui.past` in `draw` e terzo argomento di `view`. «Pulisci tracce» accanto a «Mostra». **Lezioni:** `goal.tap(wx, wy, s, p)` risponde toccando la scena, `goal.ok` può essere una funzione.
 - **Meno pastiglie, in tutta l'app** (2026-12-22): sopra i 680 px la quickbar è una colonna dietro «Mostra» (`body.qb-open`), nella striscia ha la pastiglia solo il caso scelto, Dimostra e Lezione sono voci di testo. Sul telefono resta la disposizione di prima. L'utente vuole meno affollamento ma non la pagina spoglia: il primo prototipo (`prototipi/proiettile.html`) «perde completamente l'identità».
   telefono col pannello aperto; lì torna `#scenarioBtn`. I pannelli partono da `--head-h` (non `--bar-h`) e la scena da `cam.padFn().top`, che comprende `casesHeight()`: niente quote fisse in alto.
+- **Cielo e corpi celesti** (`js/core/sky.js`, 2026-12-23, scelte dell'utente; in `threebody` e `cannon`, pronto per `orbits`): `stars` (ferme sullo schermo), `sun` (alone; su carta raggi incisi: unica
+  eccezione ai corpi piatti), `world` (metà giorno e metà notte verso la stella), `trail` (cometa più traccia tenue, colori mescolati col fondo e non trasparenti), `earth` (continenti in `Path2D`). `regime` con `strip: true`
+  va in alto tra cursori e formule, `color` accetta anche `#rrggbb`. In `threebody` le scie hanno un tetto: `n` nelle istantanee conta anche i punti tolti (`s.drop`).
 
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
