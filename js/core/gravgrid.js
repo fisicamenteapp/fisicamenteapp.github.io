@@ -17,7 +17,8 @@ import { NEAR_GLSL, B_C } from './blackhole.js';
 const { st, take, srgbArr } = kit3d;
 const PULL = 0.60;          // s² con 10 kg in tutto (G = 1): sono già dentro i punti partiti entro 2,6 m, con 200 kg entro 3,9 m
 const EASE = 0.6;           // PULL cala come M^−EASE: il tiro cresce sempre con la massa, ma la griglia sta nel quadro da 1 a 600 kg
-const STEP = 1.1;           // m: passo della griglia fine a inizio ciclo (a fine ciclo è la metà); lontano se ne vede una linea su due
+const STEP = 1.4;           // m: passo della griglia fine a inizio ciclo (a fine ciclo è la metà); lontano se ne vede una linea su due.
+                            // 1,1 è troppo fitta, da 1,6 in su attorno alla massa tornano i petali
 const PERIOD = 7;           // s: tempo in cui il passo si dimezza
 const REACH = 7.6;          // m: oltre questo raggio (fuori campo) il reticolo svanisce
 const VIEW = 5.0;           // m: raggio inquadrato (R) oltre il quale il reticolo si allarga con lo zoom
@@ -118,7 +119,7 @@ const VERT = `
     if (uKind == 0) {
       // Dov'è tirato si accende, dov'è quasi fermo resta sfondo. In profondità resta nitido lo strato attorno alla massa.
       float hot = smoothstep(0.04, 0.60, length(p - x)), dep = (v0.z - vc.z) / uReach;
-      a *= mix(uDark > 0.5 ? 0.42 : 0.46, uCrowd, hot) * (dep > 0.0 ? 1.0 - smoothstep(0.10, 0.55, dep) : mix(1.0, 0.22, smoothstep(0.0, 0.65, -dep)));
+      a *= mix(uDark > 0.5 ? 0.32 : 0.36, uCrowd, hot) * (dep > 0.0 ? 1.0 - smoothstep(0.10, 0.55, dep) : mix(1.0, 0.22, smoothstep(0.0, 0.65, -dep)));
       vCol = mix(mix(vec3(dot(vCol, vec3(0.30, 0.55, 0.15))), vCol, 0.5), vCol, hot);
       a *= 1.0 - smoothstep(0.66, 1.0, rest / uReach);
       vec3 n = abs(x - uO) / max(rest, 1e-4);
@@ -265,7 +266,9 @@ export function gravGrid(ms, { R = 0, dt = 0, still = false, alpha = 1, gLo, gHi
   const gasp = still ? 0 : fall < 0.3 ? fall / 0.3 : (1 - fall) / 0.7, pulse = gasp * gasp * (3 - 2 * gasp);
   const mt = Math.max(1e-3, ms.reduce((a, q) => a + q.GM, 0)), s0 = PULL * (mt / 10) ** -EASE, reach = Math.cbrt(3 * s0 * mt);
   const s = s0 * (1 - (1 - enter) ** 3) * (1 + 0.4 * pulse);
-  const o = { gLo, gHi, ramp, quiet, hole, s, alpha: alpha * enter }, f = clock % 1, wide = Math.max(1, R / VIEW), step = STEP * wide * 2 ** -f;   // allontanando lo zoom si allarga: il bordo resta fuori campo
+  const o = { gLo, gHi, ramp, quiet, hole, s, alpha: alpha * enter }, f = clock % 1, wide = Math.max(1, R / VIEW),   // allontanando lo zoom si allarga: il bordo resta fuori campo
+    open = Math.max(1, Math.cbrt(3 * s0 * Math.max(...ms.map(q => q.GM))) / 2.6) ** 0.3,   // massa grande: inghiotte una zona più larga, bastano maglie più larghe
+    step = STEP * wide * open * 2 ** -f;
   ms.forEach((q, i) => {
     const mesh = take('gravGrid', ribbon), u = mesh.material.uniforms;
     mesh.geometry = grid(); mesh.renderOrder = -20 + i;
