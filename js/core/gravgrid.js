@@ -75,7 +75,7 @@ const VERT = `
   vec4 lensed(vec4 v) {
     vec4 h = modelViewMatrix * vec4(uHole.xyz, 1.0);
     float dls = h.z - v.z;
-    if (uHole.w <= 0.0 || dls <= 0.0) return v;
+    if (uHole.w <= 0.0 || dls <= 0.02 * uHole.w) return v;   // a ridosso del centro l’arrotondamento darebbe un punto di fuga falso
     float Dl = -h.z / uHole.w, d = dls / uHole.w, k = d * Dl / (Dl + d);
     vec2 off = (v.xy * (h.z / v.z) - h.xy) / uHole.w;
     float s = max(length(off), 1e-4), lo = ${(B_C * 1.0002).toFixed(5)}, hi = max(s, lo) + sqrt(2.0 * k) + 3.0;
