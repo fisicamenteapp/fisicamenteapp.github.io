@@ -58,6 +58,7 @@ const guided = () => document.body.classList.contains('guided');
 const snapD = (md, mo, o) => p => (guided() && p[md] > 0 && !(p.F > 0) ? [p.xf - (p[mo] * (p[o] - p.xf) - p.mb * p.xf) / p[md]] : []);
 const snapX = p => { const m = p.m1 + p.m2 + p.mb; return guided() && m > 0 && !(p.F > 0) ? [(p.m1 * p.d1 + p.m2 * p.d2) / m] : []; };
 const tilted = s => Math.abs(s.th) >= 0.1;   // il moto si ferma qui: più inclinata, l'asta passa sopra le misure dei bracci
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
 const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
 
 /* ---------------- Frecce accese e spente ---------------- */
@@ -111,9 +112,9 @@ function solids(p, th, M) {
 // I momenti a confronto: da una parte quelli antiorari, dall'altra quelli orari, nella stessa scala. Barre uguali = equilibrio.
 function momentBars(P, S, p, list, ui) {
   const M = P.M, ctx = P.ctx, pad = P.cam.padFn?.() ?? { left: 20, right: 20 }, sum = sg => list.reduce((a, q) => a + Math.max(0, sg * q.tq), 0);
-  const k = 1.25 * forceScale(S, [sum(1), sum(-1)], { key: 'moments', ticks: 3 }).k, [px, py] = P.S(p.xf, 2.72), y = Math.max(py, 206), h = 13;
+  const k = 1.25 * forceScale(S, [sum(1), sum(-1)], { key: 'moments', ticks: 3 }).k, [px, py] = P.S(p.xf, 2.72), y = narrow() ? py : Math.max(py, 206), h = 13;
   // Al centro sta il fulcro; se non c'è posto il confronto si sposta, senza finire sotto le formule (a destra).
-  const x0 = Math.max(Math.min(px, P.cam.w - 335 - sum(-1) * k), pad.left + 12 + sum(1) * k);
+  const x0 = Math.max(Math.min(px, P.cam.w - (narrow() ? 30 : 335) - sum(-1) * k), pad.left + 12 + sum(1) * k);
   ctx.save();
   for (const sg of [1, -1]) {
     let x = x0;
@@ -127,8 +128,9 @@ function momentBars(P, S, p, list, ui) {
   ctx.globalAlpha = 0.9; ctx.strokeStyle = M.text; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x0, y - 14); ctx.lineTo(x0, y + 14); ctx.stroke(); ctx.restore();
   for (const q of list) {   // con il valore se la barra è abbastanza lunga
     if (!(q.bar?.[1] > 16)) continue;
-    const full = symVal(P, `\\tau_{${q.sub}}`, uq('N·m', Math.abs(q.tq), 1)), fits = texBox(P, full, 16).w < q.bar[1] + (list.length < 3 ? 24 : -4);
-    tex(P, q.bar[0], y - 18, fits ? full : `\\tau_{${q.sub}}`, { size: 16, color: q.col, halo: M.bg });
+    const full = symVal(P, `\\tau_{${q.sub}}`, uq('N·m', Math.abs(q.tq), 1)), w = texBox(P, full, 16).w, sg = Math.sign(q.tq), alone = list.filter(o => o.tq * sg > 0).length === 1;
+    const fits = w < q.bar[1] + (alone ? 60 : -4), x = alone && fits ? x0 - sg * Math.max(q.bar[1] / 2, w / 2 + 8) : q.bar[0];   // i due valori non si toccano al centro
+    tex(P, x, y - 18, fits ? full : `\\tau_{${q.sub}}`, { size: 16, color: q.col, halo: M.bg });
   }
 }
 
@@ -168,7 +170,10 @@ export default {
     { label: 'Forza obliqua', values: { m1: 3, d1: -1, m2: 0, F: 30, dF: 2, phi: 135, xf: 0, mb: 2 } },
   ],
 
-  view(p) { return p.show3d && !lessonOn() ? { xmin: -2.2, xmax: 4, ymin: -0.75, ymax: 3.05 } : { xmin: -2.5, xmax: 4.4, ymin: -1, ymax: 3.4 }; },
+  view(p) {
+    if (narrow()) return { xmin: -2.35, xmax: 2.35, ymin: -0.75, ymax: p.show3d && !lessonOn() ? 3.05 : 2.75, room: guided() || !document.body.classList.contains('insp-open') ? { top: 150 } : null };
+    return p.show3d && !lessonOn() ? { xmin: -2.2, xmax: 4, ymin: -0.75, ymax: 3.05 } : { xmin: -2.5, xmax: 4.4, ymin: -1, ymax: 3.4 };
+  },
 
   init(p) { return { t: 0, th: 0, w: 0, ground: false, tEnd: p.tMax }; },
 
@@ -324,7 +329,7 @@ export default {
       else if (Math.abs(k) > 0.05) P.line([[x, y], [fx, fy]], { color: col, width: 1.6, dash: [4, 5], alpha: 0.8 });   // dall'attacco alla quota del fulcro
       if (arm * sc > 14) {
         if (!V || !level || Math.abs(k) > 0.05) P.line([piv, [fx, fy]], { color: col, width: 1.4, dash: [2, 4], alpha: 0.8 });
-        const lab = symVal(P, `b_{${sub}}`, uq('m', arm)), left = fx < piv[0], flat = Math.abs(fy - piv[1]) < 0.2;
+        const full = symVal(P, `b_{${sub}}`, uq('m', arm)), lab = V && level && texBox(P, full, 16).w > arm * sc + (narrow() ? 4 : 40) ? `b_{${sub}}` : full, left = fx < piv[0], flat = Math.abs(fy - piv[1]) < 0.2;
         const put = (side, sk, gap, alpha, q0 = [fx, fy], q1 = piv) => { if (alpha < 0.02) return; stack[sk] = (stack[sk] ?? -1) + 1; brace(P, q0, q1, lab, { side, gap: gap + (V ? 36 : 32) * stack[sk], size: V ? 16 : 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha }); };
         if (!V || !level) { const side = flat ? (left ? -1 : 1) : fy < piv[1] ? 1 : -1; put(side, `${side}|${left}`, V ? 14 : 5, 0.85); }
         else {
@@ -348,7 +353,7 @@ export default {
       }
     }
     if (V && !tau && !lessonOn() && moments.length) momentBars(P, S, p, moments, ui);
-    if (scale && !S.snap && !lessonOn()) scaleBar(P, scale, { alpha: 0.9 });
+    if (scale && !S.snap && !lessonOn()) scaleBar(P, scale, { alpha: 0.9, y: narrow() ? P.cam.h - 114 : null });
     if (s.t === 0 && !V) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
@@ -388,6 +393,7 @@ export default {
   regime(s, p) {
     // In alto a sinistra: in basso ci sono i pesi appesi. In 3D sta sopra la riga con il confronto fra i momenti.
     const c = this.verdict(s, p);
+    if (narrow()) return guided() ? { ...c, top: 182 } : document.body.classList.contains('insp-open') ? null : { ...c, top: 196 };   // stretto: sotto le formule; col foglio aperto bastano le barre
     return guided() ? c : { ...c, top: p.show3d ? 108 : 126 };
   },
   verdict(s, p) {
