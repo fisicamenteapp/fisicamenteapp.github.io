@@ -11,7 +11,7 @@ import { over, holeOf, pulling, cinema, rsOf, bodyRad as rad, mountHole, unmount
 
 // Campo gravitazionale di una, due o tre masse (unità semplici, G = 1), con una massa di prova che si può lasciar
 // andare: il campo si vede con i vettori, le superfici equipotenziali e la traiettoria della massa di prova.
-// In Vista 3D un reticolo dello spazio è tirato verso le masse (js/core/gravgrid.js), con un cubo che mostra la marea.
+// In Vista 3D una griglia dello spazio cade nelle masse (js/core/gravgrid.js), con un cubo che mostra la marea.
 const stage = new Stage();
 const G = 1, EPS = 0.05;                       // costante e "ammorbidimento" vicino alle masse
 const deg = Math.PI / 180;
@@ -65,7 +65,7 @@ export default {
     { key: 'showRays', showIf: p => !!holeOf(p) && !p.show3d, type: 'toggle', label: 'Raggi di luce', value: false, live: true },
     { key: 'showDisc', showIf: p => !!holeOf(p) && !!p.show3d, type: 'toggle', label: 'Disco di accrescimento', short: 'Disco', value: true, live: true },
     { key: 'showFlow', showIf: p => !!p.show3d, type: 'toggle', label: 'Flusso dello spazio', short: 'Flusso', value: true, live: true },
-    { key: 'showCube', showIf: p => !!p.show3d, type: 'toggle', label: 'Cubo di spazio (marea)', short: 'Cubo', icon: 'cube', value: true, live: true },
+    { key: 'showCube', showIf: p => !!p.show3d, type: 'toggle', label: 'Cubo di spazio che cade', short: 'Cubo', icon: 'cube', value: true, live: true },
   ],
 
   presets: [
@@ -205,7 +205,7 @@ export default {
       if (!gl) keyRoom.veil(P, M.bg, h.sky);
     }
 
-    // Vista 3D: la griglia dello spazio tirata verso le masse.
+    // Vista 3D: la griglia dello spazio che cade nelle masse.
     if (!gl && !S.snap) gravGridReset();   // alla prossima apertura si tende di nuovo
     if (gl) {
       keyRoom.veil(P, M.bg, k3);
@@ -226,7 +226,7 @@ export default {
       const vNow = Math.hypot(s.vx, s.vy);
       tip(s.vx, s.vy, vNow, arrowPx(vNow, 20, VA) / cam.scale, 14);
       if (h && cinema(p) && h.fall > 0.5) quiet.length = ms.length + 1;   // massa di prova e frecce non ci sono: niente vuoto al loro posto
-      gravGrid(masses3, { quiet, dt: Math.min(0.05, S.R?.dt ?? 0), still: S.still, flow: !!p.showFlow, alpha: k3 * (h && p.showDisc ? 1 - (cinema(p) ? 0.74 : 0.55) * h.form : 1), showCube: !!p.showCube && !(h && cinema(p)),
+      gravGrid(masses3, { R: 0.46 * cam.h / cam.scale, quiet, dt: Math.min(0.05, S.R?.dt ?? 0), still: S.still, flow: !!p.showFlow, alpha: k3 * (h && p.showDisc ? 1 - (cinema(p) ? 0.74 : 0.55) * h.form : 1), showCube: !!p.showCube && !(h && cinema(p)),
         hole: h ? { x: h.x, y: h.y, rs: h.rs } : null, fall: h?.fall ?? 0, gLo: G * mTot / R ** 2, gHi: 70 * G * mTot / R ** 2, ramp: RAMPS[M.dark ? 'dark' : 'light'][0] });
 
       // Masse sorgente con alone morbido in tema scuro.
@@ -400,15 +400,15 @@ $$g = \\frac{G M}{r^2} \\qquad \\text{diretto verso la massa}$$
 <p>L'energia per unità di massa della massa di prova, $E = \\tfrac12 v^2 + \\varphi$, si conserva. Se $E < 0$ resta legata e torna indietro; se $E \\ge 0$ si allontana per sempre. Il confine è la <b>velocità di fuga</b>:</p>
 $$v_f = \\sqrt{\\frac{2 G M}{r}} = \\sqrt2\\,v_c$$
 
-<h3>Vista 3D: la griglia tirata verso la massa</h3>
-<p>Immagina di riempire lo spazio con una griglia di punti fermi e di lasciarli cadere tutti per lo stesso tempo $\\tau$. Ognuno si sposta verso le masse secondo il campo $\\vec g$ del punto in cui si trova:</p>
+<h3>Vista 3D: la griglia che cade nella massa</h3>
+<p>Immagina di riempire lo spazio con una griglia di punti e di lasciarli cadere. Ognuno si sposta verso le masse secondo il campo $\\vec g$ del punto in cui si trova; dopo un tempo breve $\\tau$:</p>
 $$\\vec u \\approx \\tfrac12\\,\\vec g\\,\\tau^2$$
-<p>I punti vicini alla massa si spostano di più, quelli lontani quasi niente: la griglia si deforma. Aumenta la massa e guarda la griglia che si tende: $\\vec g$ cresce, e la massa cattura punti da più lontano. Con più masse $\\vec g$ è la somma dei loro campi, e la tinta dice quale massa attira di più in quella zona. I granelli che scorrono indicano il verso della caduta.</p>
-<p><b>La marea.</b> Guarda il cubo. Il lato vicino alla massa è attirato più di quello lontano, perciò il cubo si <b>allunga</b> verso la massa. I lati si spostano tutti verso lo stesso centro, perciò si avvicinano e il cubo si <b>stringe</b>. Se un lato è lungo $L$, per spostamenti piccoli:</p>
+<p>Da lontano la griglia arriva quasi dritta. Più si avvicina più $\\vec g$ cresce: le linee accelerano, si piegano, si allungano e finiscono dentro la massa, mentre altre arrivano da fuori. Aumenta la massa: la griglia comincia a cedere da più lontano. Con più masse $\\vec g$ è la somma dei loro campi, e la tinta dice quale massa attira di più in quella zona: sul confine le linee si dividono.</p>
+<p><b>La marea.</b> Segui il cubo che cade. Il lato vicino alla massa è attirato più di quello lontano, perciò il cubo si <b>allunga</b> verso la massa. I lati si spostano tutti verso lo stesso centro, perciò si avvicinano e il cubo si <b>stringe</b>. Se un lato è lungo $L$, per spostamenti piccoli:</p>
 $$\\frac{\\Delta L}{L} \\approx +\\frac{G M \\tau^2}{r^3}\\ \\text{ verso la massa} \\qquad \\frac{\\Delta L}{L} \\approx -\\frac{G M \\tau^2}{2 r^3}\\ \\text{ di lato}$$
-<p>Si allunga il doppio di quanto si stringe in ciascuna delle due direzioni laterali: la forma cambia, il volume no.</p>
-<p class="note"><i>Che cosa si vede.</i> È la gravità di Newton: a deformarsi è una griglia di punti immaginari, non lo spazio stesso. Qui $\\tau \\approx 0{,}28$ s. Vicino alla massa lo spostamento non è più piccolo: la griglia segue le linee del campo e conserva il volume di ogni cella, invece di simulare la caduta esatta. Il cubo è preso ogni volta alla distanza giusta per vederlo bene. In relatività generale la marea resta la parte della gravità che non sparisce nemmeno per chi cade insieme alla griglia: è il segno della curvatura.</p>
-<p>Trascina per girare la scena. «Flusso» toglie i granelli, «Cubo» toglie il cubo.</p>
+<p>Si allunga il doppio di quanto si stringe in ciascuna delle due direzioni laterali: per la marea la forma cambia, il volume no.</p>
+<p class="note"><i>Che cosa è vero e che cosa è disegno.</i> È la gravità di Newton: a deformarsi è una griglia di punti immaginari, non lo spazio stesso. La deformazione segue le linee del campo ed è quella della marea; la sua intensità è scelta per vedersi bene, e con masse grandi $\\tau$ è più breve. Il lento avvicinarsi della griglia da lontano, che la rimpicciolisce tutta, serve invece a tenerla in moto senza che ricominci mai: non è una caduta calcolata. In relatività generale la marea resta la parte della gravità che non sparisce nemmeno per chi cade insieme alla griglia: è il segno della curvatura.</p>
+<p>Trascina per girare la scena. «Flusso» ferma la griglia, «Cubo» toglie il cubo.</p>
 
 <h3>Quando nemmeno la luce esce</h3>
 <p>La velocità di fuga dalla superficie di un corpo cresce se il corpo si <b>rimpicciolisce</b>, anche a massa uguale. Quando arriva alla velocità della luce $c$, il raggio vale</p>
