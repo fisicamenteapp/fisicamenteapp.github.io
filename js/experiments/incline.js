@@ -1,6 +1,6 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { crate } from '../core/shapes.js';
-import { fbdHides, tex, texBox, pulleyM, ropeM } from '../core/manim.js';
+import { fbdHides, tex, texBox, pulleyM, ropeM, palette } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { forceScale, scaleBar } from '../core/forces.js';
@@ -9,6 +9,7 @@ import * as m3 from '../core/manim3d.js';
 import { rampScene } from '../core/solid3d.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
+const back = background3d('incline', { default3d: true });
 const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si trasforma, cassa che nasce
 
 const BW = 1.0, BH = 0.6;    // dimensioni del blocco sul piano (m)
@@ -121,7 +122,10 @@ const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
   subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
-  drawBackground: background3d('incline', { default3d: true }),
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
   orbit(dx, dy, p) { return orbit3d('incline', solid(p), dx, dy); },
   gridLabels: p => !p.showTrace && !deriving(),
 
