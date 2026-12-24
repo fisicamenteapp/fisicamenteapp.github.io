@@ -1,10 +1,11 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { crate } from '../core/shapes.js';
 import { fbdHides, tex, texBox, pulleyM, ropeM } from '../core/manim.js';
-import { uq, ut } from '../core/units.js';
+import { uq } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { forceScale, scaleBar } from '../core/forces.js';
 import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import * as m3 from '../core/manim3d.js';
 import { rampScene } from '../core/solid3d.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
@@ -13,20 +14,20 @@ const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si
 const BW = 1.0, BH = 0.6;    // dimensioni del blocco sul piano (m)
 const BW2 = 0.64, BH2 = 0.58; // dimensioni della massa appesa m₂ (m)
 const RP = 0.34;             // raggio della carrucola in cima al piano (m)
-const SOLID = new URLSearchParams(location.search).has('solido');   // prototipo: modello pieno in 3D
 const VPX = 110;             // freccia della velocità massima della corsa (px); le forze hanno la scala di core/forces.js
 const APX = 9;               // frecce di accelerazione: px per (m/s²)
 
 const deriving = () => document.body.classList.contains('deriving');
 const guided = () => document.body.classList.contains('guided') && !deriving();
 
-// Domanda prima del moto: si apre con il caso, si chiude rispondendo o premendo play. Finché aspetta, attrito e condizione non si dicono.
-const ask = { on: false, guess: null, sig: '' };
 const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
-const asking = p => ask.on && p.scene === 'free' && !lessonOn();
-const sigOf = p => [p.scene, p.alpha, p.m, p.mus, p.muk, p.v0, p.g].join();
+// Modello pieno in 3D (core/solid3d.js); piatto con «Vista 3D» spenta e con i grafici sulla scena, che hanno bisogno degli assi.
+const solid = p => !!p.show3d && !p.showTrace;
+const ZF = 0.85;             // faccia davanti della rampa
+let view3 = null, ink = null;   // ultima camera 3D e palette, per trascinare e toccare a camera girata
+// Forze accese sulla scena. All'inizio solo quelle che decidono il moto lungo il piano; le altre si accendono dai simboli accanto al blocco.
+const lit = new Set(['Ppar', 'f', 'F', 'T', 'P_2', 'T_2']);
 let above = 0;               // quanti px sopra il bordo inferiore sta il suolo: domanda e condizione gli restano sopra
-let tips = [];               // frecce disegnate, in px: [{ body, key, x0, y0, x1, y1 }], per toccarle
 
 const isForce = p => p.scene === 'force';
 const isPulley = p => p.scene === 'pulley';
@@ -58,7 +59,7 @@ function geom(p) {
   const a = p.alpha * deg, c = Math.cos(a), sn = Math.sin(a);
   const T = [0, p.L * sn], B = [p.L * c, 0], d = [c, -sn], n = [sn, c];
   // Carrucola in cima al piano, tangente alla retta del centro del blocco e verticale sul lato sinistro.
-  const PC = [T[0] + n[0] * (BH / 2 - RP) - d[0] * 0.25, T[1] + n[1] * (BH / 2 - RP) - d[1] * 0.25];
+  const PC = [T[0] + n[0] * (BH / 2 - RP) - d[0] * 0.6, T[1] + n[1] * (BH / 2 - RP) - d[1] * 0.6];
   const pPlane = [PC[0] + n[0] * RP, PC[1] + n[1] * RP];
   const pHang = [PC[0] - RP, PC[1]];
   const y2Min = BH2 / 2, y2Max = Math.max(y2Min + 0.2, PC[1] - RP - BH2 / 2 - 0.12);
@@ -120,7 +121,8 @@ const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
   subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
-  ...(SOLID ? { drawBackground: background3d('incline', { default3d: true }), orbit: (dx, dy) => orbit3d('incline', true, dx, dy) } : {}),
+  drawBackground: background3d('incline', { default3d: true }),
+  orbit(dx, dy, p) { return orbit3d('incline', solid(p), dx, dy); },
   gridLabels: p => !p.showTrace && !deriving(),
 
   params: [
@@ -143,6 +145,7 @@ const INCLINE = {
     { key: 'v0', label: 'Velocità iniziale v₀ (+ giù)', unit: 'm/s', min: -30, max: 30, step: 0.1, value: 0 },
     { key: 's0', label: 'Posizione iniziale s₀', unit: 'm', min: BW / 2, max: 50 - BW / 2, step: 0.1, value: 2.5 },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true },
     { key: 'showComp', type: 'toggle', label: 'Scomponi il peso', value: false, live: true },
     { key: 'showVel', type: 'toggle', label: 'Vettore velocità', value: true, live: true },
     { key: 'showAcc', type: 'toggle', label: 'Vettore accelerazione', value: false, live: true },
@@ -164,35 +167,6 @@ const INCLINE = {
   coerce(p, key) {
     if (key === 'mus' && p.muk > p.mus) p.muk = p.mus;
     if (key === 'muk' && p.muk > p.mus) p.mus = p.muk;
-  },
-
-  onCase() { Object.assign(ask, { on: true, guess: null }); },
-  question(st, p) {
-    if (!asking(p) || st.t > 0) return null;
-    const up = p.v0 < 0;
-    return { bottom: above + 24, ask: Math.abs(p.v0) > 1e-9 ? 'Che cosa farà dopo?' : 'Scivola o resta fermo?',
-      options: Math.abs(p.v0) > 1e-9 ? [{ label: up ? 'Sale, poi torna giù' : 'Accelera', value: 'go' }, { label: up ? 'Sale e si ferma lì' : 'Si ferma', value: 'stop' }]
-        : [{ label: 'Scivola', value: 'go' }, { label: 'Resta fermo', value: 'stop' }],
-      answer(v, api) { Object.assign(ask, { on: false, guess: v, sig: sigOf(p) }); if (p.v0 || INCLINE.outcome(p) === 'go') api.play(); } };
-  },
-  // Come va a finire: 'go' scivola (o riparte in giù), 'stop' sta fermo.
-  outcome(p) {
-    const g = geom(p), tan = Math.tan(g.a);
-    if (p.v0 > 0) return tan > p.muk ? 'go' : 'stop';
-    return dynamics(0, p, g).a !== 0 ? 'go' : 'stop';
-  },
-  // Freccia toccata sulla scena: { body, key }.
-  forceAt(x, y) {
-    let best = null, bd = 15;
-    for (const q of tips) {
-      const dx = q.x1 - q.x0, dy = q.y1 - q.y0, L = Math.hypot(dx, dy);
-      if (L < 30) continue;
-      const t = ((x - q.x0) * dx + (y - q.y0) * dy) / (L * L);
-      if (t * L < 28 || t > 1 + 26 / L) continue;   // vicino alla coda comanda il corpo; oltre la punta c'è la sua scritta
-      const d = Math.hypot(x - q.x0 - t * dx, y - q.y0 - t * dy);
-      if (d < bd) { bd = d; best = q; }
-    }
-    return best && { body: best.body, key: best.key };
   },
 
   view(p) {
@@ -302,58 +276,28 @@ const INCLINE = {
     if (isPulley(p) && st.T > 1e-6) {
       forces.push({ name: 'T', fx: -st.T * g.d[0], fy: -st.T * g.d[1], color: 'tension' });
     }
-    const g9 = tn(p.g, 2), hid = asking(p) && st.t === 0, dir = st.a > 0 ? 'in giù' : 'in su', q = isPulley(p) ? '1' : '';
-    const WHY = {
-      weight: `La Terra lo tira verso il basso: $P_{${q}}=m_{${q}}g=${tn(p.m, 1)}\\cdot ${g9}$. La parte lungo il piano è $P_{\\parallel}=P\\sin\\alpha=${uq('N', p.m * p.g * g.sn)}$.`.replace(/_\{\}/g, ''),
-      normal: isHorizF(p) ? 'Il piano lo regge, perpendicolare alla superficie. La spinta orizzontale preme anche lei sul piano, quindi $N=mg\\cos\\alpha+F\\sin\\alpha$.'
-        : 'Il piano lo regge, perpendicolare alla superficie. Bilancia solo la parte del peso che preme: $N=mg\\cos\\alpha$, meno del peso.',
-      friction: hid ? 'Prima fai la tua previsione: può bastare a tenerlo fermo?'
-        : st.regime === 'statico' ? `Le superfici si aggrappano. Vale quanto serve per tenerlo fermo, al massimo $\\mu_s N=${uq('N', p.mus * st.N)}$.`
-        : `Le superfici strisciano. Si oppone al moto e vale $\\mu_d N=${tn(p.muk, 2)}\\cdot ${uq('N', st.N)}$.`,
-      applied: 'È la spinta che dai tu. Cambiala con il cursore qui sotto.',
-      tension: 'La fune tira il blocco verso la carrucola. È la stessa tensione che regge $m_2$.',
-    };
-    const NAMES = { weight: 'Peso', normal: 'Reazione del piano', friction: st.regime === 'statico' ? 'Attrito statico' : 'Attrito dinamico', applied: 'Spinta', tension: 'Tensione' };
-    const cardOf = (fs, m, why, extra) => {
-      const net = m * st.a, zero = Math.abs(net) < 1e-6, asks = hid && fs.some(f => f.color === 'friction');
-      return {
-        forces: fs.map(f => ({ key: f.name, sym: f.name, name: f.color === 'friction' && hid ? 'Attrito' : NAMES[f.color], value: ut('N', Math.hypot(f.fx, f.fy), 1), why: why[f.color], fx: f.fx, fy: f.fy, color: f.color, hidden: hid && f.color === 'friction' })),
-        sum: asks || st.lift || st.done ? null : { tex: zero ? '\\Sigma\\vec F=0' : `\\Sigma F=${uq('N', Math.abs(net), 1)}`,
-          lines: zero ? [Math.abs(st.v) > 1e-9 ? 'Le forze in fila si chiudono: la velocità non cambia.' : 'Le forze in fila si chiudono: resta fermo.']
-            : [extra(dir), `$a=\\dfrac{\\Sigma F}{m}=${uq('m/s²', Math.abs(st.a))}$`] },
-        note: st.lift ? 'Il blocco si stacca dal piano.' : st.done ? 'Corsa finita.' : '',
-      };
-    };
+    const at3 = (x, y) => (view3 ? view3.p(x, y, 0) : [x, y]), hue = c => ink?.vec[c];
+    const pick = (id, tex, c) => ({ id, tex, color: hue(c), on: lit.has(id), run: () => { lit.has(id) ? lit.delete(id) : lit.add(id); } });
+    const [bx, by] = at3(g.T[0] + g.d[0] * st.s + g.n[0] * h, g.T[1] + g.d[1] * st.s + g.n[1] * h), P1 = isPulley(p) ? 'P_1' : 'P';
     const list = [
       {
         key: 'block', title: isPulley(p) ? '\\text{blocco } m_1' : 'il blocco',
-        x: g.T[0] + g.d[0] * st.s + g.n[0] * h,
-        y: g.T[1] + g.d[1] * st.s + g.n[1] * h,
+        x: bx, y: by,
         rPx: Math.hypot(BW, BH) * k * scale / 2,
         m: p.m, color: 'weight',
         v: [st.v * g.d[0], st.v * g.d[1]],
         a: [st.a * g.d[0], st.a * g.d[1]],
-        forces, noRing: true, noResize: true,   // la scheda e i valori sulle frecce bastano a dire che è scelto
+        forces, noRing: true, noResize: true,   // i simboli accanto e i valori sulle frecce bastano a dire che è scelto
         params: ['m', 'v0', 's0'],
-        card: { title: isPulley(p) ? 'Il blocco $m_1$' : 'Il blocco', params: isForce(p) ? ['m', 'F', 'v0'] : ['m', 'v0'], ...cardOf(forces, p.m, WHY, d => `lungo il piano, ${d}`) },
-      },
-      {
-        key: 'plane', title: 'il piano inclinato',
-        x: g.B[0] * 0.45, y: g.T[1] * 0.45,
-        rPx: 22, noResize: true, noKinematics: true, noRing: true,
-        params: ['alpha', 'L', 'mus', 'muk'],
-        hit: (wx, wy) => {
-          if (wx < -0.25 || wx > g.B[0] + 0.25 || wy < -0.25 || wy > g.T[1] + 0.25) return false;
-          const yTop = g.T[1] * (1 - wx / Math.max(0.05, g.B[0]));
-          return wy <= yTop + 0.35;
-        },
+        picks: [pick('P', P1, 'weight'), pick('Ppar', 'P_{\\parallel}', 'weight'), pick('Pperp', 'P_{\\perp}', 'weight'), pick('N', 'N', 'normal'), pick('f', 'f', 'friction'),
+          ...(isForce(p) ? [pick('F', 'F', 'applied')] : []), ...(isPulley(p) ? [pick('T', 'T', 'tension')] : []), pick('sum', '\\Sigma F', 'acc')],
       },
     ];
     if (isPulley(p)) {
       const y2 = y2Of(st, g);
       list.push({
         key: 'hang', title: '\\text{massa } m_2',
-        x: g.pHang[0], y: y2,
+        x: at3(g.pHang[0], y2)[0], y: at3(g.pHang[0], y2)[1],
         rPx: Math.hypot(BW2, BH2) * scale / 2,
         m: p.m2, color: 'tension',
         v: [0, st.v], a: [0, st.a],
@@ -363,10 +307,8 @@ const INCLINE = {
         ],
         params: ['m2'], noRing: true, noResize: true,
       });
-      const h = list.at(-1);
-      h.card = { title: 'La massa $m_2$', params: ['m2'], ...cardOf(h.forces, p.m2, {
-        weight: `La Terra la tira verso il basso: $P_2=m_2g=${tn(p.m2, 1)}\\cdot ${g9}$.`,
-        tension: 'La fune la regge. Se $m_2$ accelera, la tensione non è uguale al peso.' }, d => (st.a > 0 ? 'verso l’alto' : 'verso il basso')) };
+      list.at(-1).pickAt = [-72, 32];   // di lato: sopra c'è la carrucola
+      list.at(-1).picks = [pick('P_2', 'P_2', 'weight'), pick('T_2', 'T', 'tension')];
     }
     return list;
   },
@@ -374,14 +316,12 @@ const INCLINE = {
   handles(s, p) {
     const g = geom(p);
     const C = [g.T[0] + g.d[0] * s.s + g.n[0] * BH / 2, g.T[1] + g.d[1] * s.s + g.n[1] * BH / 2];
-    return [
-      { id: 'block', x: C[0], y: C[1], r: 30 },
-      { id: 'alpha', x: g.T[0], y: g.T[1] },
-      { id: 'L', x: g.B[0], y: g.B[1] },
-    ];
+    const V = solid(p) ? view3 : null, q = (a, z) => { const [x, y] = V ? V.p(a[0], a[1], z) : a; return { x, y }; };
+    return [{ id: 'block', ...q(C, 0), r: 30 }, { id: 'alpha', ...q(g.T, ZF) }, { id: 'L', ...q(g.B, ZF) }];
   },
 
   drag(id, wx, wy, p) {
+    if (solid(p) && view3) [wx, wy] = view3.unproject(wx, wy, id === 'block' ? 0 : ZF);
     if (id === 'alpha') p.alpha = clamp(Math.round(Math.asin(clamp(wy / p.L, 0, 1)) / deg), 0, 60);
     if (id === 'L') {
       const c = Math.max(0.2, Math.cos(p.alpha * deg));
@@ -394,34 +334,33 @@ const INCLINE = {
     }
   },
 
-  mount() { stage.reset(); this.onCase(); },
+  mount() { stage.reset(); },
 
   draw(P, st, p, ui) {
     const S = stage.begin(P, ui), M = S.M;
     const live = !!ui.active || !!ui.api?.running;
-    if (ui.api?.running && ask.on) ask.on = false;
-    const hid = asking(p) && st.t === 0;
-    if (!S.snap) { tips = []; above = P.cam.h - P.S(0, 0)[1]; }
+    ink = M;
+    if (!S.snap) { above = P.cam.h - P.S(0, 0)[1]; }
     const [alpha, Lv] = S.smooth('alpha', [p.alpha, p.L], 0.12, live), [sPos] = S.smooth('s', [st.s], 0.12, live);
     const g = geom({ ...p, alpha, L: Lv }), { T, B, d, n, PC, pPlane, pHang } = g;
     const at = (s, h = 0) => [T[0] + d[0] * s + n[0] * h, T[1] + d[1] * s + n[1] * h];
     const add = (A, v, k) => [A[0] + v[0] * k, A[1] + v[1] * k];
     const dS = [d[0], -d[1]], inS = [-n[0], n[1]];
 
-    const V = SOLID && !S.snap ? camera3d(S, 'incline', true, 13 * deg, -15 * deg, { up: 'y' }) : null;
-    if (V) { const S0 = P.S.bind(P); P.lineRaw = (pts, o) => { const s = P.S; P.S = S0; P.line(pts, o); P.S = s; }; P.S = (x, y) => S0(...V.p(x, y, 0)); }
+    const full = lessonOn(), show = id => full || lit.has(id);   // in lezione e nelle dimostrazioni ci sono tutte
+    const V3 = S.snap ? null : camera3d(S, 'incline', solid(p), 13 * deg, -15 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    const flatS = P.S.bind(P);
+    if (V) P.S = (x, y) => flatS(...V.p(x, y, 0));
     // Una sola scala per tutte le forze della scena: le lunghezze si confrontano e si sommano.
     const fs = forceScale(S, [p.m * p.g, st.N, st.f, isForce(p) ? p.F : 0, isPulley(p) ? Math.max(st.T, p.m2 * p.g) : 0]), KF = fs.k / P.cam.scale;
     const vTop = Math.sqrt(p.v0 * p.v0 + 2 * Math.abs(dynamics(1e-6, p, geom(p)).a) * p.L), KV = VPX / Math.max(1, vTop) / P.cam.scale, KA = APX / P.cam.scale;
-    const focus = ui.sel ? ui.focus : null, dim = k => (focus && focus !== k ? 0.28 : 1);
     const val = (sym, F) => (ui.sel ? `${sym}=${uq('N', F, 1)}` : sym.length > 1 ? `\\vec{${sym}}` : `\\vec ${sym}`);
-    const force = (body, key, a, b, color, src, o = {}, t = {}) => {
-      P.arrow(a[0], a[1], ...b, { color, key: body + key, alpha: dim(key), ...o });
-      tag(P, S, body + key, a, b, src, M.vec[color], { alpha: dim(key), ...t });
-      const [x0, y0] = P.S(...a), [x1, y1] = P.S(...b);
-      if (!S.snap) tips.push({ body, key, x0, y0, x1, y1 });
+    const force = (id, a, b, color, src, o = {}, t = {}) => {
+      if (!show(id)) return;
+      P.arrow(a[0], a[1], ...b, { color, key: id, ...o });
+      tag(P, S, id, a, b, src, M.vec[color], t);
     };
-
     // Etichetta con il valore, larga: sopra il piano e un po' oltre la punta, così non finisce sulla linea.
     const past = L => ({ side: [n[0], -n[1]], at: 1 + 56 / Math.max(12, Math.abs(L) * P.cam.scale) });
 
@@ -436,8 +375,8 @@ const INCLINE = {
       // La lunghezza non cambia forze né accelerazione: si misura solo mentre la si trascina.
       if (ui.active === 'L' || deriving()) brace(P, T, B, symVal(P, 'L', uq('m', Lv, Number.isInteger(p.L) ? 0 : 1)), { side: -1, gap: 12, grow: S.grow('braces', 0.4), color: M.text });
       if (V) {   // sulla faccia davanti della rampa, non nel suo centro
-        const zf = 0.92, R = 1.05, k = S.grow('alpha', 0.7), arc = Array.from({ length: 25 }, (_, i) => { const t = Math.PI - g.a * k * i / 24; return V.p(B[0] + R * Math.cos(t), R * Math.sin(t), zf); });
-        P.lineRaw(arc, { color: M.vec.acc, width: 2.6 });
+        const zf = ZF + 0.02, R = 1.05, k = S.grow('alpha', 0.7), arc = Array.from({ length: 25 }, (_, i) => { const t = Math.PI - g.a * k * i / 24; return V.p(B[0] + R * Math.cos(t), R * Math.sin(t), zf); });
+        const inPlane = P.S; P.S = flatS; P.line(arc, { color: M.vec.acc, width: 2.6 }); P.S = inPlane;
         const q = P.cam.toScreen(...V.p(B[0] - 1.72 * Math.cos(g.a / 2), 1.72 * Math.sin(g.a / 2) - 0.06, zf));
         tex(P, q[0], q[1] + 5, `\\alpha=${degTeX(g.a)}`, { size: 17, color: M.vec.acc, halo: M.bg });
       } else angleMark(P, B[0], 0, 46, Math.PI - g.a, Math.PI, symVal(P, '\\alpha', degTeX(g.a)), { color: M.text, grow: S.grow('alpha', 0.7), labelR: 112 });
@@ -451,22 +390,31 @@ const INCLINE = {
     if (isPulley(p)) {
       const y2 = clamp(g.y20 + (sPos - st.s0), g.y2Min, g.y2Max);
       // Staffa di sostegno tra vertice T e perno della carrucola.
-      P.line([T, PC], { color: M.solidEdge, width: 3 });
+      if (!V) P.line([T, PC], { color: M.solidEdge, width: 3 });
       // Fune lungo il piano e verticale verso m₂.
       const attach1 = at(sPos - BW * kb / 2, BH * kb / 2);
-      ropeM(P, M, [attach1, pPlane]);
-      ropeM(P, M, [pHang, [pHang[0], y2 + BH2 / 2]]);
-      pulleyM(P, M, PC[0], PC[1], RP, -(sPos - st.s0) / RP);
-      crate(P, pHang[0], y2, { w: BW2, h: BH2, angle: 0, minPx: 0, color: 'red' });
+      const turn = -(sPos - st.s0) / RP;
+      if (V) {
+        const wrap = Array.from({ length: 13 }, (_, i) => { const t = Math.PI / 2 - g.a + (Math.PI / 2 + g.a) * i / 12; return [PC[0] + RP * Math.cos(t), PC[1] + RP * Math.sin(t), 0]; });
+        m3.tube([[...attach1, 0], ...wrap, [pHang[0], y2 + BH2 / 2, 0]], { color: M.dark ? '#d9cdb8' : '#6b5d48', widthPx: 3.2, fadeTail: false, alpha: 1 });
+        m3.cylinder([...PC, 0], RP * 0.93, 0.2, { color: 'solid', spin: turn, alpha: 1 });
+        for (const z of [-0.17, 0.17]) m3.rod([T[0] + 0.12, T[1] - 0.1, z], [...PC, z], 0.045, { color: 'solid', alpha: 1 });
+      } else {
+        ropeM(P, M, [attach1, pPlane]);
+        ropeM(P, M, [pHang, [pHang[0], y2 + BH2 / 2]]);
+        pulleyM(P, M, PC[0], PC[1], RP, turn);
+        crate(P, pHang[0], y2, { w: BW2, h: BH2, angle: 0, minPx: 0, color: 'red' });
+      }
       const [m2x, m2y] = P.S(pHang[0], y2);
       tex(P, m2x, m2y + 5, 'm_2', { size: 13, color: M.text });
       // Frecce P₂ e T sulla massa appesa.
       const W2 = p.m2 * p.g, lo = [pHang[0], y2 - BH2 / 2], hi = [pHang[0], y2 + BH2 / 2];
-      force('hang', 'P_2', lo, [lo[0], lo[1] - KF * W2], 'weight', val('P_2', W2), {}, { side: [1, 0], at: 0.7 });
-      if (st.T > 1e-6) force('hang', 'T', hi, [hi[0], hi[1] + KF * st.T], 'tension', val('T', st.T), {}, { side: [1, 0], at: 0.65 });
+      force('P_2', lo, [lo[0], lo[1] - KF * W2], 'weight', val('P_2', W2), {}, { side: [1, 0], at: 0.7 });
+      if (st.T > 1e-6) force('T_2', hi, [hi[0], hi[1] + KF * st.T], 'tension', val('T', st.T), {}, { side: [1, 0], at: 0.65 });
     }
 
-    if (V) rampScene({ B, T, block: Cd, ang: g.a, w: BW * Math.max(0.05, kb), h: BH * Math.max(0.05, kb), mu: p.mus });
+    if (V) rampScene({ B, T, block: Cd, ang: g.a, w: BW * Math.max(0.05, kb), h: BH * Math.max(0.05, kb), mu: p.mus, depth: 2 * ZF,
+      hang: isPulley(p) ? [pHang[0], clamp(g.y20 + (sPos - st.s0), g.y2Min, g.y2Max), BW2, BH2] : null });
     else if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
     if (isPulley(p)) {
       const [m1x, m1y] = P.S(Cd[0] - d[0] * BW * 0.24 * kb, Cd[1] - d[1] * BW * 0.24 * kb);
@@ -477,14 +425,12 @@ const INCLINE = {
 
     // Forze sul blocco m₁.
     const W = p.m * p.g, nameP = isPulley(p) ? 'P_1' : 'P', fName = st.regime === 'statico' ? 'f_s' : 'f_d';
-    // Il peso si scompone a richiesta, quando si tocca il peso e dopo la risposta alla domanda (chi vince lungo il piano?).
-    const told = ask.guess && !ask.on && ask.sig === sigOf(p) && !lessonOn();
-    const both = p.showComp || deriving() || focus === nameP, par = both || focus === fName || (told && !ui.sel), perp = both || focus === 'N';
+    const par = p.showComp || show('Ppar'), perp = p.showComp || show('Pperp'), both = par && perp && show('P');
     if (alpha > 0.5 && (par || perp)) {
       const ePar = add(C, d, KF * W * g.sn), ePerp = add(C, n, -KF * W * g.c), tipP = [C[0], C[1] - KF * W];
-      const fade = S.grow('comp' + par + perp, 0.7), comp = { width: 2.5, head: 9, alpha: 0.72 };
+      const fade = S.grow('comp' + par + perp, 0.7), comp = show('P') ? { width: 2.5, head: 9, alpha: 0.72 } : {};   // da sole contano quanto le altre
       // Le componenti chiudono il rettangolo con P: lati di riporto sottili, e tra P e P⊥ lo stesso α della base.
-      for (const [on, e] of [[par, ePar], [perp, ePerp]]) if (on) P.line([e, tipP], { color: M.vec.weight, width: 1.3, dash: [2, 5], alpha: 0.6 * fade });
+      if (show('P')) for (const [on, e] of [[par, ePar], [perp, ePerp]]) if (on) P.line([e, tipP], { color: M.vec.weight, width: 1.3, dash: [2, 5], alpha: 0.6 * fade });
       if (both) {
         const rA = Math.min(0.62 * KF * W * g.c * P.cam.scale, 74);
         if (rA > 34) angleMark(P, C[0], C[1], rA, -Math.PI / 2 - g.a, -Math.PI / 2, g.a * rA > 26 ? '\\alpha' : '', { grow: fade, size: 15 });
@@ -493,26 +439,32 @@ const INCLINE = {
       if (par) { P.arrow(C[0], C[1], ...ePar, { color: 'weight', key: 'Ppar', ...comp }); tag(P, S, 'Ppar', C, ePar, name('\\parallel'), M.vec.weight, ui.sel ? past(KF * W * g.sn) : {}); }
       if (perp) { P.arrow(C[0], C[1], ...ePerp, { color: 'weight', key: 'Pperp', ...comp }); tag(P, S, 'Pperp', C, ePerp, name('\\perp'), M.vec.weight, ui.sel ? { side: [-1, 0], at: 1.3 } : {}); }
     }
-    force('block', nameP, C, [C[0], C[1] - KF * W], 'weight', val(nameP, W));
+    force('P', C, [C[0], C[1] - KF * W], 'weight', val(nameP, W));
     if (st.N > 1e-6) {
       const hN = BH / 2 + KF * st.N, busy = (p.showVel && Math.abs(st.v) > 1e-3) || (p.showAcc && Math.abs(st.a) > 1e-3), sv = Math.sign(st.v || st.a || 1);
-      force('block', 'N', C, add(C, n, KF * st.N), 'normal', val('N', st.N), {}, busy && hN > BH && hN < BH + 1.1 ? { side: [-dS[0] * sv, -dS[1] * sv], at: 1 } : {});
+      force('N', C, add(C, n, KF * st.N), 'normal', val('N', st.N), {}, busy && hN > BH && hN < BH + 1.1 ? { side: [-dS[0] * sv, -dS[1] * sv], at: 1 } : {});
     }
-    if (Math.abs(st.f) > 1e-6 && !hid) {
+    if (Math.abs(st.f) > 1e-6) {
       const contact = at(sPos + Math.sign(st.f) * BW * kb / 2, 5 / P.cam.scale);   // 5 px sopra il piano: la freccia non si confonde col bordo
-      force('block', fName, contact, add(contact, d, KF * st.f), 'friction', val(fName, Math.abs(st.f)), {}, ui.sel ? past(KF * st.f) : { side: st.f > 0 ? inS : [-inS[0], -inS[1]], at: 0.6 });
+      force('f', contact, add(contact, d, KF * st.f), 'friction', val(fName, Math.abs(st.f)), {}, ui.sel ? past(KF * st.f) : { side: st.f > 0 ? inS : [-inS[0], -inS[1]], at: 0.6 });
     }
 
     // Forza esterna F (parallela o orizzontale) sul blocco.
     if (isForce(p) && Math.abs(p.F) > 1e-6) {
       const [fx, fy] = isHorizF(p) ? [-p.F, 0] : [-p.F * d[0], -p.F * d[1]];
-      force('block', 'F', C, [C[0] + KF * fx, C[1] + KF * fy], 'applied', val('F', Math.abs(p.F)), { width: 3.5 });
+      force('F', C, [C[0] + KF * fx, C[1] + KF * fy], 'applied', val('F', Math.abs(p.F)), { width: 3.5 });
     }
 
     // Tensione T sul blocco m₁ (modalità carrucola).
     if (isPulley(p) && st.T > 1e-6) {
       const startT = at(sPos - BW * kb / 2, BH * kb / 2);
-      force('block', 'T', startT, add(startT, d, -KF * st.T), 'tension', val('T', st.T), { width: 3.2 }, { side: [n[0], -n[1]], at: 0.6 });
+      force('T', startT, add(startT, d, -KF * st.T), 'tension', val('T', st.T), { width: 3.2 }, { side: [n[0], -n[1]], at: 0.6 });
+    }
+    // Somma: sopra il blocco, lungo il piano.
+    if (lit.has('sum') && !full && Math.abs(st.a) > 1e-3 && !st.done) {
+      const net = p.m * st.a, a0 = at(sPos, BH + 0.42), a1 = add(a0, d, KF * net);
+      P.arrow(...a0, ...a1, { color: 'acc', key: 'sum', width: 4 });
+      tag(P, S, 'sum', a0, a1, ui.sel ? `\\Sigma F=${uq('N', Math.abs(net), 1)}` : '\\Sigma\\vec F', M.vec.acc);
     }
     if (!S.snap && !p.showTrace && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
 
@@ -537,20 +489,15 @@ const INCLINE = {
       chartRight(P, fresh || !st.trY ? [] : st.trY, tNow, { left, vmin: 0, vmax: Math.max(T[1], 0.5), tSpan: tR, color: M.vec.weight, grow: gr, nowV: yNow, link: [bxS + 14, byS], pxs });
     }
 
-    if (!V) { P.handle(T[0], T[1], ui.active === 'alpha'); P.handle(B[0], B[1], ui.active === 'L'); }
+    { const q = P.S; if (V) P.S = (x, y) => flatS(...V.p(x, y, ZF)); P.handle(T[0], T[1], ui.active === 'alpha'); P.handle(B[0], B[1], ui.active === 'L'); P.S = q; }
     if (ui.active === 'block') P.handle(C[0], C[1], true);
   },
 
   // Condizione mostrata sulla scena: chi vince tra spinta lungo il piano e attrito.
   // Un po' più in alto del solito: in basso passa la linea del suolo.
   regime(st, p) {
-    if (asking(p) && st.t === 0) return null;
-    const up = guided() || p.showTrace ? (guided() ? 0 : 26) : clamp(above + 28 - 142, 26, 200);
+    const up = guided() ? 0 : solid(p) || p.showTrace ? 26 : clamp(above + 28 - 142, 26, 200);
     const c = this.condition(st, p);
-    if (ask.guess && ask.sig === sigOf(p) && !lessonOn()) {
-      const ok = ask.guess === this.outcome(p);
-      return { up, ...c, title: `\\text{${ok ? 'Avevi ragione. ' : 'Non è andata così. '}}` + c.title };
-    }
     return { up, ...c };
   },
   condition(st, p) {

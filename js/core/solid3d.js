@@ -1,4 +1,4 @@
-// PROTOTIPO: oggetti pieni con luce, ombre morbide e spigoli smussati, sullo stesso motore del magnete (manim3d.js).
+// Oggetti pieni con luce, ombre morbide e spigoli smussati, sullo stesso motore del magnete (manim3d.js).
 // Scena «blocco su un piano inclinato»: rampa (prisma triangolare), blocco, suolo. Le ombre si calcolano nello shader (distanze con segno).
 // La grana della rampa dice l'attrito: liscia e lucida a μ = 0, ruvida quando cresce.
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -8,7 +8,7 @@ const rgb = h => new THREE.Vector3(...[1, 3, 5].map(i => parseInt(h.slice(i, i +
 
 const VERT = `varying vec3 vW, vN, vL; void main() { vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAG = `
-  uniform vec3 uCol, uBg, uEye, uBoxC, uBoxH, uLight; uniform vec2 uA, uB, uC; uniform float uAng, uHz, uKind, uMu, uDark, uFar;
+  uniform vec3 uCol, uBg, uEye, uBoxC, uBoxH, uLight, uHc, uHh; uniform vec2 uA, uB, uC; uniform float uAng, uHz, uKind, uMu, uDark, uFar;
   varying vec3 vW, vN, vL;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -21,14 +21,15 @@ const FRAG = `
     return -sqrt(d.x) * sign(d.y);
   }
   float ramp(vec3 p) { vec2 w = vec2(tri(p.xy), abs(p.z) - uHz); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); }
-  float map(vec3 p) { float d = 1e3; if (uKind != 1.0) d = min(d, box(p)); if (uKind != 2.0) d = min(d, ramp(p)); return d; }
+  float hang(vec3 p) { vec3 q = abs(p - uHc) - uHh; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
+  float map(vec3 p) { float d = 1e3; if (uHh.x > 0.0 && uKind != 3.0) d = min(d, hang(p)); if (uKind != 1.0) d = min(d, box(p)); if (uKind != 2.0) d = min(d, ramp(p)); return d; }
   float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 30; i++) { float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 14.0) break; t += clamp(d, 0.04, 0.9); } return smoothstep(0.0, 1.0, r); }
   void main() {
     vec3 n = normalize(vN), v = normalize(uEye - vW), l = normalize(uLight); vec3 col = uCol; float gloss = 26.0, spec = uKind == 2.0 ? 0.04 : 0.20;
     if (uKind == 2.0 && n.y > 0.3) {
-      vec2 g = vec2(dot(vW.xy - uC, normalize(uB - uC)), vW.z); float m = clamp(uMu, 0.0, 1.2) / 1.2, fw = max(fwidth(g.x), fwidth(g.y)), fade = 1.0 - smoothstep(0.02, 0.06, fw), k = 0.5 + (vn(g * 34.0) * 0.45 + vn(g.yx * 71.0) * 0.55 - 0.5) * fade;
+      vec2 g = vec2(dot(vW.xy - uC, normalize(uB - uC)), vW.z); float m = clamp(uMu, 0.0, 1.2) / 1.2, fw = max(fwidth(g.x), fwidth(g.y)), fade = 1.0 - smoothstep(0.02, 0.06, fw), k = 0.5 + (vn(g * vec2(13.0, 17.0)) * 0.5 + vn(g.yx * 31.0) * 0.5 - 0.5) * (1.0 - smoothstep(0.05, 0.16, fw)) + (vn(g * 74.0) - 0.5) * 0.5 * fade;
       float e = 0.012; vec2 dg = vec2(vn((g + vec2(e, 0)) * 26.0) - vn(g * 26.0), vn((g + vec2(0, e)) * 26.0) - vn(g * 26.0)) / e;
-      n = normalize(n - 0.010 * m * fade * vec3(dg.x, 0.0, dg.y)); col *= 1.18 + 0.75 * m * (k - 0.5); gloss = mix(90.0, 8.0, sqrt(m)); spec = mix(0.55, 0.05, sqrt(m));
+      n = normalize(n - 0.022 * m * fade * vec3(dg.x, 0.0, dg.y)); col *= 1.18 + 1.5 * m * (k - 0.5); gloss = mix(90.0, 8.0, sqrt(m)); spec = mix(0.55, 0.05, sqrt(m));
     }
     if (uKind == 2.0 && abs(n.z) > 0.7) col *= mix(0.50, 0.80, smoothstep(0.0, 4.5, vW.y)) * mix(1.25, 1.0, uDark);   // la faccia davanti sta indietro: conta il piano
     vec3 o = vW + normalize(vN) * 0.012; float sh = shadow(o, l), ao = 1.0;
@@ -43,7 +44,7 @@ const FRAG = `
 const cache = {};
 function mesh(kind, geo, U) {
   const m = take('solid' + kind, () => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, extensions: { derivatives: true }, side: kind ? THREE.FrontSide : THREE.DoubleSide,
-    uniforms: Object.fromEntries(['uCol', 'uBg', 'uEye', 'uBoxC', 'uBoxH', 'uLight'].map(k => [k, { value: new THREE.Vector3() }]).concat(['uA', 'uB', 'uC'].map(k => [k, { value: new THREE.Vector2() }]), ['uAng', 'uHz', 'uKind', 'uMu', 'uDark', 'uFar'].map(k => [k, { value: 0 }]))) })));
+    uniforms: Object.fromEntries(['uCol', 'uBg', 'uEye', 'uBoxC', 'uBoxH', 'uLight', 'uHc', 'uHh'].map(k => [k, { value: new THREE.Vector3() }]).concat(['uA', 'uB', 'uC'].map(k => [k, { value: new THREE.Vector2() }]), ['uAng', 'uHz', 'uKind', 'uMu', 'uDark', 'uFar'].map(k => [k, { value: 0 }]))) })));
   m.geometry = geo; m.material.uniforms.uKind.value = kind; m.renderOrder = 0; m.frustumCulled = false;
   for (const k in U) { const u = m.material.uniforms[k]; if (typeof U[k] === 'number') u.value = U[k]; else u.value.copy(U[k]); }
   return m;
@@ -56,14 +57,15 @@ const extrude = (key, slot, pts, depth, b) => {
   cache[slot] = { key, geo }; return geo;
 };
 
-export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 0, far = 11 }) {
+export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 0, far = 11, hang = null }) {
   if (!st.active) return;
   const dark = st.dark, U = { uBg: rgb(st.M.bg), uEye: new THREE.Vector3(...st.camPos), uBoxC: new THREE.Vector3(block[0], block[1], 0), uBoxH: new THREE.Vector3(w / 2, h / 2, d / 2), uLight: new THREE.Vector3(-0.42, 0.88, 0.62),
-    uA: new THREE.Vector2(0, 0), uB: new THREE.Vector2(...B), uC: new THREE.Vector2(...T), uAng: ang, uHz: depth / 2, uMu: mu, uDark: dark ? 1 : 0, uFar: far };
+    uA: new THREE.Vector2(0, 0), uB: new THREE.Vector2(...B), uC: new THREE.Vector2(...T), uHc: hang ? new THREE.Vector3(hang[0], hang[1], 0) : new THREE.Vector3(), uHh: hang ? new THREE.Vector3(hang[2] / 2, hang[3] / 2, 0.3) : new THREE.Vector3(), uAng: ang, uHz: depth / 2, uMu: mu, uDark: dark ? 1 : 0, uFar: far };
   const g = cache.ground ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2);
   mesh(0, g, { ...U, uCol: rgb(dark ? '#191a1f' : '#ebe5d6') });
   const key = [B[0], T[1], depth].map(v => v.toFixed(3)).join();
   if (T[1] > 0.12) mesh(2, extrude(key, 'ramp', [[0, 0], B, T], depth, Math.min(0.05, T[1] * 0.1)), { ...U, uCol: rgb(dark ? '#6b7283' : '#c9bfa9') });
   const b = mesh(1, extrude([w, h, d].join(), 'block', [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], d, 0.055), { ...U, uCol: rgb(dark ? '#3aa3c2' : '#3f8fae') });
   b.position.set(block[0], block[1], 0); b.rotation.set(0, 0, -ang);
+  if (hang) { const [x, y, a, e] = hang; mesh(3, extrude([a, e].join(), 'hang', [[-a / 2, -e / 2], [a / 2, -e / 2], [a / 2, e / 2], [-a / 2, e / 2]], 0.6, 0.05), { ...U, uCol: rgb(dark ? '#c4574b' : '#b8493d') }).position.set(x, y, 0); }
 }

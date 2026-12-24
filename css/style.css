@@ -2550,44 +2550,8 @@ body:not(.law-own).has-law .insp-key { padding-bottom: 4px; }
   background: color-mix(in srgb, var(--c-text) 16%, transparent); border: 1.5px solid color-mix(in srgb, var(--c-text) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) { .tok, .tok.hint, #ruler { animation: none; transition: none; } }
-
-/* Scheda dell'oggetto toccato (objcard.js): prende il posto dei cursori rapidi, così le frecce restano scoperte */
-.obj-card {
-  position: fixed; z-index: 17; left: calc(env(safe-area-inset-left) + 14px); top: calc(var(--head-h) + 10px); width: 252px;
-  max-height: calc(100dvh - var(--head-h) - 140px); overflow-y: auto; border-radius: 14px; border: 1px solid var(--pill-border);
-  background: rgba(250, 248, 242, .88); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 6px 20px rgba(40, 30, 10, .08);
-  animation: links-in .22s both;
-}
-:root[data-theme="dark"] .obj-card { background: rgba(14, 14, 18, .84); box-shadow: 0 8px 24px rgba(0, 0, 0, .38); }
-.obj-card.hidden, .obj-card .hidden { display: none; }
-body.has-obj #keyParams, body.lesson .obj-card, body.deriving .obj-card, body.clean-capture .obj-card { display: none; }
-.oc-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 14px; }
-.oc-title { font: 400 18px/1.2 KaTeX_Main, serif; color: var(--c-text); }
-.oc-close { width: 44px; height: 40px; border: 0; background: none; color: var(--c-muted); font-size: 21px; cursor: pointer; }
-.oc-forces { display: flex; flex-direction: column; padding: 0 6px; }
-.oc-force { display: block; width: 100%; min-height: 40px; padding: 5px 8px; border: 0; border-radius: 9px; background: none; color: var(--c-text); text-align: left; cursor: pointer; }
-.oc-force:hover, .oc-force.on { background: var(--ui-hover); }
-.oc-line { display: flex; align-items: center; gap: 8px; min-height: 30px; font: 500 13.5px/1.2 var(--ui-font); }
-.oc-line i { flex: none; width: 14px; height: 3px; border-radius: 2px; background: var(--fc); }
-.oc-line b { flex: none; min-width: 20px; color: var(--fc); font-weight: 400; font-size: 15px; }
-.oc-line em { margin-left: auto; font: 600 13px/1 var(--ui-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.oc-force small { display: block; font: 400 13px/1.42 var(--ui-font); color: var(--c-text); }
-.oc-force.on small { padding: 2px 0 5px 22px; }
-.oc-sum { display: flex; align-items: center; gap: 10px; margin: 4px 14px 0; padding: 6px 0; border-top: 1px solid var(--hair-subtle); }
-.oc-chain { flex: none; width: 92px; height: 92px; }
-.oc-res { font: 400 13px/1.4 var(--ui-font); color: var(--c-text); display: grid; gap: 4px; }
-.oc-note { margin: 0; padding: 4px 14px 10px; font: 400 13px/1.4 var(--ui-font); color: var(--c-muted); }
-.oc-params .kp-dock { border: 0; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.oc-params .kp-head { display: none; }
-.oc-params .kp-list { margin: 0 2px; border-top: 1px solid var(--hair-subtle); padding-top: 6px; }
-
-/* Domanda prima del moto, al posto della condizione (exp.question) */
-.scene-ask { position: fixed; z-index: 15; left: calc(env(safe-area-inset-left) + 32px); bottom: calc(env(safe-area-inset-bottom) + 184px); animation: links-in .5s .3s both; }
-.scene-ask.hidden { display: none; }
-.scene-ask p { margin: 0 0 8px; font: 400 23px/1.2 KaTeX_Main, serif; color: var(--c-text); }
-.scene-ask div { display: flex; gap: 10px; }
-.scene-ask button { min-height: 44px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--pill-border); background: var(--panel-bg); color: var(--c-text); font: 600 14px var(--ui-font); cursor: pointer; }
-.scene-ask button:hover { border-color: var(--accent); }
-.oc-now { padding: 0 14px 4px; font: 400 14px/1.3 var(--ui-font); }
-.oc-now:empty { display: none; }
-.oc-now b { font-weight: 400; }
+/* Simboli delle forze accanto al corpo toccato: niente riquadro, spenti restano in penombra */
+.ctxbar.picks { gap: 0; padding: 0; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.ctxbar.picks button { min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 19px; font-weight: 400; color: var(--pc); opacity: .38; transition: opacity .18s var(--ease); }
+.ctxbar.picks button:hover { background: none; opacity: .7; }
+.ctxbar.picks button[aria-pressed="true"] { opacity: 1; }
