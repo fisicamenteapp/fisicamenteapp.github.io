@@ -17,7 +17,8 @@ import { NEAR_GLSL, B_C } from './blackhole.js';
 const { st, take, srgbArr } = kit3d;
 const LINES = 3, SEG = 36;  // linee per verso e tratti per linea su ogni faccia di un guscio
 const SHELLS = 13;          // gusci in viaggio insieme: coprono tutta la caduta, spigoli compresi
-const CUBE_AT = 0.65;       // quando il centro delle facce è a CUBE_AT·R il guscio è un cubo esatto, con linee dritte
+const CUBE_AT = 0.38;       // quando il centro delle facce è a CUBE_AT·R il guscio è un cubo esatto, con linee dritte
+const PITCH_AT = 0.65;      // a PITCH_AT·R i gusci distano tra loro quanto una maglia
 const CUBE_EVERY = 4;       // un cubetto ogni quattro gusci
 const SLOW = 0.35;          // la caduta si guarda al rallentatore
 const MAX_RATE = 2;         // gusci al secondo, al più: oltre, il moto non si seguirebbe
@@ -94,9 +95,9 @@ const VERT = `
   // Tempo di caduta da ferma, da L fino a x·L, in unità di √(L³/2GM).
   float drop(float x) { x = clamp(x, 0.0, 1.0); return acos(sqrt(x)) + sqrt(x * (1.0 - x)); }
   // Tutti partono dalla sfera di raggio L, gli spigoli un po' dopo: così a CUBE_AT·R il guscio è un cubo.
-  float late(vec3 d) { d = abs(normalize(d)); d *= d; d *= d; return (drop(uRef) - drop(uRef / pow(dot(d, d), 0.125))) * uTau; }   // norma 8: spigoli appena smussati
+  float late(vec3 d) { d = abs(normalize(d)); return (drop(uRef) - drop(uRef / max(d.x, max(d.y, d.z)))) * uTau; }
   attribute vec3 aT;
-  attribute float aI;                        // posto del guscio nella fila: 0 è l'ultimo partito
+  attribute float aI;                        // posto del guscio nella fila (0 è l'ultimo partito); nei fili della caduta −1 − r/L
   attribute float aP;                        // lato del nastro (−1, 1)
   varying float vSide, vA, vW, vHalo;
   varying vec3 vCol;
@@ -112,9 +113,11 @@ const VERT = `
     vec3 x = uCube == 1 ? position : uC + normalize(position) * uL, y = uCube == 1 ? position + 0.01 * uR * aT : uC + normalize(position + 0.01 * aT) * uL;
     float age = uAge, ageQ = uAge;
     if (uCube == 0) { age += (aI + uPhase) * uT; ageQ = max(0.0, age - late(position + 0.01 * aT)); age = max(0.0, age - late(position)); }
+    bool strand = aI < -0.5;
+    if (strand) { age = drop(-1.0 - aI) * uTau; ageQ = age; a *= age < uAge ? 0.0 : 0.72; }
     // Un vertice svanito resta comunque al suo posto: spostarlo altrove tirerebbe schegge visibili dal vertice accanto.
     vSide = aP; vA = 0.0; vW = 0.5; vHalo = 0.0; vCol = uBg; vN = vec2(0.0, 1.0);
-    p = release(x, age); vec3 vel = fallV; q = release(y, ageQ);
+    p = release(x, age); vec3 vel = fallV; q = strand ? p + vel * (0.01 * uR / max(length(vel), 1e-6)) : release(y, ageQ);
     vec2 nr = near(p);
     float rn = max(nr.y, 0.03 * uR), rc = length(p - uC);
     a *= 1.0 - smoothstep(0.74, 0.96, rc / length(x - uC));                    // nasce invisibile, oltre i bordi
@@ -192,7 +195,7 @@ function strips(lines) {
   const pos = new Float32Array(n * 6), tan = new Float32Array(n * 6), par = new Float32Array(n * 2), who = new Float32Array(n * 2), idx = new Uint32Array(m * 6);
   let v = 0, k = 0;
   for (const L of lines) L.pts.forEach((p, i) => {
-    for (const s of [-1, 1]) { pos.set(p, v * 3); tan.set(L.tan, v * 3); who[v] = L.i ?? 0; par[v++] = s; }
+    for (const s of [-1, 1]) { pos.set(p, v * 3); tan.set(L.tan, v * 3); who[v] = L.at ? L.at(i) : L.i ?? 0; par[v++] = s; }
     if (i) { const b = v - 4; idx.set([b, b + 1, b + 2, b + 1, b + 3, b + 2], k); k += 6; }
   });
   const g = new THREE.BufferGeometry();
@@ -214,6 +217,11 @@ function grid() {
     tan[(ax + (swap ? 2 : 1)) % 3] = 1;
     for (let k = 0; k <= SEG; k++) pts.push(at(-1 + 2 * k / SEG));
     for (let i = 0; i < SHELLS; i++) lines.push({ pts, tan, i });
+  }
+  // Fili nel verso della caduta: la strada che fa ogni nodo, da fuori campo alla massa. Chiudono le maglie tra un guscio e l'altro.
+  for (let ax = 0; ax < 3; ax++) for (const sg of [-1, 1]) for (let j = 0; j < LINES; j++) for (let l = 0; l < LINES; l++) {
+    const p = put(ax, sg, -1 + (2 * j + 1) / LINES, -1 + (2 * l + 1) / LINES), n = 48;
+    lines.push({ pts: Array(n + 1).fill(p), tan: [0, 0, 0], at: k => -1 - (1 - k / n) });
   }
   return gridGeo = strips(lines);
 }
@@ -295,9 +303,9 @@ export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [],
   let mt = 0, cx = 0, cy = 0;
   for (const q of ms) { mt += q.GM; cx += q.GM * q.x; cy += q.GM * q.y; }
   E.cx = cx / mt; E.cy = cy / mt; E.R = R; E.gLo = gLo; E.gHi = gHi; E.hole = hole;
-  // I gusci partono oltre l'angolo dello schermo; T è scelto perché attorno a CUBE_AT·R distino quanto una maglia.
+  // I gusci partono oltre l'angolo dello schermo; T è scelto perché a PITCH_AT·R distino quanto una maglia.
   E.L = Math.max(2 * R, 1.12 * 0.5 * Math.hypot(st.w, st.h) / st.h * R / 0.46);
-  const r0 = CUBE_AT * R, tau = Math.sqrt(E.L ** 3 / (2 * mt)), T = 2 / LINES * r0 / Math.sqrt(2 * mt * (1 / r0 - 1 / E.L)), whole = Math.PI / 2 * tau;
+  const r0 = CUBE_AT * R, tau = Math.sqrt(E.L ** 3 / (2 * mt)), r1 = PITCH_AT * R, T = 2 / LINES * r1 / Math.sqrt(2 * mt * (1 / r1 - 1 / E.L)), whole = Math.PI / 2 * tau;
   if (plunge == null) { clock += Math.min(MAX_RATE * dt, SLOW * dt / T); if (gone) { gone = false; fresh = 0; } fresh = Math.min(1, fresh + dt / 1.6); } else gone = plunge > 0.8;
   const n = Math.floor(clock), phase = clock - n, down = (plunge ?? 0) / 1.6 * 1.3 * whole, a = alpha * (plunge == null ? fresh * fresh * (3 - 2 * fresh) : 1);
   if (a < 0.01) return;
