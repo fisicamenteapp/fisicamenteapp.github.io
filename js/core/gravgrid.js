@@ -17,12 +17,13 @@ import { NEAR_GLSL, B_C } from './blackhole.js';
 const { st, take, srgbArr } = kit3d;
 const PULL = 0.60;          // s² con 10 kg in tutto (G = 1): sono già dentro i punti partiti entro 2,6 m, con 200 kg entro 3,9 m
 const EASE = 0.6;           // PULL cala come M^−EASE: il tiro cresce sempre con la massa, ma la griglia sta nel quadro da 1 a 600 kg
-const STEP = 1.9;           // m: passo del reticolo a inizio ciclo (a fine ciclo è la metà)
+const STEP = 1.1;           // m: passo della griglia fine a inizio ciclo (a fine ciclo è la metà); lontano se ne vede una linea su due
 const PERIOD = 7;           // s: tempo in cui il passo si dimezza
 const REACH = 7.6;          // m: oltre questo raggio (fuori campo) il reticolo svanisce
 const VIEW = 5.0;           // m: raggio inquadrato (R) oltre il quale il reticolo si allarga con lo zoom
-const HALF = 8;             // linee per lato, più quella che passa per la massa
-const SUB = 10;             // tratti per cella
+const HALF = 14;            // linee per lato, più quella che passa per la massa
+const NEAR = 6.2;           // m: le linee fini esistono solo entro questo raggio. Servono fitte: con poche maglie nella zona inghiottita lo stiramento non sembra isotropo
+const SUB = 6;              // tratti per cella
 const PASSES = 4;           // passi della composizione con più masse
 const ENTER = 1.5;          // s: il reticolo nasce diritto e si tende
 const REST = 0.3;           // istante mostrato quando il flusso è fermo
@@ -63,7 +64,7 @@ const FLOW = `
 
 const VERT = `
   ${FLOW}
-  uniform float uW, uD, uGlo, uGhi, uAlpha, uDark, uF, uCrowd, uReach;
+  uniform float uW, uD, uGlo, uGhi, uAlpha, uDark, uF, uCrowd, uReach, uNear;
   uniform int uKind, uWho;                   // uKind: 0 reticolo, 1 cubo; uWho: la massa di questo reticolo
   uniform vec3 uRamp[15], uBg, uTint;
   uniform vec2 uProbe;
@@ -94,9 +95,12 @@ const VERT = `
     vec3 x = uO + uB * position;
     vSide = aP; vA = 0.0; vW = 0.5; vHalo = 0.0; vCol = uBg;
     vec3 across = 1.0 - abs(aT);
-    bool odd = uKind == 0 && dot(step(0.5, mod(abs(position) + 0.01, 2.0)) * across, vec3(1.0)) > 0.5;
+    // Livello della linea: 0 fine, 1 media, 2 rada. A fine ciclo il passo è la metà e ogni livello prende il posto di quello sotto.
+    vec3 far4 = step(0.5, mod(abs(position) + 0.01, 4.0)) * across, far2 = step(0.5, mod(abs(position) + 0.01, 2.0)) * across;
+    float rest = length(x - uO), near1 = 1.0 - smoothstep(uNear, ${NEAR.toFixed(1)}, rest * ${REACH.toFixed(1)} / uReach), gone = smoothstep(0.0, 0.97, uF), show = 1.0;
+    if (uKind == 0) show = dot(far2, vec3(1.0)) > 0.5 ? near1 * (1.0 - gone) : dot(far4, vec3(1.0)) > 0.5 ? mix(1.0, near1, gone) : 1.0;
     // Fuori dal raggio, o già svanita: niente conti. Il vertice resta al suo posto, se no tirerebbe schegge dal vicino.
-    if (uKind == 0 && (length(x - uO) > uReach || (odd && uF > 0.97))) { gl_Position = projectionMatrix * modelViewMatrix * vec4(x, 1.0); return; }
+    if (uKind == 0 && (rest > uReach || show < 0.004)) { gl_Position = projectionMatrix * modelViewMatrix * vec4(x, 1.0); return; }
     vec3 p = pull(x), q = pull(x + 0.012 * (uB * aT));
     vec4 v0 = lensed(modelViewMatrix * vec4(p, 1.0)), v1 = lensed(modelViewMatrix * vec4(q, 1.0)), vc = modelViewMatrix * vec4(uO, 1.0);
     vec4 c0 = projectionMatrix * v0, c1 = projectionMatrix * v1;
@@ -116,8 +120,9 @@ const VERT = `
       float hot = smoothstep(0.04, 0.60, length(p - x)), dep = (v0.z - vc.z) / uReach;
       a *= mix(uDark > 0.5 ? 0.42 : 0.46, uCrowd, hot) * (dep > 0.0 ? 1.0 - smoothstep(0.10, 0.55, dep) : mix(1.0, 0.22, smoothstep(0.0, 0.65, -dep)));
       vCol = mix(mix(vec3(dot(vCol, vec3(0.30, 0.55, 0.15))), vCol, 0.5), vCol, hot);
-      a *= 1.0 - smoothstep(0.66, 1.0, length(x - uO) / uReach);
-      if (odd) a *= 1.0 - smoothstep(0.0, 0.97, uF);                   // una linea su due svanisce mentre il passo si dimezza
+      a *= 1.0 - smoothstep(0.66, 1.0, rest / uReach);
+      vec3 n = abs(x - uO) / max(rest, 1e-4);
+      a *= show * mix(1.0, 1.35 / (n.x + n.y + n.z), hot);                                      // lungo le diagonali un reticolo ha più linee: qui pesano meno
       if (dot(abs(position) * across, vec3(1.0)) < 0.5) a *= 0.45;                      // le tre che passano per la massa non si piegano: sfondo
       a *= smoothstep(0.42, 0.72, own / max(tot, 1e-20));                                       // ogni reticolo solo dove comanda la sua massa
     } else vCol = uTint;
@@ -148,7 +153,7 @@ const FRAG = `
 const v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4();
 const uniforms = () => ({
   uM: { value: [v4(), v4(), v4()] }, uO: { value: v3() }, uB: { value: new THREE.Matrix3() }, uN: { value: 0 }, uS: { value: 0 }, uKind: { value: 0 },
-  uW: { value: 2 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uDark: { value: 1 }, uF: { value: 0 }, uReach: { value: REACH }, uWho: { value: 0 }, uCrowd: { value: 1 },
+  uW: { value: 2 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uDark: { value: 1 }, uF: { value: 0 }, uReach: { value: REACH }, uNear: { value: 3 }, uWho: { value: 0 }, uCrowd: { value: 1 },
   uRes: { value: new THREE.Vector2(1, 1) }, uProbe: { value: new THREE.Vector2(-1e4, 0) }, uHole: { value: v4() }, uBg: { value: v3() }, uTint: { value: v3() },
   uRamp: { value: Array.from({ length: 15 }, v3) }, uQuiet: { value: Array.from({ length: 7 }, v4) },
 });
@@ -173,10 +178,11 @@ function strips(lines) {
 function lattice(at, h, n) {
   const lines = [];
   for (let ax = 0; ax < 3; ax++) for (const j of at) for (const k of at) {
-    if (Math.hypot(j, k) > h + 1) continue;         // tagliato a sfera
-    const pts = [], tan = [0, 0, 0];
+    const fine = h === HALF && (j % 2 || k % 2), lim = fine ? 2 * NEAR / STEP : h + 1, m = Math.sqrt(lim * lim - j * j - k * k);   // tagliato a sfera
+    if (!(m > 0.5)) continue;
+    const e = Math.min(1, m / h), pts = [], tan = [0, 0, 0];
     tan[ax] = 1;
-    for (let i = 0; i <= n; i++) { const p = [0, 0, 0]; p[ax] = -h + 2 * h * i / n; p[(ax + 1) % 3] = j; p[(ax + 2) % 3] = k; pts.push(p); }
+    for (let i = 0, N = Math.ceil(n * e); i <= N; i++) { const p = [0, 0, 0]; p[ax] = e * h * (2 * i / N - 1); p[(ax + 1) % 3] = j; p[(ax + 2) % 3] = k; pts.push(p); }
     lines.push({ pts, tan });
   }
   return strips(lines);
@@ -258,15 +264,15 @@ export function gravGrid(ms, { R = 0, dt = 0, still = false, alpha = 1, gLo, gHi
   });
   const gasp = still ? 0 : fall < 0.3 ? fall / 0.3 : (1 - fall) / 0.7, pulse = gasp * gasp * (3 - 2 * gasp);
   const mt = Math.max(1e-3, ms.reduce((a, q) => a + q.GM, 0)), s0 = PULL * (mt / 10) ** -EASE, reach = Math.cbrt(3 * s0 * mt);
-  const s = s0 * (1 - (1 - enter) ** 3) * (1 + 0.9 * pulse);
+  const s = s0 * (1 - (1 - enter) ** 3) * (1 + 0.4 * pulse);
   const o = { gLo, gHi, ramp, quiet, hole, s, alpha: alpha * enter }, f = clock % 1, wide = Math.max(1, R / VIEW), step = STEP * wide * 2 ** -f;   // allontanando lo zoom si allarga: il bordo resta fuori campo
   ms.forEach((q, i) => {
     const mesh = take('gravGrid', ribbon), u = mesh.material.uniforms;
     mesh.geometry = grid(); mesh.renderOrder = -20 + i;
     if (i === ms.length - 1) mesh.onAfterRender = CLEAR; else mesh.onAfterRender = () => {};
     ink(mesh.material); common(u, ms, o);
-    u.uO.value.set(q.x, q.y, 0); u.uB.value.identity().multiplyScalar(step); u.uF.value = f; u.uReach.value = REACH * wide; u.uWho.value = i; u.uW.value = 1.8;
-    u.uCrowd.value = 1 - 0.3 * Math.min(1, Math.max(0, (reach - 2.6) / 1.5));   // più linee si accendono, meno pesa ciascuna
+    u.uO.value.set(q.x, q.y, 0); u.uB.value.identity().multiplyScalar(step); u.uF.value = f; u.uReach.value = REACH * wide; u.uNear.value = Math.min(NEAR - 0.6, Math.max(3, reach)); u.uWho.value = i; u.uW.value = 1.5;
+    u.uCrowd.value = 0.85 - 0.25 * Math.min(1, Math.max(0, (reach - 2.6) / 1.5));   // più linee si accendono, meno pesa ciascuna
   });
   const cube = showCube && cubeAt(ms[0], s);
   if (!cube) return;
