@@ -73,13 +73,17 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 /* ---------------- Scena libera: scatole, ruote con la gola e una fune ---------------- */
 // solidScene({ boxes: [{ c, s, color, mu, cast }], wheels: [{ c, r, w, spin }], rope: { pts, r, from }, cx, far })
 //   boxes: centro e lati (metri); mu dà la grana alla faccia di sopra; cast: false = non fa ombra (staffe sottili).
+//   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro.
+//   balls: [{ c, r, color, spin, mark }] = sfere (al massimo 6 con ombra); mark disegna un meridiano che gira con spin.
+//   bars: [{ a, b, r, color, cast }] = aste tonde fra due punti qualunque dello spazio (al massimo 4 con ombra).
 //   wheels: r è il raggio a cui passa l'asse della fune, spin in radianti (fori che girano).
 //   springs: [{ a, b, n, r, wire, color }] = molle a elica fra due punti del piano z = 0 (n spire, raggio r, filo wire).
 //   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
-const NB = 9, NW = 7;
+const NB = 9, NW = 7, NS = 6, NR = 4;
 const FRAG2 = `
-  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx; uniform int uNb, uNw, uNs;
+  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx; uniform int uNb, uNw, uNs, uNo, uNr;
+  uniform vec2 uBr[${NB}]; uniform vec4 uSo[${NS}], uRa[${NR}]; uniform vec3 uRb[${NR}];
   uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2];
   varying vec3 vW, vN; varying vec2 vU;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -94,7 +98,9 @@ const FRAG2 = `
   float map(vec3 p) {
     float d = 1e3;
     if (uKind != 5.0) for (int i = 0; i < 2; i++) { if (i >= uNs) break; d = min(d, coil(p, uCa[i], uCb[i], uCc[i])); }
-    for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = abs(p - uBc[i]) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
+    for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = p - uBc[i]; q.xy = vec2(uBr[i].x * q.x + uBr[i].y * q.y, uBr[i].x * q.y - uBr[i].y * q.x); q = abs(q) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
+    for (int i = 0; i < ${NS}; i++) { if (i >= uNo) break; d = min(d, length(p - uSo[i].xyz) - uSo[i].w); }
+    for (int i = 0; i < ${NR}; i++) { if (i >= uNr) break; vec3 e = uRb[i] - uRa[i].xyz, q = p - uRa[i].xyz; d = min(d, length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)) - uRa[i].w); }
     if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
     return d;
   }
@@ -103,7 +109,7 @@ const FRAG2 = `
     float f = 1.0;
     if (uKind == 0.0) { f = 1.0 - smoothstep(0.35, 1.0, length((vW.xz - vec2(uCx, 0.0)) / vec2(uFar, uFar * 0.62))); if (f < 0.004) { gl_FragColor = vec4(uBg, 1.0); return; } }
     vec3 n = normalize(vN), g0 = n, v = normalize(uEye - vW), l = normalize(uLight), col = uCol; float gloss = 26.0, spec = uKind == 2.0 || uKind == 5.0 ? 0.42 : 0.16;
-    if (uMu >= 0.0 && n.y > 0.7) {
+    if (uMu >= 0.0 && uKind == 1.0 && n.y > 0.7) {
       vec2 g = vW.xz; float m = clamp(uMu, 0.0, 1.2) / 1.2, fw = max(fwidth(g.x), fwidth(g.y)), k = 0.5 + (vn(g * vec2(13.0, 17.0)) * 0.5 + vn(g.yx * 31.0) * 0.5 - 0.5) * (1.0 - smoothstep(0.05, 0.16, fw)) + (vn(g * 74.0) - 0.5) * 0.5 * (1.0 - smoothstep(0.02, 0.06, fw));
       col *= 1.18 + 1.5 * m * (k - 0.5); gloss = mix(90.0, 8.0, sqrt(m)); spec = mix(0.55, 0.05, sqrt(m));
     }
@@ -111,6 +117,7 @@ const FRAG2 = `
       float a = vU.x * 44.0 + vU.y, w = fwidth(a), s = mix(sin(a) * 0.5 + 0.5, 0.5, smoothstep(1.2, 3.0, w)), q = abs(fract(vU.x / 0.4) - 0.5) * 0.4;
       col *= 0.68 + 0.5 * s; col = mix(col * 0.38, col, smoothstep(0.022, 0.034, q)); spec = 0.05;
     }
+    if (uKind == 6.0 && uMu > 0.0) { float m = abs(fract(vU.x * 2.0) - 0.5) * sin(3.14159 * vU.y); col *= mix(0.45, 1.0, smoothstep(0.012, 0.02, m)); }   // meridiano della sfera
     float sh = shadow(vW + g0 * 0.012, l), ao = 1.0;
     for (int i = 1; i < 5; i++) { float h = 0.09 * float(i); ao -= (h - min(h, map(vW + g0 * (h + 0.012)))) * 1.15 / float(i); } ao = clamp(ao, 0.0, 1.0);
     if (uKind == 0.0) { float occ = mix(1.0, sh, mix(0.42, 0.72, uDark)) * mix(1.0, ao, 0.75); gl_FragColor = vec4(mix(uBg, uCol * occ, f), 1.0); return; }
@@ -118,7 +125,7 @@ const FRAG2 = `
     float amb = mix(0.62, 0.40, uDark), key = mix(0.52, 0.86, uDark);
     gl_FragColor = vec4(col * (amb * (0.55 + 0.45 * sky) * ao + key * dif) + spec * pow(max(dot(n, hv), 0.0), gloss) * sh + col * 0.16 * pow(1.0 - max(dot(n, v), 0.0), 3.0) * ao, 1.0);
   }`;
-const VERT2 = `uniform float uU; varying vec3 vW, vN; varying vec2 vU; void main() { vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz / uU; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`;
+const VERT2 = `uniform float uU; varying vec3 vW, vN; varying vec2 vU; void main() { vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz / uU; vN = normalize(mat3(modelMatrix) * (normal / vec3(dot(modelMatrix[0].xyz, modelMatrix[0].xyz), dot(modelMatrix[1].xyz, modelMatrix[1].xyz), dot(modelMatrix[2].xyz, modelMatrix[2].xyz)))); gl_Position = projectionMatrix * viewMatrix * w; }`;
 // Molla: la geometria è una sola (ascissa lungo il filo, angolo nella sezione), l'elica la fa il vertex shader.
 const VERT5 = `uniform float uU; uniform vec4 uO, uX; uniform vec3 uT; varying vec3 vW, vN; varying vec2 vU;
   vec3 e1; float ph(float s) { return 6.2831853 * uT.x * clamp((s * uX.w - uT.z) / (uX.w - 2.0 * uT.z), 0.0, 1.0); }
@@ -138,7 +145,8 @@ const coilGeo = () => cache.coil ??= (() => {
 })();
 // Uniformi comuni alla scena: gli stessi oggetti per tutti i materiali, si aggiornano una volta a fotogramma.
 const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3(-0.42, 0.88, 0.62) }, uBc: { value: Array.from({ length: NB }, () => new THREE.Vector3()) }, uBh: { value: Array.from({ length: NB }, () => new THREE.Vector3()) },
-  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uNb: { value: 0 }, uNw: { value: 0 }, uU: { value: 1 }, uNs: { value: 0 },
+  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uNb: { value: 0 }, uNw: { value: 0 }, uU: { value: 1 }, uNs: { value: 0 }, uNo: { value: 0 }, uNr: { value: 0 },
+  uBr: { value: Array.from({ length: NB }, () => new THREE.Vector2(1, 0)) }, uSo: { value: Array.from({ length: NS }, () => new THREE.Vector4()) }, uRa: { value: Array.from({ length: NR }, () => new THREE.Vector4()) }, uRb: { value: Array.from({ length: NR }, () => new THREE.Vector3()) },
   uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] } };
 const part = (kind, geo, col, mu = -1) => {
   const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 ? THREE.DoubleSide : THREE.FrontSide,
@@ -169,7 +177,7 @@ const wheelGeo = (r, w, side) => keep(['w', r, w, side].join(), () => {
 });
 const axleGeo = (r, w) => keep(['a', r, w].join(), () => new THREE.CylinderGeometry(r, r, w, 28).rotateX(Math.PI / 2));
 
-const RN = 10, RP = 240;
+const UP = new THREE.Vector3(0, 1, 0), RN = 10, RP = 240;
 function ropeGeo(pts, r, from) {
   const g = cache.rope ??= (() => {
     const q = new THREE.BufferGeometry(), idx = [], n = RP * (RN + 1);
@@ -192,23 +200,32 @@ function ropeGeo(pts, r, from) {
   g.setDrawRange(0, (m - 1) * RN * 6);
   return g;
 }
-const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'] };
+const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'], green: ['#6fa85a', '#4f8a3f'], yellow: ['#d9b23c', '#b98d1f'], wood: ['#8a6a48', '#a98560'] };
 
-export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], wheelW = 0.2, cx = 0, far = 9, unit = 1, floor = 0 }) {
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], wheelW = 0.2, cx = 0, far = 9, unit = 1, floor = 0 }) {
   if (!st.active) return;
-  const dark = st.dark, col = k => rgb((COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.slice(0, NW);
+  const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.slice(0, NW);
   SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...st.camPos).divideScalar(unit); SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
-  cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); });
+  cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); SH.uBr.value[i].set(Math.cos(b.ang ?? 0), Math.sin(b.ang ?? 0)); });
+  const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR);
+  SH.uNo.value = os.length; SH.uNr.value = rs.length;
+  os.forEach((b, i) => SH.uSo.value[i].set(b.c[0], b.c[1], b.c[2] ?? 0, b.r).divideScalar(unit));
+  rs.forEach((b, i) => { SH.uRa.value[i].set(b.a[0], b.a[1], b.a[2] ?? 0, b.r).divideScalar(unit); SH.uRb.value[i].set(b.b[0], b.b[1], b.b[2] ?? 0).divideScalar(unit); });
   ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, 0).divideScalar(unit));
   part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground')).position.set(0, floor, 0);
   SH.uNs.value = Math.min(2, springs.length);
   springs.slice(0, 2).forEach((q, i) => {
     const L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), lead = Math.min(q.r * 0.9, L * 0.1), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], w = Math.min(q.wire, (L - 2 * lead) / q.n * 0.46);
     SH.uCa.value[i].set(q.a[0] / unit, q.a[1] / unit, 0, q.r / unit); SH.uCb.value[i].set(d[0], d[1], 0, L / unit); SH.uCc.value[i].set(q.n, w / unit, lead / unit);
-    const u = part(5, coilGeo(), q.color?.[0] === '#' ? rgb(q.color) : col(q.color)).material.uniforms;
+    const u = part(5, coilGeo(), col(q.color)).material.uniforms;
     u.uO.value.set(q.a[0], q.a[1], 0, q.r); u.uX.value.set(d[0], d[1], 0, L); u.uT.value.set(q.n, w, lead);
   });
-  for (const b of boxes) part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1).position.set(...b.c);
+  for (const b of boxes) { const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); }
+  for (const b of balls) { const m = part(6, cache.ball ??= new THREE.SphereGeometry(1, 56, 36), col(b.color), b.mark ? 1 : -1); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); m.scale.setScalar(b.r); m.rotation.set(0, 0, b.spin ?? 0); }
+  for (const b of bars) {
+    const m = part(7, cache.bar ??= new THREE.CylinderGeometry(1, 1, 1, 24), col(b.color)), A = new THREE.Vector3(b.a[0], b.a[1], b.a[2] ?? 0), B = new THREE.Vector3(b.b[0], b.b[1], b.b[2] ?? 0), L = A.distanceTo(B) || 1e-6;
+    m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(b.r, L, b.r); m.quaternion.setFromUnitVectors(UP, B.sub(A).divideScalar(L));
+  }
   for (const w of ws) {
     for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z * wheelW); m.rotation.set(0, 0, w.spin); }
     part(4, axleGeo(w.r * 0.13, wheelW * 1.9), col('steel')).position.set(w.c[0], w.c[1], 0);
