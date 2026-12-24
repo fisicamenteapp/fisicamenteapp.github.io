@@ -1,57 +1,58 @@
-// Griglia tridimensionale dello spazio risucchiata nelle masse (Vista 3D di «Campo gravitazionale»).
+// Griglia dello spazio che cade dentro le masse e si deforma (Vista 3D di «Campo gravitazionale»).
 //
-// I nodi sono particelle di prova lasciate da ferme, che cadono nel campo newtoniano di tutte le masse per un tempo τ:
-// la deformazione non è disegnata, si calcola (x'' = g, salto della rana nel vertex shader). Al primo ordine u = ½ g τ², e la
-// cella si deforma col tensore di marea ½ τ² T: accanto a una massa +2GM/r³ verso di lei, −GM/r³ su ciascun lato, traccia nulla.
-// A fine caduta subentra in dissolvenza una griglia nuova, ancora ferma: nessuno scatto, perché parte da velocità zero.
+// Due passaggi, tutti e due nel vertex shader.
+//   1. Il reticolo a riposo si stringe di continuo verso la massa, X → X·2^(−t/PERIOD). Quando il passo è dimezzato una linea su due è già
+//      svanita e il reticolo è identico a quello di partenza: ricomincia senza giunta, e le linee nuove entrano da fuori campo.
+//   2. Ogni punto scorre poi lungo il campo newtoniano di tutte le masse, dx/ds = g(x), per il tratto PULL: r'³ = r³ − 3GM·PULL.
+//      Al primo ordine è la marea (+2GM/r³ verso la massa, −GM/r³ di lato) e il volume si conserva; chi parte da più vicino è già dentro.
+// Insieme danno la velocità k(r³ + 3GM·PULL)/r²: vicino alla massa cresce come GM/r², cioè le linee accelerano, si allungano e spariscono dentro.
+// Con più masse ognuna ha il suo reticolo, che si vede solo dove è lei ad attirare di più: sul confine le linee nascono e si dividono.
 //
-// Sul fondo scuro le linee sono opache, con un alone del colore di fondo che stacca quella davanti da quella dietro; svanire è assottigliarsi
-// verso il fondo, quindi non serve ordinare trasparenze. Alla fine si pulisce la profondità: masse, massa di prova e frecce
-// restano sempre davanti.
+// Sul fondo scuro le linee sono opache, con un alone del colore di fondo che stacca quella davanti da quella dietro. Alla fine si pulisce
+// la profondità: masse, massa di prova e frecce restano sempre davanti.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { kit3d } from './manim3d.js';
 import { NEAR_GLSL, B_C } from './blackhole.js';
 
 const { st, take, srgbArr } = kit3d;
-const CELLS = 3;            // celle dal centro al bordo del volume
-const SUB = 16;             // tratti per cella: vicino alle masse la caduta li separa molto
-const CAUGHT = 0.5;         // con tutta la massa al centro, a fine caduta sono arrivati i nodi partiti entro CAUGHT·R
-const SLOW = 0.35;          // la caduta si guarda al rallentatore
-const MIX = 0.16;           // parte finale della caduta in cui subentra la griglia nuova
+const PULL = 0.60;          // s² con 10 kg in tutto (G = 1): sono già dentro i punti partiti entro 2,6 m, con 200 kg entro 3,9 m
+const EASE = 0.6;           // PULL cala come M^−EASE: il tiro cresce sempre con la massa, ma la griglia sta nel quadro da 1 a 600 kg
+const STEP = 1.4;           // m: passo della griglia fine a inizio ciclo (a fine ciclo è la metà); lontano se ne vede una linea su due.
+                            // 1,1 è troppo fitta, da 1,6 in su attorno alla massa tornano i petali
+const PERIOD = 7;           // s: tempo in cui il passo si dimezza
+const REACH = 7.6;          // m: oltre questo raggio (fuori campo) il reticolo svanisce
+const VIEW = 5.0;           // m: raggio inquadrato (R) oltre il quale il reticolo si allarga con lo zoom
+const HALF = 14;            // linee per lato, più quella che passa per la massa
+const NEAR = 6.2;           // m: le linee fini esistono solo entro questo raggio. Servono fitte: con poche maglie nella zona inghiottita lo stiramento non sembra isotropo
+const SUB = 6;              // tratti per cella
+const PASSES = 4;           // passi della composizione con più masse
+const ENTER = 1.5;          // s: il reticolo nasce diritto e si tende
+const REST = 0.3;           // istante mostrato quando il flusso è fermo
 
 const FLOW = `
   uniform vec4 uM[3];
-  uniform vec3 uRad, uC;
+  uniform vec3 uO;
+  uniform mat3 uB;
   uniform int uN;
-  uniform float uR;
+  uniform float uS;
   vec4 massAt(int i) { return i == 0 ? uM[0] : (i == 1 ? uM[1] : uM[2]); }
-  float radAt(int i) { return i == 0 ? uRad.x : (i == 1 ? uRad.y : uRad.z); }
-  vec2 near(vec3 x) {                       // distanza dalla massa più vicina e suo raggio
-    vec2 q = vec2(1e6, 1.0);
-    for (int i = 0; i < 3; i++) { if (i >= uN) break; float d = length(x - massAt(i).xyz); if (d < q.x) q = vec2(d, radAt(i)); }
-    return q;
+  vec3 pull1(vec3 x, vec4 m, float s, inout bool eaten) {
+    vec3 d = x - m.xyz;
+    float r = max(length(d), 1e-5), c = r * r * r - 3.0 * m.w * s;
+    if (c <= 0.0) { eaten = true; return m.xyz; }
+    return m.xyz + d * (pow(c, 1.0 / 3.0) / r);
   }
-  vec3 field(vec3 x) {
-    vec3 g = vec3(0.0);
-    for (int i = 0; i < 3; i++) { if (i >= uN) break; vec4 m = massAt(i); vec3 d = m.xyz - x; float r2 = dot(d, d) + 1e-3; g += m.w * d / (r2 * sqrt(r2)); }
-    return g;
-  }
-  // Particella lasciata da ferma in x, dopo un tempo t: x'' = g(x), salto della rana con passi corti vicino alle masse.
-  vec3 release(vec3 x, float t) {
-    vec3 v = vec3(0.0), g = field(x);
-    for (int s = 0; s < 24; s++) {
-      vec2 q = near(x);
-      if (t <= 0.0 || q.x < 0.5 * q.y) break;
-      float h = min(t, 0.25 * min(sqrt(q.x / max(length(g), 1e-6)), q.x / max(length(v), 1e-6)));
-      v += 0.5 * h * g; x += h * v; g = field(x); v += 0.5 * h * g;
-      t -= h;
+  vec3 pull(vec3 x) {
+    bool eaten = false;
+    if (uN == 1) return pull1(x, uM[0], uS, eaten);
+    float h = uS / ${(2 * PASSES).toFixed(1)};
+    for (int k = 0; k < ${PASSES}; k++) {
+      for (int i = 0; i < 3; i++) { if (i >= uN) break; x = pull1(x, massAt(i), h, eaten); if (eaten) return x; }
+      for (int j = 2; j >= 0; j--) { if (j >= uN) continue; x = pull1(x, massAt(j), h, eaten); if (eaten) return x; }
     }
     return x;
   }
-`;
-
-// Attorno alle scritte (rettangoli in px) griglia e cubo si fanno da parte.
-const CALM = `
+  // Attorno alle scritte (rettangoli in px) il reticolo si fa da parte.
   uniform vec2 uRes;
   uniform vec4 uQuiet[7];
   float calm(vec4 c) {
@@ -64,13 +65,10 @@ const CALM = `
 
 const VERT = `
   ${FLOW}
-  ${CALM}
-  uniform float uS, uW, uD, uGlo, uGhi, uAlpha, uAge, uBack, uTintK, uDark;
-  uniform int uCube;
-  uniform vec3 uRamp[15];
-  uniform vec3 uTint, uBg;
+  uniform float uW, uD, uGlo, uGhi, uAlpha, uDark, uF, uCrowd, uReach, uNear;
+  uniform int uKind, uWho;                   // uKind: 0 reticolo, 1 cubo; uWho: la massa di questo reticolo
+  uniform vec3 uRamp[15], uBg, uTint;
   uniform vec2 uProbe;
-
   uniform vec4 uHole;                        // centro e raggio di Schwarzschild (w = 0: nessun buco nero)
   ${NEAR_GLSL}
   // Ciò che sta dietro il buco nero si vede spostato in fuori: b − (D_ls/D_s)·D_l·α(b) = s, col punto dietro a distanza D_ls.
@@ -85,91 +83,80 @@ const VERT = `
     v.xy += off / s * (0.5 * (lo + hi) - s) * uHole.w * (v.z / h.z);
     return v;
   }
-
-  attribute vec3 aT;
+  attribute vec3 aT;                         // direzione della linea
   attribute float aP;                        // lato del nastro (−1, 1)
   varying float vSide, vA, vW, vHalo;
   varying vec3 vCol;
-  varying vec2 vN;
   vec3 rampAt(float t, int o) {
     t = clamp(t, 0.0, 1.0) * 4.0;
     int k = int(min(floor(t), 3.0));
     return mix(uRamp[o + k], uRamp[o + k + 1], t - float(k));
   }
   void main() {
-    vec3 p, q;
-    float a = uAlpha;
-    vec3 x = uCube == 1 ? position : uC + position * uS;
-    if (uCube == 0) a *= 1.0 - smoothstep(0.70, 1.0, length(x - uC) / uR);
-    // Un vertice svanito resta comunque al suo posto: spostarlo altrove tirerebbe schegge visibili dal vertice accanto.
-    vSide = aP; vA = 0.0; vW = 0.5; vHalo = 0.0; vCol = uBg; vN = vec2(0.0, 1.0);
-    if (a < 0.015) { gl_Position = projectionMatrix * modelViewMatrix * vec4(x, 1.0); return; }
-    p = release(x, uAge); q = release(x + 0.01 * uR * aT, uAge);
-    vec2 nr = near(p);
-    float rn = max(nr.y, 0.03 * uR);
-    if (uCube == 0) a *= smoothstep(0.6 * rn, 1.7 * rn, nr.x);
-    vec4 v0 = lensed(modelViewMatrix * vec4(p, 1.0)), v1 = lensed(modelViewMatrix * vec4(q, 1.0)), vc = modelViewMatrix * vec4(uC, 1.0);
+    vec3 x = uO + uB * position;
+    vSide = aP; vA = 0.0; vW = 0.5; vHalo = 0.0; vCol = uBg;
+    vec3 across = 1.0 - abs(aT);
+    // Livello della linea: 0 fine, 1 media, 2 rada. A fine ciclo il passo è la metà e ogni livello prende il posto di quello sotto.
+    vec3 far4 = step(0.5, mod(abs(position) + 0.01, 4.0)) * across, far2 = step(0.5, mod(abs(position) + 0.01, 2.0)) * across;
+    float rest = length(x - uO), near1 = 1.0 - smoothstep(uNear, ${NEAR.toFixed(1)}, rest * ${REACH.toFixed(1)} / uReach), gone = smoothstep(0.0, 0.97, uF), show = 1.0;
+    if (uKind == 0) show = dot(far2, vec3(1.0)) > 0.5 ? near1 * (1.0 - gone) : dot(far4, vec3(1.0)) > 0.5 ? mix(1.0, near1, gone) : 1.0;
+    // Fuori dal raggio, o già svanita: niente conti. Il vertice resta al suo posto, se no tirerebbe schegge dal vicino.
+    if (uKind == 0 && (rest > uReach || show < 0.004)) { gl_Position = projectionMatrix * modelViewMatrix * vec4(x, 1.0); return; }
+    vec3 p = pull(x), q = pull(x + 0.012 * (uB * aT));
+    vec4 v0 = lensed(modelViewMatrix * vec4(p, 1.0)), v1 = lensed(modelViewMatrix * vec4(q, 1.0)), vc = modelViewMatrix * vec4(uO, 1.0);
     vec4 c0 = projectionMatrix * v0, c1 = projectionMatrix * v1;
     vec2 d = (c1.xy / c1.w - c0.xy / c0.w) * uRes;
     float l = length(d);
     d = l > 1e-5 ? d / l : vec2(1.0, 0.0);
-    vec2 nn = vec2(-d.y, d.x);
-    float gt = log(max(length(field(p)), 1e-6) / uGlo) / log(uGhi / uGlo);
-    vCol = rampAt(gt, 0);
-    if (uN > 1) {                 // tinta della massa che attira di più
-      vec3 sum = vec3(0.0); float tot = 0.0;
-      for (int i = 0; i < 3; i++) { if (i >= uN) break; vec3 d = massAt(i).xyz - p; float w = massAt(i).w / (dot(d, d) + 1e-3); w = w * w * w; sum += w * rampAt(gt, 5 * i); tot += w; }
-      vCol = sum / tot;
-    }
-    // La griglia è lo sfondo: tinta spenta, che si accende un po' solo vicino alle masse, dove la deformazione racconta qualcosa.
-    float hot = 1.0 - smoothstep(0.06, 0.46, nr.x / uR);
-    vCol = mix(dot(vCol, vec3(0.30, 0.55, 0.15)) * vec3(0.97, 1.0, 1.06), vCol, (uN > 1 ? 0.62 : 0.30) + 0.22 * hot);
-    vCol = mix(vCol, uTint, uTintK);
-    float halo = 1.5;
-    if (uCube == 0) {
-      // Nitide davanti, tenui sul fondo del volume; attorno alle scritte la griglia si fa da parte.
-      // Su carta niente alone (vedi ink): la profondità la danno tinta e spessore.
-      // Accanto a una massa restano più visibili: lì la griglia si deforma.
-      float far = smoothstep(0.16, 0.74, 0.5 + 0.5 * (vc.z - v0.z) / uR);
-      a *= mix(1.0, uBack, far * (1.0 - 0.55 * (1.0 - smoothstep(0.12, 0.42, nr.x / uR))));
-      a *= mix(0.60, 1.0, hot);
-      // Attorno alla massa di prova sfuma senza bordo: una campana, non un riquadro.
-      vec2 o = (vec2(0.5, -0.5) * c0.xy / c0.w + 0.5) * uRes - uProbe;
-      a *= 1.0 - 0.80 * exp(-dot(o, o) / 7200.0);
-      halo = 2.8 * uDark * smoothstep(1.5, 5.0, nr.x / rn);
-    }
-    a *= calm(c0);
-    halo *= smoothstep(0.05, 0.6, a);
-    vW = 0.5 * uW * pow(clamp(uD / max(1e-3, -v0.z), 0.4, 2.4), 2.0) * mix(0.45, 1.0, clamp(a, 0.0, 1.0));
-    vHalo = halo; vA = a; vN = nn;
-    if (a > 0.015 && c0.w > 1e-3) c0.xy += nn * aP * (vW + halo + 0.7) * 2.0 / uRes * c0.w;
+    // Colore: intensità del campo; con più masse, tinta di quella che attira di più.
+    vec3 g = vec3(0.0), sum = vec3(0.0);
+    float tot = 0.0, own = 0.0;
+    for (int i = 0; i < 3; i++) { if (i >= uN) break; vec4 m = massAt(i); vec3 e = m.xyz - p; float r2 = dot(e, e) + 1e-3; g += m.w * e / (r2 * sqrt(r2)); }
+    float gt = log(max(length(g), 1e-6) / uGlo) / log(uGhi / uGlo);
+    for (int i = 0; i < 3; i++) { if (i >= uN) break; vec4 m = massAt(i); vec3 e = m.xyz - p; float w = m.w / (dot(e, e) + 1e-3); w = w * w * w; if (i == uWho) own = w; sum += w * rampAt(gt, 5 * i); tot += w; }
+    vCol = tot > 0.0 ? sum / tot : rampAt(gt, 0);
+    float a = uAlpha;
+    if (uKind == 0) {
+      // Dov'è tirato si accende, dov'è quasi fermo resta sfondo. In profondità resta nitido lo strato attorno alla massa.
+      float hot = smoothstep(0.04, 0.60, length(p - x)), dep = (v0.z - vc.z) / uReach;
+      a *= mix(uDark > 0.5 ? 0.32 : 0.36, uCrowd, hot) * (dep > 0.0 ? 1.0 - smoothstep(0.10, 0.55, dep) : mix(1.0, 0.22, smoothstep(0.0, 0.65, -dep)));
+      vCol = mix(mix(vec3(dot(vCol, vec3(0.30, 0.55, 0.15))), vCol, 0.5), vCol, hot);
+      a *= 1.0 - smoothstep(0.66, 1.0, rest / uReach);
+      vec3 n = abs(x - uO) / max(rest, 1e-4);
+      a *= show * mix(1.0, 1.35 / (n.x + n.y + n.z), hot);                                      // lungo le diagonali un reticolo ha più linee: qui pesano meno
+      if (dot(abs(position) * across, vec3(1.0)) < 0.5) a *= 0.45;                      // le tre che passano per la massa non si piegano: sfondo
+      a *= smoothstep(0.42, 0.72, own / max(tot, 1e-20));                                       // ogni reticolo solo dove comanda la sua massa
+    } else vCol = uTint;
+    // Attorno alla massa di prova sfuma senza bordo.
+    vec2 o = (vec2(0.5, -0.5) * c0.xy / c0.w + 0.5) * uRes - uProbe;
+    a *= 1.0 - 0.75 * exp(-dot(o, o) / 5200.0);
+    a *= calm(c0) * smoothstep(0.30, 0.62, -v0.z / uD);                      // vicino all'obiettivo si toglie di mezzo
+    vW = 0.5 * uW * clamp(uD / max(1e-3, -v0.z), 0.5, 1.8);
+    vHalo = 2.4 * uDark * smoothstep(0.05, 0.5, a);
+    vSide = aP; vA = a;
+    if (c0.w > 1e-3) c0.xy += vec2(-d.y, d.x) * aP * (vW + vHalo + 0.7) * 2.0 / uRes * c0.w;
     gl_Position = c0;
   }
 `;
 const FRAG = `
   uniform vec3 uBg;
-  uniform float uDark;
   varying float vSide, vA, vW, vHalo;
   varying vec3 vCol;
-  varying vec2 vN;
   void main() {
     if (vA < 0.015) discard;
     float e = vW + vHalo + 0.7, d = abs(vSide) * e, core = 1.0 - smoothstep(vW - 0.5, vW + 0.5, d);
     if (core < 0.01 && (d > vW + vHalo || vHalo < 0.3)) discard;
-    float lit = dot(vN, vec2(-0.5, 0.86)) * clamp(vSide * e / max(vW, 0.5), -1.0, 1.0);   // un filo di luce dall'alto a sinistra
-    vec3 col = vCol * (uDark > 0.5 ? 0.92 + 0.20 * lit : 0.96 + 0.12 * lit);
-    gl_FragColor = vec4(mix(uBg, col, core * min(vA, 1.0)), 1.0);
-    gl_FragDepth = gl_FragCoord.z + (1.0 - core) * 0.0025 * (0.3 + d / 3.0);
+    gl_FragColor = vec4(mix(uBg, vCol, core * min(vA, 1.0)), 1.0);
+    gl_FragDepth = gl_FragCoord.z + (1.0 - core) * 0.002 + (1.0 - min(vA, 1.0)) * 0.02;   // una linea che svanisce non taglia le altre
   }
 `;
 
+const v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4();
 const uniforms = () => ({
-  uM: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uRad: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() },
-  uN: { value: 0 }, uR: { value: 1 },
-  uS: { value: 1 }, uW: { value: 2.3 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uAge: { value: 0 },
-  uHole: { value: new THREE.Vector4() }, uBack: { value: 0.05 }, uTintK: { value: 0 }, uCube: { value: 0 }, uDark: { value: 1 },
-  uRes: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Vector3() }, uProbe: { value: new THREE.Vector2(-1e4, 0) }, uTint: { value: new THREE.Vector3() },
-  uRamp: { value: Array.from({ length: 15 }, (_, i) => i).map(() => new THREE.Vector3()) }, uQuiet: { value: [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4(-1e4, 0, 0, 0)) },
+  uM: { value: [v4(), v4(), v4()] }, uO: { value: v3() }, uB: { value: new THREE.Matrix3() }, uN: { value: 0 }, uS: { value: 0 }, uKind: { value: 0 },
+  uW: { value: 2 }, uD: { value: 10 }, uGlo: { value: 0.1 }, uGhi: { value: 10 }, uAlpha: { value: 1 }, uDark: { value: 1 }, uF: { value: 0 }, uReach: { value: REACH }, uNear: { value: 3 }, uWho: { value: 0 }, uCrowd: { value: 1 },
+  uRes: { value: new THREE.Vector2(1, 1) }, uProbe: { value: new THREE.Vector2(-1e4, 0) }, uHole: { value: v4() }, uBg: { value: v3() }, uTint: { value: v3() },
+  uRamp: { value: Array.from({ length: 15 }, v3) }, uQuiet: { value: Array.from({ length: 7 }, v4) },
 });
 
 // Nastri continui a due vertici per punto: ogni linea è { pts, tan (versore) }.
@@ -182,28 +169,28 @@ function strips(lines) {
     for (const s of [-1, 1]) { pos.set(p, v * 3); tan.set(L.tan, v * 3); par[v++] = s; }
     if (i) { const b = v - 4; idx.set([b, b + 1, b + 2, b + 1, b + 3, b + 2], k); k += 6; }
   });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aT', new THREE.BufferAttribute(tan, 3));
-  g.setAttribute('aP', new THREE.BufferAttribute(par, 1));
+  const g = new THREE.BufferGeometry(), set = (key, a, w) => g.setAttribute(key, new THREE.BufferAttribute(a, w));
+  set('position', pos, 3); set('aT', tan, 3); set('aP', par, 1);
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
 
-// Griglia cubica ferma, tagliata alla sfera; il centro del volume sta in mezzo a una cella.
-let gridGeo = null;
-function grid() {
-  if (gridGeo) return gridGeo;
-  const lines = [], unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], e = CELLS - 0.5;
-  for (let ax = 0; ax < 3; ax++) for (let j = -e; j <= e; j++) for (let k = -e; k <= e; k++) {
-    const h2 = CELLS * CELLS - j * j - k * k;
-    if (h2 < 0.1) continue;
-    const n = Math.ceil(Math.sqrt(h2) * SUB), pts = [];
-    for (let i = -n; i <= n; i++) { const t = i / SUB; pts.push(ax === 0 ? [t, j, k] : ax === 1 ? [j, t, k] : [j, k, t]); }
-    lines.push({ pts, tan: unit[ax] });
+// Linee parallele ai tre assi per tutti i nodi di coordinate `at`, da −h a h.
+function lattice(at, h, n) {
+  const lines = [];
+  for (let ax = 0; ax < 3; ax++) for (const j of at) for (const k of at) {
+    const fine = h === HALF && (j % 2 || k % 2), lim = fine ? 2 * NEAR / STEP : h + 1, m = Math.sqrt(lim * lim - j * j - k * k);   // tagliato a sfera
+    if (!(m > 0.5)) continue;
+    const e = Math.min(1, m / h), pts = [], tan = [0, 0, 0];
+    tan[ax] = 1;
+    for (let i = 0, N = Math.ceil(n * e); i <= N; i++) { const p = [0, 0, 0]; p[ax] = e * h * (2 * i / N - 1); p[(ax + 1) % 3] = j; p[(ax + 2) % 3] = k; pts.push(p); }
+    lines.push({ pts, tan });
   }
-  return gridGeo = strips(lines);
+  return strips(lines);
 }
+const geos = new Map();
+const cached = (key, make) => { let g = geos.get(key); if (!g) geos.set(key, g = make()); return g; };
+const grid = () => cached('grid', () => lattice(Array.from({ length: 2 * HALF + 1 }, (_, i) => i - HALF), HALF, 2 * HALF * SUB));
 
 const ribbon = () => {
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: uniforms(), vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide }));
@@ -211,99 +198,91 @@ const ribbon = () => {
   return mesh;
 };
 const faces = () => {
-  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+  const mesh = new THREE.Mesh(cached('faces', () => new THREE.BoxGeometry(1, 1, 1, 8, 8, 8)), new THREE.ShaderMaterial({
     uniforms: uniforms(), transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `${FLOW} ${CALM} uniform float uAge; varying float vK; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(release(position, uAge), 1.0); vK = calm(gl_Position); }`,
+    vertexShader: `${FLOW} varying float vK; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(pull(uO + uB * position), 1.0); vK = calm(gl_Position); }`,
     fragmentShader: 'uniform vec3 uTint; uniform float uAlpha; varying float vK; void main() { gl_FragColor = vec4(uTint, uAlpha * vK); }',
   }));
-  mesh.frustumCulled = false; mesh.renderOrder = 1;
+  mesh.frustumCulled = false;
   return mesh;
 };
 
-// Cubo di lato h centrato in c, con un asse nella direzione di caduta f: spigoli e facce. Cambia solo a ogni nuovo cubo.
-const cubes = [0, 1].map(() => ({ n: -1, R: 0, cx: 0, cy: 0, edges: null, faces: null }));
-function cubeGeo(n0, f, slot = 0) {
-  const cube = cubes[slot];
-  const { R, cx, cy } = E;
-  if (cube.n === n0 && cube.R === R && cube.cx === cx && cube.cy === cy) return cube;
-  const c = [cx + f[0] * R, cy + f[1] * R, f[2] * R], h = 0.10 * R;
-  cube.edges?.dispose(); cube.faces?.dispose();
-  const e = new THREE.Vector3(...f).normalize(), u = new THREE.Vector3(0, 0, 1).cross(e).normalize(), F = [e, u, e.clone().cross(u)];
-  const at = (a, b, d) => [0, 1, 2].map(m => c[m] + h / 2 * (a * F[0].getComponent(m) + b * F[1].getComponent(m) + d * F[2].getComponent(m)));
-  const lines = [], n = 12;
-  for (let ax = 0; ax < 3; ax++) for (const j of [-1, 1]) for (const k of [-1, 1]) {
-    const pts = [];
-    for (let i = 0; i <= n; i++) { const t = -1 + 2 * i / n; pts.push(ax === 0 ? at(t, j, k) : ax === 1 ? at(j, t, k) : at(j, k, t)); }
-    lines.push({ pts, tan: F[ax].toArray() });
-  }
-  const box = new THREE.BoxGeometry(h, h, h, 6, 6, 6);
-  box.applyMatrix4(new THREE.Matrix4().makeBasis(...F).setPosition(...c));
-  return Object.assign(cube, { n: n0, R, cx, cy, edges: strips(lines), faces: box });
-}
-
-// Su carta le linee si sommano come inchiostro: negli incroci resta il tratto più scuro, così una linea sfumata non taglia
-// quella dietro. Sul fondo scuro invece quella davanti copre.
+// Su carta le linee si sommano come inchiostro: negli incroci resta il tratto più scuro. Sul fondo scuro quella davanti copre.
 function ink(m) {
   m.blending = st.dark ? THREE.NormalBlending : THREE.CustomBlending;
   m.blendEquation = st.dark ? THREE.AddEquation : THREE.MinEquation;
   m.depthWrite = st.dark;
 }
-
-const CLEAR = r => r.clearDepth();
-// Punti di partenza dei cubi (in unità di R dal centro del volume), uno per ogni caduta: lontani dalle scritte.
-const SPOTS = [[-0.46, 0.08, 0.36], [0.24, 0.38, 0.37], [-0.46, -0.32, 0.12], [0.02, 0.13, 0.57]];
-const E = { cx: 0, cy: 0, R: 1, gLo: 0, gHi: 1, hole: null };
-function setCommon(u, ms, ramp, quiet) {
-  u.uN.value = ms.length;
-  for (let i = 0; i < ms.length; i++) { const q = ms[i]; u.uM.value[i].set(q.x, q.y, 0, q.GM); u.uRad.value.setComponent(i, q.r); }
-  u.uC.value.set(E.cx, E.cy, 0);
-  if (E.hole) u.uHole.value.set(E.hole.x, E.hole.y, 0, E.hole.rs); else u.uHole.value.set(0, 0, 0, 0);
-  u.uR.value = E.R; u.uD.value = st.D; u.uRes.value.set(st.w, st.h);
-  u.uGlo.value = E.gLo; u.uGhi.value = E.gHi; u.uDark.value = st.dark ? 1 : 0;
-  paint(u.uBg.value, st.M.bg);
-  for (let i = 0; i < 7; i++) { const q = quiet[i]; if (q) u.uQuiet.value[i].set(q[0], q[1], q[2], q[3]); else u.uQuiet.value[i].set(-1e4, 0, 0, 0); }
-  for (let i = 0; i < ms.length; i++) for (let j = 0; j < 5; j++) paint(u.uRamp.value[5 * i + j], (ms[i].ramp ?? ramp)[j]);
-}
 const rgb = new Map();
 function paint(v, hex) { let c = rgb.get(hex); if (!c) rgb.set(hex, c = srgbArr(hex)); v.set(c[0], c[1], c[2]); }
+const CLEAR = r => r.clearDepth();
 
-let fall = 0.6;   // cadute compiute; la parte decimale è l'avanzamento di quella in corso
-export function gravGridReset() { fall = 0.6; }
-// Per le prove: porta la griglia a un istante scelto.
-export const gravGridAt = f => { fall = f; };
+function common(u, ms, o) {
+  u.uN.value = ms.length;
+  ms.forEach((q, i) => {
+    u.uM.value[i].set(q.x, q.y, 0, q.GM);
+    for (let j = 0; j < 5; j++) paint(u.uRamp.value[5 * i + j], (q.ramp ?? o.ramp)[j]);
+  });
+  u.uS.value = o.s; u.uAlpha.value = o.alpha; u.uGlo.value = o.gLo; u.uGhi.value = o.gHi;
+  u.uD.value = st.D; u.uRes.value.set(st.w, st.h); u.uDark.value = st.dark ? 1 : 0;
+  paint(u.uBg.value, st.M.bg); paint(u.uTint.value, st.M.text);
+  if (o.hole) u.uHole.value.set(o.hole.x, o.hole.y, 0, o.hole.rs); else u.uHole.value.set(0, 0, 0, 0);
+  for (let i = 0; i < 7; i++) { const q = o.quiet[i]; if (q) u.uQuiet.value[i].set(q[0], q[1], q[2], q[3]); else u.uQuiet.value[i].set(-1e4, 0, 0, 0); }
+  const pr = o.quiet[ms.length + 1];
+  u.uProbe.value.set(pr ? pr[0] : -1e4, pr ? pr[1] : 0);
+}
 
-// ms: [{ x, y, GM, r, ramp? }] fino a 3 masse nel piano z = 0; R: raggio del volume mostrato; quiet: rettangoli
-// [x, y, mezza larghezza, mezza altezza] in px dove la griglia si attenua, in quest'ordine: nomi delle masse, condizione,
-// massa di prova (attorno a lei la griglia sfuma in largo), punte delle frecce.
-// hole: { x, y, rs } devia le linee che gli stanno dietro.
-// plunge: da 0 in su, la griglia non si rinnova più e cade tutta (tempo in unità di τ); tornando null ne nasce una nuova.
-export function gravGrid(ms, { R, dt = 0, alpha = 1, gLo, gHi, ramp, quiet = [], showCube = true, hole = null, plunge = null } = {}) {
+/* ---------------- Cubo della marea ---------------- */
+// Un cubo preso nel flusso: entra da fuori campo, si allunga verso la prima massa, ci finisce dentro; il successivo arriva da un'altra parte.
+const FROM = [[-0.62, 0.42, 0.66], [0.30, 0.72, 0.62], [-0.30, -0.66, 0.69], [0.72, 0.20, 0.66]].map(d => new THREE.Vector3(...d).normalize());
+const SIDE = 0.12;                           // lato rispetto alla distanza di partenza, che cala con il reticolo
+function cubeAt(m, s) {
+  const lap = Math.log2(REACH / 0.75), n = Math.floor(clock / lap), rho = REACH * 2 ** -(clock - n * lap), f = FROM[n % FROM.length];
+  if (rho * (1 + 0.45 * SIDE) <= Math.cbrt(3 * m.GM * s) || rho < 0.8) return null;
+  const e1 = new THREE.Vector3(0, 0, 1).cross(f).normalize(), e2 = f.clone().cross(e1);
+  return { c: new THREE.Vector3(m.x, m.y, 0).addScaledVector(f, rho), B: [f, e1, e2].map(e => e.clone().multiplyScalar(SIDE * rho)), a: Math.min(1, (REACH - rho) / 2) };
+}
+
+let enter = 0, clock = REST;                 // clock: quante volte il passo si è dimezzato
+const shown = new Map();                     // massa mostrata: segue quella vera con un attimo di ritardo, così il reticolo si tende e non scatta
+export function gravGridReset() { enter = 0; clock = REST; shown.clear(); }
+
+// ms: [{ x, y, GM, r, ramp?, id }] fino a 3 masse nel piano z = 0; R: raggio inquadrato; quiet: rettangoli
+// [x, y, mezza larghezza, mezza altezza] in px dove il reticolo si attenua, in quest'ordine: nomi delle masse, condizione,
+// massa di prova (attorno a lei sfuma in largo), punte delle frecce.
+// still: niente animazioni. flow: la griglia scorre. hole: { x, y, rs } devia le linee che gli stanno dietro.
+// fall: avanzamento del crollo (0..1). Il reticolo cede di colpo e poi torna com'era: fuori conta solo la massa.
+export function gravGrid(ms, { R = 0, dt = 0, still = false, alpha = 1, gLo, gHi, ramp, quiet = [], flow = true, showCube = true, hole = null, fall = 0 } = {}) {
   if (!st.active || !ms.length || alpha <= 0.004) return;
-  let mt = 0, cx = 0, cy = 0;
-  for (const q of ms) { mt += q.GM; cx += q.GM * q.x; cy += q.GM * q.y; }
-  E.cx = cx / mt; E.cy = cy / mt; E.R = R; E.gLo = gLo; E.gHi = gHi; E.hole = hole;
-  // Tempo con cui un nodo fermo a distanza CAUGHT·R cadrebbe su tutta la massa: (π/2)·√(r³/2GM).
-  const tau = Math.PI / 2 * Math.sqrt((CAUGHT * R) ** 3 / (2 * mt));
-  if (plunge == null) fall += SLOW * dt / tau;
-  const n = Math.floor(fall), w = Math.min(fall - n, plunge == null ? 1 : 1 - MIX);
-  for (let g = 0; g < 2; g++) {                 // g = 1: la griglia nuova, ancora ferma, mentre la vecchia svanisce
-    const a = alpha * (g ? Math.max(0, (w - 1 + MIX) / MIX) : Math.min(1, (1 - w) / MIX)), age = g ? 0 : (w + (plunge ?? 0)) * tau;
-    if (a < 0.01) continue;
+  enter = still ? 1 : Math.min(1, enter + dt / ENTER);
+  if (still) clock = REST; else if (flow) clock += dt / PERIOD;
+  for (const id of shown.keys()) if (!ms.some(q => q.id === id)) shown.delete(id);
+  ms = ms.map(q => {
+    let v = shown.get(q.id) ?? (enter < 1 ? q.GM : 0);
+    v = still ? q.GM : v + (q.GM - v) * (1 - Math.exp(-dt / 0.14));
+    shown.set(q.id, v);
+    return { ...q, GM: v };
+  });
+  const gasp = still ? 0 : fall < 0.3 ? fall / 0.3 : (1 - fall) / 0.7, pulse = gasp * gasp * (3 - 2 * gasp);
+  const mt = Math.max(1e-3, ms.reduce((a, q) => a + q.GM, 0)), s0 = PULL * (mt / 10) ** -EASE, reach = Math.cbrt(3 * s0 * mt);
+  const s = s0 * (1 - (1 - enter) ** 3) * (1 + 0.4 * pulse);
+  const o = { gLo, gHi, ramp, quiet, hole, s, alpha: alpha * enter }, f = clock % 1, wide = Math.max(1, R / VIEW),   // allontanando lo zoom si allarga: il bordo resta fuori campo
+    open = Math.max(1, Math.cbrt(3 * s0 * Math.max(...ms.map(q => q.GM))) / 2.6) ** 0.3,   // massa grande: inghiotte una zona più larga, bastano maglie più larghe
+    step = STEP * wide * open * 2 ** -f;
+  ms.forEach((q, i) => {
     const mesh = take('gravGrid', ribbon), u = mesh.material.uniforms;
-    mesh.geometry = grid(); mesh.renderOrder = -20 + g; mesh.onAfterRender = CLEAR;
-    ink(mesh.material);
-    setCommon(u, ms, ramp, quiet);
-    const pr = quiet[ms.length + 1];
-    if (pr) u.uProbe.value.set(pr[0], pr[1]); else u.uProbe.value.set(-1e4, 0);
-    u.uS.value = R / CELLS; u.uAge.value = age; u.uAlpha.value = a;
-    if (!showCube) continue;
-    const G = cubeGeo(n + g, SPOTS[(n + g) % SPOTS.length], (n + g) % 2);
-    const edge = take('gravCube', ribbon), u2 = edge.material.uniforms, face = take('gravFaces', faces), u3 = face.material.uniforms;
-    edge.geometry = G.edges; edge.renderOrder = -10;
-    setCommon(u2, ms, ramp, quiet);
-    u2.uCube.value = 1; u2.uAge.value = age; u2.uAlpha.value = 0.70 * a; u2.uW.value = 2; u2.uTintK.value = 1; paint(u2.uTint.value, st.M.text);
-    face.geometry = G.faces;
-    setCommon(u3, ms, ramp, quiet);
-    u3.uAge.value = age; u3.uAlpha.value = 0.10 * a; paint(u3.uTint.value, st.M.text);
-  }
+    mesh.geometry = grid(); mesh.renderOrder = -20 + i;
+    if (i === ms.length - 1) mesh.onAfterRender = CLEAR; else mesh.onAfterRender = () => {};
+    ink(mesh.material); common(u, ms, o);
+    u.uO.value.set(q.x, q.y, 0); u.uB.value.identity().multiplyScalar(step); u.uF.value = f; u.uReach.value = REACH * wide; u.uNear.value = Math.min(NEAR - 0.6, Math.max(3, reach)); u.uWho.value = i; u.uW.value = 1.5;
+    u.uCrowd.value = 0.85 - 0.25 * Math.min(1, Math.max(0, (reach - 2.6) / 1.5));   // più linee si accendono, meno pesa ciascuna
+  });
+  const cube = showCube && cubeAt(ms[0], s);
+  if (!cube) return;
+  const edge = take('gravCube', ribbon), e = edge.material.uniforms, face = take('gravFaces', faces), w = face.material.uniforms;
+  edge.geometry = cached('cube', () => lattice([-0.5, 0.5], 0.5, 16)); edge.renderOrder = -16; edge.onAfterRender = CLEAR; face.renderOrder = -15;
+  ink(edge.material); common(e, ms, { ...o, alpha: 0.85 * cube.a * o.alpha }); common(w, ms, { ...o, alpha: 0.13 * cube.a * o.alpha });
+  e.uKind.value = 1; e.uW.value = 1.9;
+  const B = cube.B;
+  for (const v of [e, w]) { v.uO.value.copy(cube.c); v.uB.value.set(B[0].x, B[1].x, B[2].x, B[0].y, B[1].y, B[2].y, B[0].z, B[1].z, B[2].z); }
 }
