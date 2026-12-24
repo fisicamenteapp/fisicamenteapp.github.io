@@ -159,7 +159,7 @@ export function drawBody(P, M, h, color, alpha = 1) {
 }
 // Il raggio di Schwarzschild, in vista per tutto il tempo: è lui che cresce con la massa e raggiunge la superficie.
 export function drawRs(P, M, h, alpha = 1, V = null) {
-  const { ctx } = P, [x, y] = V ? V.S(P, h.x, h.y, 0) : P.S(h.x, h.y), r = h.rs * h.mark * P.cam.scale, col = h.fall > 0.1 ? '#b592dc' : M.vec.tension;   // sul disco nero serve la tinta chiara in tutti e due i temi
+  const { ctx } = P, [x, y] = V ? V.S(P, h.x, h.y, 0) : P.S(h.x, h.y), r = h.rs * h.mark * P.cam.scale, col = h.fall > 0.1 ? '#b592dc' : V && !M.dark ? '#ecdcfb' : M.vec.tension;   // tinta chiara sul disco nero e, su carta, sulla pallina 3D piena e scura
   if (r < 0.6 || alpha < 0.01) return;
   ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.lineWidth = 2; if (h.fall > 0.12) ctx.setLineDash([5, 5]);
   ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
