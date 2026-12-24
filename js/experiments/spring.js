@@ -10,6 +10,7 @@ import { chartBelow, chartRight, phasor, coilSpring, wallM, energyBars } from '.
 const stage = new Stage(), back = background3d('spring', { default3d: true, labels: false });
 const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
 // Modello pieno in 3D; con il fasore resta il disegno piatto, perché la circonferenza sta nel piano del moto.
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
 const solid = p => !!p.show3d && !p.showPhasor;
 let view3 = null, ink = null;      // ultima camera 3D e palette, per toccare e trascinare a camera girata
 // Frecce accese all'inizio: solo quelle che decidono il moto. Le altre si accendono dai simboli accanto al blocco.
@@ -96,7 +97,7 @@ function forces(P, S, s, p, ui, x, v, kz) {
   const put = (id, F, color, sym, at) => {
     if (!lit(p, id) || Math.abs(F) < 1e-6) return;
     if (vert) arrow(P, S, id, at * w, x + Math.sign(F) * h, 0, F * kf, color, nm(sym, F), at < 0 ? -1 : 1);
-    else arrow(P, S, id, x + Math.sign(F) * w, BH * at, F * kf, 0, color, nm(sym, F), at < 0.4 || (id === 'Fel' && isSer(p)) ? -1 : 1);
+    else arrow(P, S, id, x + Math.sign(F) * w, BH * at, F * kf, 0, color, nm(sym, F), at < 0.4 || (id === 'Fel' && isSer(p) && F < 0) ? -1 : 1);
   };
   if (vert) { put('P', -G, 'weight', 'P', 0.34); put('Fel', Fel, 'spring', 'F_{el}', 0.34); }
   else {
@@ -164,10 +165,10 @@ export default {
       const xmin = p.showPhasor ? -(BW / 2 + 0.55 + 2 * A) : solid(p) ? -1.5 : -1.05;
       const xmax = p.showTrace ? 2.45 : 1.0;
       const ymin = -Math.max(A + BH / 2 + 0.35, 0.85) - (solid(p) ? 0.4 : 0);   // in 3D il blocco resta sopra la condizione
-      return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25 };
+      return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25, room: narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 185 } : null };
     }
     const top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
-    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2) + (solid(p) ? 0.95 : 0), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: guided() && isSer(p) ? 2 * top : p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
+    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2) + (solid(p) && !narrow() ? 0.95 : 0), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: guided() && isSer(p) ? 2 * top : p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
   },
 
   init(p) { return { t: 0, x: p.x0, v: p.v0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
@@ -417,7 +418,7 @@ export default {
       const K = 0.5 * p.m * v * v, U = 0.5 * keq * x * x;
       const Emax = Math.max(E0, 0.5 * keq * 0.0625, s.tuned ? K + U : 0);
       const [wx] = P.S(xw, 0), padT = P.cam.padFn?.().top ?? 70, h = Math.min(V ? 105 : 140, gy - 14 - padT - 30);
-      if (h > 40) energyBars(P, wx - 3 * 26 - 18 - (V ? 0.2 * sc : 0), gy - 14, [
+      if (h > 40) energyBars(P, Math.max((P.cam.padFn?.().left ?? 0) - 6, wx - 3 * 26 - 18 - (V ? 0.2 * sc : 0)), gy - 14, [
         { v: K, color: M.vec.vel, name: 'K' }, { v: U, color: M.vec.spring, name: 'U' }, { v: K + U, color: M.vec.friction, name: 'E' },
       ], Emax, { h });
     }
@@ -428,6 +429,7 @@ export default {
   // Condizione mostrata sulla scena: smorzamento (γ contro ω) oppure forzante (f_F contro f₀).
   regime(s, p) {
     if (s.hit) return { key: 'hit', color: 'weight', title: '\\text{Limite della molla superato}', why: '\\text{la legge di Hooke non vale più}' };
+    if (guided() && narrow()) return null;   // in lezione su schermo stretto quel posto è del grafico
     const w = w0(p), g = p.b / (2 * p.m), f0 = w / TWO_PI, G = `\\gamma=${uq('1/s', g)}`, W = `\\omega=${uq('rad/s', w)}`;
     if (p.F0 > 0) {
       const F = `f_F=${uq('Hz', p.ff)}`, f = `f_0=${uq('Hz', f0)}`;
