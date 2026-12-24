@@ -115,7 +115,7 @@ function look(p, i, { m = p['m' + i], fall = 0, sky = null, live = false, back =
     sky: sky ?? sm(u * 1.3), ring: sm((fall - 0.42) / 0.4), disc: sm(fall / 0.12),
     // Il nero parte dall'orizzonte e si allarga fino all'ombra: i raggi che passano entro 2,6 r_s cadono dentro.
     dark: rs * (1 / B_C + (1 - 1 / B_C) * spread),
-    // La griglia si tende con la massa e nel crollo cade tutta.
+    // Il piano in 2D si tende con la massa e nel crollo cade tutto.
     tau: 0.13 * sm(u * 1.5) + (fall > 0 ? 1.3 * fall : 0), plane: (back ? 1 : sm(u * 2.5)) * (1 - sm((fall - 0.62) / 0.38)),
     calm: (1 - 0.5 * sm(u)) * (fall && live && fall < 1 ? 1 - sm((fall - 0.55) / 0.45) : 1),
   };
@@ -129,7 +129,7 @@ export function drawSky(P, V, h, disc = false) {
   lensSky(P, V, { c: [h.x, h.y, 0], rs: h.rs, alpha: h.sky, quiet: text, disc });
 }
 
-// Quadretti del piano come particelle lasciate da ferme nel campo di tutte le masse per un tempo tau (la stessa fisica della griglia 3D).
+// Quadretti del piano come particelle lasciate da ferme nel campo di tutte le masse per un tempo tau.
 export function drawFallingPlane(P, M, h, field, all) {
   if (h.plane < 0.01) return;
   const { ctx, cam } = P, { x0, y0, x1, y1 } = cam.bounds(), step = 1, sub = 0.2, eat = all.map(q => [q.x, q.y, q.i === h.i ? h.fall ? h.rs : 0.6 * h.size : 0.6 * q.r]);
