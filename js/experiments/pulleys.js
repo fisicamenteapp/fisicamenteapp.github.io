@@ -4,13 +4,22 @@
 // Scene: atwood (carrucola ideale o con massa), table (attrito statico e dinamico), mobile (a₂ = 2a₁), hoist (paranco con n tratti).
 
 import { clamp, tn } from '../core/math.js';
-import { blockM, pulleyM, ropeM, tex, texBox } from '../core/manim.js';
+import { blockM, pulleyM, ropeM, tex, texBox, palette } from '../core/manim.js';
+import { forceScale, scaleBar } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
 import { Stage, C, CT, brace, rate01, symVal } from '../core/annot.js';
 import { wallM } from '../core/osc.js';
 import { sceneStrip, hint } from '../core/strip.js';
 import { uq } from '../core/units.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('pulleys', { default3d: true, labels: false });
+const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
+let view3 = null, ink = null;      // ultima camera 3D e palette, per toccare e trascinare a camera girata
+// Forze spente finché non si toccano i simboli: sul tavolo peso e reazione si annullano e non decidono il moto; la somma si accende a richiesta.
+const off = new Set(['table:P1', 'table:N', 'sum1', 'sum2']);
+const forceId = (p, id) => (is(p, 'table') && (id === 'P1' || id === 'N') ? 'table:' + id : id);
+const lit = (p, id) => (id.startsWith('sum') ? !lessonOn() && !off.has(id) : lessonOn() || !off.has(forceId(p, id)));
 const G = 9.81, PI = Math.PI, T = s => `\\text{${s}}`;
 const is = (p, s) => p.scene === s;
 const guided = () => document.body.classList.contains('guided');
@@ -105,32 +114,69 @@ function force(P, S, key, x, y, dx, dy, color, label, sx) {
   P.arrow(x, y, x + dx, y + dy, { color, key, width: 3.6 });
   if (S.snap) return;
   const [a, b] = P.S(x + dx, y + dy), B = texBox(P, label, 16), al = rate01(S.grow('arr:' + key));
-  tex(P, a + sx * (B.w / 2 + 11), b + (sx ? (dy > 0 ? 8 : -8) : -18), label, { size: 16, color: P.M.vec[color], halo: P.M.bg, alpha: al });
+  tex(P, a + (sx ? sx * (B.w / 2 + 11) : Math.sign(dx) * Math.max(0, B.w / 2 - 12)), b + (sx ? (dy > 0 ? 8 : -8) : -18), label, { size: 16, color: P.M.vec[color], halo: P.M.bg, alpha: al });
 }
 const val = (P, p, sym, u, v, d) => (p.num ? symVal(P, sym, uq(u, v, d)) : sym);
-function body(P, S, p, key, [x, y], h, color, name, ui) {
+function body(P, S, p, key, [x, y], h, color, name, ui, V) {
+  if (V) { const [a, b] = P.flat(...V.p(x, y, h * 0.45)); tex(P, a, b + 5, name, { size: 16, color: '#fff', halo: null }); return; }   // sulla faccia davanti
   blockM(P, P.M, x, y, { w: h, h, color, grow: S.born(key), selected: ui.active === key });
   lab(P, x, y, name, P.M.text, 0, 0, { size: 14, halo: null });
 }
 
-function drawPair(P, S, s, p, ui) {
-  const M = P.M, g = geo(p, s.x), d = dyn(p, s.v), g0 = geo(p, s.xs), tb = is(p, 'table'), mo = is(p, 'mobile'), at = is(p, 'atwood');
-  const kf = 1.05 / Math.max(d.P1, d.P2, 1), moved = Math.abs(s.x - s.xs) > 0.12;
-  P.ground(0);
-  if (tb) {
-    const x0 = -3.6, b = TB.top;
-    for (const x of [x0 + 0.25, TB.edge - 0.35]) P.poly([[x - 0.07, 0], [x + 0.07, 0], [x + 0.07, b - 0.1], [x - 0.07, b - 0.1]], { fill: M.solid, stroke: M.solidEdge });
-    P.poly([[x0, b], [TB.edge, b], [TB.edge, b - 0.16], [x0, b - 0.16]], { fill: M.solid, stroke: M.solidEdge });
-    P.line([[TB.edge - 0.05, b - 0.08], [g.wheels[0][0], g.wheels[0][1]]], { color: M.solidEdge, width: 3 });
-  } else {
-    wallM(P, [-1.7, TOP], [1.7, TOP], { nx: 0, ny: -1 });
-    const w = g.wheels.at(-1); P.line([[w[0], TOP], [w[0], w[1]]], { color: M.solidEdge, width: 3 });
+// Gli oggetti pieni: supporti, ruote, fune e masse. La fune parte dal corpo 1 (o dal soffitto): `from` tiene i segni attaccati alla corda.
+const DZ = 0.17, plate = (x, y0, y1) => [-DZ, DZ].map(z => ({ c: [x, (y0 + y1) / 2, z], s: [0.09, Math.abs(y1 - y0), 0.045], color: 'solid', cast: false }));
+const beam = (x0, x1) => ({ c: [(x0 + x1) / 2, TOP + 0.13, 0], s: [x1 - x0, 0.26, 0.9], color: 'solid' });
+const rodY = (x, y0, y1, w = 0.07) => ({ c: [x, (y0 + y1) / 2, 0], s: [w, Math.abs(y1 - y0), w], color: 'steel', cast: false });
+const cube = ([x, y], h, color) => ({ c: [x, y, 0], s: [h, h, h * 0.9], color });
+function solids(p, g, s) {
+  const wheels = g.wheels.map(w => ({ c: [w[0], w[1]], r: w[2], spin: w[3] })), boxes = [], first = g.rope[0];
+  if (is(p, 'hoist')) {
+    const X = j => strand(p, j), odd = p.n % 2 === 1, low = g.wheels.filter(w => !w[4]), xs = [...low.map(w => w[0]), g.xl, ...(odd ? [X(1)] : [])], a = Math.min(...xs) - 0.06, b = Math.max(...xs) + 0.06, yb = g.yl - 0.33;
+    boxes.push({ ...cube(g.load, g.hl, 'red') }, beam(X(1) - 0.45, X(p.n + 1) + 0.35));
+    for (const z of [-DZ, DZ]) boxes.push({ c: [(a + b) / 2, g.yl, z], s: [b - a, 0.1, 0.045], color: 'solid', cast: false });
+    boxes.push(...plate(g.xl, yb, g.yl), { c: [g.xl, yb, 0], s: [0.16, 0.08, 2 * DZ + 0.05], color: 'solid', cast: false }, rodY(g.xl, yb, g.load[1] + g.hl / 2));
+    if (odd) boxes.push({ c: [X(1), g.yl, 0], s: [0.12, 0.1, 2 * DZ], color: 'solid', cast: false });
+    g.wheels.forEach(w => { if (w[4]) boxes.push(...plate(w[0], w[1] - 0.06, TOP)); });
+    boxes.push({ c: [g.hand[0], g.hand[1], 0], s: [0.3, 0.09, 0.09], color: 'pink', cast: false });
+    return { boxes, wheels, rope: { pts: g.rope, from: 0 }, cx: g.xl, wheelW: 0.17 };
   }
-  if (mo) P.line([[g.b1[0], g.yc], [g.b1[0], g.b1[1] + g.h1 / 2]], { color: M.solidEdge, width: 3 });
-  drawRope(P, g.rope);
-  g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3], {}));
-  if (at && p.Mp > 0) lab(P, 0, AT.y, 'M', M.vec.friction, 0, -16, { size: 15 });
-  body(P, S, p, 'm1', g.b1, g.h1, 'blue', 'm_1', ui); body(P, S, p, 'm2', g.b2, g.h2, 'red', 'm_2', ui);
+  boxes.push(cube(g.b1, g.h1, 'blue'), cube(g.b2, g.h2, 'red'));
+  if (is(p, 'table')) {
+    const x0 = -3.6, x1 = TB.edge, b = TB.top, [wx, wy] = g.wheels[0];
+    boxes.push({ c: [(x0 + x1) / 2, b - 0.09, 0], s: [x1 - x0, 0.18, 1.7], color: 'solid', mu: p.mus });
+    for (const x of [x0 + 0.2, x1 - 0.2]) for (const z of [-0.68, 0.68]) boxes.push({ c: [x, (b - 0.18) / 2, z], s: [0.15, b - 0.18, 0.15], color: 'solid' });
+    for (const z of [-DZ, DZ]) boxes.push({ c: [(x1 - 0.12 + wx + 0.05) / 2, wy, z], s: [wx + 0.17 - x1, 0.09, 0.045], color: 'steel', cast: false });
+    return { boxes, wheels, rope: { pts: g.rope, from: 0 }, cx: -0.8, far: 10 };
+  }
+  const top = g.wheels.at(-1); boxes.push(beam(-1.7, 1.7), ...plate(top[0], top[1] - 0.07, TOP));
+  if (is(p, 'mobile')) {
+    const x = g.b1[0], yb = g.yc - MO.R - 0.12;
+    boxes.push(...plate(x, yb, g.yc + 0.07), { c: [x, yb, 0], s: [0.16, 0.08, 2 * DZ + 0.05], color: 'solid', cast: false }, rodY(x, yb, g.b1[1] + g.h1 / 2));
+  }
+  return { boxes, wheels, rope: { pts: g.rope, from: 0 } };
+}
+
+function drawPair(P, S, s, p, ui, V) {
+  const M = P.M, g = geo(p, s.x), d = dyn(p, s.v), g0 = geo(p, s.xs), tb = is(p, 'table'), mo = is(p, 'mobile'), at = is(p, 'atwood');
+  const fs = forceScale(S, [d.P1, d.P2, d.T1, d.T2]), kf = fs.k / P.cam.scale, moved = Math.abs(s.x - s.xs) > 0.12;
+  if (V) solidScene(solids(p, g, s));
+  else {
+    P.ground(0);
+    if (tb) {
+      const x0 = -3.6, b = TB.top;
+      for (const x of [x0 + 0.25, TB.edge - 0.35]) P.poly([[x - 0.07, 0], [x + 0.07, 0], [x + 0.07, b - 0.1], [x - 0.07, b - 0.1]], { fill: M.solid, stroke: M.solidEdge });
+      P.poly([[x0, b], [TB.edge, b], [TB.edge, b - 0.16], [x0, b - 0.16]], { fill: M.solid, stroke: M.solidEdge });
+      P.line([[TB.edge - 0.05, b - 0.08], [g.wheels[0][0], g.wheels[0][1]]], { color: M.solidEdge, width: 3 });
+    } else {
+      wallM(P, [-1.7, TOP], [1.7, TOP], { nx: 0, ny: -1 });
+      const w = g.wheels.at(-1); P.line([[w[0], TOP], [w[0], w[1]]], { color: M.solidEdge, width: 3 });
+    }
+    if (mo) P.line([[g.b1[0], g.yc], [g.b1[0], g.b1[1] + g.h1 / 2]], { color: M.solidEdge, width: 3 });
+    drawRope(P, g.rope);
+    g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3], {}));
+  }
+  if (at && p.Mp > 0) lab(P, 0, AT.y, 'M', M.vec.friction, 0, V ? 5 : -16, { size: 15 });
+  body(P, S, p, 'm1', g.b1, g.h1, 'blue', 'm_1', ui, V); body(P, S, p, 'm2', g.b2, g.h2, 'red', 'm_2', ui, V);
   // Quanto si è spostato ciascuno, dalla posizione di partenza.
   if (mo && moved && !p.showF) for (const [k, sg, col, l] of [['b1', -1, 'vel', 'h'], ['b2', 1, 'weight', '2h']]) {
     const x = g[k][0] + sg * (g[k === 'b1' ? 'h1' : 'h2'] / 2 + 0.12), y0 = g0[k][1], y1 = g[k][1];
@@ -139,54 +185,68 @@ function drawPair(P, S, s, p, ui) {
   }
   if (p.showF) {
     const [x1, y1] = g.b1, [x2, y2] = g.b2, one = !at || p.Mp === 0, t = i => (mo ? (i === 1 ? '2\\vec T' : '\\vec T') : one ? '\\vec T' : `\\vec T_${i}`);
+    // Nome della freccia: con il corpo toccato (o con «Valori») c'è anche quanto vale.
+    const f = (id, x, y, dx, dy, color, name, F, sx, key = id) => { if (lit(p, id)) force(P, S, key, x, y, dx * F * kf, dy * F * kf, color, ui.sel || p.num ? `${name.replace('\\vec ', '')}=${uq('N', F, 1)}` : name, sx); };
     if (tb) {
-      const N = d.P1 * kf, e = 0.1;
-      force(P, S, 'P1', x1, y1, 0, -N, 'weight', '\\vec P_1', -1); force(P, S, 'N', x1, y1, 0, N, 'normal', '\\vec N', -1);
-      force(P, S, 'T1', x1 + g.h1 / 2, TB.top + TB.h, d.T1 * kf, 0, 'tension', '\\vec T', 0);
-      if (d.f * kf > 0.02) force(P, S, 'f' + !!d.rest, x1 - g.h1 / 2, TB.top + e, -d.f * kf, 0, 'friction', d.rest ? '\\vec f_s' : '\\vec f_d', 0);
+      f('P1', x1, y1, 0, -1, 'weight', '\\vec P_1', d.P1, -1); f('N', x1, y1, 0, 1, 'normal', '\\vec N', d.P1, -1);
+      f('T1', x1 + g.h1 / 2, TB.top + TB.h, 1, 0, 'tension', '\\vec T', d.T1, 0);
+      if (d.f > 0.02) f('f', x1 - g.h1 / 2, TB.top + 0.1, -1, 0, 'friction', d.rest ? '\\vec f_s' : '\\vec f_d', d.f, 0, 'f' + !!d.rest);
     } else {
-      force(P, S, 'P1', x1, y1 - g.h1 / 2, 0, -d.P1 * kf, 'weight', '\\vec P_1', -1);
-      force(P, S, 'T1', x1, y1 + g.h1 / 2, 0, d.T1 * kf, 'tension', t(1), -1);
+      f('P1', x1, y1 - g.h1 / 2, 0, -1, 'weight', '\\vec P_1', d.P1, -1); f('T1', x1, y1 + g.h1 / 2, 0, 1, 'tension', t(1), d.T1, -1);
     }
-    force(P, S, 'P2', x2, y2 - g.h2 / 2, 0, -d.P2 * kf, 'weight', '\\vec P_2', 1);
-    force(P, S, 'T2', x2, y2 + g.h2 / 2, 0, d.T2 * kf, 'tension', t(2), 1);
+    f('P2', x2, y2 - g.h2 / 2, 0, -1, 'weight', '\\vec P_2', d.P2, 1); if (tb && lit(p, 'T2')) force(P, S, 'T2', x2, y2 + g.h2 / 2, 0, d.T2 * kf, 'tension', '\\vec T', 1);   // il valore è già sull'altro capo
+    else if (!tb) f('T2', x2, y2 + g.h2 / 2, 0, 1, 'tension', t(2), d.T2, 1);
+    // Somma delle forze: di fianco al corpo, nel verso dell'accelerazione.
+    for (const [id, m, a, [x, y], h, sg] of [['sum1', p.m1, d.a1, g.b1, g.h1, -1], ['sum2', p.m2, d.a2, g.b2, g.h2, 1]]) {
+      const F = m * Math.abs(a); if (!lit(p, id) || F < 1e-6 || s.end) continue;
+      const name = ui.sel || p.num ? `\\Sigma F=${uq('N', F, 1)}` : '\\Sigma\\vec F', L = F * kf;
+      if (tb && sg < 0) force(P, S, id, x, y + h / 2 + 0.55, L * Math.sign(a), 0, 'acc', name, 0);
+      else force(P, S, id, x + sg * (h / 2 + 0.25), y, 0, L * (tb || sg < 0 ? -1 : 1) * Math.sign(a), 'acc', name, sg);
+    }
+    if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
   }
   if (p.showVel && Math.abs(s.v) > 0.03) {
     const v = s.v, k = Math.min(0.35, 1.1 / ((mo ? 2 : 1) * Math.abs(v))), l1 = mo ? 'v_1' : 'v', l2 = mo ? 'v_2' : 'v';
     const ar = (x, y, dx, dy, key, l) => P.arrow(x, y, x + dx, y + dy, { color: 'vel', key, width: 3.2, label: l });
     if (tb) { ar(g.b1[0] + g.h1 / 2 + 0.1, TB.top + g.h1 + 0.22, k * v, 0, 'v1', l1); ar(g.b2[0] - g.h2 / 2 - 0.16, g.b2[1], 0, -k * v, 'v2', l2); }
-    else { ar(g.b1[0] - g.h1 / 2 - 0.62, g.b1[1], 0, -k * v, 'v1', l1); ar(g.b2[0] + g.h2 / 2 + 0.62, g.b2[1], 0, (mo ? 2 : 1) * k * v, 'v2', l2); }
+    else { ar(g.b1[0] - g.h1 / 2 - 0.62 - (lit(p, 'sum1') ? 0.3 : 0), g.b1[1], 0, -k * v, 'v1', l1); ar(g.b2[0] + g.h2 / 2 + 0.62 + (lit(p, 'sum2') ? 0.3 : 0), g.b2[1], 0, (mo ? 2 : 1) * k * v, 'v2', l2); }
   }
-  if (s.t === 0) for (const h of handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  if (!V && s.t === 0) for (const h of grips(s, p)) P.handle(h.x, h.y, ui.active === h.id);   // in 3D le masse si prendono e basta
 }
 
-function drawHoist(P, S, s, p, ui) {
-  const M = P.M, g = geo(p, s.x), g0 = geo(p, 0), d = dyn(p, 0), kf = 1.1 / d.W, X = j => strand(p, j), xs = [...g.wheels.filter(w => !w[4]).map(w => w[0]), g.xl, ...(p.n % 2 ? [X(1)] : [])];
-  P.ground(0);
-  wallM(P, [X(1) - 0.5, TOP], [X(p.n + 1) + 0.5, TOP], { nx: 0, ny: -1 });
-  g.wheels.forEach(w => { if (w[4]) P.line([[w[0], TOP], [w[0], w[1]]], { color: M.solidEdge, width: 3 }); });
-  drawRope(P, g.rope);
-  P.line([[g.xl, g.yl], [g.xl, g.yl - 0.45]], { color: M.solidEdge, width: 3 });
-  g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3]));
-  P.line([[Math.min(...xs), g.yl], [Math.max(...xs), g.yl]], { color: M.solidEdge, width: 4 });
-  blockM(P, M, ...g.load, { w: g.hl, h: g.hl, color: 'red', grow: S.born('load') });
-  lab(P, ...g.load, 'm', P.M.text, 0, 0, { size: 14, halo: null });
-  if (p.showF) {
-    for (let j = 1; j <= p.n; j++) P.arrow(X(j), g.yl + 0.3, X(j), g.yl + 0.3 + Math.max(0.3, d.F * kf), { color: 'tension', key: 'T' + j, width: 3 });
-    lab(P, X(1), g.yl + 0.3 + Math.max(0.3, d.F * kf) / 2, '\\vec T', M.vec.tension, -17, 0);
-    force(P, S, 'W', g.load[0], g.load[1] - g.hl / 2, 0, -d.W * kf * 0.75, 'weight', '\\vec P', 1);
-    force(P, S, 'F', ...g.hand, 0, -Math.max(0.3, d.F * kf), 'applied', val(P, p, '\\vec F', 'N', d.F, 0), 1);
+function drawHoist(P, S, s, p, ui, V) {
+  const M = P.M, g = geo(p, s.x), g0 = geo(p, 0), d = dyn(p, 0), fs = forceScale(S, [d.W, d.F], { ticks: 3 }), kf = fs.k / P.cam.scale, X = j => strand(p, j), xs = [...g.wheels.filter(w => !w[4]).map(w => w[0]), g.xl, ...(p.n % 2 ? [X(1)] : [])];
+  if (V) solidScene(solids(p, g, s));
+  else {
+    P.ground(0);
+    wallM(P, [X(1) - 0.5, TOP], [X(p.n + 1) + 0.5, TOP], { nx: 0, ny: -1 });
+    g.wheels.forEach(w => { if (w[4]) P.line([[w[0], TOP], [w[0], w[1]]], { color: M.solidEdge, width: 3 }); });
+    drawRope(P, g.rope);
+    P.line([[g.xl, g.yl], [g.xl, g.yl - 0.45]], { color: M.solidEdge, width: 3 });
+    g.wheels.forEach(w => pulleyM(P, M, w[0], w[1], w[2], w[3]));
+    P.line([[Math.min(...xs), g.yl], [Math.max(...xs), g.yl]], { color: M.solidEdge, width: 4 });
+    blockM(P, M, ...g.load, { w: g.hl, h: g.hl, color: 'red', grow: S.born('load') });
   }
-  P.circle(...g.hand, 6, { fill: M.vec.applied });
+  if (V) body(P, S, p, 'load', g.load, g.hl, 'red', 'm', ui, V); else lab(P, ...g.load, 'm', P.M.text, 0, 0, { size: 14, halo: null });
+  if (p.showF) {
+    const L = d.F * kf, v = (sym, F) => (ui.sel || p.num ? `${sym}=${uq('N', F, 0)}` : '\\vec ' + sym);
+    if (lit(p, 'T1')) { for (let j = 1; j <= p.n; j++) P.arrow(X(j), g.yl + 0.35, X(j), g.yl + 0.35 + L, { color: 'tension', key: 'T' + j, width: 3 }); lab(P, X(1), g.yl + 0.35 + L / 2, v('T', d.F), M.vec.tension, -14, 0, { align: 'right' }); }
+    if (lit(p, 'P1')) force(P, S, 'W', g.load[0], g.load[1] - g.hl / 2, 0, -d.W * kf, 'weight', v('P', d.W), 1);
+    force(P, S, 'F', g.hand[0], g.hand[1] - 0.06, 0, -L, 'applied', v('F', d.F), 1);
+    if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
+  }
+  if (!V) P.circle(...g.hand, 6, { fill: M.vec.applied });
   if (s.x > 0.25) {
     const xh = X(p.n + 1), xl = g.load[0] - g.hl / 2, yb = g.load[1] - g.hl / 2, y0 = g0.load[1] - g0.hl / 2;
     brace(P, [xh, g.hand[1]], [xh, HO.hand], val(P, p, 's', 'm', s.x), { side: -1, gap: 8, color: M.vec.applied });
     if (yb - y0 > 0.12) brace(P, [xl, y0], [xl, yb], val(P, p, 'h', 'm', g.up), { side: 1, gap: 8, color: M.vec.weight });
   }
-  if (s.t === 0) P.handle(...g.hand, ui.active === 'hand');
+  if (!V && s.t === 0) P.handle(...g.hand, ui.active === 'hand');
 }
 
-function handles(s, p) {
+const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
+const handles = (s, p) => grips(s, p).map(h => { const [x, y] = at3(p, h.x, h.y); return { ...h, x, y }; });
+function grips(s, p) {
   if (s.t > 0) return [];
   const g = geo(p, s.x);
   return is(p, 'hoist') ? [{ id: 'hand', x: g.hand[0], y: g.hand[1], r: 34 }] : [{ id: 'm1', x: g.b1[0], y: g.b1[1], r: 34 }, { id: 'm2', x: g.b2[0], y: g.b2[1], r: 34 }];
@@ -262,21 +322,27 @@ export default {
   subtitle: 'Macchina di Atwood, massa appesa, carrucola mobile e paranco',
   dt: 1 / 240,
   gridLabels: false,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('pulleys', !!p.show3d, dx, dy); },
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'atwood', refit: true, options: [
       { value: 'atwood', label: 'Macchina di Atwood' }, { value: 'table', label: 'Blocco sul tavolo' },
       { value: 'mobile', label: 'Carrucola mobile' }, { value: 'hoist', label: 'Paranco' } ] },
-    num('m1', 'Massa m₁', 'm₁', 'kg', 0.5, 10, 0.1, 3, pair, { tune: true, snap: p => (is(p, 'mobile') ? [2 * p.m2] : [p.m2]), snapR: 0.12 }),
-    num('m2', 'Massa m₂', 'm₂', 'kg', 0.5, 10, 0.1, 2, pair, { tune: true, snap: p => (is(p, 'mobile') ? [p.m1 / 2] : is(p, 'table') ? [] : [p.m1]), snapR: 0.12 }),
+    num('m1', 'Massa m₁', 'm₁', 'kg', 0.5, 10, 0.1, 3, pair, { tune: true, inView: true, snap: p => (is(p, 'mobile') ? [2 * p.m2] : [p.m2]), snapR: 0.12 }),
+    num('m2', 'Massa m₂', 'm₂', 'kg', 0.5, 10, 0.1, 2, pair, { tune: true, inView: true, snap: p => (is(p, 'mobile') ? [p.m1 / 2] : is(p, 'table') ? [] : [p.m1]), snapR: 0.12 }),
     num('Mp', 'Massa della carrucola M', 'M', 'kg', 0, 10, 0.1, 0, ['atwood'], { tune: true, snap: [0], snapR: 0.1 }),
-    num('mus', 'Attrito statico μs', 'μₛ', '', 0, 1, 0.01, 0.5, ['table'], { tune: true }),
+    num('mus', 'Attrito statico μs', 'μₛ', '', 0, 1, 0.01, 0.5, ['table'], { tune: true, inView: true }),
     num('mud', 'Attrito dinamico μd', 'μ_d', '', 0, 1, 0.01, 0.3, ['table'], { tune: true }),
     num('v0', 'Velocità iniziale di m₁ (+ giù)', 'v₀', 'm/s', -1.5, 1.5, 0.05, 0, ['atwood', 'mobile'], { snap: [0], snapR: 0.08 }),
-    num('n', 'Tratti di fune n', 'n', '', 1, 6, 1, 4, ['hoist'], { refit: true }),
-    num('mL', 'Massa del carico m', 'm', 'kg', 10, 200, 5, 60, ['hoist']),
+    num('n', 'Tratti di fune n', 'n', '', 1, 6, 1, 4, ['hoist'], { refit: true, inView: true }),
+    num('mL', 'Massa del carico m', 'm', 'kg', 10, 200, 5, 60, ['hoist'], { inView: true }),
     num('s', 'Corda da tirare s', 's', 'm', 0.6, HO.max, 0.1, 3.2, ['hoist']),
     { key: 'x0', label: 'Posizione iniziale', unit: 'm', min: -2, max: 4, step: 0.01, value: 0, hidden: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'num', type: 'toggle', label: 'Valori', value: false, live: true },
     { key: 'showF', type: 'toggle', label: 'Forze', value: true, live: true },
     { key: 'showVel', type: 'toggle', label: 'Velocità', value: true, live: true, showIf: p => !is(p, 'hoist') },
@@ -306,9 +372,10 @@ export default {
 
   // Con una dimostrazione aperta e il pannello chiuso la scena sta fra la colonna dei passaggi e le formule chiave.
   view(p) {
-    if (is(p, 'table')) return { xmin: -4.2, xmax: 3, ymin: -1.5, ymax: 6 };
+    const low = p.show3d ? -1.05 : -1.6;   // piatta: il suolo resta sotto la condizione
+    if (is(p, 'table')) return { xmin: -5.1, xmax: 3.7, ymin: low, ymax: 5.1 };
     const c = typeof document === 'undefined' ? null : document.body.classList, x0 = is(p, 'hoist') ? strand(p, 1) - 0.7 : -1.9;
-    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 5.85 } : { xmin: -4.7, xmax: 3, ymin: -1.6, ymax: 6.15 }   // spostata a destra: a sinistra in basso c'è la condizione;
+    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 6.1 } : { xmin: -4.7, xmax: 3, ymin: low, ymax: 6.2 }   // spostata a destra: a sinistra in basso c'è la condizione;
   },
 
   init(p) { const x = start(p); return { t: 0, x, xs: x, v: is(p, 'atwood') || is(p, 'mobile') ? p.v0 : 0, Q: 0, end: false }; },
@@ -351,12 +418,15 @@ export default {
 
   bodies(s, p, { scale }) {
     const g = geo(p, s.x), d = dyn(p, s.v), f = (name, fx, fy, color) => ({ name, fx, fy, color }), o = { noResize: true };
-    if (is(p, 'hoist')) return [{ ...o, key: 'load', title: '\\text{il carico}', x: g.load[0], y: g.load[1], rPx: g.hl * scale / 2, m: p.mL, color: 'weight', params: ['mL', 'n'], a: [0, 0], v: [0, 0], forces: [f('P', 0, -d.W, 'weight'), f('nT', 0, d.W, 'tension')] }];
+    const pick = (id, tex, c) => ({ id, tex, color: ink?.vec[c], on: lit(p, id), run: () => { const k = forceId(p, id); off.has(k) ? off.delete(k) : off.add(k); } });
+    const at = (x, y) => { const [a, b] = at3(p, x, y); return { x: a, y: b }; };
+    if (is(p, 'hoist')) return [{ ...o, key: 'load', title: '\\text{il carico}', ...at(...g.load), pickAt: [-g.hl * scale / 2 - 90, 10], picks: [pick('P1', 'P', 'weight'), pick('T1', 'T', 'tension')], rPx: g.hl * scale / 2, m: p.mL, color: 'weight', params: ['mL', 'n'], a: [0, 0], v: [0, 0], forces: [f('P', 0, -d.W, 'weight'), f('nT', 0, d.W, 'tension')] }];
     const tb = is(p, 'table'), v2 = (is(p, 'mobile') ? 2 : 1) * s.v, one = !is(p, 'atwood') || p.Mp === 0;
     return [
-      { ...o, key: 'b1', title: '\\text{la massa } m_1', x: g.b1[0], y: g.b1[1], rPx: g.h1 * scale / 2, m: p.m1, color: 'vel', params: ['m1'], a: tb ? [d.a1, 0] : [0, -d.a1], v: tb ? [s.v, 0] : [0, -s.v],
+      { ...o, key: 'b1', title: '\\text{la massa } m_1', ...at(...g.b1), pickAt: tb ? [120, -g.h1 * scale / 2 - 26] : [-g.h1 * scale / 2 - 150, 10],
+        picks: [pick('P1', 'P_1', 'weight'), ...(tb ? [pick('N', 'N', 'normal'), pick('f', 'f', 'friction')] : []), pick('T1', is(p, 'mobile') ? '2T' : one ? 'T' : 'T_1', 'tension'), pick('sum1', '\\Sigma F', 'acc')], rPx: g.h1 * scale / 2, m: p.m1, color: 'vel', params: ['m1'], a: tb ? [d.a1, 0] : [0, -d.a1], v: tb ? [s.v, 0] : [0, -s.v],
         forces: tb ? [f('P_1', 0, -d.P1, 'weight'), f('N', 0, d.P1, 'normal'), f('T', d.T1, 0, 'tension'), f(d.rest ? 'f_s' : 'f_d', -d.f, 0, 'friction')] : [f('P_1', 0, -d.P1, 'weight'), f(is(p, 'mobile') ? '2T' : one ? 'T' : 'T_1', 0, d.T1, 'tension')] },
-      { ...o, key: 'b2', title: '\\text{la massa } m_2', x: g.b2[0], y: g.b2[1], rPx: g.h2 * scale / 2, m: p.m2, color: 'weight', params: ['m2'], a: [0, tb ? -d.a2 : d.a2], v: [0, tb ? -v2 : v2],
+      { ...o, key: 'b2', title: '\\text{la massa } m_2', ...at(...g.b2), pickAt: [g.h2 * scale / 2 + 150, 10], picks: [pick('P2', 'P_2', 'weight'), pick('T2', one ? 'T' : 'T_2', 'tension'), pick('sum2', '\\Sigma F', 'acc')], rPx: g.h2 * scale / 2, m: p.m2, color: 'weight', params: ['m2'], a: [0, tb ? -d.a2 : d.a2], v: [0, tb ? -v2 : v2],
         forces: [f('P_2', 0, -d.P2, 'weight'), f(one ? 'T' : 'T_2', 0, d.T2, 'tension')] },
     ];
   },
@@ -364,6 +434,7 @@ export default {
   handles,
   // Si trascina una massa e l'altra segue, come vuole la fune.
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     const [lo, hi] = limits(p), r = v => clamp(Math.round(v * 20) / 20, lo, hi);
     if (id === 'hand') p.x0 = clamp(Math.round((HO.hand - wy) * 20) / 20, 0, Math.max(0, hi - 0.4));
     else if (id === 'm1') p.x0 = r(is(p, 'table') ? wx - TB.x0 : is(p, 'mobile') ? MO.yc0 - MO.R - MO.hook - side(p.m1) / 2 - wy : AT.y0 - wy);
@@ -373,14 +444,19 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui = {}) {
-    const S = stage.begin(P, ui), c = P.M.vec;
-    (is(p, 'hoist') ? drawHoist : drawPair)(P, S, s, p, ui);
-    if (ui.deriving || guided()) return;
+    const S = stage.begin(P, ui), c = P.M.vec, deg = PI / 180;
+    const V3 = S.snap ? null : camera3d(S, 'pulleys', !!p.show3d, 8 * deg, -20 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null, S0 = P.S;
+    if (!S.snap) view3 = V;
+    ink = P.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    (is(p, 'hoist') ? drawHoist : drawPair)(P, S, s, p, ui, V);
+    P.S = S0;
+    if (ui.deriving || guided() || (ui.sel && is(p, 'table'))) return;   // sul tavolo i simboli delle forze stanno lì
     sceneStrip(P, S, [], [{ atwood: () => hint(P, 'T', c.tension, p.Mp > 0 ? 'diversa ai due lati se la carrucola ha massa' : 'la stessa ai due capi della fune'), table: () => hint(P, '\\mu_s', c.friction, 'decide se si parte; in moto conta quello dinamico'),
-      mobile: () => hint(P, 'm_1', c.vel, 'trascinala: m₂ si sposta del doppio'), hoist: () => hint(P, 'n', c.tension, 'tratti di fune che reggono il carico') }[p.scene]()]);
+      mobile: () => hint(P, 'm_1', c.vel, 'si sposta della metà di m₂'), hoist: () => hint(P, 'n', c.tension, 'tratti di fune che reggono il carico') }[p.scene]()]);
   },
 
-  regime(s, p) { return { up: guided() ? 0 : 36, ...this.state(s, p) }; },
+  regime(s, p) { return { up: guided() ? 0 : p.show3d ? 36 : 14, ...this.state(s, p) }; },
   state(s, p) {
     const d = dyn(p, s.v), kg = m => uq('kg', m, 1);
     if (is(p, 'hoist')) return { key: 'n' + p.n, color: 'applied', title: T(p.n === 1 ? 'Nessun risparmio di forza' : `Forza divisa per ${p.n}`), why: `s=${p.n === 1 ? '' : p.n}h` };

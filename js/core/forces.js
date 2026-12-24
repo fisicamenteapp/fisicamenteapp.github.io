@@ -10,10 +10,10 @@ const TICK = 56, TICKS = 2.6, LOW = 0.95;   // px della tacca; lunghezza massima
 
 export const nice125 = x => { const e = 10 ** Math.floor(Math.log10(x)), m = x / e; return (m <= 1.0001 ? 1 : m <= 2.0001 ? 2 : m <= 5.0001 ? 5 : 10) * e; };
 
-export function forceScale(S, mags, { key = 'forces' } = {}) {
+export function forceScale(S, mags, { key = 'forces', ticks = TICKS } = {}) {
   const top = Math.max(1e-6, ...mags.map(Math.abs)), st = (S.fscale ??= {});
   let u = S.snap ? null : st[key];
-  if (!u || top > TICKS * u || top < LOW * u) u = nice125(top / TICKS);
+  if (!u || top > ticks * u || top < LOW * u) u = nice125(top / ticks);
   if (!S.snap) st[key] = u;
   const [l] = S.smooth('scale:' + key, [Math.log(TICK / u)], 0.14);
   return { k: Math.exp(l), u };
