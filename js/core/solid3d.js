@@ -74,15 +74,26 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 // solidScene({ boxes: [{ c, s, color, mu, cast }], wheels: [{ c, r, w, spin }], rope: { pts, r, from }, cx, far })
 //   boxes: centro e lati (metri); mu dà la grana alla faccia di sopra; cast: false = non fa ombra (staffe sottili).
 //   wheels: r è il raggio a cui passa l'asse della fune, spin in radianti (fori che girano).
+//   springs: [{ a, b, n, r, wire, color }] = molle a elica fra due punti del piano z = 0 (n spire, raggio r, filo wire).
+//   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
 const NB = 9, NW = 7;
 const FRAG2 = `
-  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx; uniform int uNb, uNw;
+  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx; uniform int uNb, uNw, uNs;
+  uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2];
   varying vec3 vW, vN; varying vec2 vU;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+  // Distanza dall'elica: si riporta il punto alla spira più vicina.
+  float coil(vec3 p, vec4 A, vec4 B, vec3 C) {
+    vec3 q = p - A.xyz, e = cross(vec3(0.0, 0.0, 1.0), B.xyz); float ax = dot(q, B.xyz), u = dot(q, e), h = (B.w - 2.0 * C.z) / C.x;
+    float far = max(length(vec2(u, q.z)) - A.w - C.y, abs(ax - B.w * 0.5) - B.w * 0.5); if (far > 0.2) return far;   // lontano basta il cilindro che la contiene
+    float a = ax - C.z - atan(q.z, u) / 6.2831853 * h; a -= h * floor(a / h + 0.5);
+    return (max(length(vec2(length(vec2(u, q.z)) - A.w, a)), abs(ax - B.w * 0.5) - (B.w * 0.5 - C.z)) - C.y) * 0.8;
+  }
   float map(vec3 p) {
     float d = 1e3;
+    if (uKind != 5.0) for (int i = 0; i < 2; i++) { if (i >= uNs) break; d = min(d, coil(p, uCa[i], uCb[i], uCc[i])); }
     for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = abs(p - uBc[i]) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
     if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
     return d;
@@ -91,7 +102,7 @@ const FRAG2 = `
   void main() {
     float f = 1.0;
     if (uKind == 0.0) { f = 1.0 - smoothstep(0.35, 1.0, length((vW.xz - vec2(uCx, 0.0)) / vec2(uFar, uFar * 0.62))); if (f < 0.004) { gl_FragColor = vec4(uBg, 1.0); return; } }
-    vec3 n = normalize(vN), g0 = n, v = normalize(uEye - vW), l = normalize(uLight), col = uCol; float gloss = 26.0, spec = uKind == 2.0 ? 0.42 : 0.16;
+    vec3 n = normalize(vN), g0 = n, v = normalize(uEye - vW), l = normalize(uLight), col = uCol; float gloss = 26.0, spec = uKind == 2.0 || uKind == 5.0 ? 0.42 : 0.16;
     if (uMu >= 0.0 && n.y > 0.7) {
       vec2 g = vW.xz; float m = clamp(uMu, 0.0, 1.2) / 1.2, fw = max(fwidth(g.x), fwidth(g.y)), k = 0.5 + (vn(g * vec2(13.0, 17.0)) * 0.5 + vn(g.yx * 31.0) * 0.5 - 0.5) * (1.0 - smoothstep(0.05, 0.16, fw)) + (vn(g * 74.0) - 0.5) * 0.5 * (1.0 - smoothstep(0.02, 0.06, fw));
       col *= 1.18 + 1.5 * m * (k - 0.5); gloss = mix(90.0, 8.0, sqrt(m)); spec = mix(0.55, 0.05, sqrt(m));
@@ -107,13 +118,31 @@ const FRAG2 = `
     float amb = mix(0.62, 0.40, uDark), key = mix(0.52, 0.86, uDark);
     gl_FragColor = vec4(col * (amb * (0.55 + 0.45 * sky) * ao + key * dif) + spec * pow(max(dot(n, hv), 0.0), gloss) * sh + col * 0.16 * pow(1.0 - max(dot(n, v), 0.0), 3.0) * ao, 1.0);
   }`;
-const VERT2 = `varying vec3 vW, vN; varying vec2 vU; void main() { vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`;
+const VERT2 = `uniform float uU; varying vec3 vW, vN; varying vec2 vU; void main() { vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz / uU; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`;
+// Molla: la geometria è una sola (ascissa lungo il filo, angolo nella sezione), l'elica la fa il vertex shader.
+const VERT5 = `uniform float uU; uniform vec4 uO, uX; uniform vec3 uT; varying vec3 vW, vN; varying vec2 vU;
+  vec3 e1; float ph(float s) { return 6.2831853 * uT.x * clamp((s * uX.w - uT.z) / (uX.w - 2.0 * uT.z), 0.0, 1.0); }
+  vec3 rad(float s) { float f = ph(s); return cos(f) * e1 + vec3(0.0, 0.0, sin(f)); }
+  vec3 at(float s) { float x = s * uX.w; return uO.xyz + uX.xyz * x + rad(s) * uO.w * smoothstep(0.0, uT.z, min(x, uX.w - x)); }
+  void main() {
+    e1 = cross(vec3(0.0, 0.0, 1.0), uX.xyz); float s = position.x, e = 0.0008;
+    vec3 t = normalize(at(min(s + e, 1.0)) - at(max(s - e, 0.0))), n = rad(s); n = normalize(n - t * dot(n, t)); vec3 b = cross(t, n);
+    vN = cos(position.y) * n + sin(position.y) * b; vU = vec2(0.0); vec3 w = at(s) + vN * uT.y; vW = w / uU;
+    gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  }`;
+const coilGeo = () => cache.coil ??= (() => {
+  const A = 420, B = 8, pos = new Float32Array((A + 1) * (B + 1) * 3), idx = [];
+  for (let i = 0; i <= A; i++) for (let j = 0; j <= B; j++) { const k = 3 * (i * (B + 1) + j); pos[k] = i / A; pos[k + 1] = j / B * Math.PI * 2; }
+  for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) { const a = i * (B + 1) + j, b = a + B + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+})();
 // Uniformi comuni alla scena: gli stessi oggetti per tutti i materiali, si aggiornano una volta a fotogramma.
 const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3(-0.42, 0.88, 0.62) }, uBc: { value: Array.from({ length: NB }, () => new THREE.Vector3()) }, uBh: { value: Array.from({ length: NB }, () => new THREE.Vector3()) },
-  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uNb: { value: 0 }, uNw: { value: 0 } };
+  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uNb: { value: 0 }, uNw: { value: 0 }, uU: { value: 1 }, uNs: { value: 0 },
+  uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] } };
 const part = (kind, geo, col, mu = -1) => {
-  const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 } } })));
+  const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
   m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.frustumCulled = false; m.renderOrder = 0;
   return m;
 };
@@ -126,8 +155,8 @@ const keep = (key, make) => {
   if (pool.size > 40) { const [k, old] = pool.entries().next().value; old.dispose(); pool.delete(k); }
   return g;
 };
-const boxGeo = s => keep('b' + s.map(v => v.toFixed(3)).join(), () => {
-  const [w, h, d] = s, b = Math.min(0.045, Math.min(w, h, d) * 0.22), q = new THREE.Shape();
+const boxGeo = (s, U = 1) => keep('b' + U + s.map(v => v.toFixed(3)).join(), () => {
+  const [w, h, d] = s, b = Math.min(0.045 * U, Math.min(w, h, d) * 0.22), q = new THREE.Shape();
   [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].forEach(([x, y], i) => (i ? q.lineTo(x, y) : q.moveTo(x, y))); q.closePath();
   const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
 });
@@ -165,14 +194,21 @@ function ropeGeo(pts, r, from) {
 }
 const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'] };
 
-export function solidScene({ boxes = [], wheels = [], rope = null, wheelW = 0.2, cx = 0, far = 9 }) {
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], wheelW = 0.2, cx = 0, far = 9, unit = 1, floor = 0 }) {
   if (!st.active) return;
   const dark = st.dark, col = k => rgb((COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.slice(0, NW);
-  SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...st.camPos); SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx; SH.uHw.value = wheelW / 2; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
-  cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c); SH.uBh.value[i].set(b.s[0] / 2, b.s[1] / 2, b.s[2] / 2); });
-  ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, 0));
-  part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground'));
-  for (const b of boxes) part(1, boxGeo(b.s), col(b.color), b.mu ?? -1).position.set(...b.c);
+  SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...st.camPos).divideScalar(unit); SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
+  cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); });
+  ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, 0).divideScalar(unit));
+  part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground')).position.set(0, floor, 0);
+  SH.uNs.value = Math.min(2, springs.length);
+  springs.slice(0, 2).forEach((q, i) => {
+    const L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), lead = Math.min(q.r * 0.9, L * 0.1), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], w = Math.min(q.wire, (L - 2 * lead) / q.n * 0.46);
+    SH.uCa.value[i].set(q.a[0] / unit, q.a[1] / unit, 0, q.r / unit); SH.uCb.value[i].set(d[0], d[1], 0, L / unit); SH.uCc.value[i].set(q.n, w / unit, lead / unit);
+    const u = part(5, coilGeo(), q.color?.[0] === '#' ? rgb(q.color) : col(q.color)).material.uniforms;
+    u.uO.value.set(q.a[0], q.a[1], 0, q.r); u.uX.value.set(d[0], d[1], 0, L); u.uT.value.set(q.n, w, lead);
+  });
+  for (const b of boxes) part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1).position.set(...b.c);
   for (const w of ws) {
     for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z * wheelW); m.rotation.set(0, 0, w.spin); }
     part(4, axleGeo(w.r * 0.13, wheelW * 1.9), col('steel')).position.set(w.c[0], w.c[1], 0);
