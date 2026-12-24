@@ -240,7 +240,7 @@ export default {
     // Sole e pianeta.
     if (m3.is3dActive()) {
       m3.sphere([0, 0, 0], sunPx(p) * (ui.size?.('sun') ?? 1) / sc, { color: M.dark ? '#FFD84A' : '#d4a514', mesh: false, glow: true, emissive: 0.7 });
-      m3.sphere([s.x, s.y, 0], planetPx(p) * (ui.size?.('planet') ?? 1) / sc, { color: 'vel', mesh: true, alpha: S.born('planet') });
+      m3.sphere([s.x, s.y, 0], planetPx(p) * (ui.size?.('planet') ?? 1) / sc, { color: 'vel', alpha: S.born('planet') });
     } else {
       const [ox, oy] = pr(0, 0);
       star(P, ox, oy, sunPx(p) * (ui.size?.('sun') ?? 1));

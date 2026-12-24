@@ -204,7 +204,7 @@ export default {
     list.sort((u, v) => V.depth(...u.c) - V.depth(...v.c));
     if (tilt > 0.02) for (const { b, ss, c, g } of list) {
       const col = M.body[b.color], spin = -ss / R, al = 0.9 * g;
-      if (b.id === 'sphere') sphere(P, V, c, R, { color: col, alpha: al, spin });
+      if (b.id === 'sphere') sphere(P, V, c, R, { color: col, alpha: al, spin, mesh: true });
       else if (b.id === 'cyl') cylinder(P, V, c, R, W, { color: col, alpha: al, spin });
       else if (b.id === 'ring') cylinder(P, V, c, R, W, { color: col, alpha: al, spin, hollow: true });
       else {

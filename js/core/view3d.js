@@ -461,7 +461,7 @@ export function cylinder(P, V, c, r, w, { color, edge, alpha = 0.8, spin = 0, ho
 }
 
 // Sfera: la proiezione è un cerchio; un meridiano che ruota con spin la fa vedere girare.
-export function sphere(P, V, c, r, { color, edge, alpha = 0.8, spin = 0, mesh = true, glow = false } = {}) {
+export function sphere(P, V, c, r, { color, edge, alpha = 0.8, spin = 0, mesh = false, glow = false } = {}) {
   if (m3.is3dActive()) {
     m3.sphere(c, r, { color, edge, alpha, spin, mesh, glow });
     return;
