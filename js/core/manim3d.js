@@ -696,7 +696,7 @@ export function lattice3d({ origin = [0, 0, 0], step = 1, rings = 4, alpha = 1 }
 // flat (qui, in rod e in prism): corpo piatto alla Manim, tinta unita opaca e contorno netto, senza luci né riflessi.
 // Pallina solida con luce e ombra (scelta dell'utente, 2026-12-24). mesh: true aggiunge meridiani e paralleli: solo dove servono
 // a far vedere che il corpo ruota su se stesso, come in «Rotolamento».
-export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 0, spinAxis = 'z', mesh = false, glow = false, flat = false } = {}) {
+export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 0, spinAxis = 'z', mesh = false, glow = false, flat = false, shade = null } = {}) {
   if (!st.active || r <= 0 || alpha <= 0.01) return;
   const hex = resolveHex(st.P, color);
   const cx = c[0], cy = c[1], cz = c[2] ?? 0;
@@ -719,7 +719,7 @@ export function sphere(c, r, { color = 'vel', edge = null, alpha = 0.96, spin = 
   }
   const { s, sp } = g.userData;
   s.scale.setScalar(r);
-  s.material = flat ? getFlatMat(hex, alpha, 1) : getSurfaceMat(hex, alpha, glow ? [0.42, 0.45, 0.18] : [0.30, 0.36, 0.34]);
+  s.material = flat ? getFlatMat(hex, alpha, 1) : getSurfaceMat(hex, alpha, shade ?? (glow ? [0.42, 0.45, 0.18] : [0.30, 0.36, 0.34]));
   s.renderOrder = alpha < 0.88 ? 2 : 0;
 
   if (mesh) {

@@ -235,7 +235,7 @@ export default {
           lensDisc({ c: [h.x, h.y, 0], rs: h.dark, alpha: h.disc * k3 });
           shadow(P, V, { c: [h.x, h.y, 0], rs: h.rs, disc: 0, ring: p.showDisc ? 0 : h.ring, alpha: k3 });
           if (p.showDisc) accretion({ c: [h.x, h.y, 0], rs: h.rs, time: S.still ? 0 : h.clock, grow: h.form, alpha: k3 * h.sky });
-          if (h.light > 0.01) m3.sphere([h.x, h.y, 0], h.size, { color: bodyColor(M, h, col), alpha: h.light * k3 });
+          if (h.light > 0.01) m3.sphere([h.x, h.y, 0], h.size, { color: bodyColor(M, h, col), shade: [0.10, 0.14, 0.46], alpha: h.light * k3 });
           if (h.fall < 0.5) drawRs(P, M, h, k3 * (1 - 2 * h.fall), V);
         } else m3.sphere([q.x, q.y, 0], rq, { color: col, glow: true, alpha: S.born('m' + q.i) * k3 });
         const [sx, sy] = V.S(P, q.x, q.y, -rq);
