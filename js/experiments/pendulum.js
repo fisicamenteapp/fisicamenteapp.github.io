@@ -1,10 +1,20 @@
 import { rk4, tn, clamp, deg } from '../core/math.js';
-import { ballM, tex } from '../core/manim.js';
+import { ballM, tex, texBox, palette } from '../core/manim.js';
+import { forceScale, scaleBar } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, symVal, degTeX, angleMark, brace, CT } from '../core/annot.js';
+import { Stage, C, arrowPx, symVal, rate01, degTeX, angleMark, brace, CT } from '../core/annot.js';
 import { chartBelow, phasor, wallM } from '../core/osc.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('pendulum', { default3d: true, labels: false });
+const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
+// Modello pieno in 3D; con il fasore resta il disegno piatto, perché la circonferenza sta nel piano del moto.
+const solid = p => !!p.show3d && !p.showPhasor;
+let view3 = null, ink = null, narrow = null;      // ultima camera 3D e palette, per toccare e trascinare a camera girata; scena stretta (pannello aperto)
+// All'inizio si vede solo la parte del peso che decide il moto; le altre frecce si accendono dai simboli accanto alla sfera.
+const on = new Set(['Pt']);
+const lit = id => (guided() ? ['P', 'Pt', 'Pn'].includes(id) : on.has(id));
 const TWO_PI = 2 * Math.PI;
 const TRACE_DT = 1 / 60;
 
@@ -13,7 +23,7 @@ const isPeg = p => p.scene === 'peg';
 const pegD = p => (isPeg(p) ? p.L * p.pegPct / 100 : 0);
 const pegL = p => p.L - pegD(p);
 const w0 = p => Math.sqrt(p.g / p.L);
-const bobR = p => Math.max(0.08, 0.07 * p.L);
+const bobR = p => Math.min(Math.max(0.08, 0.07 * p.L), 0.2 * p.L);   // con un filo cortissimo la sfera non lo copre
 
 // Lunghezza effettiva e posizione della pallina: sul lato sinistro (θ < 0) con piolo il filo si piega su (0, -d).
 // Il filo tocca il piolo quando ripassa dalla verticale: da destra (θ < 0) o, dopo un giro completo, da sinistra (θ ≥ 2π).
@@ -48,10 +58,89 @@ function harm(p, s) {
   return h.th * Math.cos(w * (s.t - h.t)) + h.w / w * Math.sin(w * (s.t - h.t));
 }
 
+/* ---------------- Modello pieno ---------------- */
+
+// Misure del sostegno, in lunghezze del filo. La colonna sta dietro al piano del moto e il filo pende da un perno che ne sporge:
+// così la sfera le passa davanti anche nel giro completo, e il piolo è un secondo perno più in basso.
+const ZC = -0.24, WC = 0.075, ZT = 0.3, SLAB = 0.05, GAP = 0.1, RPIN = 0.017, RSTR = 0.0055;
+const METAL = ['#b58d42', '#d3aa5c'];                          // ottone, tema chiaro e scuro: la pallina grigia è quella del moto armonico
+const topY = (p, kz = 1) => -p.L - bobR(p) * kz - GAP * p.L;      // faccia superiore del basamento
+const baseX = p => Math.max(0.55 * p.L, ampX(p) + bobR(p) + 0.12 * p.L);
+const at3 = (p, x, y) => (solid(p) && view3 ? view3.p(x, y, 0) : [x, y]);
+
+// Filo come spezzata: dal perno alla sfera o, col piolo, attorno al piolo (il filo ne tocca il fianco destro e ci si avvolge).
+function string(p, th, bx, by) {
+  if (!wrapped(p, th)) return [[[0, 0], [bx, by]]];
+  const L = p.L, d = pegD(p), R = (RPIN + RSTR) * L, cx = -R;
+  if (th > 0) return [[[0, 0], [0, -d]], [[0, -d], [bx, by]]];
+  const dx = bx - cx, dy = by + d, D = Math.max(R * 1.001, Math.hypot(dx, dy));
+  const a = (((Math.acos(R / D) - Math.atan2(dy, dx)) % TWO_PI) + TWO_PI) % TWO_PI;          // arco avvolto, in verso orario da destra
+  const q = t => [cx + R * Math.cos(t), -d - R * Math.sin(t)], n = Math.min(12, Math.ceil(a / 0.35)), arc = [];
+  for (let i = 0; i < n; i++) arc.push([q(a * i / n), q(a * (i + 1) / n)]);
+  return [[[0, 0], [0, -d]], [q(a), [bx, by]], ...arc];
+}
+
+function solids(p, th, bx, by, r, kz) {
+  const L = p.L, y0 = topY(p, kz), xb = baseX(p), yTop = 0.09 * L, col = WC * L;
+  const zb = (ZC - 0.12) * L, zf = ZT * L;
+  const pin = y => ({ a: [y ? -(RPIN + RSTR) * L : 0, y, (ZC + 0.02) * L], b: [y ? -(RPIN + RSTR) * L : 0, y, 0.045 * L], r: RPIN * L, color: 'steel' });
+  const segs = string(p, th, bx, by).map(([a, b], i) => ({ a, b, r: RSTR * L, color: 'rope', cast: i < 2 }));
+  return { unit: 0.28 * L, floor: y0 - SLAB * L, cx: 0, far: 9,
+    boxes: [{ c: [0, y0 - SLAB * L / 2, (zb + zf) / 2], s: [2 * xb, SLAB * L, zf - zb], color: 'solid' }, { c: [0, (y0 + yTop) / 2, ZC * L], s: [col, yTop - y0, 0.09 * L], color: 'solid' }],
+    balls: [{ c: [bx, by, 0], r, color: METAL[+ink.dark] }],
+    bars: [...segs.slice(0, 2), pin(0), ...(isPeg(p) ? [pin(-pegD(p))] : []), ...segs.slice(2)] };
+}
+
+/* ---------------- Forze ---------------- */
+
+// Freccia dal centro della sfera con il nome (e il valore, a sfera toccata) oltre la punta; side sposta il nome di lato.
+function arrow(P, S, key, x, y, dx, dy, color, label, { side = 0, ...o } = {}) {
+  const g = rate01(S.grow('arr:' + key));                         // si conta anche quando è corta: non deve ricrescere a ogni passaggio
+  const [a0, b0] = P.S(x, y), [a, b] = P.S(x + dx, y + dy), l = Math.hypot(a - a0, b - b0);
+  if (l < 3) return;
+  P.arrow(x, y, x + dx, y + dy, { color, key, width: 3.6, ...o });
+  if (S.snap) return;
+  const ux = (a - a0) / l, uy = (b - b0) / l, B = texBox(P, label, 17), q = Math.hypot(side, 1 - Math.abs(side)) || 1,
+    nx = (-uy * side + ux * (1 - Math.abs(side))) / q, ny = (ux * side + uy * (1 - Math.abs(side))) / q;
+  const k = 11 + Math.abs(nx) * B.w / 2 + Math.abs(ny) * 9;
+  tex(P, a + nx * k, b + ny * k + 5, label, { size: 17, color: P.M.vec[color], halo: P.M.bg, alpha: g * Math.min(1, (l - 3) / 14) });
+}
+
+// Tutte le frecce della sfera, nella stessa scala. La scala guarda i massimi del moto, così non cambia mentre oscilla.
+function forces(P, S, p, ui, th, om, bx, by, r) {
+  const Lc = effL(p, th), W = p.m * p.g, v = Lc * om, c = Math.cos(th), sn = Math.sin(th), sc = P.cam.scale;
+  const { h0 } = maxReach(p), v2 = Math.max(2 * p.g * h0, v * v), Lm = isPeg(p) ? pegL(p) : p.L;
+  const T = p.m * (p.g * c + v * v / Lc), Fa = -p.m * p.gam * v;
+  const fs = forceScale(S, [W, lit('T') || lit('sum') ? W + p.m * v2 / Lm : 0]), k = fs.k / sc;
+  const nm = (sym, F, vec = `\\vec{${sym}}`) => (ui.sel ? `${sym}=${uq('N', Math.abs(F), 1)}` : vec);
+  const both = lit('P') && (lit('Pt') || lit('Pn')), sd = sn < 0 ? -1 : 1;
+  const Pt = [-W * sn * c, -W * sn * sn], Pn = [W * sn * c, -W * c * c], comp = both ? { width: 2.6, head: 9, alpha: 0.85 } : {};
+  if (both) {   // le componenti chiudono il rettangolo con P
+    const g = S.grow('comp', 0.7), tip = [bx, by - W * k];
+    for (const [id, q] of [['Pt', Pt], ['Pn', Pn]]) if (lit(id)) P.line([[bx + q[0] * k, by + q[1] * k], tip], { color: P.M.vec.weight, width: 1.3, dash: [2, 5], alpha: 0.6 * g });
+  }
+  if (lit('Pn')) arrow(P, S, 'Pn', bx, by, Pn[0] * k, Pn[1] * k, 'weight', nm('P_n', W * c, '\\vec P_n'), { ...comp, side: S.smooth('sidePn', [lit('P') && Math.abs(sn) < 0.45 ? -sd : 0], 0.07)[0] });
+  if (lit('Pt')) arrow(P, S, 'Pt', bx, by, Pt[0] * k, Pt[1] * k, 'weight', nm('P_t', W * sn, '\\vec P_t'), comp);
+  if (lit('P')) arrow(P, S, 'P', bx, by, 0, -W * k, 'weight', nm('P', W), both ? { side: S.smooth('sideP', [lit('Pn') && (Math.abs(sn) < 0.7 || !lit('Pt')) ? sd : -sd], 0.07)[0] } : {});   // lontano dalla componente più vicina
+  if (lit('T')) arrow(P, S, 'T', bx, by, -T * k * sn, T * k * c, 'tension', nm('T', T), { side: T < 0 ? 0 : S.smooth('sideT', [sd], 0.07)[0] });
+  if (p.gam > 0 && lit('Fa')) arrow(P, S, 'Fa', bx, by, Fa * k * c, Fa * k * sn, 'friction', nm('F_a', Fa));
+  if (lit('sum')) {
+    const F = [-T * sn + Fa * c, T * c - W + Fa * sn];
+    arrow(P, S, 'sum', bx, by, F[0] * k, F[1] * k, 'acc', nm('\\Sigma F', Math.hypot(...F), '\\Sigma\\vec F'));
+  }
+  if (lit('v')) { const q = 95 / Math.max(Math.sqrt(v2), 1e-6) / sc; arrow(P, S, 'v', bx, by, v * c * q, v * sn * q, 'vel', ui.sel ? `v=${uq('m/s', Math.abs(v))}` : '\\vec v'); }
+  if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
+}
+
 export default {
   id: 'pendulum',
   title: 'Pendolo semplice',
   subtitle: 'Piccole e grandi oscillazioni, lancio dal basso e piolo di Galileo',
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('pendulum', solid(p), dx, dy); },
   axes: true,   // niente numeri sulla griglia: sotto il pendolo scorre la traccia
 
   params: [
@@ -67,10 +156,11 @@ export default {
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'gam', label: 'Smorzamento γ', unit: '1/s', min: 0, max: 5, step: 0.01, value: 0, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showPhasor', type: 'toggle', label: 'Fasore (moto circolare)', value: false, live: true, refit: true },
     { key: 'showTrace', type: 'toggle', label: 'Traccia x(t)', value: true, live: true, refit: true },
     { key: 'showHarm', type: 'toggle', label: 'Confronto con il moto armonico', value: false, live: true },
-    { key: 'showForce', type: 'toggle', label: 'Peso e sue componenti', value: false, live: true },
+    { key: 'showForce', type: 'toggle', label: 'Forze sulla sfera', value: true, live: true },
   ],
 
   presets: [
@@ -88,6 +178,10 @@ export default {
     const A = Math.max(ampX(p), 0.35 * p.L), { thMax } = maxReach(p);
     const above = Math.max(0, -Math.cos(thMax)) * p.L;
     const top = Math.max(0.18 * p.L + above + bobR(p), p.showPhasor ? 0.2 * p.L + 2 * A + 0.1 * p.L : 0);
+    if (solid(p)) {
+      const low = -topY(p) + (SLAB + 0.08) * p.L, x = Math.max(baseX(p), 0.8 * p.L) + 0.12 * p.L;
+      return { xmin: -x, xmax: x, ymin: -low - (p.showTrace ? 0.5 * (low + top) : 0.12 * p.L), ymax: top };
+    }
     const low = p.L + bobR(p), span = Math.max(p.L, ampX(p)) * 1.15;
     return { xmin: -span, xmax: span, ymin: -low - (p.showTrace ? 0.7 * (low + top) : 0.15 * p.L), ymax: top };
   },
@@ -153,17 +247,22 @@ export default {
     const forces = [{ name: 'P', fx: 0, fy: -m * g, color: 'weight' }, { name: 'T', fx: T * ux, fy: T * uy, color: 'tension' }];
     if (p.gam > 0) { const f = -m * p.gam * Lc * w; forces.push({ name: 'F_a', fx: f * Math.cos(th), fy: f * Math.sin(th), color: 'friction' }); }
     const sx = forces.reduce((a, f) => a + f.fx, 0), sy = forces.reduce((a, f) => a + f.fy, 0);
-    return [{ key: 'bob', title: '\\text{la pallina}', x: bx, y: by, rPx: Math.max(bobR(p) * size('bob') * scale, 10), m,
+    const pick = (id, tex, c) => ({ id, tex, color: ink?.vec[c], on: lit(id), run: () => { on.has(id) ? on.delete(id) : on.add(id); } });
+    const picks = [pick('P', 'P', 'weight'), pick('Pt', 'P_t', 'weight'), pick('Pn', 'P_n', 'weight'), pick('T', 'T', 'tension'), ...(p.gam > 0 ? [pick('Fa', 'F_a', 'friction')] : []), pick('sum', '\\Sigma F', 'acc'), pick('v', 'v', 'vel')];
+    // I simboli stanno fermi accanto alla sfera, nell'angolo in basso a destra che la traiettoria lascia libero.
+    const [qx, qy] = at3(p, bx, by), [px, py] = narrow?.bar ?? at3(p, clamp(ampX(p) + 0.25 * p.L, 0.55 * p.L, 0.95 * p.L), -p.L);
+    return [{ key: 'bob', title: '\\text{la pallina}', x: qx, y: qy, picks, pickAt: [(px - qx) * scale + 150, (qy - py) * scale + 30], rPx: Math.max(bobR(p) * size('bob') * scale, 10), m,
       forces, a: [sx / m, sy / m], v: [Lc * w * Math.cos(th), Lc * w * Math.sin(th)], color: 'weight' }];
   },
 
   handles(s, p) {
-    const [bx, by] = bobPos(p, p.th0 * deg);
+    const [bx, by] = at3(p, ...bobPos(p, p.th0 * deg));
     return [{ id: 'bob', x: bx, y: by }];
   },
 
   drag(id, wx, wy, p) {
     if (id !== 'bob') return;
+    if (solid(p) && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     if (isPeg(p) && wx < 0) {
       const d = pegD(p);
       p.th0 = clamp(Math.round(Math.atan2(wx, -(wy + d)) / deg), -170, 170);
@@ -176,15 +275,28 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, w = w0(p), sc = P.cam.scale;
+    const S = stage.begin(P, ui), S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'pendulum', solid(p), 11 * deg, -13 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    if (!S.snap) { const b = P.cam.padFn?.(); narrow = b && P.cam.w - b.left - b.right < 760 ? { top: b.top + 10, bar: P.cam.toWorld(P.cam.w - b.right - 270, P.cam.h - b.bottom - 6) } : null; }
+    ink = S.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M, w = w0(p), sc = P.cam.scale, kz = ui.size?.('bob') ?? 1;
     const fresh = s.t === 0, th = fresh ? p.th0 * deg : s.th, Lc = effL(p, th);
     const om = fresh ? p.v0 / Lc : s.w;
-    const [bx, by] = bobPos(p, th), r = bobR(p) * (ui.size?.('bob') ?? 1);
+    const [bx, by] = bobPos(p, th), r = bobR(p) * kz;
     const peg = isPeg(p), d = pegD(p), Lp = pegL(p), wrap = wrapped(p, th);
+
+    if (V) solidScene(solids(p, th, bx, by, r * S.born('bob'), kz));
 
     // Soffitto e verticale per il punto di sospensione.
     const cw = Math.max(0.25 * p.L, 40 / sc);
-    wallM(P, [-cw, 0], [cw, 0], { nx: 0, ny: -1 });
+    if (!V) wallM(P, [-cw, 0], [cw, 0], { nx: 0, ny: -1 });
     P.line([[0, 0], [0, -p.L - r * 1.5]], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.55 });
 
     // Con il piolo: linea orizzontale della quota iniziale h₀ (dimostra la conservazione dell'energia!) e il piolo.
@@ -195,6 +307,11 @@ export default {
         P.line([[-xr, yh], [xr, yh]], { color: 'normal', width: 1.1, dash: [5, 5], alpha: 0.55 });
         const [hx, hy] = P.S(xr, yh);
         tex(P, hx - 4, hy - 10, 'h_0', { size: 14, color: M.vec.normal, halo: M.bg, align: 'right', alpha: 0.85 });
+        // Dove la sfera arriva da una parte e dall'altra: i due centri stanno sulla stessa linea.
+        if (V && p.gam === 0 && h0 <= Lp + 1e-9) for (const [q, X] of [[maxReach(p).thMax, 1], [-Math.acos(clamp(1 - h0 / Lp, -1, 1)), 0]]) {
+          const [gx, gy] = X ? [p.L * Math.sin(q), -p.L * Math.cos(q)] : bobPos(p, q);
+          if (Math.hypot(gx - bx, gy - by) > 0.6 * r) P.circle(gx, gy, r * sc, { stroke: M.vec.normal, width: 1.6, alpha: 0.75 * S.grow('reach', 0.8) });
+        }
       }
       if (fresh && d * sc > 34) {
         brace(P, [0, 0], [0, -d], symVal(P, 'd', uq('m', d)),
@@ -207,33 +324,41 @@ export default {
       const thH = fresh ? p.th0 * deg : harm(p, s), hx = p.L * Math.sin(thH), hy = -p.L * Math.cos(thH);
       const a = S.grow('harm', 0.6) * 0.45;
       P.line([[0, 0], [hx, hy]], { color: 'muted', width: 1.2, alpha: a });
+      if (V) P.circle(hx, hy, r * sc, { fill: M.muted, alpha: a * 0.9 });
       P.circle(hx, hy, r * sc, { stroke: M.muted, width: 1.6, alpha: a * 1.6 });
     }
 
     // Filo (spezzato sul piolo quando θ < 0) e angolo θ dalla verticale.
     const pivY = wrap ? -d : 0;
-    if (wrap) {
+    if (V) { /* il filo è pieno */ } else if (wrap) {
       P.line([[0, 0], [0, -d]], { color: 'text', width: 1.6 });
       P.line([[0, -d], [bx, by]], { color: 'text', width: 1.6 });
     } else {
       P.line([[0, 0], [bx, by]], { color: 'text', width: 1.6 });
     }
     const thm = ((th + Math.PI) % TWO_PI + TWO_PI) % TWO_PI - Math.PI;
-    if (Math.abs(thm) > 0.03) {
+    if (V && Math.abs(thm) > 0.03) {   // l'arco sta nel piano del moto, quindi si proietta
+      const R = Math.min(52 / sc, 0.4 * Lc), lab = symVal(P, wrap ? '\\theta\'' : '\\theta', degTeX(Math.abs(thm)));
+      P.line(Array.from({ length: 33 }, (_, i) => { const t = thm * i / 32; return [R * Math.sin(t), pivY - R * Math.cos(t)]; }), { color: M.text, width: 2.4, alpha: 0.9 });
+      // Il valore sta dall'altra parte della verticale, dove il filo non passa.
+      const quota = peg && fresh && !wrap && d * sc > 34;        // lì a fianco c'è la graffa di d: il valore sale sopra
+      const [ax, ay] = P.S(0, quota ? 14 / sc : pivY - R), B = texBox(P, lab, 16);
+      tex(P, ax - Math.sign(thm) * (B.w / 2 + WC * p.L * sc / 2 + 12), ay, lab, { size: 16, color: M.text, halo: M.bg, alpha: 0.95 });
+    } else if (Math.abs(thm) > 0.03) {
       angleMark(P, 0, pivY, Math.min(46, 0.4 * Lc * sc), -Math.PI / 2, -Math.PI / 2 + thm,
         symVal(P, wrap ? '\\theta\'' : '\\theta', degTeX(Math.abs(thm))), { color: M.text, alpha: 0.9 });
     }
     // Lunghezza del filo a simulazione ferma.
     if (fresh && !wrap && p.L * sc > 60) {
-      const sd = th >= 0 ? -1 : 1;
+      const sd = (th >= 0 ? -1 : 1) * (V ? -1 : 1);   // in 3D fuori, lontano dalla colonna
       brace(P, [0, 0], [bx, by], symVal(P, 'L', uq('m', p.L)), { side: sd, gap: 8, grow: S.grow('braceL', 0.8), color: M.text, alpha: 0.75 });
     }
-    P.circle(0, 0, 3, { fill: 'text' });
-    if (peg) {
+    if (!V) P.circle(0, 0, 3, { fill: 'text' });
+    if (peg && !V) {
       P.circle(0, -d, 5.5, { fill: M.vec.acc, stroke: M.bg, width: 1.5 });
     }
 
-    ballM(P, M, bx, by, { r, color: 'red', grow: S.born('bob'), spin: th - Math.PI / 2 });
+    if (!V) ballM(P, M, bx, by, { r, color: 'red', grow: S.born('bob'), spin: th - Math.PI / 2 });
 
     // Velocità iniziale v₀ a simulazione ferma (tangente all'arco).
     if (fresh && Math.abs(p.v0) > 1e-3) {
@@ -242,15 +367,7 @@ export default {
       P.arrow(bx, by, bx + tx * Lv, by + ty * Lv, { color: 'vel', key: 'v0', width: 3.2, label: 'v_0' });
     }
 
-    // Peso e componenti: quella tangente al filo, m g sin θ, è la forza di richiamo.
-    if (p.showForce && ui.sel !== 'bob') {
-      const W = p.m * p.g, L1 = arrowPx(W, W, { min: 40, max: 90 }) / sc;
-      P.arrow(bx, by, bx, by - L1, { color: 'weight', key: 'P', width: 3.5, label: 'P' });
-      const tx = Math.cos(th), ty = Math.sin(th), Ft = -Math.sin(th);
-      const Lt = L1 * Ft, nx = -Math.sin(th), ny = Math.cos(th), Ln = L1 * Math.cos(th);
-      if (Math.abs(Lt) * sc > 6) P.arrow(bx, by, bx + tx * Lt, by + ty * Lt, { color: 'weight', key: 'Pt', width: 2.5, dash: [5, 4], alpha: 0.85, label: 'P_t' });
-      if (Math.abs(Ln) * sc > 6) P.arrow(bx, by, bx - nx * Ln, by - ny * Ln, { color: 'weight', key: 'Pn', width: 2, dash: [5, 4], alpha: 0.5 });
-    }
+    if (p.showForce) forces(P, S, p, ui, th, om, bx, by, r);
 
     // Fasore: centrato sopra il punto di sospensione, la sua ombra orizzontale segue la pallina.
     if (p.showPhasor) {
@@ -261,16 +378,31 @@ export default {
 
     // Grafico x(t) sotto la pallina: circa tre periodi, poi la carta scorre.
     if (p.showTrace) {
+      const yb = topY(p, kz), ye = yb - SLAB * p.L, zf = ZT * p.L, inPlane = P.S;
+      if (V) {   // la x della sfera scende sul basamento, arriva al bordo davanti e da lì entra nel grafico
+        P.S = P.flat;
+        P.line([V.p(0, yb, 0.62 * zf), V.p(0, yb, zf), V.p(0, ye, zf)], { color: M.text, width: 2, alpha: 0.75 });
+        P.line([V.p(bx, by - r, 0), V.p(bx, yb, 0), V.p(bx, yb, zf), V.p(bx, ye, zf)], { color: M.vec.vel, width: 1.6, dash: [3, 4], alpha: 0.7 });
+        P.S = a => P.flat(...V.p(a, ye, zf));
+      }
       const [, gy] = P.S(0, -p.L - r), A = Math.max(ampX(p), Math.abs(bx), 0.05 * p.L);
-      chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, { top: gy + 24, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
-        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: bx, link: P.S(0, by)[1] + 12 });
+      chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, { top: gy + (V ? 40 : 24), vmin: -A, vmax: A, tSpan: (V ? 2 : 3) * TWO_PI / w,
+        color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: bx, link: V ? P.S(bx)[1] + 3 : P.S(0, by)[1] + 12 });
+      P.S = inPlane;
     }
 
-    if (fresh) P.handle(bx, by, ui.active === 'bob');
+    if (fresh && !V) P.handle(bx, by, ui.active === 'bob');
   },
 
   // Condizione mostrata sulla scena: la decide la quota massima h₀ che l'energia iniziale permette.
   regime(s, p) {
+    const c = this.state(s, p);
+    if (!c || !narrow || !p.showTrace || guided() || baseX(p) < 0.8 * p.L) return c;
+    // Pannello aperto e oscillazione ampia: in basso passa il grafico, la condizione va in alto al posto dei cursori, se la sfera non ci arriva.
+    return document.body.classList.contains('insp-params-open') && maxReach(p).thMax < 1.5 ? { ...c, top: narrow.top } : null;
+  },
+
+  state(s, p) {
     const { h0, thMax } = maxReach(p), peg = isPeg(p), l = peg ? pegL(p) : p.L, L = peg ? "L'" : 'L', h = `h_0=${uq('m', h0)}`;
     if (h0 < 1e-9) return null;
     if (p.gam > 0) return { key: 'damp', color: 'friction', title: '\\text{Oscillazioni smorzate}', why: '\\text{l’energia cala a ogni oscillazione}' };
@@ -280,8 +412,8 @@ export default {
     if (peg) return { key: 'same', color: 'vel', title: '\\text{Risale alla stessa quota}', why: `${h}\\le ${L}` };
     const th = `\\theta_{max}=${tn(thMax / deg, 1)}°`;
     return thMax <= 15 * deg + 1e-9
-      ? { key: 'small', color: 'vel', title: '\\text{Piccole oscillazioni: moto armonico}', why: `${th}:\\ \\sin\\theta\\approx\\theta` }
-      : { key: 'big', color: 'acc', title: guided() ? '\\text{Grandi oscillazioni}' : '\\text{Grandi oscillazioni: il periodo si allunga}', why: `${th}:\\ \\sin\\theta<\\theta` };
+      ? { key: 'small', color: 'vel', title: narrow ? '\\text{Moto armonico}' : '\\text{Piccole oscillazioni: moto armonico}', why: `${th}:\\ \\sin\\theta\\approx\\theta` }
+      : { key: 'big', color: 'acc', title: guided() || narrow ? '\\text{Grandi oscillazioni}' : '\\text{Grandi oscillazioni: il periodo si allunga}', why: `${th}:\\ \\sin\\theta<\\theta` };
   },
 
   formulas(s, p) {
