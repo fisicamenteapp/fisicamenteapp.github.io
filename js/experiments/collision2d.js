@@ -70,6 +70,9 @@ const slowOf = (s, p) => { const f = phase(s, p); return slowmo(f.inC, f.ttc, f.
 // Il bilancio sta fuori dal tavolo: in una colonna a destra sotto le formule chiave, o in una fascia in basso se la scena è stretta.
 let appCam = null;
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680, band = () => (phone() ? 214 : 158);   // sul telefono la condizione sta sotto
+// Schermo stretto: formule sopra la scena; con il foglio dei parametri aperto resta mezza altezza e il bilancio non si disegna.
+const sheet = () => phone() && document.body.classList.contains('insp-open') && !document.body.classList.contains('guided');
+const showBal = p => p.showBal && !sheet();
 function place(cam) {
   const pad = cam?.padFn?.();
   if (!pad) return { col: true, w: 300 };
@@ -83,7 +86,7 @@ function frame(s, p) {
   const [, d1, d2] = p.show3d ? drawnR(p) : [0, r1, r2];   // raggi disegnati: il quadro li contiene
   const span = (a, va, b, vb, m) => [Math.min(a - d1, a + va * lead - d1, b - d2, b + vb * lead - d2) - m, Math.max(a + d1, a + va * lead + d1, b + d2, b + vb * lead + d2) + m];
   const X = span(s.x1, s.vx1, s.x2, s.vx2, 0.4), Y = span(s.y1, s.vy1, s.y2, s.vy2, 0.4);
-  const wx = windowOn(-4.6, 8.6, ...X), wy = windowOn(-3, 5.9, ...Y);
+  const wx = windowOn(-4.6, 8.6, ...X), small = phone(), wy = small ? windowOn(-1.8, 3.6, ...Y) : windowOn(-3, 5.9, ...Y);
   // Punto di contatto: previsto prima dell'urto, poi quello vero.
   let c = s.cp;
   if (!c && Number.isFinite(f.ttc)) {
@@ -93,7 +96,7 @@ function frame(s, p) {
   const u = near && c ? closeUp(f.inC, f.ttc, f.since) : 0, h = d1 + d2 + 0.75, q = place(appCam);
   const nx = c ? [Math.min(c[0] - h - 0.35, X[0] + 0.2), Math.max(c[0] + h + 0.35, X[1] - 0.2)] : wx, ny = c ? [Math.min(c[1] - h, Y[0] + 0.2), Math.max(c[1] + h, Y[1] - 0.2)] : wy;
   return { xmin: mix(wx[0], nx[0], u), xmax: mix(wx[1], nx[1], u), ymin: mix(wy[0], ny[0], u), ymax: mix(wy[1], ny[1], u), tau: 0.3,
-    room: !p.showBal ? null : q.col ? { right: q.w } : { bottom: band() } };
+    room: { top: small && !sheet() ? 125 : 0, ...(!showBal(p) ? {} : q.col ? { right: q.w } : { bottom: band() + (p.show3d ? 48 : 0) }) } };   // in prospettiva chi è vicino scende: resta sopra il bilancio
 }
 
 // Velocità subito dopo l'urto secondo le leggi (direzione della forza: la congiungente dei centri al contatto); null se non si toccano.
@@ -255,15 +258,15 @@ export default {
     let angle = null;
     ctx.save();
     if (V) {
-      const q = p.showBal && !ui.snapshot ? place(P.cam) : null, right = q?.col ? P.cam.w - P.cam.padFn().right - q.w : P.cam.w;
+      const q = showBal(p) && !ui.snapshot ? place(P.cam) : null, right = q?.col ? P.cam.w - P.cam.padFn().right - q.w : P.cam.w, low = q && !q.col ? P.cam.h - P.cam.padFn().bottom - band() : P.cam.h;
       for (const i of [1, 2]) {
         const [a, b] = P.flat(...V.p(...pos[i], R[i])), [e] = P.flat(...V.p(pos[i][0] + R[i], pos[i][1], R[i]));
-        ctx.beginPath(); ctx.rect(0, 0, right, P.cam.h); ctx.moveTo(e, b); ctx.arc(a, b, Math.abs(e - a), 0, 2 * Math.PI); ctx.clip('evenodd');
+        ctx.beginPath(); ctx.rect(0, 0, right, low); ctx.moveTo(e, b); ctx.arc(a, b, Math.abs(e - a), 0, 2 * Math.PI); ctx.clip('evenodd');
       }
     }
     // Quadretti da un metro, che sfumano verso il bilancio: danno la distanza e la prospettiva.
     if (V && isAxesShown()) {
-      const q = p.showBal ? place(P.cam) : null, right = q?.col ? P.cam.w - P.cam.padFn().right - q.w : P.cam.w, G = ctx.createLinearGradient(right - 220, 0, right, 0), { x0, x1 } = P.cam.bounds(), [cx, cy] = P.cam.toWorld(P.cam.w / 2, P.cam.h / 2);
+      const q = showBal(p) ? place(P.cam) : null, right = q?.col ? P.cam.w - P.cam.padFn().right - q.w : P.cam.w, G = ctx.createLinearGradient(right - 220, 0, right, 0), { x0, x1 } = P.cam.bounds(), [cx, cy] = P.cam.toWorld(P.cam.w / 2, P.cam.h / 2);
       G.addColorStop(0, M.text); G.addColorStop(1, 'transparent');
       const n = niceStep(80 / sc), hw = 0.75 * (x1 - x0), at = (v, h) => Math.ceil((v - h) / n);
       ctx.save(); ctx.strokeStyle = G; ctx.globalAlpha = 0.13; ctx.lineWidth = 1; ctx.beginPath();
@@ -345,7 +348,7 @@ export default {
     }
     P.S = P.flat;
 
-    if (p.showBal && !ui.snapshot) this.balance(P, S, s, p, c1, c2, V);
+    if (showBal(p) && !ui.snapshot) this.balance(P, S, s, p, c1, c2, V);
 
     const ts = this.timeScale(s, p);
     if (ts < 0.97 && ui.api?.running) {
@@ -386,6 +389,7 @@ export default {
 
   // Condizione mostrata sulla scena: la decide il parametro d'urto b rispetto alla somma dei raggi.
   regime(s, p) {
+    if (sheet()) return null;
     const [ux, uy, wx2, wy2] = vel0(p), wx = ux - wx2, wy = uy - wy2, wv = Math.hypot(wx, wy), R = radius(p.m1) + radius(p.m2);
     if (wv < 1e-9) return { key: 'miss', color: 'weight', title: '\\text{Le bocce non si toccano}', why: '\\vec v_1=\\vec v_2' };
     const rx = p.x2 - p.x1, ry = p.y2 - p.y1, b = Math.abs(rx * wy - ry * wx) / wv, B = `b=${uq('m', b)}`, S = `r_1+r_2=${uq('m', R)}`;

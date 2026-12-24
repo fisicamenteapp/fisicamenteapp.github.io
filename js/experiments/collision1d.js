@@ -27,7 +27,12 @@ const deriving = () => document.body.classList.contains('deriving');
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
 // Sotto il suolo c'è una fascia in px per il bilancio (sul telefono la condizione le sta sotto); nella dimostrazione ci vanno le formule.
 // In 3D il davanti della guida scende sotto la quota zero: serve un po' di posto in più.
-const strip = p => (deriving() ? 176 : !p.showBal ? 84 : phone() ? 238 : 156) + (p.show3d ? Math.round(isBall(p) ? 24 : 26 + 45 * railZ(p)) : 0);
+const strip = p => (sheet() ? 8 : deriving() ? 176 : !p.showBal ? 84 : balH(p) + (phone() && !noteless(p) ? 24 : 0)) + (p.show3d ? Math.round(isBall(p) ? 24 : 26 + 45 * railZ(p)) : 0);
+// Schermo stretto: le formule stanno sopra la scena, quindi la condizione resta solo dove c'è posto (carrelli, fuori dalla lezione).
+// Con il foglio dei parametri aperto rimane mezza altezza: solo la scena, senza bilancio.
+const sheet = () => phone() && document.body.classList.contains('insp-open') && !guided();
+const noteless = p => phone() && (guided() || sheet() || p.scene !== 'carts');
+const balH = p => (phone() && !noteless(p) ? 238 : 156);
 let appCam = null;
 const isCarts = p => p.scene === 'carts';
 const isRecoil = p => p.scene === 'recoil';
@@ -165,12 +170,13 @@ function frame(s, p) {
   const near = p.slowmo && !reducedMotion(), room = { bottom: strip(p) }, lead = 0.3 * (p.slowmo ? slowmoOf(s, p) : 1);
   const w1 = width(p.m1), w2 = width(p.m2), f = phase(s, p);
   // Da vicino i corpi stanno a sinistra delle formule chiave.
-  const pad = appCam?.padFn?.(), Z = pad && freeStrip(appCam), side = pad ? Math.max(0, appCam.w - pad.right - Z.x1) : 0;
+  const pad = appCam?.padFn?.(), Z = pad && freeStrip(appCam), small = phone(), side = pad && !small ? Math.max(0, appCam.w - pad.right - Z.x1) : 0;
+  if (pad && small && !sheet() && !deriving()) room.top = Math.max(0, Z.clear - pad.top);   // sotto le formule, senza spostarsi di lato
   let u0 = 0;   // 1: anche da lontano i corpi restano a sinistra delle formule, che scendono fin sopra di loro
   const blend = (a, b, u) => {
     const xmin = mix(a[0], b[0], u), xmax = mix(a[1], b[1], u), ymax = mix(a[2], b[2], u), right = Math.max(u, u0) * side;
     let left = 0;   // un carrello 1 così alto da finire sotto i cursori: la scena si sposta alla loro destra
-    if (pad && !isBall(p)) {
+    if (pad && !small && !isBall(p)) {
       const fl = appCam.h - pad.bottom - room.bottom, k = Math.min((appCam.w - pad.left - pad.right - right) / (xmax - xmin), (fl - pad.top) / ymax);
       left = Math.max(0, Z.x0 - pad.left) * ease((Z.clear + 30 + UP - fl + height(p.m1) * k) / 30);
     }
@@ -237,8 +243,8 @@ function floorTicks(P, M, V, p) {
 // note: la condizione, che sta a sinistra e decide da dove si comincia.
 // fan: partenza da fermi, le due frecce uguali e opposte escono dallo stesso punto.
 // ps: [prima, ora, …altre quantità di moto da far stare nella scala]; ks: righe di energyBars.
-function balance(P, S, note, ps, labels, ks, Eref, fan = false) {
-  const { cam } = P, M = S.M, pad = cam.padFn(), aw = cam.w - pad.left - pad.right, g = S.grow('bal', 0.7), y0 = cam.h - pad.bottom - (phone() ? 238 : 156);
+function balance(P, S, p, note, ps, labels, ks, Eref, fan = false) {
+  const { cam } = P, M = S.M, pad = cam.padFn(), aw = cam.w - pad.left - pad.right, g = S.grow('bal', 0.7), y0 = cam.h - pad.bottom - balH(p);
   const nw = note ? Math.max(texWidth(P, note.title, 19), note.why ? texWidth(P, note.why, 15) : 0) + 34 : 0;
   const tx = phone() ? pad.left + 6 : pad.left + Math.max(aw * 0.47, Math.min(nw, aw * 0.68)), x = tx + 88, w = Math.min(430, cam.w - pad.right - 14 - x);
   let lo = 0, hi = 0;
@@ -498,10 +504,10 @@ export default {
       }
 
       // p si conserva nell'urto, K crolla; poi K diventa energia potenziale.
-      if (p.showBal && !ui.snapshot && !deriving()) {
+      if (p.showBal && !ui.snapshot && !deriving() && !sheet()) {
         const MT = p.m1 + p.m2, P0 = p.m1 * id.v1, K0 = 0.5 * p.m1 * id.v1 * id.v1, done = s.stuck ? S.grow('dopo', 0.5) : 0;
         const Kcur = s.stuck ? 0.5 * MT * (s.w * p.L) ** 2 : K0, Ucur = s.stuck ? MT * G * p.L * (1 - Math.cos(s.th)) : 0;
-        balance(P, S, this.regime(s, p), [[[P0, c1]], [[P0, s.stuck ? c2 : c1]]], ['\\text{prima}', s.stuck ? '\\text{dopo}' : '\\text{ora}'], [
+        balance(P, S, p, this.regime(s, p), [[[P0, c1]], [[P0, s.stuck ? c2 : c1]]], ['\\text{prima}', s.stuck ? '\\text{dopo}' : '\\text{ora}'], [
           { label: '\\text{prima}', parts: [{ v: K0, color: c1 }] },
           { label: '\\text{ora}', parts: [{ v: Kcur, color: s.stuck ? c2 : c1 }, { v: Ucur, color: M.vec.normal }], lost: done },
         ], K0);
@@ -567,13 +573,13 @@ export default {
       if (on.has('F1')) put('F12', s.x1 - width(p.m1) / 2, y, -L, 0, 'applied', 'F_{21}', F, 'N');
     }
 
-    if (p.showBal && !ui.snapshot && !deriving()) {
+    if (p.showBal && !ui.snapshot && !deriving() && !sheet()) {
       const id = ideal(p), rec = isRecoil(p), k0 = rec ? [0, 0] : [p.v1, p.v2], pp = (a, b) => [[p.m1 * a, c1], [p.m2 * b, c2]];
       const comp = Math.max(0, rec ? REC_REST - recGap(s, p) : overlap(s, p));
       const el = rec ? 0.5 * recK(p) * comp * comp : comp > 0 && p.e > 0.001 ? 0.5 * contact(p.m1, p.m2, p.e).k * comp * comp : 0;
       const K = (a, b) => [{ v: 0.5 * p.m1 * a * a, color: c1 }, { v: 0.5 * p.m2 * b * b, color: c2 }], Eref = 0.5 * p.m1 * k0[0] ** 2 + 0.5 * p.m2 * k0[1] ** 2 + (rec ? p.E0 : 0);
       const after = isCarts(p) && p.e < 0.999 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
-      balance(P, S, this.regime(s, p), [pp(...k0), pp(s.v1, s.v2), pp(id.u1, id.u2)], ['\\text{prima}', '\\text{ora}'], [
+      balance(P, S, p, this.regime(s, p), [pp(...k0), pp(s.v1, s.v2), pp(id.u1, id.u2)], ['\\text{prima}', '\\text{ora}'], [
         { label: '\\text{prima}', parts: rec ? [{ v: p.E0, color: M.vec.spring }] : K(...k0) },
         { label: '\\text{ora}', parts: [...K(s.v1, s.v2), { v: el, color: M.vec.spring }], lost: after ? S.grow('persa', 0.5) : 0 },
       ], Eref, rec);
@@ -590,6 +596,7 @@ export default {
 
   // Condizione mostrata sulla scena: l'esito dell'urto previsto dalle leggi di conservazione.
   regime(s, p) {
+    if (noteless(p)) return null;
     const id = ideal(p), m1 = `m_1=${tn(p.m1, 2)}`, m2 = `m_2=${uq('kg', p.m2)}`;
     if (isRecoil(p)) return Math.abs(p.m1 - p.m2) < 1e-9
       ? { key: 'recEq', color: 'vel', title: '\\text{Velocità uguali e opposte}', why: 'm_1=m_2' }
