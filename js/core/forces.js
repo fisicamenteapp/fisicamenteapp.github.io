@@ -20,7 +20,7 @@ export function forceScale(S, mags, { key = 'forces', ticks = TICKS } = {}) {
 }
 
 export function scaleBar(P, { k, u }, { right = 28, y = null, alpha = 1 } = {}) {
-  const M = P.M, ctx = P.ctx, w = u * k, x1 = P.cam.w - Math.max(right, P.cam.padFn?.().right ?? 0), b = y ?? P.cam.h - 74, x0 = x1 - w;
+  const M = P.M, ctx = P.ctx, w = u * k, x1 = P.cam.w - Math.max(right, P.cam.padFn?.().right ?? 0), b = y ?? P.cam.h - (P.cam.w <= 680 ? 122 : 74), x0 = x1 - w;
   ctx.save();
   ctx.globalAlpha = alpha; ctx.strokeStyle = M.text; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x0, b); ctx.lineTo(x1, b);
