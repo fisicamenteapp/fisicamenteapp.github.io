@@ -253,7 +253,7 @@ export default {
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), S0 = P.S, th = s.t === 0 ? 0 : s.th;
     // Quasi di fronte, perché un'asta in equilibrio si deve vedere orizzontale; di sbieco solo quando i momenti sono vettori verso di noi.
-    const tau = p.showTau || guided(), V3 = S.snap ? null : camera3d(S, 'lever', !!p.show3d, (tau ? 20 : 8) * deg, (tau ? -38 : -4) * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    const tau = p.showTau, V3 = S.snap ? null : camera3d(S, 'lever', !!p.show3d, (tau ? 20 : 8) * deg, (tau ? -38 : -4) * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
     if (!S.snap) { SC = P.cam.scale; view3 = V; TH0 = th; }
     ink = S.M; P.flat = S0.bind(P);
     if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
@@ -264,7 +264,7 @@ export default {
 
   scene(P, S, s, p, ui, V, th) {
     const M = S.M, sc = P.cam.scale, ctx = P.ctx, piv = [p.xf, H], at = u => point(p, u, th);
-    const tau = V && (p.showTau || guided());   // con i vettori accesi quote e barre lasciano loro lo spazio
+    const tau = V && p.showTau;   // con i vettori accesi quote e barre lasciano loro lo spazio
     if (V) solidScene(solids(p, th, M));
     else {
       const poly = (pts, fill, stroke, alpha = 0.95) => P.poly(pts, { fill, stroke, alpha });
@@ -429,7 +429,7 @@ export default {
 
   // L'asta è senza peso (mb = 0) finché il suo peso non diventa l'argomento.
   lesson: {
-    base: { m1: 2, d1: -1, m2: 1, d2: 1.5, F: 0, dF: 2, phi: 90, xf: 0, mb: 0, tMax: 6, show3d: false, showArm: true },
+    base: { m1: 2, d1: -1, m2: 1, d2: 1.5, F: 0, dF: 2, phi: 90, xf: 0, mb: 0, tMax: 6, show3d: true, showTau: false, showArm: true },
     steps: [
       { title: 'Conta anche dove', play: true, set: { d1: -0.8, d2: 2, showArm: false },
         say: 'La massa rossa pesa la metà di quella blu, eppure è lei a scendere. È due volte e mezzo più lontana dal fulcro.' },
@@ -455,7 +455,7 @@ export default {
         say: 'L’asta ha la stessa massa del carico, 2 kg, e il suo peso agisce nel centro.',
         goal: { ask: 'Prova tu: sposta il fulcro finché un solo carico basta per l’equilibrio.', only: ['xf'], test: p => Math.abs(netOf(p)) < 0.05,
           ok: 'A metà strada fra il carico e il centro dell’asta: il fulcro sta proprio sotto il centro di massa di tutto il sistema.' } },
-      { title: 'Il momento è un vettore', set: { d2: 2, show3d: true },
+      { title: 'Il momento è un vettore', set: { d2: 2, showTau: true },
         say: '$\\vec\\tau = \\vec r \\times \\vec F$ è perpendicolare al piano della leva. I due momenti hanno versi opposti e la stessa lunghezza: la somma è nulla, quindi c’è equilibrio.' },
     ],
   },

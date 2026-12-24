@@ -87,7 +87,7 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
 const NB = 9, NW = 7, NS = 6, NR = 4;
 const FRAG2 = `
-  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx, uCz; uniform int uNb, uNw, uNs, uNo, uNr;
+  uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx, uCz, uTop; uniform int uNb, uNw, uNs, uNo, uNr;
   uniform vec2 uBr[${NB}]; uniform vec4 uSo[${NS}], uRa[${NR}]; uniform vec3 uRb[${NR}];
   uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2]; uniform vec4 uPr; uniform float uPd;
   varying vec3 vW, vN; varying vec2 vU;
@@ -114,7 +114,7 @@ const FRAG2 = `
     if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z - uW[i].w) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
     return d;
   }
-  float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 28; i++) { float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 12.0) break; t += clamp(d, 0.05, 1.2); } return smoothstep(0.0, 1.0, r); }
+  float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 28; i++) { float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 12.0 || o.y + l.y * t > uTop) break; t += clamp(d, 0.05, 1.2); } return smoothstep(0.0, 1.0, r); }
   void main() {
     float f = 1.0;
     if (uKind == 0.0) { f = 1.0 - smoothstep(0.35, 1.0, length((vW.xz - vec2(uCx, uCz)) / vec2(uFar, uFar * 0.62))); if (f < 0.004) { gl_FragColor = vec4(uBg, 1.0); return; } }
@@ -155,7 +155,7 @@ const coilGeo = () => cache.coil ??= (() => {
 })();
 // Uniformi comuni alla scena: gli stessi oggetti per tutti i materiali, si aggiornano una volta a fotogramma.
 const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3(-0.42, 0.88, 0.62) }, uBc: { value: Array.from({ length: NB }, () => new THREE.Vector3()) }, uBh: { value: Array.from({ length: NB }, () => new THREE.Vector3()) },
-  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uCz: { value: 0 }, uM: { value: new THREE.Matrix4() }, uNb: { value: 0 }, uNw: { value: 0 }, uU: { value: 1 }, uNs: { value: 0 }, uNo: { value: 0 }, uNr: { value: 0 },
+  uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uHw: { value: 0.1 }, uDark: { value: 1 }, uFar: { value: 9 }, uCx: { value: 0 }, uCz: { value: 0 }, uTop: { value: 1e3 }, uM: { value: new THREE.Matrix4() }, uNb: { value: 0 }, uNw: { value: 0 }, uU: { value: 1 }, uNs: { value: 0 }, uNo: { value: 0 }, uNr: { value: 0 },
   uBr: { value: Array.from({ length: NB }, () => new THREE.Vector2(1, 0)) }, uSo: { value: Array.from({ length: NS }, () => new THREE.Vector4()) }, uRa: { value: Array.from({ length: NR }, () => new THREE.Vector4()) }, uRb: { value: Array.from({ length: NR }, () => new THREE.Vector3()) },
   uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPr: { value: new THREE.Vector4() }, uPd: { value: 0 } };
 const part = (kind, geo, col, mu = -1) => {
@@ -218,6 +218,8 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
   SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...(up === 'z' ? [st.camPos[0], st.camPos[2], -st.camPos[1]] : st.camPos)).divideScalar(unit); up === 'z' ? SH.uM.value.makeRotationX(Math.PI / 2) : SH.uM.value.identity(); SH.uCz.value = cz / unit; SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
   cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); SH.uBr.value[i].set(Math.cos(b.ang ?? 0), Math.sin(b.ang ?? 0)); });
   const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR);
+  // Quota oltre la quale non c'è più niente: il raggio dell'ombra si ferma lì, e i punti in luce costano molto meno.
+  SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire)) / unit;
   SH.uNo.value = os.length; SH.uNr.value = rs.length;
   os.forEach((b, i) => SH.uSo.value[i].set(b.c[0], b.c[1], b.c[2] ?? 0, b.r).divideScalar(unit));
   rs.forEach((b, i) => { SH.uRa.value[i].set(b.a[0], b.a[1], b.a[2] ?? 0, b.r).divideScalar(unit); SH.uRb.value[i].set(b.b[0], b.b[1], b.b[2] ?? 0).divideScalar(unit); });
