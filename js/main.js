@@ -58,7 +58,7 @@ const LAW_ROOM = 84;   // px in alto per la formula trascinabile, così la scena
 cam.padFn = () => {
   if (isClean) return { top: 16, right: 16, bottom: 16, left: 16 };
   const b = document.body.classList;
-  const mobileSheet = innerWidth <= 680 && b.contains('insp-open') && !b.contains('lesson');
+  const mobileSheet = innerWidth <= 680 && b.contains('insp-open') && !b.contains('lesson') && !b.contains('guided');   // in lezione guidata il foglio è nascosto
   const right = 24 + (mobileSheet ? 0 : (insp?.reserved || deriveKeyRes()));
   const left = 24 + (b.contains('has-rail') && !b.contains('lesson') ? 76 : 0);
   // Lezione guidata: in basso c'è la didascalia al posto di moviola e interruttori.
