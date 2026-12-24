@@ -1,11 +1,12 @@
 import { tn, clamp } from '../core/math.js';
-import { tex, flatFill } from '../core/manim.js';
+import { tex, texBox, flatFill, palette } from '../core/manim.js';
+import { forceScale, scaleBar } from '../core/forces.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, arrowMag, brace, symVal } from '../core/annot.js';
-import { camera3d, background3d, orbit3d, axes3d, prism } from '../core/view3d.js';
-import { space3d } from '../core/space3d.js';
+import { Stage, C, arrowPx, arrowMag, brace, symVal, rate01 } from '../core/annot.js';
+import { camera3d, background3d, orbit3d, axes3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('lever', { default3d: true, labels: false });
 const G = 9.81, LB = 4, H = 1.3, TH = 0.12;     // lunghezza dell'asta, altezza del fulcro, spessore dell'asta (m)
 // L'asta ruota finché l'estremità che scende tocca il suolo: θ massimo dalla geometria (fulcro alto H).
 // Anche una massa appesa può arrivare a terra per prima (fune di 0,45 m più il blocco).
@@ -21,7 +22,8 @@ function limits(p) {
   return [up, dn];
 }
 const FREF = 40, FA = { min: 34, max: 120 };      // scala della freccia della forza applicata
-let SC = 60, V = null;                            // px per metro e camera dell'ultima scena (per le maniglie)
+let SC = 60, view3 = null, ink = null, TH0 = 0;    // px per metro, camera 3D, palette e angolo dell'ultima scena (per toccare e trascinare)
+let KF = null, HELD = null;                                    // scala delle forze (px per newton): resta ferma mentre si tira la freccia di F
 const deg = Math.PI / 180;
 
 // Le forze sull'asta: punto d'applicazione (coordinata u lungo l'asta, 0 = centro) e componenti nel piano.
@@ -56,6 +58,86 @@ const guided = () => document.body.classList.contains('guided');
 const snapD = (md, mo, o) => p => (guided() && p[md] > 0 && !(p.F > 0) ? [p.xf - (p[mo] * (p[o] - p.xf) - p.mb * p.xf) / p[md]] : []);
 const snapX = p => { const m = p.m1 + p.m2 + p.mb; return guided() && m > 0 && !(p.F > 0) ? [(p.m1 * p.d1 + p.m2 * p.d2) / m] : []; };
 const tilted = s => Math.abs(s.th) >= 0.1;   // il moto si ferma qui: più inclinata, l'asta passa sopra le misure dei bracci
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
+const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
+
+/* ---------------- Frecce accese e spente ---------------- */
+
+// All'inizio solo le forze che hanno un momento: peso dei carichi e F; il peso dell'asta quando il fulcro non è nel centro.
+// Tensioni e reazione del fulcro si accendono dai simboli accanto al corpo.
+const flip = new Set();
+const decides = (p, id) => (id === 'b' ? Math.abs(p.xf) > 0.01 : id === '1' || id === '2' || id === 'F');
+const keyOf = (p, id) => (id === 'b' ? 'b' + decides(p, id) : id);
+const lit = (p, id) => (lessonOn() ? id === 'b' || decides(p, id) : decides(p, id) !== flip.has(keyOf(p, id)));
+
+// Reazione del fulcro e tensioni delle funi dall'accelerazione di ogni massa (con l'asta appoggiata a terra è ferma).
+function react(s, p) {
+  const w = s.ground ? 0 : s.w, al = s.ground ? 0 : forces(p).reduce((a, f) => a + torque(p, f, s.th), 0) / inertia(p) - 0.4 * w;
+  const acc = u => { const [x, y] = rOf(p, u, s.th); return [-al * y - w * w * x, al * x - w * w * y]; };
+  const R = [0, 0];
+  for (const [m, u] of [[p.mb, 0], [p.m1, p.d1], [p.m2, p.d2]]) { const a = acc(u); R[0] += m * a[0]; R[1] += m * a[1]; }
+  for (const f of forces(p)) { R[0] -= f.fx; R[1] -= f.fy; }
+  return { R, T1: p.m1 * (G + acc(p.d1)[1]), T2: p.m2 * (G + acc(p.d2)[1]) };
+}
+
+/* ---------------- Modello pieno ---------------- */
+
+// Il suolo sta mezzo spessore sotto lo zero: così l'estremo dell'asta e i pesi lo toccano proprio quando il moto si ferma.
+const BT = 0.09, BD = 0.36, FLOOR = -BT / 2;
+const point = (p, u, th) => { const [x, y] = rOf(p, u, th); return [p.xf + x, H + y]; };
+// Fune e blocco appeso: un blocco enorme accorcia la fune, invece di sprofondare nel suolo.
+function hung(p, m, d, th) {
+  const [x, y] = point(p, d, th), h = blockSize(m), rope = Math.max(0.1, Math.min(0.45 - FLOOR, H - FLOOR - h));
+  return { x, y, h, top: y - rope, c: y - rope - h / 2, low: y - rope - h };
+}
+function solids(p, th, M) {
+  const boxes = [], bars = [], dark = M.dark, c = Math.cos(th), sn = Math.sin(th);
+  const box = (u, v, s, color, o) => { const [x, y] = point(p, u, th); boxes.push({ c: [x - v * sn, y + v * c, 0], s, ang: th, color, ...o }); };
+  box(0, 0, [LB, BT, BD], 'wood');
+  // Fasce da mezzo metro contate dal fulcro: il braccio si legge contandole.
+  const cuts = [-LB / 2]; for (let k = Math.ceil((-LB / 2 - p.xf) / 0.5 + 1e-6); p.xf + k * 0.5 < LB / 2 - 1e-6; k++) cuts.push(p.xf + k * 0.5); cuts.push(LB / 2);
+  cuts.slice(1).forEach((b, i) => { const a = cuts[i], m = (a + b) / 2, k = Math.floor(Math.abs(m - p.xf) / 0.5); if (b - a > 0.02) box(m, 0, [b - a, BT + 0.006, BD + 0.006], k % 2 ? (dark ? '#6f5338' : '#8f6d48') : (dark ? '#b08a5e' : '#cfab7c'), { cast: false }); });
+  const ring = (u, color) => box(u, 0, [0.075, BT + 0.05, BD + 0.05], color, { cast: false });
+  for (const [m, d, col] of [[p.m1, p.d1, 'blue'], [p.m2, p.d2, 'red']]) {
+    if (m <= 0) continue;
+    const q = hung(p, m, d, th);
+    ring(d, 'steel'); bars.push({ a: [q.x, q.y - BT / 2, 0], b: [q.x, q.top - 0.01, 0], r: 0.014, color: 'rope' });
+    boxes.push({ c: [q.x, q.c, 0], s: [q.h, q.h, q.h], color: col });
+  }
+  if (p.F > 0) ring(p.dF, 'pink');
+  bars.push({ a: [p.xf, H, -0.3], b: [p.xf, H, 0.3], r: 0.032, color: 'steel' });
+  return { unit: 0.6, floor: FLOOR, cx: 0, far: 10, boxes, bars, prism: { x: p.xf, w: 0.62, h: H - FLOOR - BT / 2 + 0.01, d: 0.52, color: 'solid' } };
+}
+
+// I momenti a confronto: da una parte quelli antiorari, dall'altra quelli orari, nella stessa scala. Barre uguali = equilibrio.
+function momentBars(P, S, p, list, ui) {
+  const M = P.M, ctx = P.ctx, pad = P.cam.padFn?.() ?? { left: 20, right: 20 }, sum = sg => list.reduce((a, q) => a + Math.max(0, sg * q.tq), 0);
+  const k = 1.25 * forceScale(S, [sum(1), sum(-1)], { key: 'moments', ticks: 3 }).k, [px, py] = P.S(p.xf, 2.72), y = narrow() ? py : Math.max(py, 206), h = 13;
+  // Al centro sta il fulcro; se non c'è posto il confronto si sposta, senza finire sotto le formule (a destra).
+  const x0 = Math.max(Math.min(px, P.cam.w - (narrow() ? 30 : 335) - sum(-1) * k), pad.left + 12 + sum(1) * k);
+  ctx.save();
+  for (const sg of [1, -1]) {
+    let x = x0;
+    for (const q of list) {
+      if (sg * q.tq <= 1e-6) continue;
+      const L = Math.abs(q.tq) * k * S.grow('bar' + q.id, 0.7), xa = sg > 0 ? x - L : x;
+      ctx.globalAlpha = 0.92; ctx.fillStyle = q.col; ctx.beginPath(); ctx.roundRect(xa, y - h / 2, Math.max(0, L - 1.5), h, 3); ctx.fill();
+      q.bar = [xa + L / 2, L]; x -= sg * L;
+    }
+  }
+  ctx.globalAlpha = 0.9; ctx.strokeStyle = M.text; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x0, y - 14); ctx.lineTo(x0, y + 14); ctx.stroke(); ctx.restore();
+  for (const q of list) {   // con il valore se la barra è abbastanza lunga
+    if (!(q.bar?.[1] > 16)) continue;
+    const full = symVal(P, `\\tau_{${q.sub}}`, uq('N·m', Math.abs(q.tq), 1)), w = texBox(P, full, 16).w, sg = Math.sign(q.tq), alone = list.filter(o => o.tq * sg > 0).length === 1;
+    const fits = w < q.bar[1] + (alone ? 60 : -4), x = alone && fits ? x0 - sg * Math.max(q.bar[1] / 2, w / 2 + 8) : q.bar[0];   // i due valori non si toccano al centro
+    tex(P, x, y - 18, fits ? full : `\\tau_{${q.sub}}`, { size: 16, color: q.col, halo: M.bg });
+  }
+}
+
+const at3 = (x, y) => (view3 ? view3.p(x, y, 0) : [x, y]);
+// Lunghezza in px della freccia di F; per la maniglia non scende sotto una misura che si prende con il dito.
+const lenF = (F, grab) => (KF ? Math.max(F * KF, grab ? 26 : 0) : Math.max(arrowPx(F, FREF, FA), FA.min));
+
 const netOf = p => forces(p).reduce((a, f) => a + torque(p, f, 0), 0);
 
 export default {
@@ -75,8 +157,9 @@ export default {
     { key: 'xf', label: 'Posizione del fulcro', short: 'Fulcro', unit: 'm', min: -2, max: 2, step: 0.05, value: 0, snap: snapX, snapR: 0.08, tune: true },
     { key: 'mb', label: 'Massa dell\'asta', unit: 'kg', min: 0, max: 100, step: 0.1, value: 2, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 6 },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D: il momento come vettore', value: false, live: true },
-    { key: 'showArm', type: 'toggle', label: 'Bracci e versi di rotazione', value: true, live: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
+    { key: 'showTau', type: 'toggle', label: 'Momenti come vettori', short: 'Vettori τ', icon: 'axesProj', value: false, live: true, showIf: p => p.show3d },
+    { key: 'showArm', type: 'toggle', label: 'Bracci e momenti', value: true, live: true },
   ],
 
   presets: [
@@ -87,7 +170,10 @@ export default {
     { label: 'Forza obliqua', values: { m1: 3, d1: -1, m2: 0, F: 30, dF: 2, phi: 135, xf: 0, mb: 2 } },
   ],
 
-  view() { return { xmin: -2.5, xmax: 4.4, ymin: -1, ymax: 3.4 }; },
+  view(p) {
+    if (narrow()) return { xmin: -2.35, xmax: 2.35, ymin: -0.75, ymax: p.show3d && !lessonOn() ? 3.05 : 2.75, room: guided() || !document.body.classList.contains('insp-open') ? { top: 150 } : null };
+    return p.show3d && !lessonOn() ? { xmin: -2.2, xmax: 4, ymin: -0.75, ymax: 3.05 } : { xmin: -2.5, xmax: 4.4, ymin: -1, ymax: 3.4 };
+  },
 
   init(p) { return { t: 0, th: 0, w: 0, ground: false, tEnd: p.tMax }; },
 
@@ -116,156 +202,199 @@ export default {
     { title: 'Momenti', series: [{ key: 'tau1', label: 'τ₁ (N·m)', color: 'vel' }, { key: 'tau2', label: 'τ₂ (N·m)', color: 'weight' }, { key: 'tauF', label: 'τ_F (N·m)', color: 'applied' }, { key: 'tau', label: 'τ totale (N·m)', color: 'friction' }] },
   ],
 
+  // In 3D si prendono gli oggetti: i blocchi, il fulcro, la punta di F. Nel disegno piatto le maniglie stanno sull'asta.
   handles(s, p) {
-    if (!V) return [];
-    const P3 = u => V.p(u, H, 0), h = [{ id: 'xf', ...xy(V.p(p.xf, H - 0.35, 0)) }];
-    if (p.m1 > 0) h.push({ id: 'd1', ...xy(P3(p.d1)) });
-    if (p.m2 > 0) h.push({ id: 'd2', ...xy(P3(p.d2)) });
-    const L = Math.max(arrowPx(p.F, FREF, FA), FA.min) / SC;
-    h.push({ id: 'F', ...xy(V.p(p.dF + L * Math.cos(p.phi * deg), H + L * Math.sin(p.phi * deg), 0)) });
+    const at = (x, y) => { const [a, b] = at3(x, y); return { x: a, y: b }; }, h = [{ id: 'xf', ...at(p.xf, view3 ? 0.5 : H - 0.35), r: 34 }];
+    for (const [id, m, d] of [['d1', p.m1, p.d1], ['d2', p.m2, p.d2]]) if (m > 0) { const q = hung(p, m, d, s.th); h.push({ id, ...(view3 ? { ...at(q.x, q.c), r: 34 } : at(d, H)) }); }
+    if (view3 && !(p.F > 0)) return h;
+    const [x, y] = point(p, p.dF, view3 ? s.th : 0), L = lenF(p.F, true) / SC;
+    h.push({ id: 'F', ...at(x + L * Math.cos(p.phi * deg), y + L * Math.sin(p.phi * deg)) });
     return h;
   },
 
   drag(id, sx, sy, p) {
-    // Dal punto sullo schermo al piano della leva (z = 0), anche a camera girata.
-    const [wx, wy] = V ? V.unproject(sx, sy, 0) : [sx, sy];
-    const u = clamp(Math.round(wx * 20) / 20, -2, 2);
-    if (id === 'd1' || id === 'd2' || id === 'xf') { p[id] = u; return; }
+    // Dal punto sullo schermo al piano della leva (z = 0), anche a camera girata e ad asta inclinata.
+    const [wx, wy] = view3 ? view3.unproject(sx, sy, 0) : [sx, sy], th = view3 ? TH0 : 0;
+    const snap = u => clamp(Math.round(u * 20) / 20, -2, 2);
+    if (id === 'xf') { p.xf = snap(wx); return; }
+    if (id === 'd1' || id === 'd2') { p[id] = snap(p.xf + (wx - p.xf) / Math.cos(th)); return; }
     if (id === 'F') {
-      const dx = wx - p.dF, dy = wy - H;
-      p.F = clamp(Math.round(arrowMag(Math.hypot(dx, dy) * SC, FREF, FA) * 2) / 2, 0, 1000);
-      if (Math.hypot(dx, dy) * SC > 8) p.phi = Math.round(Math.atan2(dy, dx) / deg);
+      const [x, y] = point(p, p.dF, th), dx = wx - x, dy = wy - y, L = Math.hypot(dx, dy) * SC;
+      p.F = clamp(Math.round((KF ? L / KF : arrowMag(L, FREF, FA)) * 2) / 2, view3 ? 0.5 : 0, 1000);
+      if (L > 8) p.phi = Math.round(Math.atan2(dy, dx) / deg);
     }
   },
 
-  // Le masse appese per il diagramma di corpo libero: peso e tensione della fune (in 3D proiettati dalla camera).
+  // Corpi da toccare: accanto compaiono solo i simboli delle forze, che accendono e spengono le frecce.
   bodies(s, p, { scale }) {
-    if (!V) return [];
-    const th = s.th, out = [];
-    for (const [i, m, d, col] of [[1, p.m1, p.d1, 'vel'], [2, p.m2, p.d2, 'weight']]) {
+    const out = [], at = (x, y) => { const [a, b] = at3(x, y); return { x: a, y: b }; }, o = { noResize: true, a: [0, 0], v: [0, 0] }, r = react(s, p);
+    const pick = (id, tex, c) => ({ id, tex, color: c === 'muted' ? ink?.muted : ink?.vec[c], on: lit(p, id), run: () => { const k = keyOf(p, id); flip.has(k) ? flip.delete(k) : flip.add(k); } });
+    for (const [i, m, d, col, T] of [['1', p.m1, p.d1, 'vel', r.T1], ['2', p.m2, p.d2, 'weight', r.T2]]) {
       if (m <= 0) continue;
-      const x = p.xf + (d - p.xf) * Math.cos(th), y = H + (d - p.xf) * Math.sin(th), sz = 0.22 * Math.cbrt(m), yb = y - 0.45 - sz / 2;
-      const [X, Y] = V.p(x, yb, 0);
-      out.push({ key: 'm' + i, title: `\\text{la massa ${i}}`, x: X, y: Y, wx: x, wy: yb, z: 0, proj: (a, b, c) => V.p(a, b, c),
-        rPx: sz * scale * 0.75, m, color: col, noResize: true, a: [0, 0], v: [0, 0],
-        forces: [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'T', fx: 0, fy: m * G, color: 'tension' }],
-        note: '\\text{la massa è appesa ferma alla fune: } T = P' });
+      const q = hung(p, m, d, s.th), sd = d < p.xf ? -1 : 1;
+      out.push({ ...o, key: 'm' + i, title: `\\text{la massa ${i}}`, ...at(q.x, q.c), rPx: Math.max(22, q.h * scale * 0.75), m, color: col, params: ['m' + i, 'd' + i],
+        pickAt: [sd * (q.h * scale / 2 + 84), 0], picks: [pick(i, `P_${i}`, col), pick('T' + i, `T_${i}`, 'tension')],
+        forces: [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'T', fx: 0, fy: T, color: 'tension' }] });
     }
+    out.push({ ...o, key: 'bar', title: '\\text{l’asta}', ...at(p.xf, H), rPx: 26, m: p.mb, color: 'friction', params: ['mb', 'xf'], pickAt: [0, H * scale + 84],
+      picks: [...(p.mb > 0 ? [pick('b', 'P_a', 'muted')] : []), pick('N', 'N', 'normal'), ...(p.F > 0 ? [pick('F', 'F', 'applied')] : [])],
+      forces: [{ name: 'N', fx: r.R[0], fy: r.R[1], color: 'normal' }, ...forces(p).map(f => ({ ...f, color: f.color === 'muted' ? 'friction' : f.color }))] });
     return out;
   },
 
   mount() { stage.reset(); },
-  drawBackground: background3d('lever'),
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
   // In vista 3D un dito sullo spazio vuoto fa girare la camera invece di spostare la scena.
-  orbit(dx, dy, p) { return orbit3d('lever', p.show3d, dx, dy); },
+  orbit(dx, dy, p) { return orbit3d('lever', !!p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale, ctx = P.ctx;
-    if (!ui.snapshot) SC = sc;
-    const W = camera3d(S, 'lever', p.show3d, 22 * deg, -40 * deg, { up: 'y' });
-    space3d(P, W, { origin: [-3, 0, 0], up: 'y', step: 1 });   // griglia a perdita d'occhio, fissa nel mondo
-    if (!ui.snapshot) V = W;
-    const th = s.t === 0 ? 0 : s.th, piv = [p.xf, H], c = Math.cos(th), sn = Math.sin(th);
-    const at = u => [p.xf + (u - p.xf) * c, H + (u - p.xf) * sn];
-    const tilt = W.tilt();
+    const S = stage.begin(P, ui), S0 = P.S, th = s.t === 0 ? 0 : s.th;
+    // Quasi di fronte, perché un'asta in equilibrio si deve vedere orizzontale; di sbieco solo quando i momenti sono vettori verso di noi.
+    const tau = p.showTau || guided(), V3 = S.snap ? null : camera3d(S, 'lever', !!p.show3d, (tau ? 20 : 8) * deg, (tau ? -38 : -4) * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) { SC = P.cam.scale; view3 = V; TH0 = th; }
+    ink = S.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V, th);
+    P.S = S0;
+    if (V && tau) this.vectors(P, S, p, V, th);
+  },
 
-    if (W.tilt() < 0.05) P.ground(0);   // in 3D il suolo è un piano perpendicolare: la linea piatta taglierebbe la scena
-    // Sostegno del fulcro: un triangolo pieno (prisma in 3D).
-    prism(P, W, [[p.xf - 0.28, 0], [p.xf + 0.28, 0], [p.xf, H - 0.02]], -0.2, 0.2, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 });
-
-    // Asta: prisma sottile, ruotato di th attorno al fulcro.
-    const [e0x, e0y] = at(-LB / 2), [e1x, e1y] = at(LB / 2), nx = -sn * TH / 2, ny = c * TH / 2;
-    prism(P, W, [[e0x - nx, e0y - ny], [e1x - nx, e1y - ny], [e1x + nx, e1y + ny], [e0x + nx, e0y + ny]], -0.14, 0.14,
-      { fill: tilt < 0.05 ? flatFill(M.solidEdge, M.dark) : M.solid, stroke: M.solidEdge, alpha: 0.95 });
-    // Tacche ogni mezzo metro: si leggono le distanze dal fulcro.
-    for (let u = -2; u <= 2.001; u += 0.5) {
-      const [x, y] = at(u);
-      W.line(P, [[x - nx * 1.6, y - ny * 1.6, 0.14], [x + nx * 1.6, y + ny * 1.6, 0.14]], { color: 'text', width: 1, alpha: 0.6 });
+  scene(P, S, s, p, ui, V, th) {
+    const M = S.M, sc = P.cam.scale, ctx = P.ctx, piv = [p.xf, H], at = u => point(p, u, th);
+    const tau = V && (p.showTau || guided());   // con i vettori accesi quote e barre lasciano loro lo spazio
+    if (V) solidScene(solids(p, th, M));
+    else {
+      const poly = (pts, fill, stroke, alpha = 0.95) => P.poly(pts, { fill, stroke, alpha });
+      P.ground(0);
+      poly([[p.xf - 0.28, 0], [p.xf + 0.28, 0], [p.xf, H - 0.02]], M.solid, M.solidEdge);
+      const [e0x, e0y] = at(-LB / 2), [e1x, e1y] = at(LB / 2), nx = -Math.sin(th) * TH / 2, ny = Math.cos(th) * TH / 2;
+      poly([[e0x - nx, e0y - ny], [e1x - nx, e1y - ny], [e1x + nx, e1y + ny], [e0x + nx, e0y + ny]], flatFill(M.solidEdge, M.dark), M.solidEdge);
+      // Tacche ogni mezzo metro: si leggono le distanze dal fulcro.
+      for (let u = -2; u <= 2.001; u += 0.5) { const [x, y] = at(u); P.line([[x - nx * 1.6, y - ny * 1.6], [x + nx * 1.6, y + ny * 1.6]], { color: 'text', width: 1, alpha: 0.6 }); }
+      P.circle(...piv, 3.5, { fill: M.text });
+      for (const [m, d, col] of [[p.m1, p.d1, 'blue'], [p.m2, p.d2, 'red']]) {
+        if (m <= 0) continue;
+        const q = hung(p, m, d, th), h = q.h / 2;
+        P.line([[q.x, q.y], [q.x, q.top]], { color: 'text', width: 1.2, alpha: 0.8 });
+        poly([[q.x - h, q.low], [q.x + h, q.low], [q.x + h, q.top], [q.x - h, q.top]], flatFill(M.body[col], M.dark), M.body[col], 1);
+      }
     }
-    { const [a, b] = W.S(P, p.xf, H, 0.14); ctx.save(); ctx.fillStyle = M.text; ctx.beginPath(); ctx.arc(a, b, 3.5, 0, 7); ctx.fill(); ctx.restore(); }
-
-    // Masse appese: fune verticale e blocco.
-    for (const [m, d, col] of [[p.m1, p.d1, 'blue'], [p.m2, p.d2, 'red']]) {
-      if (m <= 0) continue;
-      const [x, y] = at(d), sz = 0.22 * Math.cbrt(m), yb = y - 0.45 - sz / 2;
-      W.line(P, [[x, y, 0], [x, yb + sz / 2, 0]], { color: 'text', width: 1.2, alpha: 0.8 });
-      prism(P, W, [[x - sz / 2, yb - sz / 2], [x + sz / 2, yb - sz / 2], [x + sz / 2, yb + sz / 2], [x - sz / 2, yb + sz / 2]], -sz / 2, sz / 2,
-        { fill: tilt < 0.05 ? flatFill(M.body[col], M.dark) : M.body[col], stroke: M.body[col], alpha: 1 });
+    for (const [i, m, d] of [['1', p.m1, p.d1], ['2', p.m2, p.d2]]) {   // nome sulla faccia davanti, se ci sta; altrimenti di fianco
+      if (m <= 0 || !V) continue;
+      const q = hung(p, m, d, th), inn = q.h * sc > 34, [a, b] = P.flat(...V.p(q.x + (inn ? 0 : (d < p.xf ? 1 : -1) * (q.h / 2 + 0.14)), q.c, q.h / 2));
+      tex(P, a, b + 5, `m_${i}`, { size: 16, color: inn ? '#fff' : M.text, halo: inn ? null : M.bg });
     }
 
-    // Forze, linee d'azione, bracci e versi di rotazione.
-    const fs = forces(p), [pa, pb] = W.S(P, p.xf, H, 0);
+    // Forze, tutte nella stessa scala. In lezione il disegno piatto tiene le frecce compresse, da tirare con il dito.
+    const fs = forces(p), r = react(s, p), mags = fs.map(q => Math.hypot(q.fx, q.fy)), showN = lit(p, 'N') && !s.ground;
+    const T = { 1: r.T1, 2: r.T2 }, prop = V || !lessonOn();
+    let scale = null;
+    if (prop) {
+      scale = forceScale(S, [...fs.map((q, i) => (lit(p, q.id) ? mags[i] : 0)), showN ? Math.hypot(...r.R) : 0, ...['1', '2'].map(i => (lit(p, 'T' + i) ? T[i] : 0))], { ticks: 2 });
+      if (ui.active === 'F' && KF && !S.snap) scale = { ...scale, k: KF, u: HELD ?? scale.u };
+    }
+    if (!S.snap) { KF = scale?.k ?? null; if (ui.active !== 'F') HELD = scale?.u ?? null; }
+    const px = F => (scale ? F * scale.k : arrowPx(F, Math.max(FREF, ...mags), FA));
+    const name = (sym, F) => (ui.sel ? `${sym}=${uq('N', F, 1)}` : `\\vec ${sym}`);
+    const arrow = (key, x, y, fx, fy, color, sym, side = 0) => {
+      const F = Math.hypot(fx, fy), L = px(F) / sc, ux = fx / (F || 1), uy = fy / (F || 1);
+      if (L * sc < 3) return;
+      P.arrow(x, y, x + ux * L, y + uy * L, { color, key, width: 3.6 });
+      if (S.snap) return;
+      const lb = name(sym, F), B = texBox(P, lb, 17), [a, b] = P.S(x + ux * L, y + uy * L), al = rate01(S.grow('arr:' + key));
+      tex(P, a + (side ? side * (B.w / 2 + 11) : ux * (B.w / 2 + 10)), b + (side ? (uy > 0 ? 8 : -6) : -uy * 16 + 5), lb, { size: 17, color, halo: M.bg, alpha: al });
+    };
+
+    // Forze, rette d'azione, bracci.
+    const [pa, pb] = P.S(...piv), stack = {}, moments = [];
     let ring = 0;
-    const stack = {};   // graffe dalla stessa parte del fulcro: una sotto l'altra
-    for (const f of fs) {
-      const [x, y] = at(f.u), Fm = Math.hypot(f.fx, f.fy), col = f.color === 'muted' ? M.muted : M.vec[f.color];
-      const L = arrowPx(Fm, Math.max(FREF, ...fs.map(q => Math.hypot(q.fx, q.fy))), FA) / sc, ux = f.fx / Fm, uy = f.fy / Fm;
+    // Prima i bracci corti: la graffa più lunga sta sempre fuori dalle altre.
+    const reach = f => Math.abs(torque(p, f, th)) / Math.hypot(f.fx, f.fy);
+    for (const f of V ? [...fs].sort((a, b) => reach(a) - reach(b)) : fs) {
+      const [x, y] = at(f.u), Fm = Math.hypot(f.fx, f.fy), col = f.color === 'muted' ? M.muted : M.vec[f.color], ux = f.fx / Fm, uy = f.fy / Fm, sub = f.id === 'b' ? 'a' : f.id;
       // I pesi appesi si disegnano sotto il blocco (la loro retta d'azione passa comunque per l'attacco della fune).
-      const hang = f.id === '1' || f.id === '2', m = f.id === '1' ? p.m1 : p.m2, y0 = hang ? y - 0.45 - 0.22 * Math.cbrt(m) : y;
-      W.arrow(P, [x, y0, 0], [x + ux * L, y0 + uy * L, 0], { color: col, key: 'f' + f.id, width: 3, label: f.name });
+      const m = f.id === '1' ? p.m1 : f.id === '2' ? p.m2 : 0, q = m ? hung(p, m, f.u, th) : null, sd = f.u < p.xf ? -1 : 1;
+      if (lit(p, f.id)) arrow('f' + f.id, x, q ? q.low - (V ? q.h / 2 * Math.sin(V.pitch) : 0) : y, f.fx, f.fy, col, f.name, q || f.id === 'b' ? sd : 0);
+      if (q && lit(p, 'T' + f.id)) arrow('T' + f.id, x, q.top, 0, T[f.id], M.vec.tension, `T_${f.id}`, sd);
       const tq = torque(p, f, th);
       if (!p.showArm || Math.abs(tq) < 1e-6) continue;
-      // Linea d'azione e piede della perpendicolare dal fulcro: il braccio.
-      const k = (piv[0] - x) * ux + (piv[1] - y) * uy, fx = x + ux * k, fy = y + uy * k, arm = Math.abs(tq) / Fm;
+      moments.push({ id: f.id, sub, tq, col });
+      if (!lit(p, f.id) || tau) continue;
+      const k = (piv[0] - x) * ux + (piv[1] - y) * uy, fx = x + ux * k, fy = y + uy * k, arm = Math.abs(tq) / Fm, level = V && Math.abs(ux) < 0.06;
       const ext = Math.max(Math.abs(k), 0.4) + 0.4;
-      W.line(P, [[x - ux * ext, y - uy * ext, 0], [x + ux * ext, y + uy * ext, 0]], { color: col, width: 1, dash: [4, 5], alpha: 0.5 * (1 - 0.6 * tilt) });
+      if (!V || !level) P.line([[x - ux * ext, y - uy * ext], [x + ux * ext, y + uy * ext]], { color: col, width: 1, dash: [4, 5], alpha: 0.5 });
+      else if (Math.abs(k) > 0.05) P.line([[x, y], [fx, fy]], { color: col, width: 1.6, dash: [4, 5], alpha: 0.8 });   // dall'attacco alla quota del fulcro
       if (arm * sc > 14) {
-        W.line(P, [[piv[0], piv[1], 0], [fx, fy, 0]], { color: col, width: 1.2, dash: [2, 4], alpha: 0.8 * (1 - 0.6 * tilt) });
-        // Con il braccio lungo l'asta la graffa sta sotto: sopra restano gli archi del verso di rotazione.
-        const flat = Math.abs(fy - piv[1]) < 0.2, side = flat ? (fx < piv[0] ? -1 : 1) : fy < piv[1] ? 1 : -1, sk = `${side}|${fx < piv[0]}`;
-        if (tilt < 0.05) stack[sk] = (stack[sk] ?? -1) + 1;
-        if (tilt < 0.05) brace(P, [fx, fy], piv, symVal(P, `b_{${f.id === 'F' ? 'F' : f.id === 'b' ? 'a' : f.id}}`, uq('m', arm)),
-          { side, gap: 5 + 32 * stack[sk], size: 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha: 0.85 });
+        if (!V || !level || Math.abs(k) > 0.05) P.line([piv, [fx, fy]], { color: col, width: 1.4, dash: [2, 4], alpha: 0.8 });
+        const full = symVal(P, `b_{${sub}}`, uq('m', arm)), lab = V && level && texBox(P, full, 16).w > arm * sc + (narrow() ? 4 : 40) ? `b_{${sub}}` : full, left = fx < piv[0], flat = Math.abs(fy - piv[1]) < 0.2;
+        const put = (side, sk, gap, alpha, q0 = [fx, fy], q1 = piv) => { if (alpha < 0.02) return; stack[sk] = (stack[sk] ?? -1) + 1; brace(P, q0, q1, lab, { side, gap: gap + (V ? 36 : 32) * stack[sk], size: V ? 16 : 14, grow: S.grow('arm' + f.id, 0.7), color: col, alpha }); };
+        if (!V || !level) { const side = flat ? (left ? -1 : 1) : fy < piv[1] ? 1 : -1; put(side, `${side}|${left}`, V ? 14 : 5, 0.85); }
+        else {
+          // La graffa sta sopra l'asta. Dalla parte che sale passa sotto; se il braccio è corto lì c'è il blocco, e allora sale con l'asta.
+          const near = Math.abs(f.u - p.xf) < 1.05, dn = near ? 0 : clamp((y - H - 0.04) / 0.08, 0, 1), g = BT / 2 * sc + 12, yb = near ? Math.max(H, y) : H;
+          if (yb > H + 0.05) P.line([piv, [piv[0], yb + 0.08]], { color: col, width: 1.4, dash: [2, 4], alpha: 0.8 });
+          put(left ? 1 : -1, 'up' + left, g, 0.9 * (1 - dn), [fx, yb], [piv[0], yb]); put(left ? -1 : 1, 'dn' + left, g, 0.9 * dn);
+        }
       }
-      // Arco: antiorario se il momento è positivo. In 3D si attenua, lasciando la scena ai vettori τ.
+      if (V) continue;
+      // Arco: antiorario se il momento è positivo.
       ring++;
-      const r = 22 + 11 * ring, a0 = Math.PI / 2 - 0.55, a1 = Math.PI / 2 + 0.55;
-      // Gli archi del verso di rotazione appartengono alla vista piana: in 3D ne fanno le veci i vettori τ.
-      if (tilt < 0.05) arcArrow(ctx, pa, pb, r, tq > 0 ? a0 : a1, tq > 0 ? a1 : a0, col, 0.85 * S.grow('arc' + f.id, 0.6));
+      const R = 22 + 11 * ring, a0 = Math.PI / 2 - 0.55, a1 = Math.PI / 2 + 0.55;
+      arcArrow(ctx, pa, pb, R, tq > 0 ? a0 : a1, tq > 0 ? a1 : a0, col, 0.85 * S.grow('arc' + f.id, 0.6));
     }
-
-    // Vista 3D: i momenti sono vettori lungo z, messi coda-punta sul fulcro; accanto la somma, tratteggiata.
-    if (tilt > 0.02) {
-      const tmax = Math.max(...fs.map(f => Math.abs(torque(p, f, th))), 1);
-      W.line(P, [[p.xf, H, 0], [p.xf, H + 0.45, 0]], { color: 'muted', width: 1, dash: [2, 4], alpha: 0.6 * tilt });
-      // Pila coda-punta dei momenti sopra il fulcro, staccata dall'asta e dal supporto; accanto la somma.
-      const ty = H + 0.45;
-      let z = 0, net = 0;
-      for (const f of fs) {
-        const tq = torque(p, f, th), col = f.color === 'muted' ? M.muted : M.vec[f.color];
-        net += tq;
-        if (Math.abs(tq) < 1e-6) continue;
-        const Lz = arrowPx(tq, tmax, { min: 36, max: 130 }) / sc * Math.sign(tq) * tilt;
-        W.arrow(P, [p.xf, ty, z], [p.xf, ty, z + Lz], { color: col, key: 'tz' + f.id, width: 3.2 });
-        const [la, lb] = W.S(P, p.xf, ty, z + Lz * 0.6);
-        tex(P, la - 22, lb, `\\vec\\tau_{${f.id === 'F' ? 'F' : f.id === 'b' ? 'a' : f.id}}`, { size: 16, color: col, halo: M.bg, alpha: tilt });
-        z += Lz;
-      }
-      if (Math.abs(net) > 1e-6) {
-        const Lz = arrowPx(net, tmax, { min: 36, max: 130 }) / sc * Math.sign(net) * tilt;
-        W.arrow(P, [p.xf + 0.55, ty, 0], [p.xf + 0.55, ty, Lz], { color: 'text', key: 'tznet', width: 2, dash: [5, 4] });
-        const [la, lb] = W.S(P, p.xf + 0.55, ty, Lz);
-        tex(P, la + 18, lb - 12, '\\vec\\tau', { size: 17, color: M.text, halo: M.bg, alpha: tilt });
-        // Ricciolo curvo 3D attorno al fulcro: mostra subito il verso di rotazione legato a τ dalla regola della mano destra
-        const sg = Math.sign(net), gArc = S.grow('tauArc3d', 0.7);
-        W.arcArrow(P, [p.xf, H, 0.28], 0.62, Math.PI * 0.5 - sg * 0.52, Math.PI * 0.5 + sg * 0.52 * gArc, {
-          axis: 'z', color: sg > 0 ? 'vel' : 'weight', width: 2.3, tip: 10.5, alpha: 0.85 * tilt,
-        });
-      } else {
-        const [la, lb] = W.S(P, p.xf + 0.3, ty, 0.3);
-        tex(P, la + 40, lb, '\\vec\\tau=\\vec 0', { size: 17, color: M.text, halo: M.bg, alpha: tilt });
+    if (showN) {   // la reazione spinge da sotto: arriva al fulcro, così non copre le quote dei bracci
+      const F = Math.hypot(...r.R), L = px(F) / sc, x0 = piv[0] - r.R[0] / F * L, y0 = piv[1] - BT / 2 - r.R[1] / F * L, lb = name('N', F);
+      if (L * sc > 3) {
+        P.arrow(x0, y0, piv[0], piv[1] - BT / 2, { color: M.vec.normal, key: 'N', width: 3.6 });
+        const [a, b] = P.S(x0, y0); if (!S.snap) tex(P, a + texBox(P, lb, 17).w / 2 + 11, b, lb, { size: 17, color: M.vec.normal, halo: M.bg, alpha: rate01(S.grow('arr:N')) });
       }
     }
+    if (V && !tau && !lessonOn() && moments.length) momentBars(P, S, p, moments, ui);
+    if (scale && !S.snap && !lessonOn()) scaleBar(P, scale, { alpha: 0.9, y: narrow() ? P.cam.h - 114 : null });
+    if (s.t === 0 && !V) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  },
 
-    if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  // I momenti sono vettori lungo z, messi coda-punta sopra il fulcro; accanto la somma, tratteggiata.
+  vectors(P, S, p, W, th) {
+    const M = S.M, sc = P.cam.scale, fs = forces(p), tilt = W.tilt(), tmax = Math.max(...fs.map(f => Math.abs(torque(p, f, th))), 1), ty = H + 0.6, up = 0.2;   // un gradino per vettore: quelli opposti non si coprono
+    const len = q => 130 * q / tmax / sc * tilt;   // in proporzione, così si sommano a occhio
+    W.line(P, [[p.xf, H, 0], [p.xf, ty, 0]], { color: 'muted', width: 1, dash: [2, 4], alpha: 0.6 * tilt });
+    let z = 0, net = 0, y = ty;
+    for (const f of fs) {
+      const tq = torque(p, f, th), col = f.color === 'muted' ? M.muted : M.vec[f.color];
+      net += tq;
+      if (Math.abs(tq) < 1e-6) continue;
+      const Lz = len(tq);
+      if (z) W.line(P, [[p.xf, y - up, z], [p.xf, y, z]], { color: 'muted', width: 1, dash: [2, 4], alpha: 0.7 * tilt });
+      W.arrow(P, [p.xf, y, z], [p.xf, y, z + Lz], { color: col, key: 'tz' + f.id, width: 3.2 });
+      const [la, lb] = W.S(P, p.xf, y, z + Lz * 0.5);
+      tex(P, la - 6, lb - 15, `\\vec\\tau_{${f.id === 'b' ? 'a' : f.id}}`, { size: 16, color: col, halo: M.bg, alpha: tilt });
+      z += Lz; y += up;
+    }
+    if (Math.abs(net) > 1e-6) {
+      const Lz = len(net);
+      W.arrow(P, [p.xf + 0.55, ty, 0], [p.xf + 0.55, ty, Lz], { color: 'text', key: 'tznet', width: 2, dash: [5, 4] });
+      const [la, lb] = W.S(P, p.xf + 0.55, ty, Lz);
+      tex(P, la + 18, lb - 12, '\\vec\\tau', { size: 17, color: M.text, halo: M.bg, alpha: tilt });
+      // Ricciolo attorno al fulcro: il verso di rotazione legato a τ dalla regola della mano destra.
+      const sg = Math.sign(net), g = S.grow('tauArc3d', 0.7);
+      W.arcArrow(P, [p.xf, H, 0.28], 0.62, Math.PI * 0.5 - sg * 0.52, Math.PI * 0.5 + sg * 0.52 * g, { axis: 'z', color: sg > 0 ? 'vel' : 'weight', width: 2.3, tip: 10.5, alpha: 0.85 * tilt });
+    } else {
+      const [la, lb] = W.S(P, p.xf + 0.3, ty, 0.3);
+      tex(P, la + 40, lb, '\\vec\\tau=\\vec 0', { size: 17, color: M.text, halo: M.bg, alpha: tilt });
+    }
     axes3d(P, W, { origin: [-3, 0, 0], lx: 6.4, ly: 3.4, lz: 2.6 });
   },
 
   // Condizione mostrata sulla scena: il segno del momento totale.
   regime(s, p) {
-    // In alto a sinistra: in basso ci sono i pesi appesi.
+    // In alto a sinistra: in basso ci sono i pesi appesi. In 3D sta sopra la riga con il confronto fra i momenti.
     const c = this.verdict(s, p);
-    return guided() ? c : { ...c, top: 126 };
+    if (narrow()) return guided() ? { ...c, top: 182 } : document.body.classList.contains('insp-open') ? null : { ...c, top: 196 };   // stretto: sotto le formule; col foglio aperto bastano le barre
+    return guided() ? c : { ...c, top: p.show3d ? 108 : 126 };
   },
   verdict(s, p) {
     const net = forces(p).reduce((a, f) => a + torque(p, f, s.th), 0);
@@ -341,7 +470,7 @@ $$\\tau = F\\,b$$
 <p>con il segno $+$ se la forza tende a far ruotare in verso antiorario, $-$ se in verso orario. Si misura in newton per metro (N·m). Una forza la cui retta d'azione passa per il fulcro ha braccio nullo: non fa ruotare.</p>
 
 <h3>Il momento è un vettore</h3>
-<p>Accendi «Vista 3D». Il momento è il <b>prodotto vettoriale</b> $\\vec\\tau = \\vec r \\times \\vec F$, dove $\\vec r$ va dal fulcro al punto d'applicazione. È perpendicolare al piano che contiene $\\vec r$ e $\\vec F$: punta verso di noi se la rotazione è antioraria, lontano da noi se è oraria (regola della mano destra). Il suo modulo è $r F \\sin\\varphi = F\\,b$.</p>
+<p>In «Vista 3D» accendi «Momenti come vettori». Il momento è il <b>prodotto vettoriale</b> $\\vec\\tau = \\vec r \\times \\vec F$, dove $\\vec r$ va dal fulcro al punto d'applicazione. È perpendicolare al piano che contiene $\\vec r$ e $\\vec F$: punta verso di noi se la rotazione è antioraria, lontano da noi se è oraria (regola della mano destra). Il suo modulo è $r F \\sin\\varphi = F\\,b$.</p>
 <p>Messi coda-punta, i vettori dei momenti si sommano: se la somma è il vettore nullo, l'asta non comincia a ruotare.</p>
 
 <h3>Equilibrio</h3>
@@ -361,7 +490,7 @@ $$\\sum \\vec F = \\vec 0 \\qquad \\sum \\tau = 0$$
   <li>Con «Altalena sbilanciata», sposta $m_2$ finché l'asta resta orizzontale. Verifica $m_1 b_1 = m_2 b_2$.</li>
   <li>Con «Forza obliqua», ruota la forza mantenendo fisso il modulo: quando il braccio è massimo?</li>
   <li>Dai massa all'asta e sposta il fulcro: il peso dell'asta agisce nel suo centro.</li>
-  <li>In vista 3D, come cambia il vettore $\\vec\\tau_F$ se la forza passa dall'altra parte?</li>
+  <li>Con i momenti disegnati come vettori, come cambia il vettore $\\vec\\tau_F$ se la forza passa dall'altra parte?</li>
 </ol>
 
 <h3>Esercizi</h3>
