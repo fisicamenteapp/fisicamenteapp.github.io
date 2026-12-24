@@ -44,7 +44,7 @@ const depth = m => 0.62 * width(m) * over(m) ** 0.25;
 const WW = 0.1;                                                  // larghezza di una ruota (m)
 const wheelR = m => 0.15 * Math.min(width(m), 1.1), RIM = 1.13;     // raggio della ruota; RIM: bordo oltre la gola
 const pow2 = x => 2 ** Math.ceil(Math.log2(x) - 1e-9);
-const slab = sc => 0.24 * pow2(Math.max(1, 19 / (0.24 * sc)));   // spessore della guida: porta i numeri di x
+const slab = sc => clamp(Math.round(2200 / sc) / 100, 0.06, 4);   // spessore della guida: circa 22 px, perché porta i numeri di x
 const bump = p => clamp(0.22 * Math.min(width(p.m1), width(p.m2)), 0.07, 0.24);   // sporgenza di un paraurti
 const railZ = p => Math.max(depth(p.m1), depth(p.m2)) / 2 + WW + 0.12;
 const midY = p => { const m = Math.min(p.m1, p.m2), b = wheelR(m); return b + (height(m) - b) * 0.5; };   // quota di paraurti e molla
@@ -167,7 +167,15 @@ function frame(s, p) {
   // Da vicino i corpi stanno a sinistra delle formule chiave.
   const pad = appCam?.padFn?.(), Z = pad && freeStrip(appCam), side = pad ? Math.max(0, appCam.w - pad.right - Z.x1) : 0;
   let u0 = 0;   // 1: anche da lontano i corpi restano a sinistra delle formule, che scendono fin sopra di loro
-  const blend = (a, b, u) => ({ xmin: mix(a[0], b[0], u), xmax: mix(a[1], b[1], u), ymin: 0, ymax: mix(a[2], b[2], u), ay: 0, tau: 0.3, room: { ...room, right: Math.max(u, u0) * side } });
+  const blend = (a, b, u) => {
+    const xmin = mix(a[0], b[0], u), xmax = mix(a[1], b[1], u), ymax = mix(a[2], b[2], u), right = Math.max(u, u0) * side;
+    let left = 0;   // un carrello 1 così alto da finire sotto i cursori: la scena si sposta alla loro destra
+    if (pad && !isBall(p)) {
+      const fl = appCam.h - pad.bottom - room.bottom, k = Math.min((appCam.w - pad.left - pad.right - right) / (xmax - xmin), (fl - pad.top) / ymax);
+      left = Math.max(0, Z.x0 - pad.left) * ease((Z.clear + 30 + UP - fl + height(p.m1) * k) / 30);
+    }
+    return { xmin, xmax, ymin: 0, ymax, ay: 0, tau: 0.3, room: { ...room, right, left } };
+  };
   if (isBall(p)) {
     const id = ideal(p), out = id.thMax > Math.PI / 2, r = p.L + w2 / 2 + 0.3;
     const wide = [Math.min(-3.5, out ? -r : 0), Math.max(4.4, r), Y_BAL + p.L + (out ? -p.L * Math.cos(id.thMax) + w2 / 2 : 0) + 0.25];
