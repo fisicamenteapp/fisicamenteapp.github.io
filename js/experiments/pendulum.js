@@ -10,6 +10,8 @@ import { chartBelow, phasor, wallM } from '../core/osc.js';
 const stage = new Stage(), back = background3d('pendulum', { default3d: true, labels: false });
 const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
 // Modello pieno in 3D; con il fasore resta il disegno piatto, perché la circonferenza sta nel piano del moto.
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;   // schermo stretto: formule sopra la scena, non di fianco
+const sheet = () => phone() && !guided() && document.body.classList.contains('insp-open');   // il foglio dei parametri copre metà schermo: niente posto per il grafico
 const solid = p => !!p.show3d && !p.showPhasor;
 let view3 = null, ink = null, narrow = null;      // ultima camera 3D e palette, per toccare e trascinare a camera girata; scena stretta (pannello aperto)
 // All'inizio si vede solo la parte del peso che decide il moto; le altre frecce si accendono dai simboli accanto alla sfera.
@@ -129,7 +131,7 @@ function forces(P, S, p, ui, th, om, bx, by, r) {
     arrow(P, S, 'sum', bx, by, F[0] * k, F[1] * k, 'acc', nm('\\Sigma F', Math.hypot(...F), '\\Sigma\\vec F'));
   }
   if (lit('v')) { const q = 95 / Math.max(Math.sqrt(v2), 1e-6) / sc; arrow(P, S, 'v', bx, by, v * c * q, v * sn * q, 'vel', ui.sel ? `v=${uq('m/s', Math.abs(v))}` : '\\vec v'); }
-  if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
+  if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9, y: phone() ? P.cam.h - (P.cam.padFn?.().bottom ?? 124) - 8 : null });   // sul telefono sopra gli interruttori
 }
 
 export default {
@@ -178,12 +180,13 @@ export default {
     const A = Math.max(ampX(p), 0.35 * p.L), { thMax } = maxReach(p);
     const above = Math.max(0, -Math.cos(thMax)) * p.L;
     const top = Math.max(0.18 * p.L + above + bobR(p), p.showPhasor ? 0.2 * p.L + 2 * A + 0.1 * p.L : 0);
+    const room = phone() && !sheet() ? { top: guided() ? 118 : 165, bottom: guided() && !p.showTrace ? 70 : 0 } : null;   // senza grafico, sotto c'è la condizione
     if (solid(p)) {
       const low = -topY(p) + (SLAB + 0.08) * p.L, x = Math.max(baseX(p), 0.8 * p.L) + 0.12 * p.L;
-      return { xmin: -x, xmax: x, ymin: -low - (p.showTrace ? 0.5 * (low + top) : 0.12 * p.L), ymax: top };
+      return { xmin: -x, xmax: x, ymin: -low - (p.showTrace && !sheet() ? (phone() ? 0.85 : 0.5) * (low + top) : 0.12 * p.L), ymax: top, room };
     }
     const low = p.L + bobR(p), span = Math.max(p.L, ampX(p)) * 1.15;
-    return { xmin: -span, xmax: span, ymin: -low - (p.showTrace ? 0.7 * (low + top) : 0.15 * p.L), ymax: top };
+    return { xmin: -span, xmax: span, ymin: -low - (p.showTrace ? 0.7 * (low + top) : 0.15 * p.L), ymax: top, room };
   },
 
   init(p) {
@@ -278,7 +281,7 @@ export default {
     const S = stage.begin(P, ui), S0 = P.S;
     const V3 = S.snap ? null : camera3d(S, 'pendulum', solid(p), 11 * deg, -13 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
     if (!S.snap) view3 = V;
-    if (!S.snap) { const b = P.cam.padFn?.(); narrow = b && P.cam.w - b.left - b.right < 760 ? { top: b.top + 10, bar: P.cam.toWorld(P.cam.w - b.right - 270, P.cam.h - b.bottom - 6) } : null; }
+    if (!S.snap) { const b = P.cam.padFn?.(); narrow = b && P.cam.w - b.left - b.right < 760 ? { top: b.top + 10, bar: P.cam.toWorld(P.cam.w - b.right - (phone() ? 235 : 270), P.cam.h - b.bottom - (phone() ? 34 : 6)) } : null; }
     ink = S.M; P.flat = S0.bind(P);
     if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
     this.scene(P, S, s, p, ui, V);
@@ -396,8 +399,10 @@ export default {
 
   // Condizione mostrata sulla scena: la decide la quota massima h₀ che l'energia iniziale permette.
   regime(s, p) {
+    if (guided() && phone() && p.showTrace) return null;   // in lezione su schermo stretto quel posto è del grafico
+    if (sheet()) return null;
     const c = this.state(s, p);
-    if (!c || !narrow || !p.showTrace || guided() || baseX(p) < 0.8 * p.L) return c;
+    if (!c || !narrow || !p.showTrace || guided() || baseX(p) < (phone() ? 0.56 : 0.8) * p.L) return c;
     // Pannello aperto e oscillazione ampia: in basso passa il grafico, la condizione va in alto al posto dei cursori, se la sfera non ci arriva.
     return document.body.classList.contains('insp-params-open') && maxReach(p).thMax < 1.5 ? { ...c, top: narrow.top } : null;
   },
