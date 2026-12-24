@@ -1,32 +1,111 @@
 import { rk4, tn, clamp, deg, niceStep } from '../core/math.js';
-import { blockM, ballM, tex, texWidth, isAxesShown, reducedMotion } from '../core/manim.js';
+import { blockM, ballM, tex, texWidth, isAxesShown, reducedMotion, palette } from '../core/manim.js';
 import { crate } from '../core/shapes.js';
+import { forceScale } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
 import { uq, unitView } from '../core/units.js';
-import { Stage, C, CT, arrowPx, arrowMag, brace, angleMark } from '../core/annot.js';
+import { Stage, C, CT, brace, angleMark, rate01 } from '../core/annot.js';
 import { contact, slowmo, momentumRows, energyBars, closeUp, ease, mix, windowOn } from '../core/collide.js';
 import { coilSpring, wallM } from '../core/osc.js';
 import { freeStrip } from '../core/strip.js';
 
-const stage = new Stage();
-const V = { min: 34, max: 120 };              // frecce delle velocità (px)
-const UP = 24;                                 // la freccia della velocità sta sopra il corpo (px)
+const stage = new Stage(), back = background3d('collision1d', { default3d: true, labels: false });
+const VMAX = 146;                              // freccia di velocità più lunga (px): le altre stanno in proporzione
+const UP = 26;                                 // la freccia della velocità sta sopra il corpo (px)
 const TC = 0.06, G = 9.81;
 const REC_COMP = 0.16, REC_REST = 0.72;       // molla compressa -> rilassata nel rinculo (m)
 const Y_BAL = 0.85, R_BUL = 0.12;             // quota a riposo del blocco e raggio del proiettile nel pendolo balistico
-let SC = 60;
+let SC = 60, KV = 50;                          // scala della scena (px/m) e delle velocità (px per m/s)
+let view3 = null, ink = null;                  // ultima camera 3D e palette, per toccare e trascinare a camera girata
+// Frecce accese all'inizio: velocità e forze d'urto. Le altre si accendono dai simboli accanto al corpo toccato.
+const on = new Set(['v1', 'v2', 'F1', 'F2']);
+const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
 
 const guided = () => document.body.classList.contains('guided');
 const deriving = () => document.body.classList.contains('deriving');
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
 // Sotto il suolo c'è una fascia in px per il bilancio (sul telefono la condizione le sta sotto); nella dimostrazione ci vanno le formule.
-const strip = p => (deriving() ? 176 : !p.showBal ? 84 : phone() ? 238 : 156);
+// In 3D il davanti della guida scende sotto la quota zero: serve un po' di posto in più.
+const strip = p => (deriving() ? 176 : !p.showBal ? 84 : phone() ? 238 : 156) + (p.show3d ? Math.round(isBall(p) ? 24 : 26 + 45 * railZ(p)) : 0);
 let appCam = null;
 const isCarts = p => p.scene === 'carts';
 const isRecoil = p => p.scene === 'recoil';
 const isBall = p => p.scene === 'ballistic';
 
 const width = m => clamp(0.8 * Math.cbrt(m), 0.35, 2.2);
-const height = m => 0.75 * width(m);
+// Oltre i 21 kg la larghezza (che decide il contatto) non cresce più: crescono altezza e profondità.
+const over = m => Math.max(1, m / 20.8);
+const height = m => 0.75 * width(m) * over(m) ** 0.3;
+const depth = m => 0.62 * width(m) * over(m) ** 0.25;
+
+/* ---------------- Modello pieno ---------------- */
+
+const WW = 0.1;                                                  // larghezza di una ruota (m)
+const wheelR = m => 0.15 * Math.min(width(m), 1.1), RIM = 1.13;     // raggio della ruota; RIM: bordo oltre la gola
+const pow2 = x => 2 ** Math.ceil(Math.log2(x) - 1e-9);
+const slab = sc => 0.24 * pow2(Math.max(1, 19 / (0.24 * sc)));   // spessore della guida: porta i numeri di x
+const bump = p => clamp(0.22 * Math.min(width(p.m1), width(p.m2)), 0.07, 0.24);   // sporgenza di un paraurti
+const railZ = p => Math.max(depth(p.m1), depth(p.m2)) / 2 + WW + 0.12;
+const midY = p => { const m = Math.min(p.m1, p.m2), b = wheelR(m); return b + (height(m) - b) * 0.5; };   // quota di paraurti e molla
+
+// Paraurti: molle vere se l'urto è elastico; palline di plastilina se non lo è, che restano schiacciate o si saldano (e = 0).
+function bumpers(p, s, out) {
+  const B = bump(p), y = midY(p), a = s.x1 + width(p.m1) / 2 - B, b = s.x2 - width(p.m2) / 2 + B, gap = Math.max(b - a, 0.25 * B), l = Math.min(B, gap / 2);
+  if (p.e >= 0.999) {
+    const q = 0.035, r = Math.min(0.62 * B, 0.12);
+    for (const [x, d] of [[a, 1], [b, -1]]) {
+      const c = x + d * (l - q), pts = d > 0 ? [[x, y], [c, y]] : [[c, y], [x, y]];
+      out.springs.push({ a: pts[0], b: pts[1], n: 4, r, wire: 0.017, color: ink.vec.spring });
+      out.bars.push({ a: [c, y, 0], b: [x + d * l, y, 0], r: r * 1.25, color: 'steel', cast: false });
+    }
+    return;
+  }
+  const u = s.tc0 == null ? 0 : ease((s.t - s.tc0) / (0.5 * TC));
+  if (p.e <= 0.001) {   // saldate: lo stesso volume delle due palline, in un cilindro solo
+    for (const x of [a, b]) out.balls.push({ c: [x, y, 0], r: B * (1 - 0.25 * u), color: 'rope' });
+    if (u > 0) out.bars.push({ a: [a, y, 0], b: [b, y, 0], r: B * 0.82 * Math.sqrt(u), color: 'rope' });
+    return;
+  }
+  // Schiacciamento che resta: la compressione massima del contatto, tanto più quanto più e è piccolo.
+  const k = u * (1 - p.e), vr = Math.max(0, p.v1 - p.v2), L = Math.min(l, B - u * Math.min(0.4 * B, 0.5 * (1 - p.e) * vr * TC / Math.PI));
+  for (const [x, d] of [[a, 1], [b, -1]]) {
+    const R = B * (1 - 0.5 * Math.sqrt(k));
+    out.balls.push({ c: [x + d * (L - R), y, 0], r: R, color: 'rope' });
+    if (k > 0) out.bars.push({ a: [x, y, 0], b: [x + d * L, y, 0], r: B * (0.35 + 0.75 * Math.sqrt(k)) * Math.min(1, 4 * u), color: 'rope' });
+  }
+}
+
+function solids(P, p, s) {
+  const { cam } = P, w = cam.w / cam.scale, [cx] = cam.toWorld(cam.w / 2, 0), out = { boxes: [], wheels: [], springs: [], balls: [], bars: [], wheelW: WW, cx, far: Math.max(12, 0.95 * w) };
+  if (isBall(p)) {
+    const w2 = width(p.m2), h2 = height(p.m2), d2 = depth(p.m2), yP = Y_BAL + p.L, c = Math.cos(s.th), sn = Math.sin(s.th), at = (x, y) => [c * x - sn * y + p.L * sn, s.x2 == null ? 0 : yP - p.L * c + sn * x + c * y];
+    const zp = -d2 / 2 - 0.42, zr = d2 * 0.32;
+    out.boxes.push({ c: [...at(0, 0), 0], s: [w2, h2, d2], ang: s.th, color: 'red' });
+    // Sostegno dietro il blocco, con l'asse che viene avanti: così il pendolo può anche fare il giro completo.
+    out.boxes.push({ c: [0, (yP + 0.12) / 2, zp], s: [0.16, yP + 0.12, 0.16], color: 'solid' }, { c: [0, 0.05, zp], s: [1.1, 0.1, 0.6], color: 'solid' });
+    out.bars.push({ a: [0, yP, zp], b: [0, yP, zr + 0.06], r: 0.035, color: 'steel' });
+    for (const z of [-zr, zr]) { const [x, y] = at(0, h2 / 2 - 0.02); out.bars.push({ a: [0, yP, z], b: [x, y, z], r: 0.016, color: 'steel' }); }
+    // Il proiettile entra nel blocco e si ferma con la coda fuori.
+    const pen = s.stuck ? 1.35 * R_BUL * ease((s.t - s.tc0) / 0.05) : 0;
+    out.balls.push({ c: [...(s.stuck ? at(-w2 / 2 - R_BUL + pen, 0) : [s.x1, Y_BAL]), 0], r: R_BUL, color: 'blue' });
+    return out;
+  }
+  const h = slab(cam.scale), rec = isRecoil(p), B = rec ? 0 : bump(p);
+  out.floor = -h;
+  for (const [x, m, color, d] of [[s.x1, p.m1, 'blue', 1], [s.x2, p.m2, 'red', -1]]) {
+    const W = width(m) - B, H = height(m), D = depth(m), r = wheelR(m), xb = x - d * B / 2, y0 = r * 0.75, t = r * 0.5;
+    out.boxes.push({ c: [xb, y0 + t / 2, 0], s: [W, t, D + 0.02], color: 'steel', cast: false }, { c: [xb, (y0 + t + H) / 2, 0], s: [W, H - y0 - t, D], color });
+    for (const k of [-1, 1]) for (const z of [1, -1]) out.wheels.push({ c: [xb + k * (W / 2 - r * 1.2), r * RIM, z * (D / 2 + WW / 2 + 0.015)], r, spin: -x / (r * RIM), cast: z > 0 });
+  }
+  out.boxes.push({ c: [cx, -h / 2, 0], s: [pow2(2.6 * w), h, 2 * railZ(p)], color: 'solid', mu: 0.08 });   // per ultima: i carrelli la coprono
+  if (!rec) bumpers(p, s, out);
+  else {
+    const a = s.x1 + width(p.m1) / 2, y = midY(p);
+    out.springs.push({ a: [a, y], b: [Math.min(s.x2 - width(p.m2) / 2, a + REC_REST), y], n: 8, r: Math.min(0.13, 0.3 * height(Math.min(p.m1, p.m2))), wire: 0.017 * clamp((recK(p) / 80) ** 0.25, 0.6, 1.7), color: ink.vec.spring });
+  }
+  return out;
+}
 
 // Velocità teoriche dopo urto / rinculo / pendolo balistico.
 function ideal(p) {
@@ -99,7 +178,7 @@ function frame(s, p) {
   const lo = Math.min(s.x1, s.x1 + s.v1 * lead) - w1 / 2, hi = Math.max(s.x2, s.x2 + s.v2 * lead) + w2 / 2, h = Math.max(height(p.m1), height(p.m2));
   if (side > 0) u0 = ease((Z.clear + 10 - (appCam.h - pad.bottom - room.bottom - h * (appCam.w - pad.left - pad.right) / 10 - UP - 20)) / 30);
   // Accanto a chi va verso il bordo resta il posto per la sua freccia.
-  const aw = pad ? appCam.w - pad.left - pad.right : 976, tail = (v, w) => 0.5 + (v > 0 ? Math.max(0, arrowPx(v, vref(p), V) + 34 - w * SC / 2) * Math.max(10, hi - lo) / aw : 0);
+  const aw = pad ? appCam.w - pad.left - pad.right : 976, tail = (v, w) => 0.5 + (v > 0 ? Math.max(0, v / vref(p) * VMAX + 34 - w * SC / 2) * Math.max(10, hi - lo) / aw : 0);
   const wide = [...windowOn(mix(-5, isRecoil(p) ? -4 : -4.7, u0), mix(10, 8, u0), lo - tail(-s.v1, w1), hi + tail(s.v2, w2)), h + 1];
   const u = !near ? 0 : isRecoil(p) ? 1 - ease((recGap(s, p) - REC_REST) / 1.6) : closeUp(f.inC, f.ttc, f.since);
   const xc = isRecoil(p) ? 0 : s.xc ?? (Number.isFinite(f.ttc) ? s.x1 + w1 / 2 + s.v1 * f.ttc : (s.x1 + s.x2) / 2), m = isRecoil(p) ? 1.2 : 0.9;
@@ -117,8 +196,19 @@ function slowmoOf(s, p) {
 }
 
 // Numeri dell'asse x subito sotto il suolo.
-function floorTicks(P, M) {
+function floorTicks(P, M, V, p) {
   const { cam, ctx } = P, y = P.S(0, 0)[1];
+  if (V) {   // in 3D i numeri sono incisi sulla faccia davanti della guida
+    if (isBall(p) || !isAxesShown() || !cam.padFn || deriving()) return;
+    const pad = cam.padFn(), st = niceStep(80 / cam.scale), U = unitView('m'), { x0, x1 } = cam.bounds(), dec = Math.max(0, -Math.floor(Math.log10(st * U.f) + 1e-9)), z = railZ(p), h = slab(cam.scale);
+    for (let i = Math.ceil(x0 / st) - 1; i * st <= x1 + st; i++) {
+      const a = P.flat(...V.p(i * st, 0, z)), b = P.flat(...V.p(i * st, -h, z));
+      if (a[0] < pad.left + 14 || a[0] > cam.w - pad.right - 14) continue;
+      ctx.save(); ctx.strokeStyle = M.text; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(mix(a[0], b[0], 0.22), mix(a[1], b[1], 0.22)); ctx.stroke(); ctx.restore();
+      tex(P, a[0], mix(a[1], b[1], 0.62), `${tn(i * st * U.f, dec)}${i === 0 ? `\\ \\mathrm{${U.name}}` : ''}`, { size: 13, color: M.text, alpha: 0.9 });
+    }
+    return;
+  }
   // Terreno pieno: assi e griglia non passano dietro al bilancio.
   ctx.save(); ctx.fillStyle = M.bg; ctx.fillRect(0, y, cam.w, cam.h - y); ctx.restore();
   P.ground(0);
@@ -158,6 +248,11 @@ export default {
   title: 'Urti in una dimensione',
   subtitle: 'Elastici, anelastici, rinculo con molla e pendolo balistico',
   dt: 1 / 2000,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('collision1d', !!p.show3d, dx, dy); },
   gridLabels: false,   // i numeri di x stanno sotto il suolo (floorTicks)
 
   params: [
@@ -166,8 +261,8 @@ export default {
       { value: 'recoil', label: 'Rinculo (molla)' },
       { value: 'ballistic', label: 'Pendolo balistico' },
     ] },
-    { key: 'm1', label: 'Massa 1  m₁ (o proiettile)', unit: 'kg', min: 0.05, max: 100, step: 0.05, value: 1, tune: beforeHit },
-    { key: 'm2', label: 'Massa 2  m₂ (o blocco)', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit },
+    { key: 'm1', label: 'Massa 1  m₁ (o proiettile)', unit: 'kg', min: 0.05, max: 100, step: 0.05, value: 1, tune: beforeHit, inView: true },
+    { key: 'm2', label: 'Massa 2  m₂ (o blocco)', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: beforeHit, inView: true },
     { key: 'v1', showIf: p => !isRecoil(p), label: 'Velocità iniziale v₁', unit: 'm/s', min: -50, max: 50, step: 0.1, value: 2 },
     { key: 'v2', showIf: isCarts, label: 'Velocità iniziale v₂', unit: 'm/s', min: -20, max: 20, step: 0.1, value: 0 },
     { key: 'E0', showIf: isRecoil, label: 'Energia della molla E_el', short: 'E_el', unit: 'J', min: 1, max: 200, step: 1, value: 12 },
@@ -176,6 +271,7 @@ export default {
     { key: 'x2', label: 'Posizione del carrello 2', unit: 'm', min: -4.5, max: 4.5, step: 0.05, value: 1, hidden: true },
     { key: 'e', showIf: isCarts, label: 'Coefficiente di restituzione e', unit: '', min: 0, max: 1, step: 0.01, value: 1, tune: beforeHit },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 120, step: 1, value: 4 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true },
     { key: 'slowmo', type: 'toggle', label: 'Rallentatore all\'urto', value: true, live: true },
     { key: 'showBal', type: 'toggle', label: 'Bilancio di p e K', value: true, live: true },
     { key: 'showForce', type: 'toggle', label: 'Forze durante l\'urto', value: true, live: true },
@@ -269,44 +365,77 @@ export default {
 
   handles(s, p) {
     if (!isCarts(p)) return [];
-    const r = vref(p), h = [];
-    for (const [i, x, v, m] of [[1, p.x1, p.v1, p.m1], [2, p.x2, p.v2, p.m2]]) {
-      const L = arrowPx(v, r, V) / SC * Math.sign(v || 1);
-      h.push({ id: 'v' + i, x: x + (Math.abs(v) < 1e-9 ? 0.6 * Math.sign(i === 1 ? 1 : -1) : L), y: height(m) + UP / SC });
-    }
-    h.push({ id: 'c1', x: p.x1, y: height(p.m1) / 2 }, { id: 'c2', x: p.x2, y: height(p.m2) / 2 });
+    const h = [], put = (id, x, y) => { const [a, b] = at3(p, x, y); h.push({ id, x: a, y: b }); };
+    for (const [i, x, v, m] of [[1, p.x1, p.v1, p.m1], [2, p.x2, p.v2, p.m2]])
+      put('v' + i, x + (Math.abs(v) * KV < 20 ? (v < 0 || (!v && i === 2) ? -1 : 1) * 0.6 : v * KV / SC), height(m) + UP / SC);
+    put('c1', p.x1, height(p.m1) / 2); put('c2', p.x2, height(p.m2) / 2);
     return h;
   },
 
   drag(id, wx, wy, p) {
     if (!isCarts(p)) return;
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     if (id[0] === 'c') {
       const gap = (width(p.m1) + width(p.m2)) / 2 + 0.05, x = clamp(Math.round(wx * 20) / 20, -4.5, 4.5);
       if (id === 'c1') p.x1 = Math.min(x, p.x2 - gap); else p.x2 = Math.max(x, p.x1 + gap);
       return;
     }
-    const i = id === 'v1' ? 1 : 2, x = p['x' + i], dx = wx - x, r = vref({ ...p, ['v' + i]: 20 });
-    p['v' + i] = clamp(Math.round(Math.sign(dx) * arrowMag(Math.abs(dx) * SC, r, V) * 10) / 10, -20, 20);
+    const i = id === 'v1' ? 1 : 2;
+    p['v' + i] = clamp(Math.round((wx - p['x' + i]) * SC / KV * 10) / 10, -20, 20);
   },
 
   bodies(s, p, { scale }) {
-    if (isBall(p)) return [];
-    const F = force(s, p);
-    return [[1, s.x1, s.v1, p.m1, -F, 'vel'], [2, s.x2, s.v2, p.m2, F, 'weight']].map(([i, x, v, m, Fc, col]) => {
-      const forces = [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'N', fx: 0, fy: m * G, color: 'normal' }];
-      if (Math.abs(Fc) > 1e-6) forces.push({ name: i === 1 ? 'F_{21}' : 'F_{12}', fx: Fc, fy: 0, color: 'applied' });
-      return { key: 'c' + i, title: `\\text{il carrello ${i}}`, x, y: height(m) / 2, rPx: width(m) * scale / 2, m, forces,
-        a: [Fc / m, 0], v: [v, 0], color: col, noResize: true };
+    const pick = (id, tex, color) => ({ id, tex, color, on: on.has(id), run: () => { on.has(id) ? on.delete(id) : on.add(id); } });
+    const c = ink ? [0, ink.body.blue, ink.body.red] : [], F = force(s, p), vec = ink?.vec ?? {};
+    const one = (key, i, name, x, y, m, wd, ht, picks, forces, a, v) => {
+      const [bx, by] = at3(p, x, y);
+      return { key, title: `\\text{${name}}`, x: bx, y: by, rPx: wd * scale / 2, m, picks, pickAt: [0, -ht * scale / 2 - 96], forces, a, v, color: i === 1 ? 'vel' : 'weight', noResize: true };
+    };
+    const base = (i, m) => [pick('v' + i, `v_${i}`, c[i]), pick('p' + i, `p_${i}`, c[i])];
+    if (isBall(p)) {
+      const M = p.m2 + (s.stuck ? p.m1 : 0), x = p.L * Math.sin(s.th), y = Y_BAL + p.L * (1 - Math.cos(s.th)), T = M * (G * Math.cos(s.th) + p.L * s.w ** 2);
+      const b = one('c2', 2, 'il blocco', x, y, M, width(p.m2), height(p.m2), [...base(2), pick('P2', 'P', vec.weight), pick('T2', 'T', vec.tension)],
+        [{ name: 'P', fx: 0, fy: -M * G, color: 'weight' }, { name: 'T', fx: -T * Math.sin(s.th), fy: T * Math.cos(s.th), color: 'tension' }], [0, 0], [s.v2, 0]);
+      return s.stuck ? [b] : [b, one('c1', 1, 'il proiettile', s.x1, Y_BAL, p.m1, 3 * R_BUL, 3 * R_BUL, base(1), [], [0, 0], [s.v1, 0])];
+    }
+    return [[1, s.x1, s.v1, p.m1, -F], [2, s.x2, s.v2, p.m2, F]].map(([i, x, v, m, Fc]) => {
+      const Fn = i === 1 ? 'F_{21}' : 'F_{12}', forces = [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'N', fx: 0, fy: m * G, color: 'normal' }];
+      if (Math.abs(Fc) > 1e-6) forces.push({ name: Fn, fx: Fc, fy: 0, color: 'applied' });
+      return one('c' + i, i, `il carrello ${i}`, x, height(m) / 2, m, width(m), height(m), [...base(i), pick('F' + i, Fn, vec.applied), pick('P' + i, 'P', vec.weight), pick('N' + i, 'N', vec.normal)], forces, [Fc / m, 0], [v, 0]);
     });
   },
 
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
+    const S = stage.begin(P, ui), deg = Math.PI / 180, S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'collision1d', !!p.show3d, 9 * deg, (isBall(p) ? 16 : -7) * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    ink = S.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M, sc = P.cam.scale;
     if (!ui.snapshot) { SC = sc; appCam = P.cam; }
-    const fresh = s.t === 0, c1 = M.body.blue, c2 = M.body.red;
-    floorTicks(P, M);
+    const fresh = s.t === 0, c1 = M.body.blue, c2 = M.body.red, body = [0, c1, c2];
+    if (V) solidScene(solids(P, p, s));
+    floorTicks(P, M, V, p);
+
+    // Una scala sola per ogni grandezza (px per m/s, per kg·m/s, per N), fissata dal valore massimo: durante il moto non cambia.
+    const id0 = ideal(p), kv = ui.active?.[0] === 'v' && !S.snap ? KV : forceScale(S, [vref(p)], { key: 'vel' }).k;
+    if (!S.snap) KV = kv;
+    const kp = forceScale(S, isBall(p) ? [p.m1 * id0.v1] : [p.m1 * p.v1, p.m2 * p.v2, p.m1 * id0.u1, p.m2 * id0.u2].slice(isRecoil(p) ? 2 : 0), { key: 'mom' }).k;
+    const name = (tx, xw, yw, color, dx, dy, alpha) => { const [a, b] = P.S(xw, yw); tex(P, a + dx, b + dy, tx, { size: 17, color: M.vec[color] ?? (color === 'text' ? M.text : color), halo: M.bg, alpha }); };
+    const put = (key, x, y, dx, dy, color, sym, val, unit) => {   // freccia (dx, dy in px) con il nome in punta, e il valore a corpo toccato; sotto i 3 px non si vede
+      if (S.snap || Math.hypot(dx, dy) < 3) return;
+      const X = x + dx / sc, Y = y + dy / sc;
+      P.arrow(x, y, X, Y, { color, key, width: 3.5 });
+      const hor = Math.abs(dx) > Math.abs(dy), label = ui.sel ? `${sym}=${uq(unit, Math.abs(val))}` : sym, w2 = texWidth(P, label, 17) / 2, al = rate01(S.grow('n:' + key));
+      name(label, X, Y, color, hor ? Math.sign(dx) * (w2 + 8) : w2 + 8, hor ? 0 : dy > 0 ? 4 : -4, al);
+    };
 
     // ---- Pendolo balistico ----
     if (isBall(p)) {
@@ -315,12 +444,13 @@ export default {
       const w2 = width(p.m2), h2 = height(p.m2);
 
       // Soffitto, verticale di riferimento e linea della quota massima h_max.
-      wallM(P, [-0.55, yPiv], [0.55, yPiv], { nx: 0, ny: -1 });
+      if (!V) wallM(P, [-0.55, yPiv], [0.55, yPiv], { nx: 0, ny: -1 });
       P.line([[0, yPiv], [0, Y_BAL - h2 * 0.7]], { color: 'muted', width: 1, dash: [3, 5], alpha: 0.5 });
       if (!id.loop && id.hmax > 0.02) {
         const yMax = Y_BAL + id.hmax, xReach = Math.max(p.L * Math.sin(Math.min(id.thMax, Math.PI / 2)) + 0.6, 1.4);
-        P.line([[-0.4, Y_BAL], [xReach, Y_BAL]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.4 });
-        P.line([[-0.4, yMax], [xReach, yMax]], { color: 'normal', width: 1.2, dash: [5, 4], alpha: 0.7 });
+        const xl = V ? w2 / 2 + 0.12 : -0.4;
+        P.line([[xl, Y_BAL], [xReach, Y_BAL]], { color: 'muted', width: 1, dash: [3, 4], alpha: 0.4 });
+        P.line([[xl, yMax], [xReach, yMax]], { color: 'normal', width: 1.2, dash: [5, 4], alpha: 0.7 });
         if (id.hmax * sc > 18) {
           brace(P, [xReach - 0.15, Y_BAL], [xReach - 0.15, yMax], 'h_{\\max}',
             { side: -1, gap: 6, grow: S.grow('braceH', 0.75), color: M.vec.normal, alpha: 0.9 });
@@ -328,23 +458,35 @@ export default {
       }
 
       // Filo e angolo θ.
-      P.line([[0, yPiv], [bx, by]], { color: 'text', width: 1.8 });
-      P.circle(0, yPiv, 3.5, { fill: 'text' });
+      if (!V) {
+        P.line([[0, yPiv], [bx, by]], { color: 'text', width: 1.8 });
+        P.circle(0, yPiv, 3.5, { fill: 'text' });
+      }
       if (Math.abs(s.th) > 0.03) {
         angleMark(P, 0, yPiv, Math.min(48, 0.35 * p.L * sc), -Math.PI / 2, -Math.PI / 2 + s.th,
           '\\theta', { color: M.text, alpha: 0.9 });
       }
 
       // Blocco sospeso m₂ (ruotato con il filo).
-      crate(P, bx, by, { w: w2, h: h2, angle: s.th, minPx: 0, color: 'red' });
-      const [m2x, m2y] = P.S(bx, by);
-      tex(P, m2x, m2y + 5, s.stuck ? 'm_1+m_2' : 'm_2', { size: 13, color: M.text });
+      if (!V) crate(P, bx, by, { w: w2, h: h2, angle: s.th, minPx: 0, color: 'red' });
+      const [m2x, m2y] = V ? P.flat(...V.p(bx, by, depth(p.m2) / 2)) : P.S(bx, by);
+      tex(P, m2x, m2y + 5, s.stuck ? 'm_1+m_2' : 'm_2', { size: V ? 15 : 13, color: V ? '#fff' : M.text });
 
-      // Proiettile m₁ prima dell'impatto (con freccia v₁).
+      // Proiettile: prima da solo, poi dentro il blocco. Velocità e quantità di moto nelle stesse scale prima e dopo.
       if (!s.stuck) {
-        ballM(P, M, s.x1, Y_BAL, { r: R_BUL, color: 'blue', grow: S.born('bul') });
-        const Lv = arrowPx(s.v1, Math.max(s.v1, 10), { min: 45, max: 90 }) / sc;
-        P.arrow(s.x1, Y_BAL + R_BUL + 0.14, s.x1 + Lv, Y_BAL + R_BUL + 0.14, { color: 'vel', key: 'vbul', width: 3.2, label: 'v_1' });
+        if (!V) ballM(P, M, s.x1, Y_BAL, { r: R_BUL, color: 'blue', grow: S.born('bul') });
+        const y = Y_BAL + R_BUL + 0.14;
+        if (on.has('v1')) put('vbul', s.x1, y, s.v1 * kv, 0, 'vel', 'v_1', s.v1, 'm/s');
+        if (on.has('p1')) put('pbul', s.x1, y + 28 / sc, p.m1 * s.v1 * kp, 0, c1, 'p_1', p.m1 * s.v1, 'kg·m/s');
+      } else {
+        const v = s.w * p.L, c = Math.cos(s.th), n = Math.sin(s.th), up = h2 / 2 + UP / sc, x = bx - n * up, y = by + c * up;
+        if (on.has('v2')) put('vblk', x, y, v * c * kv, v * n * kv, c2, "v'", v, 'm/s');
+        if (on.has('p2')) put('pblk', x - n * 28 / sc, y + c * 28 / sc, (p.m1 + p.m2) * v * c * kp, (p.m1 + p.m2) * v * n * kp, c2, 'p', (p.m1 + p.m2) * v, 'kg·m/s');
+      }
+      if (on.has('P2') || on.has('T2')) {
+        const MM = p.m2 + (s.stuck ? p.m1 : 0), T = MM * (G * Math.cos(s.th) + p.L * s.w ** 2), Mt = p.m1 + p.m2, kf = forceScale(S, [Mt * (G + id.vp ** 2 / p.L)], { key: 'fbal' }).k;
+        if (on.has('P2')) put('P2', bx, by, 0, -MM * G * kf, 'weight', 'P', MM * G, 'N');
+        if (on.has('T2')) put('T2', bx, by, -T * Math.sin(s.th) * kf, T * Math.cos(s.th) * kf, 'tension', 'T', T, 'N');
       }
 
       // p si conserva nell'urto, K crolla; poi K diventa energia potenziale.
@@ -363,7 +505,7 @@ export default {
     const bodies = [[1, s.x1, s.v1, p.m1, 'blue'], [2, s.x2, s.v2, p.m2, 'red']];
 
     // Molla compressa fra i due carrelli nel rinculo (si distende finché non si stacca!).
-    if (isRecoil(p)) {
+    if (isRecoil(p) && !V) {
       const gap = recGap(s, p), xL = s.x1 + width(p.m1) / 2, xR = s.x2 - width(p.m2) / 2;
       const ym = Math.min(height(p.m1), height(p.m2)) * 0.5;
       if (gap < REC_REST + 0.12) {
@@ -373,34 +515,48 @@ export default {
     }
 
     for (const [i, x, , m, col] of bodies) {
+      if (V) {
+        const xb = x - (i === 1 ? 1 : -1) * (isRecoil(p) ? 0 : bump(p)) / 2, y0 = wheelR(m) * 1.25;
+        tex(P, ...P.flat(...V.p(xb, (y0 + height(m)) / 2, depth(m) / 2)), `m_${i}`, { size: clamp(height(m) * sc * 0.3, 14, 24), color: '#fff' });
+        continue;
+      }
       blockM(P, M, x, height(m) / 2, { w: width(m), h: height(m), color: col, grow: S.born('c' + i) });
       tex(P, ...P.S(x, height(m) * 0.5), `m_${i}`, { size: 16, color: M.text, halo: M.bg, alpha: 0.9 });
     }
 
-    const r = vref(p), joined = isCarts(p) && p.e <= 0.001 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC;
-    // Attaccati: un corpo solo, una sola velocità.
-    if (joined && Math.abs(s.v1) > 1e-3) {
+    const joined = isCarts(p) && p.e <= 0.001 && s.tc0 != null && s.t - s.tc0 > 1.5 * TC, mom = 28 / sc;
+    // Attaccati: un corpo solo, una sola velocità e una sola quantità di moto.
+    if (joined) {
       const xa = (s.x1 - width(p.m1) / 2 + s.x2 + width(p.m2) / 2) / 2, y = Math.max(height(p.m1), height(p.m2)) + UP / sc;
-      P.arrow(xa, y, xa + arrowPx(s.v1, r, V) / sc * Math.sign(s.v1), y, { color: 'text', key: 'vv', width: 3.5, label: "v'" });
-    }
-    for (const [i, x, v, m] of bodies) {
-      if (joined || Math.abs(v) < 1e-3) continue;
-      const L = arrowPx(v, r, V) / sc * Math.sign(v), o = i === 1 ? 2 : 1, mo = p['m' + o], xo = s['x' + o];
+      if (on.has('v1') || on.has('v2')) put('vv', xa, y, s.v1 * kv, 0, 'text', "v'", s.v1, 'm/s');
+      if (on.has('p1') || on.has('p2')) put('pp', xa, y + mom, (p.m1 * s.v1 + p.m2 * s.v2) * kp, 0, 'text', 'p', p.m1 * s.v1 + p.m2 * s.v2, 'kg·m/s');
+    } else for (const [i, x, v, m] of bodies) {
+      const L = v * kv / sc, o = i === 1 ? 2 : 1, mo = p['m' + o], xo = s['x' + o];
       // Se la punta o il suo nome finirebbero contro il corpo più alto, la freccia gli passa sopra.
       const hits = s.t > 0 && height(mo) > height(m) && (xo - x) * v > 0 && Math.abs(xo - x) - width(mo) / 2 < Math.abs(L) + 40 / sc;
       const [up] = S.smooth('su' + i, [hits ? 1 : 0], 0.15), y = height(m) + up * Math.max(0, height(mo) - height(m)) + UP / sc;
-      P.arrow(x, y, x + L, y, { color: i === 1 ? c1 : c2, key: 'v' + i, width: 3.5, label: `v_${i}` });
+      if (on.has('v' + i)) put('v' + i, x, y, v * kv, 0, body[i], `v_${i}`, v, 'm/s');
+      if (on.has('p' + i)) put('p' + i, x, y + mom, m * v * kp, 0, body[i], `p_${i}`, m * v, 'kg·m/s');
+    }
+
+    // Peso e reazione della guida, a richiesta: uguali e opposti, non cambiano il moto.
+    const grav = bodies.filter(([i]) => on.has('P' + i) || on.has('N' + i));
+    if (grav.length) {
+      const kg = forceScale(S, [p.m1 * G, p.m2 * G], { key: 'grav' }).k;
+      for (const [i, x, , m] of grav) {
+        if (on.has('P' + i)) put('P' + i, x, height(m) / 2, 0, -m * G * kg, 'weight', 'P', m * G, 'N');
+        if (on.has('N' + i)) put('N' + i, x + 0.12 * width(m), 0, 0, m * G * kg, 'normal', 'N', m * G, 'N');
+      }
     }
 
     const F = force(s, p);
-    if (p.showForce && F > 1e-6 && ui.sel !== 'c1' && ui.sel !== 'c2') {
+    if (p.showForce && F > 1e-6) {
       const Fpk = isRecoil(p) ? recK(p) * (REC_REST - REC_COMP)
         : Math.sqrt(contact(p.m1, p.m2, p.e).k * p.m1 * p.m2 / (p.m1 + p.m2)) * Math.max(Math.abs(p.v1 - p.v2), 0.1);
-      // Dai bordi esterni, così non coprono i nomi dei corpi.
-      const L = arrowPx(F, Fpk, { min: 30, max: 90 }) / sc, y = Math.min(height(p.m1), height(p.m2)) * 0.5;
-      const xa = s.x1 - width(p.m1) / 2, xb = s.x2 + width(p.m2) / 2;
-      P.arrow(xb, y, xb + L, y, { color: 'applied', key: 'F21', width: 3, label: 'F_{12}' });
-      P.arrow(xa, y, xa - L, y, { color: 'applied', key: 'F12', width: 3, label: 'F_{21}' });
+      // Dai bordi esterni, così non coprono i nomi dei corpi. La stessa scala per le due: si vede che sono uguali.
+      const L = F * forceScale(S, [Fpk], { ticks: 2, key: 'hit' }).k, y = midY(p);
+      if (on.has('F2')) put('F21', s.x2 + width(p.m2) / 2, y, L, 0, 'applied', 'F_{12}', F, 'N');
+      if (on.has('F1')) put('F12', s.x1 - width(p.m1) / 2, y, -L, 0, 'applied', 'F_{21}', F, 'N');
     }
 
     if (p.showBal && !ui.snapshot && !deriving()) {
@@ -421,7 +577,7 @@ export default {
       tex(P, (Z.x0 + Z.x1) / 2, Z.top + 16, '\\text{rallentatore}', { size: 16, color: M.muted, halo: M.bg, alpha: Math.min(1, (1 - ts) * 1.4) });
     }
 
-    if (fresh) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+    if (fresh && !V) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
   },
 
   // Condizione mostrata sulla scena: l'esito dell'urto previsto dalle leggi di conservazione.

@@ -76,7 +76,8 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro.
 //   balls: [{ c, r, color, spin, mark }] = sfere (al massimo 6 con ombra); mark disegna un meridiano che gira con spin.
 //   bars: [{ a, b, r, color, cast }] = aste tonde fra due punti qualunque dello spazio (al massimo 4 con ombra).
-//   wheels: r è il raggio a cui passa l'asse della fune, spin in radianti (fori che girano).
+//   wheels: r è il raggio a cui passa l'asse della fune, spin in radianti (fori che girano); c può avere la terza coordinata,
+//     cast: false = senza ombra (e fuori dal limite di 7).
 //   springs: [{ a, b, n, r, wire, color }] = molle a elica fra due punti del piano z = 0 (n spire, raggio r, filo wire).
 //   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
@@ -101,7 +102,7 @@ const FRAG2 = `
     for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = p - uBc[i]; q.xy = vec2(uBr[i].x * q.x + uBr[i].y * q.y, uBr[i].x * q.y - uBr[i].y * q.x); q = abs(q) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
     for (int i = 0; i < ${NS}; i++) { if (i >= uNo) break; d = min(d, length(p - uSo[i].xyz) - uSo[i].w); }
     for (int i = 0; i < ${NR}; i++) { if (i >= uNr) break; vec3 e = uRb[i] - uRa[i].xyz, q = p - uRa[i].xyz; d = min(d, length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)) - uRa[i].w); }
-    if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+    if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z - uW[i].w) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
     return d;
   }
   float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 28; i++) { float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 12.0) break; t += clamp(d, 0.05, 1.2); } return smoothstep(0.0, 1.0, r); }
@@ -151,7 +152,7 @@ const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vecto
 const part = (kind, geo, col, mu = -1) => {
   const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
-  m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.frustumCulled = false; m.renderOrder = 0;
+  m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.frustumCulled = false; m.renderOrder = kind === 0 ? 1 : 0;   // il suolo per ultimo: dove è coperto non si calcola
   return m;
 };
 // Geometrie tenute finché servono: oltre 40 si butta la più vecchia (trascinando un cursore ne nasce una per valore).
@@ -204,14 +205,14 @@ const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], ste
 
 export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], wheelW = 0.2, cx = 0, far = 9, unit = 1, floor = 0 }) {
   if (!st.active) return;
-  const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.slice(0, NW);
+  const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.filter(w => w.cast !== false).slice(0, NW);
   SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...st.camPos).divideScalar(unit); SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
   cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); SH.uBr.value[i].set(Math.cos(b.ang ?? 0), Math.sin(b.ang ?? 0)); });
   const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR);
   SH.uNo.value = os.length; SH.uNr.value = rs.length;
   os.forEach((b, i) => SH.uSo.value[i].set(b.c[0], b.c[1], b.c[2] ?? 0, b.r).divideScalar(unit));
   rs.forEach((b, i) => { SH.uRa.value[i].set(b.a[0], b.a[1], b.a[2] ?? 0, b.r).divideScalar(unit); SH.uRb.value[i].set(b.b[0], b.b[1], b.b[2] ?? 0).divideScalar(unit); });
-  ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, 0).divideScalar(unit));
+  ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, w.c[2] ?? 0).divideScalar(unit));
   part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground')).position.set(0, floor, 0);
   SH.uNs.value = Math.min(2, springs.length);
   springs.slice(0, 2).forEach((q, i) => {
@@ -226,9 +227,10 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
     const m = part(7, cache.bar ??= new THREE.CylinderGeometry(1, 1, 1, 24), col(b.color)), A = new THREE.Vector3(b.a[0], b.a[1], b.a[2] ?? 0), B = new THREE.Vector3(b.b[0], b.b[1], b.b[2] ?? 0), L = A.distanceTo(B) || 1e-6;
     m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(b.r, L, b.r); m.quaternion.setFromUnitVectors(UP, B.sub(A).divideScalar(L));
   }
-  for (const w of ws) {
-    for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z * wheelW); m.rotation.set(0, 0, w.spin); }
-    part(4, axleGeo(w.r * 0.13, wheelW * 1.9), col('steel')).position.set(w.c[0], w.c[1], 0);
+  for (const w of [...ws, ...wheels.filter(w => w.cast === false)]) {
+    const z0 = w.c[2] ?? 0;
+    for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z0 + z * wheelW); m.rotation.set(0, 0, w.spin); }
+    part(4, axleGeo(w.r * 0.13, wheelW * 1.9), col('steel')).position.set(w.c[0], w.c[1], z0);
   }
   if (rope) part(3, ropeGeo(rope.pts, rope.r ?? 0.034, rope.from ?? 0), col('rope'));
 }
