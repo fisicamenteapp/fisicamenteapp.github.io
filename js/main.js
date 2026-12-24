@@ -25,6 +25,7 @@ import { Guide, lessonIndex } from './core/guide.js';
 import { pickKeyParams, pickTextParams, buildKeyParams, openParamPopover, closeParamPopover, collapseKeyParams, shortParamName } from './core/keyparams.js';
 import { QuickNav, ScenarioMenu } from './core/navpop.js';
 import { CasesBar, casesHeight } from './core/cases.js';
+import { ObjCard } from './core/objcard.js';
 import { InkBar } from './core/inkbar.js';
 import { resize3d, begin3dFrame, end3dFrame, hide3d } from './core/manim3d.js';
 import { isLattice3d, setLattice3d } from './core/space3d.js';
@@ -566,6 +567,7 @@ function applyPreset(pr) {
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
   // La durata non passa da un caso all'altro: se il caso non la dice vale quella dell'esperimento.
   if (pr) Object.assign(app.params, 'tMax' in app.params ? { tMax: defaults(app.exp).tMax } : {}, pr.values); else app.params = defaults(app.exp);
+  app.exp.onCase?.(pr);
   syncParams(); resetSim({ autoFit: false }); fitView();
   if (typeof app.exp.graphs === 'function') buildGraphTabs();
   syncUrl();
@@ -578,7 +580,7 @@ function refreshKeyParams(force = false) {
   // I parametri già nella formula trascinabile non si ripetono tra i cursori.
   // In una prova della lezione ci sono sempre quelli che chiede di muovere, e il riquadro si apre se era ridotto.
   const asked = (guide.active && guide.step?.goal?.only) || [];
-  const kps = pickKeyParams(app.exp, app.params, asked).filter(d => !lawState.keys.has(d.key));
+  const kps = pickKeyParams(app.exp, app.params, asked).filter(d => d.inView || !lawState.keys.has(d.key));   // inView: resta comunque anche tra i cursori
   const forceOpen = kps.some(d => asked.includes(d.key));
   const textKps = pickTextParams(app.exp, app.params);
   const sig = (app.exp?.id ?? '') + '|' + kps.map(d => d.key).join(',') + '|' + textKps.map(d => d.key).join(',') + '|' + guide.active + forceOpen;
@@ -646,6 +648,7 @@ function setParam(def, value) {
   if (def.type === 'select') { traces.clear(); insp.el.classList.remove('no-key'); }   // una situazione nuova riparte pulita
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
+  app.exp.coerce?.(app.params, def.key);   // vincoli tra parametri (es. μd ≤ μs)
   guide.hold(app.params);
   const refit = def.refit || def.type === 'select';
   if (!def.live) { if (canTune(def, app.params, old)) tuneSim(old); else resetSim({ autoFit: !refit }); }
@@ -1230,9 +1233,9 @@ function render() {
   }
   const P = new Painter(ctx, cam, colors);
   P.handleAlpha = isClean ? () => 0 : handleVisibility;
-  const held = app.sizeSel && app.exp.bodies ? bodies(viewSim()).find(b => b.key === app.sizeSel && b.forces) : null;
+  const held = app.sizeSel && app.exp.bodies ? bodies(viewSim()).find(b => b.key === app.sizeSel && b.forces && !b.card) : null;   // con la scheda le forze restano quelle della scena
   if (held) { const [a, b] = cam.toScreen(held.x, held.y); P.fbd = { a, b, r: held.rPx * 1.4 + 6 }; }
-  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel, past: traces.past(), sym: lawState.active,
+  app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel, focus: objCard.focus, past: traces.past(), sym: lawState.active,
     deriving: derive.active ? { id: derive.id, step: derive.steps.i } : null });
   end3dFrame();
   const sel = app.mode === 'lesson' ? null : selectedResizable();
@@ -1252,7 +1255,7 @@ function render() {
       if (app.bodyVel.has(b.key)) drawVel(P, b);
     }
     const fb = list.find(b => b.key === app.sizeSel);
-    if (fb?.forces) drawFBD(P, fb);
+    if (fb?.forces && !fb.card) drawFBD(P, fb);
   }
   drawParticles(P);
   // Formule chiave su canvas (in alto a destra anche con pannello destro chiuso, con Write / TransformMatchingTex / Indicate).
@@ -1265,7 +1268,7 @@ function render() {
   // Condizione attuale (exp.regime): nascosta durante una derivazione, che usa lo stesso spazio.
   if (regimeExp !== app.exp) { regimeNote.reset(); regimeExp = app.exp; }
   if (!isClean) {
-    const c = derive.active ? null : app.exp.regime?.(viewSim(), app.params) ?? null;
+    const c = derive.active || objCard.open ? null : app.exp.regime?.(viewSim(), app.params) ?? null;
     regimeNote.draw(P, c && lawState.room && !guide.active ? { ...c, top: 72 + casesHeight() } : c);
   }
   derive.draw(P, P.M);
@@ -1273,6 +1276,31 @@ function render() {
   lasso.draw(P, app.exp, app.activeHandle === 'lassoScale');
   updateSelbar();
   updateCtxbar();
+  updateObjCard(P);
+}
+
+// Scheda dell'oggetto toccato (corpi con `card`) e domanda prima del moto (exp.question: { ask, options: [{ label, value }], answer }).
+const objCard = new ObjCard($('objCard'), {
+  defs: keys => keys.map(k => app.exp.params.find(d => d.key === k)).filter(Boolean),
+  get: d => app.params[d.key], set: (d, v) => { setParam(d, v); syncParams(); }, close: () => { app.sizeSel = null; },
+});
+const wideUI = () => innerWidth > 680 && !isClean && app.mode !== 'lesson' && !guide.active && !derive.active;
+let askSig = '';
+function updateObjCard(P) {
+  const b = app.sizeSel && app.exp.bodies && wideUI() ? bodies(viewSim()).find(o => o.key === app.sizeSel && o.card) : null;
+  if (b) objCard.show(b.key, { ...b.card, head: app.exp.regime?.(viewSim(), app.params) }, P.M, c => P.col(c));
+  else if (objCard.open) { objCard.hide(); refreshKeyParams(true); syncParams(); }
+  const q = !isClean && app.mode !== 'lesson' && !guide.active && !derive.active ? app.exp.question?.(viewSim(), app.params) ?? null : null, el = $('sceneAsk'), sig = q ? app.exp.id + q.ask : '';
+  if (q?.bottom && el._b !== q.bottom) { el._b = q.bottom; el.style.bottom = Math.round(q.bottom) + 'px'; }
+  if (sig === askSig) return;
+  askSig = sig; el.classList.toggle('hidden', !q); el.innerHTML = '';
+  if (!q) return;
+  el.innerHTML = `<p>${q.ask}</p><div></div>`;
+  for (const o of q.options) {
+    const t = document.createElement('button');
+    t.type = 'button'; t.textContent = o.label; t.onclick = () => { q.answer(o.value, api); app.formulasDirty = true; };
+    el.lastChild.appendChild(t);
+  }
 }
 
 // Barretta di azioni accanto all'oggetto selezionato (exp.selectionBar): le azioni frequenti stanno dove si guarda.
@@ -1306,7 +1334,7 @@ function updateCtxbar() {
   }
   const [sx, sy] = cam.toScreen(bar.x, bar.y), w = ctxbar.offsetWidth || 200, h = ctxbar.offsetHeight || 42;
   const left = Math.round(Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2)));
-  let top = Math.max(64, sy - 54);
+  let top = Math.max(64 + casesHeight(), sy - 54);   // mai dietro la barra dei casi
   const kp = $('keyParams');
   if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
     const kr = kp.getBoundingClientRect();
@@ -1325,7 +1353,7 @@ function updateCtxbar() {
 function bodyBar() {
   if (!app.exp.bodies || !app.sizeSel) return null;
   const b = bodies(viewSim()).find(o => o.key === app.sizeSel);
-  if (!b) return null;
+  if (!b || b.card && wideUI()) return null;
   const tog = (set, k) => () => { set.has(k) ? set.delete(k) : set.add(k); if (set === app.bodyTrail) delete app.trails[k]; };
   const allParams = app.exp.params ?? [];
   const pDefs = b.params
@@ -1702,6 +1730,8 @@ function onPointerDown(e) {
     return;
   }
 
+  const fh = wideUI() ? app.exp.forceAt?.(x, y) : null;   // toccata una freccia: la scheda del suo corpo la spiega
+  if (fh) { app.sizeSel = fh.body; objCard.pick(fh.key); gesture = { type: 'pan', id: e.pointerId, lx: x, ly: y }; return; }
   const g = objectGesture(x, y, wx, wy, e.pointerId, false);
   if (g) { gesture = g; return; }
   // Un tocco su un oggetto ridimensionabile lo seleziona (compare la maniglia); altrove deseleziona.
