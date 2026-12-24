@@ -113,7 +113,7 @@ function ensure() {
     const root = new THREE.Group();
     scene.add(root);
 
-    const unitSphere = new THREE.SphereGeometry(1, 40, 28);
+    const unitSphere = new THREE.SphereGeometry(1, 72, 48);
     const sphereWireSegs = buildSphereSegPairs(1.008, 16, 8);
     const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 36, 1, false);
     const circleSegs = buildCircleSegPairs(1, 56);
