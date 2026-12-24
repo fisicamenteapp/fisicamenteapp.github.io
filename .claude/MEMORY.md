@@ -126,6 +126,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Corsa oltre il massimo** (`js/core/overpull.js`): opzione `over: { on, pull(q, done) }` del parametro; vale in pannello, popover e riquadro rapido. **`log: true`** nel parametro = cursore logaritmico (`rangeOf` in `ui.js`).
 - **Vita delle stelle** (2026-12-23): composizione A scelta dall'utente (stella protagonista, lente sul nucleo, diagramma HR, vita a capitoli con sotto la scala vera); confronto alla stessa età vera. Foglio in px (`sheet`), stella e gusci in WebGL con
   `js/core/starball.js` sempre attivo (niente 2D/3D). Il tempo è la barra sulla scena (`s.u`): `body.own-time` nasconde moviola e orologio. Nel Compendio c'è solo corpo nero e Stefan-Boltzmann: il resto della teoria è aggiunto.
+  **Finale** (`finale` in `stars.js`, 2026-12-24; l'utente aveva bocciato la «dissolvenza statica»): una sola inquadratura guidata da un orologio `x` (`clockOf`: `f` nella supernova, poi oltre 1), quindi la barra va avanti e indietro
+  identica. Quiete, crollo (`CRASH`), onda che trascina gli strati esterni, orizzonte che cresce da un punto (`HORIZON`) e piega cielo e guscio, filamenti (`ejecta`) che ricadono e diventano il disco (`accretion` con `outward`).
+  Il gas (`shell`) legge il rumore da mappe calcolate una volta e si disegna a mezza risoluzione su uno strato suo: a pieno schermo costava 68 ms, ora circa 6. Nel confronto la barra lascia spazio al finale (`BURST`).
 - `api` di `main.js`: `open(id)`, `has(id)`, `play()`, `live()` (stato vero, lascia la moviola), `touch()` (formule da rifare).
 
 ## Trappole note (gotchas)

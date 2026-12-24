@@ -308,7 +308,7 @@ function hitsDisc(G, d, N) {
 }
 
 const DISC_FRAG = `
-  uniform sampler2D uT; uniform float uL, uA, uGrow, uTime, uDark, uPx; uniform vec3 uNo, uNx, uNy, uBg;   // N, x, y del disco negli assi (destra, alto, verso chi guarda)
+  uniform sampler2D uT; uniform float uL, uA, uGrow, uOut, uRing, uTime, uDark, uPx; uniform vec3 uNo, uNx, uNy, uBg;   // N, x, y del disco negli assi (destra, alto, verso chi guarda)
   varying vec2 vP;
   const float PI = 3.14159265;
   float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -320,7 +320,7 @@ const DISC_FRAG = `
   }
   vec4 matter(float r, vec3 p) {
     float inn = smoothstep(${R_IN.toFixed(1)}, ${R_IN.toFixed(1)} + 0.35, r), out_ = 1.0 - smoothstep(${R_OUT.toFixed(1)} - 5.5, ${R_OUT.toFixed(1)}, r);
-    float shown = smoothstep(0.0, 1.2, r - mix(${R_OUT.toFixed(1)}, ${R_IN.toFixed(1)} - 1.2, uGrow));
+    float shown = uOut > 0.5 ? 1.0 - smoothstep(-2.2, 0.0, r - mix(${R_IN.toFixed(1)}, ${R_OUT.toFixed(1)} + 2.2, uGrow) + 0.9 * sin(2.0 * atan(dot(p, uNy), dot(p, uNx)) + 1.6 * r)) : smoothstep(0.0, 1.2, r - mix(${R_OUT.toFixed(1)}, ${R_IN.toFixed(1)} - 1.2, uGrow));
     float a = inn * shown;
     if (a * out_ < 0.004) return vec4(0.0);
     float az = atan(dot(p, uNy), dot(p, uNx)), om = 5.0 * pow(r, -1.5);     // più in fretta vicino al centro (Keplero)
@@ -355,7 +355,7 @@ const DISC_FRAG = `
       c += (1.0 - a) * m.a * m.rgb; a += (1.0 - a) * m.a;
     }
     // Dietro la materia resta il filo di luce che ha girato attorno.
-    float ring = smoothstep(0.0, uPx, b - ${B_C.toFixed(4)}) * (1.0 - smoothstep(max(0.076, 1.4 * uPx), max(0.1, 2.4 * uPx), b - ${B_C.toFixed(4)})) * uGrow;
+    float ring = smoothstep(0.0, uPx, b - ${B_C.toFixed(4)}) * (1.0 - smoothstep(max(0.076, 1.4 * uPx), max(0.1, 2.4 * uPx), b - ${B_C.toFixed(4)})) * uRing;
     vec3 rc = uDark > 0.5 ? vec3(1.0, 0.965, 0.886) : vec3(0.69, 0.415, 0.07);   // su carta un filo d'oro
     c += (1.0 - a) * ring * rc; a += (1.0 - a) * ring;
     if (a < 0.004) discard;
@@ -384,9 +384,10 @@ function bloom(R, mat) {
   return g;
 }
 // time: secondi di scena; grow: da 0 a 1 la materia riempie il disco da fuori verso dentro.
-export function accretion({ c, rs, time = 0, grow = 1, alpha = 1 }) {
+// outward: si riempie invece dal centro in fuori, a spirale (materiale che ricade). ring: quanto è acceso il filo di luce, se diverso da grow.
+export function accretion({ c, rs, time = 0, grow = 1, alpha = 1, outward = false, ring = null }) {
   const { st, take, srgbArr } = kit3d;
-  if (!st.active || alpha < 0.01 || grow < 0.01) return;
+  if (!st.active || alpha < 0.01 || (grow < 0.01 && !ring)) return;
   if (!pathTex) {
     const h = Uint16Array.from(pathTable(), v => THREE.DataUtils.toHalfFloat(v));
     pathTex = new THREE.DataTexture(h, TB, TF, THREE.RedFormat, THREE.HalfFloatType);
@@ -394,7 +395,7 @@ export function accretion({ c, rs, time = 0, grow = 1, alpha = 1 }) {
   }
   const m = take('accretion', () => {
     const v3 = () => ({ value: new THREE.Vector3() }), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { uT: { value: pathTex }, uL: { value: 1 }, uA: { value: 1 }, uGrow: { value: 1 }, uTime: { value: 0 }, uDark: { value: 1 }, uPx: { value: 0.1 }, uNo: v3(), uNx: v3(), uNy: v3(), uBg: v3() },
+      uniforms: { uT: { value: pathTex }, uL: { value: 1 }, uA: { value: 1 }, uGrow: { value: 1 }, uOut: { value: 0 }, uRing: { value: 1 }, uTime: { value: 0 }, uDark: { value: 1 }, uPx: { value: 0.1 }, uNo: v3(), uNx: v3(), uNy: v3(), uBg: v3() },
       transparent: true, depthTest: false, depthWrite: false, fragmentShader: DISC_FRAG,
       vertexShader: `varying vec2 vP; void main() { vP = position.xy * ${HALF.toFixed(1)}; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     }));
@@ -404,7 +405,7 @@ export function accretion({ c, rs, time = 0, grow = 1, alpha = 1 }) {
   m.position.set(c[0], c[1], c[2] ?? 0);
   m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...x), new THREE.Vector3(...y), new THREE.Vector3(...z)));
   m.scale.setScalar(HALF * rs);
-  u.uL.value = Math.max(12, L / rs); u.uA.value = alpha; u.uGrow.value = grow; u.uTime.value = time; u.uDark.value = st.dark ? 1 : 0; u.uPx.value = st.pxScale / rs;
+  u.uL.value = Math.max(12, L / rs); u.uA.value = alpha; u.uGrow.value = grow; u.uOut.value = outward ? 1 : 0; u.uRing.value = ring ?? grow; u.uTime.value = time; u.uDark.value = st.dark ? 1 : 0; u.uPx.value = st.pxScale / rs;
   u.uNo.value.set(x[2], y[2], z[2]); u.uNx.value.set(x[0], y[0], z[0]); u.uNy.value.set(x[1], y[1], z[1]);
   const B = srgbArr(st.M.bg); u.uBg.value.set(B[0], B[1], B[2]);
   if (!st.dark) return;

@@ -4,9 +4,9 @@ import { Stage, C } from '../core/annot.js';
 import { View3D } from '../core/view3d.js';
 import * as m3 from '../core/manim3d.js';
 import { stars as sky } from '../core/sky.js';
-import { starBall, shell } from '../core/starball.js';
+import { starBall, shell, ejecta } from '../core/starball.js';
 import { lensSky, lensDisc, accretion, B_C } from '../core/blackhole.js';
-import { lifeOf, starAt, starAtAge, endAge, coreAt, starRGB, starHex, lumMS, radMS, tempOf, lifeMS, M_IGN, M_GIANT, M_NS, M_BH, RS_KM, R_SUN_KM, UNIVERSE } from './stars-phys.js';
+import { lifeOf, starAt, starAtAge, endAge, coreAt, CRASH, HORIZON, starRGB, starHex, lumMS, radMS, tempOf, lifeMS, M_IGN, M_GIANT, M_NS, M_BH, RS_KM, R_SUN_KM, UNIVERSE } from './stars-phys.js';
 
 // Vita delle stelle: si sceglie la massa iniziale e si scorre la vita. Al centro la stella, con una lente sul nucleo dove si vede se gravità e
 // pressione si bilanciano; a destra il diagramma HR; in basso la vita a capitoli, legata alla sua scala vera. Confronto: due stelle alla stessa età.
@@ -19,7 +19,9 @@ const masses = p => (pair(p) ? [p.M, p.M2] : [p.M]);
 
 /* ---------------- Tempo ---------------- */
 // Una stella: u scorre i capitoli. Due stelle: u scorre l'età vera, uguale per entrambe, su scala logaritmica.
-function span(p) { const e = [p.M, p.M2].map(endAge); return [Math.min(...e) * 0.02, Math.max(...e) * 1.35]; }
+// Se la più longeva esplode, dopo la sua fine resta spazio per vedere tutto il crollo (BURST della barra).
+const BURST = 0.13;
+function span(p) { const e = [p.M, p.M2].map(endAge), a = Math.min(...e) * 0.02, b = Math.max(...e); return [a, Math.min(p.M, p.M2) >= M_NS ? b * (b / a) ** (BURST / (1 - BURST)) : b * 1.35]; }
 const ageOf = (p, u) => { const [a, b] = span(p); return a * (b / a) ** u; };
 const uAt = (p, age) => { const [a, b] = span(p); return Math.log(age / a) / Math.log(b / a); };
 const states = (s, p) => (pair(p) ? masses(p).map(m => starAtAge(m, ageOf(p, uOf(s)))) : [starAt(p.M, uOf(s))]);
@@ -39,7 +41,7 @@ function sheet(p) {
   const wide = Math.min((x1 - 150) * 0.46, (H - y0) * 0.46), bar = { x0: 6, x1: W0 - 6, y: guided ? 46 : -79 };
   return { W: W0, H, open, small, two, hr: small ? null : { x0: W - col + 36, x1: W - 8, y0: base + 56, y1: H - key - 16 }, bar, base,
     star: { x: 150 + (x1 - 150) * 0.52, y: mid, max: wide }, core: { x: 82, y: y0 + (H - y0) * 0.47, r: small ? 46 : 62 },
-    pair: [{ x: x1 * 0.27, y: mid, max: Math.min(x1 * 0.25, (H - y0) * 0.36) }, { x: x1 * 0.76, y: mid, max: Math.min(x1 * 0.25, (H - y0) * 0.36) }] };
+    pair: [{ x: x1 * 0.27, y: mid, max: Math.min(x1 * 0.25, (H - y0) * 0.36), hole: 0.66 }, { x: x1 * 0.76, y: mid, max: Math.min(x1 * 0.25, (H - y0) * 0.36), hole: 0.66 }] };
 }
 // Raggio disegnato: dal Sole a una supergigante c'è un fattore mille, dal Sole a una stella di neutroni sessantamila. Si vede R^0,17.
 const drawn = R => clamp(0.36 * R ** 0.17, 0.05, 1.12);
@@ -61,7 +63,7 @@ const WHY = {
   wd: S => `${tn(S.life.rem.m, 2)}\\,M_\\odot\\text{: la reggono gli elettroni}`,
   sg: () => '\\text{brucia elio, in equilibrio}',
   onion: () => '\\text{brucia elementi sempre più pesanti, fino al ferro}',
-  sn: () => '\\text{il ferro non dà energia: il nucleo crolla}',
+  sn: S => (S.f < CRASH ? '\\text{il ferro non dà energia: il nucleo crolla}' : S.life.rem.kind === 'bh' && S.f > HORIZON ? '\\text{al centro nasce l’orizzonte, una parte del gas ricade}' : '\\text{il nucleo rimbalza e gli strati esterni volano via}'),
   ns: S => `${tn(S.life.rem.m, 1)}\\,M_\\odot\\text{ in }12\\text{ km: la reggono i neutroni}`,
   bh: S => `\\text{niente regge più:}\\quad r_s=\\frac{2GM}{c^2}=${tn(RS_KM * S.life.rem.m, 0)}\\ \\mathrm{km}`,
 };
@@ -131,13 +133,16 @@ export default {
     const gl = !S.snap && m3.sync3d(P, V);
     if (S.snap) { P.ctx.fillStyle = M.bg; P.ctx.fillRect(0, 0, cam.w, cam.h); }
     const [fx, fy] = V.focusPt(), at = (x, y) => { const a = x - fx, b = y - fy; return [fx + a * V.r[0] + b * V.u[0], fy + a * V.r[1] + b * V.u[1], a * V.r[2] + b * V.u[2] + (cam.cz || 0)]; };
-    const spots = pair(p) ? L.pair : [L.star], hole = list.findIndex(q => q.key === 'bh');
+    const spots = pair(p) ? L.pair : [L.star], hole = list.findIndex(q => q.life.rem.kind === 'bh');
     if (hole < 0 || !gl) sky(P, { alpha: 0.8 });
     list.forEach((q, i) => {
       const B = spots[i], c = at(B.x, B.y);
       // Nel confronto l'esplosione dura un attimo del tempo vero: resta in scena un po' dopo il finale.
       let q1 = q;
-      if (pair(p) && (q.key === 'ns' || q.key === 'bh')) { const d = (uOf(s) - uAt(p, endAge(q.life.M))) / 0.07; if (d < 1) { const sn = q.life.phases.find(w => w.key === 'sn'); q1 = starAt(q.life.M, sn.u0 + (sn.u1 - sn.u0) * clamp(d, 0.02, 0.98)); } }
+      if (pair(p) && (q.key === 'ns' || q.key === 'bh')) {
+        const d = (uOf(s) - uAt(p, endAge(q.life.M))) / BURST;
+        if (d < 1) { const [sn, end] = q.life.phases.slice(-2), x = clamp(d, 0, 1) * (1 + (end.u1 - end.u0) / (sn.u1 - sn.u0)), g = x < 1 ? sn : end, v = x < 1 ? x : (x - 1) * (sn.u1 - sn.u0) / (end.u1 - end.u0); q1 = starAt(q.life.M, g.u0 + (g.u1 - g.u0) * clamp(v, 0.001, 0.999)); }
+      }
       if (gl) body(P, V, q1, B, c, now + 17 * i, i === hole); else flatBody(P, M, q1, B);
       if (q1.key !== 'bh' && q1.key !== 'sn' && q1.key !== 'pn') sunRing(P, M, B, q1);
       if (pair(p)) caption(P, M, B, q1, i, L);
@@ -169,7 +174,7 @@ export default {
     if (pair(p)) return null;                      // l'età comune sta sotto le stelle
     const S = states(s, p)[0];
     if (S.key === 'ms' && lifeMS(p.M) > UNIVERSE && S.age > UNIVERSE) return { key: 'old', title: '\\text{Più vecchia dell’universo}', color: 'vel', why: '\\text{nessuna nana rossa è ancora arrivata fin qui}', up: lift };
-    return { key: S.key, title: `\\text{${TITLES[S.key] ?? NAMES[S.key]}}`, why: WHY[S.key](S), color: TINT[S.key], up: lift };
+    return { key: S.key + (S.key === 'sn' ? (S.f < CRASH ? 0 : S.f < HORIZON || S.life.rem.kind !== 'bh' ? 1 : 2) : ''), title: `\\text{${TITLES[S.key] ?? NAMES[S.key]}}`, why: WHY[S.key](S), color: TINT[S.key], up: lift };
   },
 
   lesson: {
@@ -215,7 +220,7 @@ $$t \\approx 10^{10}\\ \\text{anni}\\cdot\\frac{M}{L} = 10^{10}\\ \\text{anni}\\
 </ul>
 
 <p class="note"><i>Che cosa è semplificato.</i> Le soglie 8 e 25 sono approssimate e dipendono dalla composizione: con pochi elementi pesanti la stella perde meno massa e il finale cambia; alcune stelle molto grandi crollano senza esplodere. La relazione $M^{-2{,}5}$ accorcia troppo la vita delle stelle più pesanti, che in realtà non scende sotto circa 3 milioni di anni. Il percorso dopo la sequenza principale segue pochi punti presi dai modelli stellari, arrotondati.</p>
-<p class="note"><i>Scale compresse.</i> Il raggio disegnato è proporzionale a $R^{0{,}17}$: nella realtà una supergigante è mille volte il Sole, e una stella di neutroni 60 000 volte più piccola. Il cerchio tratteggiato è il Sole nella stessa scala. La barra in alto dà a ogni capitolo uno spazio scelto per vederlo bene; quella sottile sotto mostra le durate <b>vere</b>: la fine è un'unghia. La lente ingrandisce il nucleo e le frecce mostrano solo il rapporto tra gravità e pressione. I colori sono più saturi del vero, e la superficie che ribolle è disegnata, non simulata.</p>
+<p class="note"><i>Scale compresse.</i> Il raggio disegnato è proporzionale a $R^{0{,}17}$: nella realtà una supergigante è mille volte il Sole, e una stella di neutroni 60 000 volte più piccola. Il cerchio tratteggiato è il Sole nella stessa scala. Nel finale l’orizzonte, che è largo decine di km, e i resti dell’esplosione, che in pochi giorni superano la grandezza della stella, non sono in scala tra loro; la quota di gas che ricade nel disco è scelta per farla vedere. La barra in alto dà a ogni capitolo uno spazio scelto per vederlo bene; quella sottile sotto mostra le durate <b>vere</b>: la fine è un'unghia. La lente ingrandisce il nucleo e le frecce mostrano solo il rapporto tra gravità e pressione. I colori sono più saturi del vero, e la superficie che ribolle è disegnata, non simulata.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
@@ -238,41 +243,74 @@ $$t \\approx 10^{10}\\ \\text{anni}\\cdot\\frac{M}{L} = 10^{10}\\ \\text{anni}\\
 };
 
 /* ---------------- Corpi ---------------- */
+// Dal crollo in poi conta un solo orologio x: vale f durante la supernova e continua oltre 1 nel finale. Tutto dipende da x, così la barra va avanti e indietro.
+const ease = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const clockOf = S => { const [sn, end] = S.life.phases.slice(-2); return S.key === 'sn' ? S.f : 1 + S.f * (end.u1 - end.u0) / (sn.u1 - sn.u0); };
 function body(P, V, S, B, c, now, only) {
-  const { key, f, R, T } = S, m = B.max;
-  if (key === 'bh') {
-    const rs = m * 0.30 / B_C, g = clamp(f * 6, 0, 1);
-    if (only) {                                     // niente stelle sotto formule, diagramma, condizione e barra
-      const { cam } = P, [hx] = LAY?.hr ? cam.toScreen(LAY.hr.x0 - 44, 0) : [cam.w], [, by] = cam.toScreen(0, LAY?.base ?? 0), [bx, ty] = cam.toScreen(0, LAY?.bar.y ?? 0);
-      lensSky(P, V, { c, rs, disc: g > 0.6, quiet: [[hx, 0, cam.w, cam.h], [bx - 8, by - 104, bx + 340, by + 4], [0, ty - 26, cam.w, cam.h]] });
-    }
-    lensDisc({ c, rs }); accretion({ c, rs, time: now, grow: Math.max(0.02, g) });
+  const { key, f, R, T } = S, m = B.max, mass = S.life.M, last = key === 'sn' || key === 'ns' || key === 'bh';
+  if (only) {                                       // lo stesso cielo per tutta la vita: niente stelle sotto formule, diagramma, condizione e barra
+    const { cam } = P, [hx] = LAY?.hr ? cam.toScreen(LAY.hr.x0 - 44, 0) : [cam.w], [, by] = cam.toScreen(0, LAY?.base ?? 0), [bx, ty] = cam.toScreen(0, LAY?.bar.y ?? 0), x = last ? clockOf(S) : 0;
+    lensSky(P, V, { c, rs: horizon(x, m * (B.hole ?? 1)), disc: x > 1.15, quiet: [[hx, 0, cam.w, cam.h], [bx - 8, by - 104, bx + 340, by + 4], [0, ty - 26, cam.w, cam.h]] });
+  }
+  if (last) { finale(P, S, B, c, now, clockOf(S)); return; }
+  const giant = clamp(Math.log10(Math.max(1, R)) / 3, 0, 1);
+  if (key === 'pn') shell({ c, r: m * (0.30 + 0.85 * f), c1: [0.95, 0.38, 0.32], c2: [0.22, 0.80, 0.74], seed: 3, alpha: Math.sin(Math.PI * clamp(0.06 + f, 0, 1)) });
+  if (key === 'wd' && f < 0.2 && mass >= M_GIANT) shell({ c, r: m * (1.15 + 0.6 * f), c1: [0.95, 0.38, 0.32], c2: [0.22, 0.80, 0.74], seed: 3, alpha: 0.19 * (1 - f / 0.2) });
+  let rgb = starRGB(T);
+  if (T > 25000) rgb = rgb.map(v => v + (1 - v) * 0.42);   // caldissima: quasi bianca
+  if (!isDark(P)) rgb = inkRGB(T);
+  starBall({ c, r: m * drawn(R), rgb, time: now, cell: 13 - 10.6 * giant ** 0.7, boil: T > 11000 ? 0.4 : T < 2300 ? 1.2 : 0.62 + 0.38 * giant, warp: 0.11 * giant, glow: 1, alpha: 1 });
+}
+const GOLD = [0.86, 0.55, 0.12], mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const isDark = P => P.M?.dark ?? document.documentElement.dataset.theme === 'dark';
+const inkRGB = T => { const h = starInk({ dark: false }, T); return [1, 3, 5].map(j => parseInt(h.slice(j, j + 2), 16) / 255); };
+// Raggio di Schwarzschild disegnato: nasce da un punto e cresce finché il materiale continua a cadere.
+const horizon = (x, m) => m * 0.30 / B_C * ease(x, HORIZON, 1.02) ** 0.8;
+// Il finale delle stelle massicce, in una sola inquadratura: quiete, crollo, rimbalzo, guscio che attraversa la scena, ciò che resta al centro.
+function finale(P, S, B, c, now, x) {
+  const m = B.max, dark = isDark(P), bh = S.life.rem.kind === 'bh', r0 = m * drawn(radOfEnd(S)), hr = LAY?.hr, wall = hr ? P.cam.toScreen(hr.x0 - 44, 0)[0] : 1e5;
+  const fall = clamp((x - 0.07) / (CRASH - 0.07), 0, 1), boom = Math.max(0, x - CRASH), hm = m * (B.hole ?? 1), rs = bh ? horizon(x, hm) : 0;
+  if (x < CRASH) {                                  // il centro precipita, gli strati esterni restano indietro
+    const T0 = S.life.phases.find(q => q.key === 'onion').at(1)[0], T = T0 + (29500 - T0) * fall ** 3, giant = clamp(Math.log10(Math.max(1, S.R)) / 3, 0, 1), k = 1 - 0.93 * fall ** 2.6;
+    if (fall > 0) shell({ c, r: r0 * (1 - 0.16 * fall ** 2), c1: [1, 0.46, 0.18], c2: [0.86, 0.22, 0.10], seed: 8, clump: 3.4, thin: 0.22, alpha: ease(fall, 0, 0.55) * 0.9 });
+    starBall({ c, r: r0 * k, rgb: dark ? starRGB(T).map(v => v + (1 - v) * 0.6 * fall) : mixc(inkRGB(T0), GOLD, fall), time: now, cell: 13 - 10.6 * giant ** 0.7, boil: 0.62 + 0.38 * giant, warp: 0.11 * giant * (1 - fall), glow: 1 + 1.2 * fall ** 3, alpha: 1 });
+    flash(P, B, dark, Math.exp(-(((CRASH - x) / 0.016) ** 2)));          // sale negli ultimi istanti: niente scatto
     return;
   }
-  const mass = S.life.M, giant = clamp(Math.log10(Math.max(1, R)) / 3, 0, 1);
-  if (key === 'pn') shell({ c, r: m * (0.30 + 0.85 * f), c1: [0.95, 0.38, 0.32], c2: [0.22, 0.80, 0.74], seed: 3 + mass, alpha: Math.sin(Math.PI * clamp(0.06 + f, 0, 1)) });
-  if (key === 'wd' && f < 0.2 && mass >= M_GIANT) shell({ c, r: m * (1.15 + 0.6 * f), c1: [0.95, 0.38, 0.32], c2: [0.22, 0.80, 0.74], seed: 3 + mass, alpha: 0.19 * (1 - f / 0.2) });
-  let r = m * drawn(R), glow = 1, a = 1, rgb = starRGB(T);
-  if (key === 'sn') {
-    // Prima il nucleo cede, poi il lampo, poi il guscio che si allontana.
-    const boom = clamp((f - 0.12) / 0.88, 0, 1), flash = Math.exp(-(((f - 0.15) / 0.05) ** 2)), r0 = m * drawn(radOfEnd(S));
-    if (f > 0.12) shell({ c, r: m * (0.25 + 1.15 * boom ** 0.55), c1: [1, 0.60, 0.28], c2: [0.42, 0.62, 1], seed: 8 + mass, clump: 4.4, thin: 0.1, alpha: 1 - boom ** 5 });
-    r = f < 0.12 ? r0 * (1 - 0.12 * (f / 0.12) ** 2) : Math.max(0.05 * m, r0 * (1 - boom * 6)); glow = 1 + 3.2 * flash; rgb = f < 0.12 ? starRGB(3500) : [0.9, 0.95, 1]; a = f < 0.12 ? 1 : clamp(1.15 - boom * 1.1, 0, 1);
+  // L'onda parte dal centro, raggiunge gli strati esterni rimasti lì e li trascina via. Allargandosi il gas si dirada: il centro torna a vedersi.
+  const wave = m * 4.3 * boom ** 0.85, shed = (((r0 * 0.84) ** 6 + wave ** 6) ** (1 / 6)), hit = ease(wave / r0, 0.55, 1.0), out = 1 - ease(boom, 0.55, 0.95), cool = ease(boom, 0.17, 0.48), blaze = 1 + 0.9 * hit * (1 - cool);
+  const thinner = d => 1 / (1 + (d / m) ** 2.2);
+  shell({ c, r: shed, c1: mixc([1, 0.42, 0.16], mixc([1, 0.44, 0.13], [1, 0.40, 0.15], cool), hit), c2: mixc([0.80, 0.20, 0.12], mixc([1, 0.30, 0.10], [0.62, 0.40, 0.80], cool), hit), seed: 8, clump: 3.4, thin: 0.22 - 0.12 * hit, alpha: out, tau: 0.9 * (0.55 + thinner(shed) * 1.3) * (1 + 1.1 * hit * (1 - cool)), gain: blaze, rag: 0.34 * hit, hole: { rs }, wall });
+  shell({ c, r: Math.max(0.07 * m, wave * 0.86), c1: mixc([1, 0.62, 0.30], [1, 0.55, 0.26], cool), c2: mixc([1, 0.62, 0.40], [0.32, 0.55, 1], cool), seed: 31, clump: 4.8, thin: 0.09, alpha: 1 - ease(boom, 0.34, 0.68), tau: 0.40 + 1.7 * thinner(wave * 1.5), gain: 1 + 0.9 * (1 - cool), rag: 0.34, layers: 2, hole: { rs }, wall });
+  ejecta({ c, x, x0: CRASH, r0: 0.05 * m, m, rs: bh ? hm * 0.30 / B_C : 0, now: rs, fall: bh, wall, width: 2.6 });
+  flash(P, B, dark, Math.exp(-((boom / 0.06) ** 2)) + (dark ? 0.34 : 0.22) * ease(boom, 0.09, 0.17) * (1 - cool));
+  if (!bh) {
+    pulsar(P, B, now, ease(boom, 0.10, 0.55));
+    starBall({ c, r: 0.05 * m * (1 + 1.6 * Math.exp(-boom / 0.05)), rgb: dark ? [0.9, 0.95, 1] : inkRGB(20000), time: now, cell: 10, boil: 0.4, glow: 1 + 2.2 * Math.exp(-boom / 0.12), alpha: 1 });
+    return;
   }
-  if (T > 25000 && key !== 'sn') rgb = rgb.map(v => v + (1 - v) * 0.42);   // caldissima: quasi bianca
-  if (!P.M?.dark && document.documentElement.dataset.theme !== 'dark') { const h = starInk({ dark: false }, key === 'sn' && f > 0.12 ? 20000 : key === 'sn' ? 3500 : T); rgb = [1, 3, 5].map(j => parseInt(h.slice(j, j + 2), 16) / 255); }
-  if (key === 'ns') pulsar(P, B, now);
-  starBall({ c, r, rgb, time: now, cell: 13 - 10.6 * giant ** 0.7, boil: T > 11000 ? 0.4 : T < 2300 ? 1.2 : 0.62 + 0.38 * giant, warp: 0.11 * giant, glow, alpha: a });
+  // Il nucleo caldo resta visibile finché l'orizzonte non lo inghiotte.
+  const hot = 0.05 * m * (1 + 1.6 * Math.exp(-boom / 0.05)) * (1 - ease(x, HORIZON, HORIZON + 0.16));
+  if (hot > 0.004 * m) starBall({ c, r: hot, rgb: dark ? [1, 0.93, 0.82] : GOLD, time: now, cell: 10, boil: 0.4, glow: 1 + 2.2 * Math.exp(-boom / 0.12), alpha: 1 });
+  if (rs > 0.002 * m) { lensDisc({ c, rs }); accretion({ c, rs, time: now, grow: ease(x, 0.60, 1.55), outward: true, ring: ease(x, HORIZON + 0.05, 0.75) }); }
+}
+// Il lampo del rimbalzo: un alone che copre la scena per un attimo e lascia leggibili formule e diagramma.
+function flash(P, B, dark, a) {
+  if (a < 0.01) return;
+  const { ctx, cam } = P, [x, y] = P.S(B.x, B.y), g = ctx.createRadialGradient(x, y, 0, x, y, B.max * cam.scale * 3.4), rgb = dark ? ['255,244,222', '255,186,104'] : ['255,214,130', '240,160,60'];
+  for (const [t, q] of [[0, 1], [0.07, 0.95], [0.16, 0.6], [0.4, 0.22], [0.7, 0.05], [1, 0]]) g.addColorStop(t, `rgba(${rgb[t < 0.1 ? 0 : 1]},${q * a * (dark ? 0.95 : 0.8)})`);
+  ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, 0, cam.w, cam.h); ctx.restore();
 }
 const radOfEnd = S => { const p = S.life.phases.find(q => q.key === 'onion'), [T, L] = p.at(1); return Math.sqrt(L) * (5772 / T) ** 2; };
 // Fari di una stella di neutroni: due fasci che girano, visti di sbieco.
-function pulsar(P, B, now) {
+function pulsar(P, B, now, on = 1) {
+  if (on < 0.01) return;
   const { ctx } = P, [x, y] = P.S(B.x, B.y), k = P.cam.scale, w = now * 2.2, dark = P.M?.dark ?? document.documentElement.dataset.theme === 'dark';
   for (const s of [1, -1]) {
-    const dx = 0.75 * Math.cos(w) * s, dy = -s * (0.80 + 0.12 * Math.sin(w)), L = B.max * 0.95 * k, n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n, h = 0.10 * L, len = L * (0.75 + 0.25 * s * Math.sin(w));
+    const dx = 0.75 * Math.cos(w) * s, dy = -s * (0.80 + 0.12 * Math.sin(w)), L = B.max * 0.95 * k * (0.3 + 0.7 * on), n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n, h = 0.10 * L, len = L * (0.75 + 0.25 * s * Math.sin(w));
     const g = ctx.createLinearGradient(x, y, x + ux * len, y + uy * len), rgb = dark ? '190,215,255' : '40,80,150';
     g.addColorStop(0, `rgba(${rgb},${dark ? 0.75 : 0.5})`); g.addColorStop(1, `rgba(${rgb},0)`);
-    ctx.save(); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + ux * len - uy * h, y + uy * len + ux * h); ctx.lineTo(x + ux * len + uy * h, y + uy * len - ux * h); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.globalAlpha = on; ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + ux * len - uy * h, y + uy * len + ux * h); ctx.lineTo(x + ux * len + uy * h, y + uy * len - ux * h); ctx.fill(); ctx.restore();
   }
 }
 // Nelle istantanee non c'è WebGL: un disco piatto.
@@ -363,7 +401,7 @@ function drawCore(P, M, B, S, star, now) {
   }
   ctx.restore();
   ctx.strokeStyle = M.muted; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
-  const what = S.key === 'bh' ? '' : kind === 'onion' ? 'dall’idrogeno al ferro' : K.burn ? `brucia ${FNAME[kind]}` : FNAME[kind];
+  const what = !kind ? '' : kind === 'onion' ? 'dall’idrogeno al ferro' : K.burn ? `brucia ${FNAME[kind]}` : FNAME[kind];
   tex(P, x, y - r - 28, '\\text{nel nucleo}', { size: 13, color: M.muted, halo: M.bg }); if (what) tex(P, x, y - r - 12, `\\text{${what}}`, { size: 13, color: kind === 'onion' ? M.text : f(kind), halo: M.bg });
   tex(P, x, y + r + 16, '\\text{gravità}', { size: 13, color: M.vec.weight, halo: M.bg });
   if (K.p > 0.02) tex(P, x, y + r + 33, `\\text{pressione${{ deg: ' degli elettroni', neu: ' dei neutroni' }[K.who] ?? ''}}`, { size: 13, color: M.vec.friction, halo: M.bg });

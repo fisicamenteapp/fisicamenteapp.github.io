@@ -64,9 +64,9 @@ function phases(M) {
   add('ms', 0.44, t, [[0, T * 1.02, L * 0.8], [0.45, T, L], [1, T * 0.82, L * 1.7]], { fuel: 'H', hold: 'gas' });
   add('sg', 0.22, t * 0.1, [[0, T * 0.82, L * 1.7], [0.35, 9000, L * 1.8 + 8e3], [0.62, Tsg * 1.12, Ls], [1, Tsg, Ls * 1.15]], { fuel: 'He', hold: 'gas' });
   add('onion', 0.12, 1000, [[0, Tsg, Ls * 1.15], [1, Tsg * 0.97, Ls * 1.25]], { fuel: 'C', hold: 'gas' });
-  add('sn', 0.1, 0.3, [[0, Tsg * 0.97, Ls * 1.25], [0.12, 40000, 2.5e9], [0.4, 9000, 2e9], [1, 5000, 1e8]], { fuel: 'none', hold: 'none' });
-  if (M < M_BH) add('ns', 0.12, 1e6, [[0, 2e6, null, 12 / R_SUN_KM], [1, 6e5, null, 12 / R_SUN_KM]], { fuel: 'none', hold: 'neu' });
-  else add('bh', 0.12, 1e6, null, { fuel: 'none', hold: 'none' });
+  add('sn', 0.17, 0.3, [[0, Tsg * 0.97, Ls * 1.25], [0.13, Tsg * 0.97, Ls * 1.25], [0.18, 40000, 2.5e9], [0.4, 9000, 2e9], [1, 5000, 1e8]], { fuel: 'none', hold: 'none' });
+  if (M < M_BH) add('ns', 0.15, 1e6, [[0, 2e6, null, 12 / R_SUN_KM], [1, 6e5, null, 12 / R_SUN_KM]], { fuel: 'none', hold: 'neu' });
+  else add('bh', 0.15, 1e6, null, { fuel: 'none', hold: 'none' });
   return out;
 }
 
@@ -121,10 +121,11 @@ export const endAge = M => lifeOf(M).total;
 
 /* ---------------- Equilibrio nel nucleo ---------------- */
 
+// Istanti della supernova (f della fase): il nucleo ha finito di cadere; nasce l'orizzonte.
+export const CRASH = 0.165, HORIZON = 0.30;
 // Quanto sono lunghe le frecce di gravità e pressione, e com'è fatto il nucleo. Finché c'è combustibile sono uguali.
 export function coreAt(S) {
   const { key, f } = S, M = S.life.M, sm = t => { const v = Math.min(1, Math.max(0, t)); return v * v * (3 - 2 * v); };
-  const hot = M >= M_NS;
   switch (key) {
     case 'dim': return { g: 1, p: 0.72 + 0.28 * sm(f / 0.45), size: 1 - 0.35 * sm(f / 0.45), fuel: ['H', 1], burn: 0, who: sm(f / 0.45) > 0.9 ? 'deg' : 'gas' };
     case 'ms': return { g: 1, p: 1, size: 1, fuel: ['H', 1 - f], burn: 1, who: 'gas' };
@@ -135,8 +136,12 @@ export function coreAt(S) {
     case 'pn': case 'wd': return { g: 1, p: 1, size: 0.4, fuel: [M < M_GIANT ? 'He' : 'C', 1], burn: 0, who: 'deg' };
     case 'sg': return { g: 1, p: 1, size: 0.8 - 0.1 * f, fuel: ['He', 1 - f], burn: 1, who: 'gas' };
     case 'onion': return { g: 1, p: 1, size: 0.7, fuel: ['onion', f], burn: 1, who: 'gas' };
-    case 'sn': return { g: 1, p: hot && f < 0.12 ? 0.25 : S.life.rem.kind === 'ns' ? 1 : 0, size: 0.7 - 0.55 * sm(f / 0.12), fuel: ['Fe', 1], burn: 0, who: S.life.rem.kind === 'ns' && f > 0.12 ? 'neu' : 'none' };
+    case 'sn': {
+      const ns = S.life.rem.kind === 'ns', fell = f > CRASH;
+      if (!ns && f > HORIZON) break;
+      return { g: 1, p: ns && fell ? 1 : 1 - sm(f / 0.06) * (ns ? 0.8 : 1), size: 0.7 - 0.52 * sm((f - 0.07) / (CRASH - 0.07)), fuel: [ns && fell ? 'n' : 'Fe', 1], burn: 0, who: ns && fell ? 'neu' : 'none' };
+    }
     case 'ns': return { g: 1, p: 1, size: 0.3, fuel: ['n', 1], burn: 0, who: 'neu' };
-    default: return { g: 1, p: 0, size: 0, fuel: ['', 0], burn: 0, who: 'none' };
   }
+  return { g: 1, p: 0, size: 0, fuel: ['', 0], burn: 0, who: 'none' };
 }
