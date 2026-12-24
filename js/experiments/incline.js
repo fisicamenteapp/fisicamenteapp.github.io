@@ -4,6 +4,8 @@ import { fbdHides, tex, texBox, pulleyM, ropeM } from '../core/manim.js';
 import { uq, ut } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C as Ccol, symVal, degTeX, CT } from '../core/annot.js';
 import { forceScale, scaleBar } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { rampScene } from '../core/solid3d.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si trasforma, cassa che nasce
@@ -11,6 +13,7 @@ const stage = new Stage();   // regia: frecce che crescono, graffe, piano che si
 const BW = 1.0, BH = 0.6;    // dimensioni del blocco sul piano (m)
 const BW2 = 0.64, BH2 = 0.58; // dimensioni della massa appesa m₂ (m)
 const RP = 0.34;             // raggio della carrucola in cima al piano (m)
+const SOLID = new URLSearchParams(location.search).has('solido');   // prototipo: modello pieno in 3D
 const VPX = 110;             // freccia della velocità massima della corsa (px); le forze hanno la scala di core/forces.js
 const APX = 9;               // frecce di accelerazione: px per (m/s²)
 
@@ -117,6 +120,7 @@ const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
   subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
+  ...(SOLID ? { drawBackground: background3d('incline', { default3d: true }), orbit: (dx, dy) => orbit3d('incline', true, dx, dy) } : {}),
   gridLabels: p => !p.showTrace && !deriving(),
 
   params: [
@@ -404,6 +408,8 @@ const INCLINE = {
     const add = (A, v, k) => [A[0] + v[0] * k, A[1] + v[1] * k];
     const dS = [d[0], -d[1]], inS = [-n[0], n[1]];
 
+    const V = SOLID && !S.snap ? camera3d(S, 'incline', true, 13 * deg, -15 * deg, { up: 'y' }) : null;
+    if (V) { const S0 = P.S.bind(P); P.lineRaw = (pts, o) => { const s = P.S; P.S = S0; P.line(pts, o); P.S = s; }; P.S = (x, y) => S0(...V.p(x, y, 0)); }
     // Una sola scala per tutte le forze della scena: le lunghezze si confrontano e si sommano.
     const fs = forceScale(S, [p.m * p.g, st.N, st.f, isForce(p) ? p.F : 0, isPulley(p) ? Math.max(st.T, p.m2 * p.g) : 0]), KF = fs.k / P.cam.scale;
     const vTop = Math.sqrt(p.v0 * p.v0 + 2 * Math.abs(dynamics(1e-6, p, geom(p)).a) * p.L), KV = VPX / Math.max(1, vTop) / P.cam.scale, KA = APX / P.cam.scale;
@@ -419,17 +425,22 @@ const INCLINE = {
     // Etichetta con il valore, larga: sopra il piano e un po' oltre la punta, così non finisce sulla linea.
     const past = L => ({ side: [n[0], -n[1]], at: 1 + 56 / Math.max(12, Math.abs(L) * P.cam.scale) });
 
-    P.ground(0);
+    if (!V) P.ground(0);
     // Piano inclinato.
-    P.poly([[0, 0], B, T], { fill: M.text, alpha: M.dark ? 0.05 : 0.06 });
-    P.line([[0, 0], T], { color: 'muted', width: 1.2, alpha: 0.55 });
-    P.line([T, B], { color: M.text, width: 2 });
+    if (!V) P.poly([[0, 0], B, T], { fill: M.text, alpha: M.dark ? 0.05 : 0.06 });
+    if (!V) P.line([[0, 0], T], { color: 'muted', width: 1.2, alpha: 0.55 });
+    if (!V) P.line([T, B], { color: M.text, width: 2 });
 
     // Quote: α alla base e L lungo il piano.
     if (alpha > 0.5) {
       // La lunghezza non cambia forze né accelerazione: si misura solo mentre la si trascina.
       if (ui.active === 'L' || deriving()) brace(P, T, B, symVal(P, 'L', uq('m', Lv, Number.isInteger(p.L) ? 0 : 1)), { side: -1, gap: 12, grow: S.grow('braces', 0.4), color: M.text });
-      angleMark(P, B[0], 0, 46, Math.PI - g.a, Math.PI, symVal(P, '\\alpha', degTeX(g.a)), { color: M.text, grow: S.grow('alpha', 0.7), labelR: 112 });
+      if (V) {   // sulla faccia davanti della rampa, non nel suo centro
+        const zf = 0.92, R = 1.05, k = S.grow('alpha', 0.7), arc = Array.from({ length: 25 }, (_, i) => { const t = Math.PI - g.a * k * i / 24; return V.p(B[0] + R * Math.cos(t), R * Math.sin(t), zf); });
+        P.lineRaw(arc, { color: M.vec.acc, width: 2.6 });
+        const q = P.cam.toScreen(...V.p(B[0] - 1.72 * Math.cos(g.a / 2), 1.72 * Math.sin(g.a / 2) - 0.06, zf));
+        tex(P, q[0], q[1] + 5, `\\alpha=${degTeX(g.a)}`, { size: 17, color: M.vec.acc, halo: M.bg });
+      } else angleMark(P, B[0], 0, 46, Math.PI - g.a, Math.PI, symVal(P, '\\alpha', degTeX(g.a)), { color: M.text, grow: S.grow('alpha', 0.7), labelR: 112 });
     }
 
     // Blocco m₁ sul piano.
@@ -455,7 +466,8 @@ const INCLINE = {
       if (st.T > 1e-6) force('hang', 'T', hi, [hi[0], hi[1] + KF * st.T], 'tension', val('T', st.T), {}, { side: [1, 0], at: 0.65 });
     }
 
-    if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
+    if (V) rampScene({ B, T, block: Cd, ang: g.a, w: BW * Math.max(0.05, kb), h: BH * Math.max(0.05, kb), mu: p.mus });
+    else if (kb > 0.02) crate(P, Cd[0], Cd[1], { w: BW * kb, h: BH * kb, angle: -g.a, minPx: 0, color: 'blue' });
     if (isPulley(p)) {
       const [m1x, m1y] = P.S(Cd[0] - d[0] * BW * 0.24 * kb, Cd[1] - d[1] * BW * 0.24 * kb);
       tex(P, m1x, m1y + 5, 'm_1', { size: 13, color: M.text });
@@ -525,8 +537,7 @@ const INCLINE = {
       chartRight(P, fresh || !st.trY ? [] : st.trY, tNow, { left, vmin: 0, vmax: Math.max(T[1], 0.5), tSpan: tR, color: M.vec.weight, grow: gr, nowV: yNow, link: [bxS + 14, byS], pxs });
     }
 
-    P.handle(T[0], T[1], ui.active === 'alpha');
-    P.handle(B[0], B[1], ui.active === 'L');
+    if (!V) { P.handle(T[0], T[1], ui.active === 'alpha'); P.handle(B[0], B[1], ui.active === 'L'); }
     if (ui.active === 'block') P.handle(C[0], C[1], true);
   },
 
