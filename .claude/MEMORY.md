@@ -116,7 +116,8 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 
 - **Griglia che cade** (2026-12-23, `js/core/gravgrid.js`, scelta dell'utente: deformazione dalla fisica, più un cubo piccolo; scartati telo elastico e «fiume di spazio»). I nodi sono particelle
   lasciate da ferme nel campo newtoniano di tutte le masse (x'' = g, salto della rana nel vertex shader): al primo ordine la cella si allunga verso la massa il doppio di quanto si stringe su ogni lato.
-  A fine caduta una griglia nuova, ferma, subentra in dissolvenza. Raggio del volume e τ seguono lo zoom; tinta della massa che attira di più (`RAMPS` in `gfield.js`). Linee opache con alone del
+  **Flusso senza giunte** (chiesto dall'utente il 2026-12-24: «deve fluire nella massa e rigenerarsi da dove la telecamera non lo vede»): 13 gusci quadrettati partono da fermi oltre l'angolo dello schermo, uno ogni T,
+  e gli spigoli partono un po' dopo (`late`), così a 0,65 R ogni guscio è un cubo a linee dritte e poi si piega. Prova della giunta: `gravGridAt(8.5)` e `gravGridAt(9.5)` devono dare la stessa immagine. Più di 3 linee per faccia = groviglio. Raggio del volume e T seguono lo zoom; tinta della massa che attira di più (`RAMPS` in `gfield.js`). Linee opache con alone del
   fondo e `gl_FragDepth`, poi `clearDepth`: masse e frecce sempre davanti. `quiet` (7 rettangoli in px) attenua attorno alle scritte. `gravGridAt(f)` la porta a un istante per le prove.
   I moduli 3D in file propri usano `kit3d` di `manim3d.js`.
 
