@@ -372,10 +372,11 @@ export default {
 
   // Con una dimostrazione aperta e il pannello chiuso la scena sta fra la colonna dei passaggi e le formule chiave.
   view(p) {
-    const low = p.show3d ? -1.05 : -1.6;   // piatta: il suolo resta sotto la condizione
+    const low = p.show3d ? -1.05 : -1.6, room = typeof innerWidth === 'number' && innerWidth <= 680 && (guided() || !document.body.classList.contains('insp-open')) ? (is(p, 'hoist') ? { top: 170, bottom: 60 } : { top: 125 }) : null;   // schermo stretto: le formule stanno sopra la scena
+       // piatta: il suolo resta sotto la condizione
     if (is(p, 'table')) return { xmin: -5.1, xmax: 3.7, ymin: low, ymax: 5.1 };
     const c = typeof document === 'undefined' ? null : document.body.classList, x0 = is(p, 'hoist') ? strand(p, 1) - 0.7 : -1.9;
-    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 6.1 } : { xmin: -4.7, xmax: 3, ymin: low, ymax: 6.2 }   // spostata a destra: a sinistra in basso c'è la condizione;
+    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 6.1, room } : { xmin: -4.7, xmax: 3, ymin: low, ymax: 6.2, room }   // spostata a destra: a sinistra in basso c'è la condizione;
   },
 
   init(p) { const x = start(p); return { t: 0, x, xs: x, v: is(p, 'atwood') || is(p, 'mobile') ? p.v0 : 0, Q: 0, end: false }; },
