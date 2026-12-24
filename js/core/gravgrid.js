@@ -68,6 +68,10 @@ const CALM = `
   }
 `;
 
+const TURN = (() => {      // attorno a z, poi attorno a x (gradi)
+  const a = 27 * Math.PI / 180, b = 16 * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  return [ca, sa * cb, sa * sb, -sa, ca * cb, ca * sb, 0, -sb, cb].map(v => v.toFixed(6)).join(', ');
+})();
 const VERT = `
   ${FLOW}
   ${CALM}
@@ -96,6 +100,8 @@ const VERT = `
   float drop(float x) { x = clamp(x, 0.0, 1.0); return acos(sqrt(x)) + sqrt(x * (1.0 - x)); }
   // Tutti partono dalla sfera di raggio L, gli spigoli un po' dopo: così a CUBE_AT·R il guscio è un cubo.
   float late(vec3 d) { d = abs(normalize(d)); return (drop(uRef) - drop(uRef / max(d.x, max(d.y, d.z)))) * uTau; }
+  // La griglia è girata di sbieco: di fronte alla camera di partenza gli spigoli dei gusci si impilerebbero in un palo.
+  const mat3 TURN = mat3(${TURN});
   attribute vec3 aT;
   attribute float aI;                        // posto del guscio nella fila (0 è l'ultimo partito); nei fili della caduta −1 − r/L
   attribute float aP;                        // lato del nastro (−1, 1)
@@ -110,7 +116,7 @@ const VERT = `
   void main() {
     vec3 p, q;
     float a = uAlpha;
-    vec3 x = uCube == 1 ? position : uC + normalize(position) * uL, y = uCube == 1 ? position + 0.01 * uR * aT : uC + normalize(position + 0.01 * aT) * uL;
+    vec3 x = uCube == 1 ? position : uC + TURN * normalize(position) * uL, y = uCube == 1 ? position + 0.01 * uR * aT : uC + TURN * normalize(position + 0.01 * aT) * uL;
     float age = uAge, ageQ = uAge;
     if (uCube == 0) { age += (aI + uPhase) * uT; ageQ = max(0.0, age - late(position + 0.01 * aT)); age = max(0.0, age - late(position)); }
     bool strand = aI < -0.5;
