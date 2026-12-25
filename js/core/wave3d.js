@@ -3,10 +3,9 @@
 //     vasca d'acqua 2hx × 2hy; src = [{ x, y, ux, uy, f, ph }] (al massimo 2: posizione a t = 0, velocità, frequenza, fase);
 //     hz = metri di quota per unità di campo (ampliata, si dichiara sulla scena); fronts = linee di cresta nel colore di ogni sorgente;
 //     step = passo dei quadretti sul fondo (0 = niente); dots = [[x, y, z, r]] galleggianti e punte che fanno ombra sull'acqua (al massimo 3).
-//   lightField({ x0, x1, yf, map, lam, w, T, V, hz, color })
-//     onda di regime da una mappa di fasori (vedi phasorMap): z = attacco · (C sin ωT − S cos ωT), a sinistra della parete l'onda piana.
-//   phasorMap(key, { W, H, i0, Cs, Ss, R, A })  mappa in una texture, rifatta solo se cambia la chiave
-//   bandScreen({ x, y0, y1, z0, z1, I, lit, color })   schermo verticale con le frange: I = intensità lungo y (0…1)
+//   phasorMap(chiave, mappa, x0, k)            fasori di regime in una texture, rifatta solo se cambia la chiave
+//   lightField({ … map … })                    onda di regime sul banco: z = attacco · (C sin ωT − S cos ωT), a sinistra della parete l'onda piana
+//   bandScreen({ key, x, yf, h, I, … })        schermo verticale con le frange: I = intensità lungo y (0…1)
 //   softRibbon({ pts, w, y })                  ombra morbida di una corda sul piano d'appoggio (scene con y in alto)
 // Il campo si calcola nello shader a ogni pixel, con la formula dell'esperimento: in JavaScript non passa nessun vertice. Le normali
 // vengono dalle differenze dello stesso campo, quindi dove l'onda si annulla l'acqua è davvero piatta. Le onde più fitte di due pixel
@@ -93,4 +92,78 @@ export function rippleTank({ hx, hy, v, t, src, hz, norm = 1, fronts = 0, step =
   const U = { uA: A, uB: B, uDot: D, uV: v, uT: t, uBox: new THREE.Vector4(0, 0, hx, hy), uZ: new THREE.Vector2(hz, Math.min(1, Math.max(0, (lam / cell - 2.5) / 3))), uEye: new THREE.Vector3(...st.camPos), uNorm: norm, uFronts: fronts, uStep: step, uDark: dark ? 1 : 0, uRim: rim,
     uLow: c('#062638', '#2f7f9c'), uMid: c('#1c6f8a', '#86c0cd'), uTop: c('#a6ecf6', '#f6fdfc'), uC1: rgb(st.M.vec.vel).lerp(c('#ffffff', '#0d3f55'), 0.55), uC2: rgb(st.M.vec.friction) };
   layer('tank', grid(), TANK_V, TANK_F, 0, U);
+}
+
+/* ---------------- Onda di regime da una mappa di fasori ---------------- */
+
+// La mappa contiene C, S e la distanza dal punto più vicino delle aperture, su mezzo piano (la figura è simmetrica). Prima di metterli nella
+// texture si toglie la fase k r dell'onda circolare: ciò che resta varia piano, quindi l'interpolazione è esatta anche con poche celle per λ.
+const half = v => THREE.DataUtils.toHalfFloat(v);
+function tex2(slot, key, W, H, format, fill) {
+  let e = cache[slot];
+  if (e?.key === key) return e.tex;
+  if (!e || e.W !== W || e.H !== H) { e?.tex.dispose(); const n = format === THREE.RGBAFormat ? 4 : 1, tex = new THREE.DataTexture(new Uint16Array(W * H * n), W, H, format, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; e = cache[slot] = { W, H, tex }; }
+  fill(e.tex.image.data); e.key = key; e.tex.needsUpdate = true; return e.tex;
+}
+export const phasorMap = (key, { W, Hh, i0, h, Cs, Ss, R }, x0, k) => tex2('map', key, W, Hh, THREE.RGBAFormat, d => {
+  for (let j = 0, q = 0; j < Hh; j++) for (let i = 0; i < W; i++, q++) {
+    const n = i < i0 ? j * W + i0 : q, x = x0 + ((i < i0 ? i0 : i) + 0.5) * h, r = Math.hypot(x, (j + 0.5) * h), c = Math.cos(k * r), s = Math.sin(k * r), o = 4 * q;   // sotto la parete si ripete la prima colonna buona
+    d[o] = half(Cs[n] * c + Ss[n] * s); d[o + 1] = half(Ss[n] * c - Cs[n] * s); d[o + 2] = half(R[n]);
+  }
+});
+
+const PHASE = `
+  uniform sampler2D uMap; uniform vec4 uGrid, uOnda; uniform vec3 uEnd; uniform float uT;
+  float sm(float u) { u = clamp(u, 0.0, 1.0); return u * u * (3.0 - 2.0 * u); }
+  // uGrid = (x iniziale, larghezza, altezza della mappa, —); uOnda = (k, giri fatti, f, V); uEnd = (fine dell'onda, mezza altezza, inizio)
+  float field(vec2 p) {
+    float y = abs(p.y), edge = 1.0 - sm((y - uEnd.y * 0.8) / (uEnd.y * 0.2)), w = 6.2831853 * uOnda.y; if (p.x > uEnd.x) return 0.0;
+    if (p.x < 0.0) return edge * 0.6 * sm((p.x - uEnd.z) / 2.0) * sin(w - uOnda.x * p.x);
+    vec4 m = texture2D(uMap, vec2((p.x - uGrid.x) / uGrid.y, y / uGrid.z)); float ta = uT - m.z / uOnda.w, a = w - uOnda.x * length(p);
+    return edge * clamp(ta * uOnda.z * 0.7, 0.0, 1.0) * (m.x * sin(a) - m.y * cos(a));
+  }`;
+const LIGHT_V = `precision highp float; ${PHASE} uniform vec4 uBox; uniform vec2 uZ; varying vec3 vW;
+  void main() { vec2 p = uBox.xy + position.xy * uBox.zw; vec3 w = vec3(p, uZ.x * uZ.y * field(p)); vW = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`;
+const LIGHT_F = `precision highp float; ${PHASE}
+  uniform vec4 uBox, uDot, uWall; uniform vec3 uEye, uBase, uCol; uniform vec2 uZ; uniform float uDark, uPan; varying vec3 vW;
+  void main() {
+    vec2 p = vW.xy; float z = field(p), e = max(length(fwidth(p)) * 0.6, 0.2 / uOnda.x);
+    vec2 g = vec2(field(p + vec2(e, 0)) - field(p - vec2(e, 0)), field(p + vec2(0, e)) - field(p - vec2(0, e))) * uZ.x / (2.0 * e);
+    if (abs(p.x) < 0.3 || abs(p.x - uEnd.x) < 2.0 * e) g = vec2(0.0);
+    vec3 n = normalize(vec3(-g, 1.0)), v = normalize(uEye - vW), l = normalize(vec3(-0.62, 0.42, 0.70)), h = normalize(l + v);
+    float q = pow(clamp(z * 1.25, 0.0, 1.0), 1.15); float low = clamp(-z, 0.0, 1.0);
+    vec3 col = mix(uBase * (1.0 - 0.22 * low), uCol, 0.92 * q) * (1.0 + 0.50 * (dot(n, l) / l.z - 1.0));
+    col += mix(vec3(1.0), uCol, 0.3) * (0.30 * pow(max(dot(n, h), 0.0), 60.0) * smoothstep(0.0, 0.2, abs(z)) + 0.22 * q * uDark);
+    // Ombre di parete e schermo (la luce viene da sinistra, dietro) e del galleggiante.
+    float s = 1.0;
+    if (p.x > 0.0) { float u = p.x * l.z / -l.x, yw = p.y + p.x * l.y / -l.x, a = uWall.y, d = uWall.z, gap = d > 0.0 ? abs(abs(yw) - d * 0.5) - a * 0.5 : abs(yw) - a * 0.5; s *= 1.0 - 0.34 * smoothstep(-0.12, 0.12, gap) * (1.0 - smoothstep(uWall.x * 0.8, uWall.x * 1.1, u)); }
+    if (uPan > 0.0 && p.x > uEnd.x) s *= 1.0 - 0.40 * (1.0 - smoothstep(uPan * 0.85, uPan * 1.1, (p.x - uEnd.x) * l.z / -l.x));
+    if (uDot.w > 0.0) { float H = max(uDot.z - vW.z, 0.0); s *= 1.0 - 0.42 * (1.0 - smoothstep(0.5, 1.5, length(p - (uDot.xy - l.xy / l.z * (H + 0.6 * uDot.w))) / uDot.w)); }
+    gl_FragColor = vec4(col * s, 1.0);
+  }`;
+// wall = [altezza, a, d (0 = una sola fenditura)]; pan = altezza dello schermo (0 = senza)
+export function lightField({ x0, x1, yf, map, gridW, gridH, start, end, lam, V, T, hz, color, base, wall, pan = 0, dot = null }) {
+  if (!st.active) return;
+  const cell = Math.max((x1 - x0) / NX, 2 * yf / NY);
+  layer('light', grid(), LIGHT_V, LIGHT_F, 0, { uMap: map, uGrid: new THREE.Vector4(start, gridW, gridH, 0), uOnda: new THREE.Vector4(2 * Math.PI / lam, (V / lam * T) % 1, V / lam, V), uEnd: new THREE.Vector3(end, yf, start), uT: T,
+    uBox: new THREE.Vector4((x0 + x1) / 2, 0, (x1 - x0) / 2, yf), uZ: new THREE.Vector2(hz, Math.min(1, Math.max(0, (lam / cell - 2.5) / 3))), uEye: new THREE.Vector3(...st.camPos), uDark: st.dark ? 1 : 0,
+    uBase: rgb(base), uCol: rgb(color), uWall: new THREE.Vector4(...wall, 0), uPan: pan, uDot: dot ? new THREE.Vector4(...dot) : V4() });
+}
+
+/* ---------------- Schermo con le frange ---------------- */
+
+const BAND_V = `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const BAND_F = `precision highp float; uniform sampler2D uI; uniform vec4 uP; uniform vec3 uCol, uBack; uniform vec2 uH; varying vec3 vW;
+  float sm(float u) { u = clamp(u, 0.0, 1.0); return u * u * (3.0 - 2.0 * u); }
+  void main() {   // uP = (L, mezza altezza, istante, V); uH = (altezza, f)
+    float I = texture2D(uI, vec2(vW.y / uP.y * 0.5 + 0.5, 0.5)).r * sm((uP.z - length(vec2(uP.x, vW.y)) / uP.w) * uH.y * 0.35), q = pow(max(I, 0.0), 0.6);
+    vec2 d = min(vec2(uP.y - abs(vW.y), uH.x - vW.z), vec2(vW.z + 1.0)); float in1 = smoothstep(0.10, 0.16, min(d.x, d.y));
+    gl_FragColor = vec4(mix(uBack * 1.9, mix(uBack, uCol, q) + 0.10 * q, in1), 1.0);
+  }`;
+// La stessa intensità I(y) del grafico, letta da una texture; ogni punto si accende quando l'onda lo raggiunge.
+export function bandScreen({ key, x, yf, h, I, T, V, f, color, gap = 0.01 }) {
+  if (!st.active) return;
+  const map = tex2('band', key, I.length, 1, THREE.RedFormat, d => { for (let i = 0; i < I.length; i++) d[i] = half(I[i]); });
+  const m = layer('band', quad(), BAND_V, BAND_F, 0, { uI: map, uP: new THREE.Vector4(x, yf, T, V), uH: new THREE.Vector2(h, f), uCol: rgb(color), uBack: rgb('#101014') });
+  m.matrixAutoUpdate = false; m.matrix.set(0, 0, 1, x - gap, 2 * yf, 0, 0, 0, 0, h, 0, h / 2, 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true;
 }
