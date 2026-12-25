@@ -1,385 +1,138 @@
-// Home Page di Fisicamente — Atlante Scientifico Editoriale.
-// 1) Tema Carta (#f6f3ea) / Scuro (#0B0B0D) sincronizzato con app.html via fs.theme
-// 2) Riproduzione MP4 reale delle 5 tavole (tema carta / scuro, registrate dal vero motore)
-// 3) Indice dei capitoli generato dinamicamente da js/experiments/registry.js
-// 4) Riga editoriale «Riprendi l'ultima tavola» da fs.lastExp
-// 5) Supporto offline PWA (js/core/pwa.js)
-import { mathHTML } from './core/mathlabel.js';
+// Home: la teca con le scene dell'app (quella al centro si muove), la ricerca, gli scaffali con tutti gli argomenti, il percorso di matematica.
+// La scena dal vivo sta in landing-teca.js e si carica a parte: se manca il 3D restano le figure ferme e tutto il resto funziona lo stesso.
+// Le miniature sono fotogrammi delle scene vere dell'app. Dati e miniature si rigenerano con tools/genera-home.py quando cambia il registro degli esperimenti.
 import './core/pwa.js';
+import { AREE, PERCORSO } from './landing-dati.js';
 
-const THEME_KEY = 'fs.theme';
-const LAST_EXP_KEY = 'fs.lastExp';
+const $ = id => document.getElementById(id), root = document.documentElement;
+const url = id => `app.html?exp=${encodeURIComponent(id)}`;
+const read = k => { try { return JSON.parse(localStorage.getItem('fs.' + k)); } catch { return null; } };
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// Titoli con simboli: in Computer Modern corsivo come nell'app.
+const nice = t => t.replace('z = f(x, y)', '<i>z</i> = <i>f</i>(<i>x</i>, <i>y</i>)').replace('eˣ, ln x e sin x', '<i>eˣ</i>, ln <i>x</i> e sin <i>x</i>');
 
-const PLATES = [
-  {
-    slug: 'tavola-1-charges',
-    roman: 'I',
-    href: 'app.html?exp=charges&view=3d',
-    alt: 'Tavola I — Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche',
-    body: 'Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche.',
-  },
-  {
-    slug: 'tavola-2-slit2',
-    roman: 'II',
-    href: 'app.html?exp=slit2',
-    alt: 'Tavola II — Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità I(y)',
-    body: 'Interferenza a doppia fenditura, onde di Huygens–Fresnel e intensità $I(y)$.',
-  },
-  {
-    slug: 'tavola-3-surfaces',
-    roman: 'III',
-    href: 'app.html?exp=surfaces&scenario=tangent',
-    alt: 'Tavola III — Piano tangente a una superficie z = f(x, y), curve di sezione e curva di livello',
-    body: 'Piano tangente a una superficie $z = f(x, y)$, sezioni parziali e curva di livello.',
-  },
-  {
-    slug: 'tavola-4-gfield',
-    roman: 'IV',
-    href: 'app.html?exp=gfield&scenario=two_masses&view=3d',
-    alt: 'Tavola IV — Campo gravitazionale 3D, sistema a due masse con Fiume di spazio e orbita circolare',
-    body: 'Campo gravitazionale 3D, sistema a due masse con orbita circolare e vettore $\\vec{g}$.',
-  },
-  {
-    slug: 'tavola-5-taylor',
-    roman: 'V',
-    href: 'app.html?exp=taylor',
-    alt: 'Tavola V — Polinomi di Taylor T_n(x) di sin(x) fino al grado 15',
-    body: 'Polinomi di Taylor $T_n(x)$ di $\\sin(x)$, convergenza fino al grado $15$.',
-  },
-];
+/* ---------- Scaffali ---------- */
+// Parole che si cercano e che nei titoli non ci sono.
+const ALIAS = { board: 'disegno appunti penna', builder: 'sandbox', incline: 'attrito forze blocco rampa', projectile: 'proiettile gittata caduta lancio', uniform: 'mru mrua velocita accelerazione cinematica', circular: 'centripeta giostra', relative: 'galilei barca treno', spring: 'hooke elastica armonico', pendulum: 'oscillazione periodo', orbits: 'pianeti satelliti gravita', gfield: 'gravita spazio', cannon: 'fuga satellite gravita', threebody: 'gravita caos',
+  archimedes: 'galleggia acqua densita', stevin: 'pressione acqua', bernoulli: 'venturi portata tubo', gas: 'temperatura pressione volume isoterma adiabatica', cycles: 'entropia motore frigorifero rendimento', charges: 'coulomb elettrico', potential: 'tensione volt condensatore', bfield: 'magnete calamita solenoide ampere', lorentz: 'magnetico ciclotrone', emwave: 'luce maxwell', circuits: 'ohm resistenza kirchhoff corrente', refraction: 'snell luce prisma', lenses: 'immagine occhiali', mirrors: 'immagine', slit1: 'diffrazione luce onde', slit2: 'young interferenza luce onde', sources: 'doppler suono onde', string: 'stazionarie suono', collision1d: 'quantita di moto', collision2d: 'biliardo quantita di moto', pulleys: 'atwood', lever: 'equilibrio torcente', stars: 'sole supernova buco nero', trig: 'seno coseno trigonometria', explog: 'esponenziale logaritmo', odemeth: 'ode', odes: 'differenziali ode', odes2: 'differenziali ode', functions: 'parabola retta grafico', surfaces: 'gradiente due variabili' };
+const items = AREE.flatMap(a => a.items.map(e => ({ ...e, area: a, key: norm(` ${e.title} ${a.title} ${e.sub} ${ALIAS[e.id] ?? ''} ${a.subject}`).replace(/[^a-z0-9 ]+/g, ' ') })));
+const pic = id => `icons/argomenti/${id}-${root.dataset.theme}.webp`;
+$('shelves').innerHTML = AREE.map((a, k) => `<section class="row"><h3>${a.title}</h3>${a.id === 'analisi1' ? '<a class="go" href="#percorso">In che ordine studiarli</a>' : ''}<ul>${a.items.map(e =>
+  `<li><a href="${url(e.id)}"><span class="pic" data-t="${e.title}"><img data-id="${e.id}" src="${pic(e.id)}" width="520" height="390" alt=""${k < 2 ? '' : ' loading="lazy"'} decoding="async"></span><span class="t">${nice(e.title)}</span></a></li>`).join('')}</ul></section>`).join('');
+// Miniatura che non si apre: si prova quella dell'altro tema, poi resta il titolo sul foglio quadrettato.
+document.addEventListener('error', e => {
+  const im = e.target; if (im.tagName !== 'IMG' || !im.dataset.id) return;
+  if (im.dataset.tried) im.parentNode.classList.add('miss');
+  else { im.dataset.tried = '1'; im.src = `icons/argomenti/${im.dataset.id}-${root.dataset.theme === 'dark' ? 'light' : 'dark'}.webp`; }
+}, true);
+// La teca: gli stessi oggetti in fila; le immagini si scaricano solo vicino a quello scelto.
+const shelf = $('shelf'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+shelf.innerHTML = items.map((e, i) => `<li class="item" data-i="${i}"><a href="${url(e.id)}" aria-label="${e.title}"><span class="fig" data-t="${e.title}"><img data-id="${e.id}" width="520" height="390" alt="" draggable="false" decoding="async"></span><span class="tag">${nice(e.title)}</span></a></li>`).join('');
+const SHORT = { meccanica: 'Meccanica', sistemi: 'Urti', oscillazioni: 'Onde', gravitazione: 'Gravità', termo: 'Calore', em: 'Elettricità', ottica: 'Ottica' };   // così i dodici capitoli stanno in una riga
+$('chapters').innerHTML = AREE.map(a => `<button type="button" data-a="${a.id}">${SHORT[a.id] ?? a.title}</button>`).join('');
+const li = [...shelf.children], tabs = [...$('chapters').children];
+const near = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const im = e.target.querySelector('img'); if (!im.src) im.src = pic(im.dataset.id); near.unobserve(e.target); } }, { root: shelf, rootMargin: '0px 40% 0px 40%' });
+li.forEach(l => near.observe(l));
+const rows = [...document.querySelectorAll('.row')], tiles = [...document.querySelectorAll('.row li')];
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[ch]));
+/* ---------- Oggetto scelto ---------- */
+let cur = -1, shown = items.map((_, i) => i), hoverT = 0, FORMULE = null;
+import('./landing-formule.js').then(m => { FORMULE = m.FORMULE; if (cur >= 0) $('formula').innerHTML = FORMULE[items[cur].id]; });
+function choose(i) {
+  if (i === cur || i < 0) return;
+  li[cur]?.classList.remove('on'); cur = i; li[i].classList.add('on');
+  const e = items[i]; $('name').innerHTML = nice(e.title); $('sub').textContent = e.sub; $('formula').innerHTML = FORMULE?.[e.id] ?? ''; $('open').href = url(e.id); $('open').setAttribute('aria-label', `Apri ${e.title}`);
+  for (const t of tabs) { const on = t.dataset.a === e.area.id; if (on !== (t.getAttribute('aria-current') === 'true')) { t.setAttribute('aria-current', on); if (on) { const c = $('chapters'); c.scrollTo({ left: t.offsetLeft - c.clientWidth / 2 + t.offsetWidth / 2, behavior: calm.matches ? 'auto' : 'smooth' }); } } }
+  live(i);
+}
+const center = i => { const l = li[i]; return l.offsetLeft + l.offsetWidth / 2 - shelf.clientWidth / 2; };
+function go(i, soft = true) { shelf.scrollTo({ left: center(i), behavior: soft && !calm.matches ? 'smooth' : 'auto' }); }
+let tick = 0;
+function middle() { tick = 0; if (!shown.length) return; const x = shelf.scrollLeft; let b = shown[0], d = 1e9; for (const i of shown) { const k = Math.abs(center(i) - x); if (k < d) { d = k; b = i; } } choose(b); }
+shelf.addEventListener('scroll', () => { tick ||= requestAnimationFrame(middle); }, { passive: true });
+const step = d => { const k = shown.indexOf(cur) + d; if (shown[k] != null) go(shown[k]); };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+shelf.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const k = shown[shown.indexOf(cur) + d]; if (k != null) li[k].firstElementChild.focus({ preventScroll: true }); });
+shelf.addEventListener('focusin', e => { const l = e.target.closest('.item'); if (l && e.target.matches(':focus-visible')) go(+l.dataset.i); });
+// Col mouse basta passare sopra a un oggetto vicino per vederlo muovere, senza che la mensola scorra.
+shelf.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const l = e.target.closest('.item'); clearTimeout(hoverT); if (l) hoverT = setTimeout(() => choose(+l.dataset.i), 140); });
+shelf.addEventListener('pointerleave', () => clearTimeout(hoverT));
+$('chapters').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; const i = shown.find(k => items[k].area.id === a); if (i != null) go(i); });
 
-/* ---------------- Tema sincronizzato con app.html ---------------- */
+/* ---------- Ricerca ---------- */
+let best = null;
+function search() {
+  const raw = $('q').value.trim(), q = norm(raw);
+  const words = q.split(/[^a-z0-9]+/).filter(Boolean).map(w => (w.length > 4 ? w.replace(/[aeio]$/, '') : w));   // «derivate» trova «derivata»
+  const hit = items.map(e => words.every(w => e.key.includes(' ' + w))), n = hit.filter(Boolean).length;
+  const rank = e => { const t = norm(e.title); return t.startsWith(q) ? 0 : words.every(w => (' ' + t).includes(' ' + w)) ? 1 : 2; };
+  tiles.forEach((t, i) => { t.hidden = !hit[i]; t.classList.remove('best'); });
+  rows.forEach(r => { r.hidden = !r.querySelector('li:not([hidden])'); });
+  shown = items.map((e, i) => i).filter(i => hit[i]); li.forEach((l, i) => { l.hidden = !hit[i]; });
+  tabs.forEach(t => { t.disabled = !shown.some(i => items[i].area.id === t.dataset.a); }); document.body.classList.toggle('empty', !n);
+  best = raw && n ? items.map((e, i) => i).filter(i => hit[i]).sort((a, b) => rank(items[a]) - rank(items[b]) || a - b)[0] : null;
+  if (best != null) tiles[best].classList.add('best');   // quello che si apre con Invio
+  $('percorso').hidden = !!raw; $('none').hidden = n > 0;
+  if (!n) $('none').textContent = `Nessun argomento per «${raw}». Con una parola sola è più facile: «onde», «gravità», «derivata».`;
+  if (n) { const i = best ?? (shown.includes(cur) ? cur : shown[0]); go(i, false); choose(i); } else live(-1);
+  $('count').textContent = raw ? `${n} ${n === 1 ? 'argomento' : 'argomenti'}` : '';
+}
+$('q').addEventListener('input', () => { search(); if (scrollY > 0) scrollTo({ top: 0, behavior: 'instant' }); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && best != null) location.href = url(items[best].id); if (e.key === 'Escape') { $('q').value = ''; search(); } });
 
-function getTheme() {
-  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+/* ---------- Ripresa e percorso ---------- */
+function resume() {
+  const last = read('lastExp'), e = items.find(k => k.id === last); $('again').hidden = !e; $('intro').hidden = !!e;
+  if (e) { $('resume').href = url(e.id); $('resumeTitle').innerHTML = nice(e.title); }
+  $('pathList').innerHTML = PERCORSO.map(s => `<li><a href="${url(s.id)}"${s.id === last ? ' aria-current="step"' : ''}><b>${s.name}</b><span>${s.line}</span></a></li>`).join('');
 }
 
-function syncThemeMeta() {
-  const bg = getTheme() === 'dark' ? '#0b0b0d' : '#f6f3ea';
-  document.documentElement.style.background = bg;
-  const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = bg;
-  const btn = document.getElementById('themeToggle');
-  if (btn) {
-    const label = getTheme() === 'dark' ? 'Passa al tema carta calda' : 'Passa al tema scuro';
-    btn.setAttribute('aria-label', label);
-    btn.title = label;
-  }
+/* ---------- Tema: lo stesso dell'app ---------- */
+function theme(t, save) {
+  root.dataset.theme = t; if (save) try { localStorage.setItem('fs.theme', JSON.stringify(t)); } catch { /* navigazione privata */ }
+  document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0b0b0d' : '#f6f3ea';
+  $('theme').setAttribute('aria-label', t === 'dark' ? 'Passa al tema chiaro' : 'Passa al tema scuro');
+  for (const im of document.querySelectorAll('img[data-id]')) if (im.src && !im.src.endsWith(pic(im.dataset.id))) { delete im.dataset.tried; im.parentNode.classList.remove('miss'); im.src = pic(im.dataset.id); }
+  live(cur);
 }
+$('theme').addEventListener('click', () => theme(root.dataset.theme === 'dark' ? 'light' : 'dark', true));
+const sync = () => { const t = read('theme'); if ((t === 'light' || t === 'dark') && t !== root.dataset.theme) theme(t); resume(); };
+addEventListener('storage', sync); addEventListener('pageshow', e => { if (e.persisted) sync(); });
 
-const reducedMotionMQ = matchMedia('(prefers-reduced-motion: reduce)');
-let plateInView = true;
-
-function syncPlateVideo() {
-  const video = document.getElementById('plateVideo');
-  const p = PLATES[currentPlate];
-  if (!video || !p) return;
-  const nextSrc = `media/tavole/${p.slug}-${getTheme()}.mp4`;
-  if (video.getAttribute('src') !== nextSrc) {
-    video.setAttribute('src', nextSrc);
-    video.load();
-  }
-  if (reducedMotionMQ.matches || !plateInView) {
-    video.pause();
-  } else {
-    video.play().catch(() => {});
-  }
+/* ---------- Dal vivo: un solo WebGL, solo l'oggetto scelto, solo se si vede ---------- */
+const box = $('live'); let lost = false, vivo = null, job = 0, raf = 0, last = 0, warm = 0, seen = true, timer = 0;
+const webgl = (() => { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } })();
+const size = () => vivo.size(li[cur].clientWidth, Math.min(devicePixelRatio || 1, 2));
+function live(i) {
+  job++; clearTimeout(timer); cancelAnimationFrame(raf); raf = 0; box.classList.remove('go'); box.hidden = true;
+  if (i < 0 || items[i].id === 'board' || calm.matches || !webgl || lost) return;
+  timer = setTimeout(() => start(i, job), 220);   // scorrendo in fretta non si carica niente
 }
-
-function setTheme(next) {
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem(THEME_KEY, JSON.stringify(next)); } catch {}
-  syncThemeMeta();
-  syncPlateVideo();
-}
-
-function toggleTheme() {
-  setTheme(getTheme() === 'dark' ? 'light' : 'dark');
-}
-
-document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
-document.getElementById('footerThemeBtn')?.addEventListener('click', toggleTheme);
-syncThemeMeta();
-
-/* ---------------- Selettore delle 5 tavole video reali ---------------- */
-
-const plateVideoEl = document.getElementById('plateVideo');
-const plateOpenEl = document.getElementById('plateOpen');
-const plateCapEl = document.getElementById('plateCaption');
-const plateBtns = [...document.querySelectorAll('.plate-btn')];
-const openLinks = [
-  plateOpenEl,
-  document.querySelector('.hero-action'),
-  document.querySelector('.site-nav .open-link'),
-  document.querySelector('.colophon-links a[href^="app.html"]'),
-].filter(Boolean);
-let currentPlate = 0;
-
-function syncOpenLinks(href) {
-  for (const link of openLinks) link.href = href;
-}
-
-if (plateVideoEl) {
-  plateVideoEl.addEventListener('click', () => {
-    const target = PLATES[currentPlate]?.href;
-    if (target) location.assign(target);
-  });
-
-  if (typeof IntersectionObserver !== 'undefined') {
-    const io = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        plateInView = entry.isIntersecting;
-        if (!plateInView || reducedMotionMQ.matches) plateVideoEl.pause();
-        else plateVideoEl.play().catch(() => {});
-      }
-    }, { threshold: 0.08 });
-    io.observe(plateVideoEl);
-  }
-
-  reducedMotionMQ.addEventListener?.('change', () => {
-    if (reducedMotionMQ.matches) plateVideoEl.pause();
-    else if (plateInView) plateVideoEl.play().catch(() => {});
-  });
-}
-
-function renderPlateCaption() {
-  const p = PLATES[currentPlate];
-  if (!plateCapEl || !p) return;
-  plateCapEl.innerHTML = `Tavola ${esc(p.roman)} — ${mathHTML(p.body)}`;
-}
-
-function selectPlate(index) {
-  const next = PLATES[index];
-  if (!next || index === currentPlate) return;
-  currentPlate = index;
-
-  plateBtns.forEach((b, i) => {
-    const on = i === index;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', String(on));
-  });
-
-  syncOpenLinks(next.href);
-  if (plateVideoEl) plateVideoEl.setAttribute('aria-label', next.alt);
-  renderPlateCaption();
-  syncPlateVideo();
-}
-
-plateBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    const idx = Number(btn.dataset.plate);
-    if (Number.isInteger(idx)) selectPlate(idx);
-  });
-});
-
-syncOpenLinks(PLATES[currentPlate].href);
-renderPlateCaption();
-syncPlateVideo();
-
-/* ---------------- Riprendi l'ultima tavola (fs.lastExp) ---------------- */
-
-let areasData = null;
-
-function readLastExpId() {
+async function start(i, my) {
   try {
-    const raw = localStorage.getItem(LAST_EXP_KEY);
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw);
-      return typeof parsed === 'string' && parsed ? parsed : null;
-    } catch {
-      return raw.trim() || null;
-    }
-  } catch {
-    return null;
-  }
+    if (!vivo) { const { Teca } = await import('./landing-teca.js'); vivo ??= new Teca(box, $('stage3d'), $('ink')); await Promise.all(['20px KaTeX_Main', 'italic 20px KaTeX_Math'].map(f => document.fonts.load(f))); }
+    const exp = await vivo.load(items[i].id); if (my !== job) return;
+    vivo.close(); li[i].querySelector('.fig').append(box); box.hidden = false; vivo.open(exp); size(); warm = 0; last = 0; raf = requestAnimationFrame(loop);
+  } catch (err) { console.warn('Resta la figura ferma:', err); box.hidden = true; }
 }
-
-function updateResumeLine(areas) {
-  const line = document.getElementById('resumeLine');
-  const titleEl = document.getElementById('resumeTitle');
-  if (!line || !titleEl) return;
-  const lastId = readLastExpId();
-  if (!lastId) {
-    line.classList.add('hidden');
-    return;
-  }
-  let found = null;
-  for (const a of areas) {
-    const hit = a.experiments.find(e => e.id === lastId);
-    if (hit) { found = hit; break; }
-  }
-  if (!found) {
-    line.classList.add('hidden');
-    return;
-  }
-  line.href = `app.html?exp=${encodeURIComponent(found.id)}`;
-  titleEl.innerHTML = mathHTML(found.title);
-  line.classList.remove('hidden');
+function loop(ts) {
+  raf = 0; if (!seen || document.hidden || box.hidden) { last = 0; return; }
+  const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts; warm += dt;
+  try { vivo.frame(warm > 1.6 ? dt : 0); } catch (err) { console.warn('Resta la figura ferma:', err); box.hidden = true; return; }
+  if (warm > 1.5 && !box.classList.contains('go')) box.classList.add('go');   // le frecce sono già cresciute: il passaggio dalla figura ferma non si nota
+  raf = requestAnimationFrame(loop);
 }
+// Se la scheda grafica si riavvia, da lì in poi restano le figure ferme.
+$('stage3d').addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; live(-1); });
+const wake = () => { if (!raf && vivo?.exp && !box.hidden) { last = 0; raf = requestAnimationFrame(loop); } };
+new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }).observe($('shelf'));
+document.addEventListener('visibilitychange', wake);
+let w0 = innerWidth, h0 = innerHeight;
+addEventListener('resize', () => { if (innerWidth === w0 && Math.abs(innerHeight - h0) < 120) return; w0 = innerWidth; h0 = innerHeight; go(cur, false); if (vivo?.exp && !box.hidden) size(); });
+calm.addEventListener('change', () => live(cur));
 
-/* ---------------- Percorso di matematica (tappe da registry.js) ---------------- */
-
-function renderPath(steps) {
-  const nav = document.getElementById('percorso');
-  const list = document.getElementById('pathList');
-  if (!nav || !list) return;
-  const last = readLastExpId();
-  list.style.setProperty('--steps', steps.length > 10 ? Math.ceil(steps.length / 2) : steps.length);
-  list.innerHTML = steps.map((s, i) => {
-    const here = s.id === last;
-    return `<li${here ? ' class="here"' : ''}><a href="app.html?exp=${encodeURIComponent(s.id)}"${here ? ' aria-current="step"' : ''}>`
-      + `<span class="n">${i + 1}</span><b>${esc(s.name)}</b><small>${esc(s.line)}</small></a></li>`;
-  }).join('');
-  nav.classList.remove('hidden');
-}
-
-/* ---------------- Indice dei capitoli dinamico da registry.js ---------------- */
-
-const tocGridEl = document.getElementById('tocGrid');
-const searchEl = document.getElementById('tocSearch');
-const searchClearEl = document.getElementById('tocSearchClear');
-const filterBtns = [...document.querySelectorAll('.toc-filter')];
-
-const state = {
-  subject: 'all',
-  query: '',
-};
-
-function syncFilterUI() {
-  filterBtns.forEach(btn => {
-    const on = btn.dataset.subj === state.subject;
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-selected', String(on));
-  });
-}
-
-function renderToc() {
-  if (!tocGridEl || !areasData) return;
-  const q = state.query.trim().toLowerCase();
-  let html = '';
-
-  areasData.forEach((area, areaIdx) => {
-    const subj = area.subject ?? 'fisica';
-    if (state.subject !== 'all' && subj !== state.subject) return;
-
-    const chNum = areaIdx + 1;
-    const chCode = String(chNum).padStart(2, '0');
-    const areaMatches = !q || area.title.toLowerCase().includes(q);
-
-    const exps = area.experiments
-      .map((exp, modIdx) => ({ exp, code: `${chNum}.${modIdx + 1}` }))
-      .filter(({ exp }) => {
-        if (areaMatches) return true;
-        const hay = `${exp.title} ${exp.subtitle ?? ''} ${exp.id ?? ''}`.toLowerCase();
-        return hay.includes(q);
-      });
-
-    const soon = (area.soon ?? []).filter(item => areaMatches || item.toLowerCase().includes(q));
-
-    if (!exps.length && !soon.length) return;
-
-    html += `<div class="chapter">`;
-    html += `<div class="chapter-title"><span class="num">${chCode}</span><span>${esc(area.title)}</span></div>`;
-    html += `<ul>`;
-    for (const { exp, code } of exps) {
-      html += `<li><a href="app.html?exp=${encodeURIComponent(exp.id)}"><span class="mod-title">${mathHTML(exp.title)}</span><span class="pg">${code}</span></a></li>`;
-    }
-    for (const item of soon) {
-      html += `<li class="soon">${mathHTML(item)}</li>`;
-    }
-    html += `</ul></div>`;
-  });
-
-  if (!html) {
-    const msg = state.query.trim()
-      ? `Nessun capitolo o argomento trovato per «${esc(state.query.trim())}».`
-      : 'Nessun capitolo corrisponde al filtro selezionato.';
-    html = `<div class="toc-empty">${msg} <button type="button" id="tocResetBtn">Mostra tutti</button></div>`;
-  }
-
-  tocGridEl.innerHTML = html;
-  document.getElementById('tocResetBtn')?.addEventListener('click', () => {
-    state.subject = 'all';
-    state.query = '';
-    if (searchEl) searchEl.value = '';
-    searchClearEl?.classList.add('hidden');
-    syncFilterUI();
-    renderToc();
-  });
-}
-
-filterBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    state.subject = btn.dataset.subj;
-    syncFilterUI();
-    renderToc();
-  });
-});
-
-// Link «Fisica» e «Matematica» in header filtrano l'indice e scorrono lì
-document.querySelectorAll('[data-jump-subj]').forEach(link => {
-  link.addEventListener('click', () => {
-    state.subject = link.dataset.jumpSubj;
-    syncFilterUI();
-    renderToc();
-  });
-});
-
-if (searchEl) {
-  searchEl.addEventListener('input', () => {
-    state.query = searchEl.value;
-    searchClearEl?.classList.toggle('hidden', !state.query.length);
-    renderToc();
-  });
-  searchEl.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && state.query) {
-      state.query = '';
-      searchEl.value = '';
-      searchClearEl?.classList.add('hidden');
-      renderToc();
-    }
-  });
-}
-
-searchClearEl?.addEventListener('click', () => {
-  state.query = '';
-  if (searchEl) {
-    searchEl.value = '';
-    searchEl.focus?.();
-  }
-  searchClearEl.classList.add('hidden');
-  renderToc();
-});
-
-// Ri-render KaTeX appena il defer di katex.min.js è terminato
-function rerenderMath() {
-  renderPlateCaption();
-  if (areasData) {
-    updateResumeLine(areasData);
-    renderToc();
-  }
-}
-
-if (!window.katex) {
-  window.addEventListener('load', rerenderMath, { once: true });
-}
-
-(async () => {
-  try {
-    const { AREAS, mathPath } = await import('./experiments/registry.js');
-    areasData = AREAS;
-    updateResumeLine(AREAS);
-    renderPath(mathPath());
-    renderToc();
-  } catch (err) {
-    if (tocGridEl) {
-      tocGridEl.innerHTML = `<div class="toc-empty">Impossibile caricare l'indice dei capitoli. <a href="app.html" style="color:var(--accent)">Apri il laboratorio →</a></div>`;
-    }
-    console.error('Errore caricamento indice:', err);
-  }
-})();
+/* ---------- Avvio: la teca si apre sull'ultimo argomento visto, altrimenti sulla leva ---------- */
+theme(root.dataset.theme); resume();
+{ const last = read('lastExp'), k = items.findIndex(e => e.id === last), i = k < 0 ? items.findIndex(e => e.id === 'lever') : k; go(i, false); choose(i); }
+if ($('q').value) search();   // tornando indietro il browser rimette la parola cercata
+window.teca = { items, choose, go, get vivo() { return vivo; }, get lost() { return lost; } };   // per le prove

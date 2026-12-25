@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fisicamente</title>
+  <meta name="description" content="La fisica del liceo e del primo anno di università: modelli che si muovono e si toccano, con la formula accanto.">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="landing-comune.css">
+  <link rel="stylesheet" href="landing-a.css">
+  <script>try { const t = JSON.parse(localStorage.getItem('fs.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* resta scuro */ } document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0b0d' : '#f6f3ea';</script>
+</head>
+<body>
+  <header class="head">
+    <a class="mark" href="#top" id="mark" tabindex="0">Fisicamente</a>
+    <a class="opt" href="#argomenti">Argomenti</a>
+    <button class="theme" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></button>
+    <a class="enter" href="../app.html">Apri l’app</a>
+  </header>
+
+  <main id="top">
+    <div class="film" id="film">
+      <div class="stage" id="stage">
+        <canvas id="stage3d" aria-hidden="true"></canvas>
+        <canvas id="ink" aria-hidden="true"></canvas>
+        <canvas id="veil" aria-hidden="true"></canvas>
+        <button class="grab ring" id="gAngle" type="button" role="slider" aria-label="Inclinazione del piano" aria-valuemin="8" aria-valuemax="32"></button>
+        <button class="grab body" id="gPull" type="button" role="slider" aria-label="Allungamento della molla" aria-valuemin="-9" aria-valuemax="9"></button>
+        <button class="grab body" id="gPush" type="button" role="slider" aria-label="Altezza del cubo nell’acqua" aria-valuemin="-6" aria-valuemax="6"></button>
+      </div>
+      <section class="beat" id="b0" data-at="0">
+        <h1>Fisicamente</h1>
+        <p>La fisica del liceo e del primo anno di università, con modelli che si muovono e si toccano.</p>
+      </section>
+      <section class="beat" id="b1" data-at="1">
+        <h2>Il piano inclinato</h2>
+        <p>Del peso conta solo la parte lungo il piano. Più il piano è ripido, più è grande.</p>
+        <div class="law"><div class="f" id="f1"></div><div class="n"><span>0,44 · 9,81 · sin&#8202;</span><b class="t-acc" id="n1a"></b><span> = </span><b class="t-weight" id="n1"></b></div></div>
+      </section>
+      <section class="beat" id="b2" data-at="2.1">
+        <h2>La molla</h2>
+        <p>Più la allunghi, più tira. Se la comprimi, spinge dall’altra parte.</p>
+        <div class="law"><div class="f" id="f2"></div><div class="n"><span>−80 · </span><b class="t-vel" id="n2a"></b><span> = </span><b class="t-spring" id="n2"></b></div></div>
+      </section>
+      <section class="beat" id="b3" data-at="3.3">
+        <h2>Il galleggiamento</h2>
+        <p>Il cubo affonda finché l’acqua spostata pesa quanto lui: si ferma al 60% del volume.</p>
+        <div class="law"><div class="f" id="f3"></div><div class="n"><span>1,00 · </span><b id="n3a"></b><span> · 9,81 = </span><b class="t-normal" id="n3"></b></div></div>
+      </section>
+    </div>
+
+    <section class="index" id="argomenti">
+      <h2>Tutti gli argomenti</h2>
+      <div id="list"></div>
+    </section>
+  </main>
+  <footer class="foot">
+    <a class="enter" href="../app.html">Apri l’app</a>
+    <p>Funziona nel browser, anche senza rete, su iPad e su computer. Il cubo di questa pagina ha lo spigolo di 9 cm, pesa 440 grammi ed è zavorrato in basso; il suo moto è rallentato di circa tre volte.</p>
+  </footer>
+  <script type="module" src="landing-a.js"></script>
+</body>
+</html>

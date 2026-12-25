@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fisicamente, tutti gli argomenti</title>
+  <meta name="description" content="Tutti gli argomenti di Fisicamente su una mensola: si cerca, si guarda, si apre.">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="landing-comune.css">
+  <link rel="stylesheet" href="landing-b.css">
+  <script>try { const t = JSON.parse(localStorage.getItem('fs.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* resta scuro */ } document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0b0d' : '#f6f3ea';</script>
+</head>
+<body class="clean-capture guided">
+  <header class="head solid">
+    <h1 class="mark">Fisicamente</h1>
+    <label class="find"><span class="sr">Cerca un argomento</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <input id="q" type="search" placeholder="Cerca un argomento" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+    <button class="theme" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></button>
+    <a class="enter" href="../app.html">Apri l’app</a>
+  </header>
+  <main>
+    <section class="teca" aria-label="Mensola degli argomenti">
+      <p class="intro">Fisica e matematica del liceo e del primo anno di università. <span>Ogni oggetto apre il suo esperimento.</span></p>
+      <nav class="chapters" id="chapters" aria-label="Capitoli"></nav>
+      <div class="rail">
+        <ul class="shelf" id="shelf"></ul>
+        <button class="step prev" id="prev" type="button" aria-label="Oggetto precedente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button>
+        <button class="step next" id="next" type="button" aria-label="Oggetto successivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg></button>
+      </div>
+      <div class="card" id="card">
+        <div class="who"><h2 id="name"></h2><p id="sub"></p></div>
+        <div class="formula" id="formula"></div>
+        <a class="open" id="open" href="../app.html">Apri</a>
+      </div>
+      <p class="none" id="none" hidden></p>
+    </section>
+    <section class="cabinet" id="cabinet" aria-label="Tutti gli argomenti per capitolo"></section>
+  </main>
+  <footer class="foot"><p>Funziona nel browser, anche senza rete, su iPad e su computer.</p></footer>
+  <div id="live" hidden><canvas id="stage3d" aria-hidden="true"></canvas><canvas id="ink" aria-hidden="true"></canvas></div>
+  <script type="module" src="landing-b.js"></script>
+</body>
+</html>
