@@ -159,6 +159,7 @@ function stepBall(b, dt, p, wall) {
 
 export default {
   id: 'projectile',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Moto parabolico',
   subtitle: 'Lancio libero (anche verso il basso), ostacolo e angoli complementari',
   gridLabels: p => !p.showTrace,

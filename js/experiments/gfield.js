@@ -38,6 +38,7 @@ function gAt(p, x, y) {
 
 export default {
   id: 'gfield',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   dragTune: true,
   title: 'Campo gravitazionale',
   subtitle: 'Vettori, equipotenziali, una massa di prova',

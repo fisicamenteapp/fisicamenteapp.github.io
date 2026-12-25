@@ -13,7 +13,7 @@ import { paramControl, touchSlider } from './core/ui.js';
 import { look, updateLook, drawParticles } from './core/look.js';
 import './core/pwa.js';
 import { Lasso } from './core/lasso.js';
-import { drawFBD, drawVel, drawTrail, fbdFormulas } from './core/fbd.js';
+import { drawVel, drawTrail, fbdFormulas, pickState, autoPicks, drawPicks } from './core/fbd.js';
 import { buildQuickbar } from './core/quickbar.js';
 import { RegimeNote } from './core/regime.js';
 import { Law, lawState } from './core/law.js';
@@ -91,7 +91,7 @@ const app = {
   penSizes: { pen: 2.6, brush: 7, ...store.get('penSizes', {}) },             // spessore base in px allo zoom corrente   // 'stroke' = tratti interi, 'part' = gomma precisa
   graphIdx: 0, formulasDirty: true, activeHandle: null,
   sizes: {}, sizeSel: null,
-  bodyVel: new Set(), bodyTrail: new Set(), trails: {},   // velocità e scie a richiesta dei corpi (exp.bodies)
+  bodyVel: new Set(), bodyTrail: new Set(), trails: {}, lit: {},   // velocità e scie a richiesta dei corpi (exp.bodies)
           // scala solo estetica degli oggetti disegnati negli esperimenti pronti
 };
 
@@ -963,7 +963,7 @@ function loadExperiment(id) {
   if (exp.flatKey && app.params.show3d) app.params[exp.flatKey] = false;   // si riapre sul modello pieno, non su un 3D acceso ma piatto
   app.was3d = false;
   app.sizes = store.get('sizes.' + exp.id, {});
-  app.sizeSel = null; app.bodyVel = new Set(); app.bodyTrail = new Set();
+  app.sizeSel = null; app.bodyVel = new Set(); app.bodyTrail = new Set(); app.lit = {};
   app.graphIdx = 0;
   store.set('lastExp', exp.id);
   document.title = `${exp.title} — Fisicamente`;
@@ -1239,7 +1239,7 @@ function render() {
   }
   const P = new Painter(ctx, cam, colors);
   P.handleAlpha = isClean ? () => 0 : handleVisibility;
-  const held = app.sizeSel && app.exp.bodies ? bodies(viewSim()).find(b => b.key === app.sizeSel && b.forces && !b.picks) : null;   // con i simboli (picks) le forze restano quelle della scena
+  const held = app.sizeSel && app.exp.bodies ? bodies(viewSim()).find(b => b.key === app.sizeSel && b.forces && (!b.picks || b.auto)) : null;   // con i simboli (picks) le forze restano quelle della scena
   if (held) { const [a, b] = cam.toScreen(held.x, held.y); P.fbd = { a, b, r: held.rPx * 1.4 + 6 }; }
   app.exp.draw(P, viewSim(), app.params, { active: app.activeHandle, api, size: sizeOf, sel: app.sizeSel, past: traces.past(), sym: lawState.active,
     deriving: derive.active ? { id: derive.id, step: derive.steps.i } : null });
@@ -1261,7 +1261,7 @@ function render() {
       if (app.bodyVel.has(b.key)) drawVel(P, b);
     }
     const fb = list.find(b => b.key === app.sizeSel);
-    if (fb?.forces && !fb.picks) drawFBD(P, fb);
+    if (fb?.auto) drawPicks(P, fb, app.lit[fb.key]);
   }
   drawParticles(P);
   // Formule chiave su canvas (in alto a destra anche con pannello destro chiuso, con Write / TransformMatchingTex / Indicate).
@@ -1315,7 +1315,7 @@ function updateCtxbar() {
     }
   }
   const [sx, sy] = cam.toScreen(bar.x, bar.y), w = ctxbar.offsetWidth || 200, h = ctxbar.offsetHeight || 42;
-  const left = Math.round(Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2)));
+  let left = Math.round(Math.min(innerWidth - insp.reserved - w - 8, Math.max(cam.padFn().left - 12, sx - w / 2)));
   let top = Math.max(64 + casesHeight(), sy - 54);   // mai dietro la barra dei casi
   const kp = $('keyParams');
   if (kp && !kp.classList.contains('hidden') && !document.body.classList.contains('insp-params-open')) {
@@ -1326,6 +1326,13 @@ function updateCtxbar() {
   }
   // Sotto il corpo quando sopra non c'è posto: non deve coprire le frecce del corpo libero.
   if (bar.clear) { const by = cam.toScreen(bar.x, bar.clear.y)[1]; if (top + h > by - bar.clear.r && top < by + bar.clear.r) top = Math.min(innerHeight - 170, by + bar.clear.r); }
+  // I simboli non coprono le formule chiave: si spostano alla loro sinistra o, se non c'è posto, appena sotto.
+  if (bar.picks) {
+    const r = insp.keyBody.getBoundingClientRect();
+    if (r.width > 40 && r.height > 0 && left < r.right && left + w > r.left - 8 && top < r.bottom && top + h > r.top) {
+      if (r.left - w - 12 >= 8) left = Math.round(r.left - w - 12); else top = r.bottom + 6;
+    }
+  }
   top = Math.round(top);
   if (!(Math.abs(left - ctxLeft) < 0.5)) { ctxLeft = left; ctxbar.style.left = left + 'px'; }
   if (!(Math.abs(top - ctxTop) < 0.5)) { ctxTop = top; ctxbar.style.top = top + 'px'; }
@@ -1337,7 +1344,7 @@ function bodyBar() {
   const b = bodies(viewSim()).find(o => o.key === app.sizeSel);
   if (!b) return null;
   // Corpi con `picks`: solo i simboli delle forze, nei loro colori; toccarne uno accende o spegne la sua freccia.
-  if (b.picks) return { key: 'picks:' + b.key, picks: true, x: b.x + (b.pickAt?.[0] ?? 0) / cam.scale, y: b.y - (b.pickAt ? b.pickAt[1] : -(b.rPx * 1.2 + 96)) / cam.scale, actions: b.picks.map(q => ({ ...q, label: q.tex, keepOpen: true })) };
+  if (b.picks) return { key: 'picks:' + b.key, picks: true, x: b.x + (b.pickAt?.[0] ?? 0) / cam.scale, y: b.y - (b.pickAt ? b.pickAt[1] : -(b.rPx * 1.2 + (b.auto ? 140 : 96))) / cam.scale, clear: b.auto && !b.pickAt ? { y: b.y, r: b.rPx * 1.2 + 135 } : null, actions: b.picks.map(q => ({ ...q, label: q.tex, keepOpen: true })) };
   const tog = (set, k) => () => { set.has(k) ? set.delete(k) : set.add(k); if (set === app.bodyTrail) delete app.trails[k]; };
   const allParams = app.exp.params ?? [];
   const pDefs = b.params
@@ -1459,7 +1466,16 @@ function resizables() {
 
 // Corpi dichiarati dall'esperimento (diagramma di corpo libero, velocità, scie): vedi core/fbd.js.
 function bodies(s) {
-  return app.exp.bodies?.(s, app.params, { scale: cam.scale, size: sizeOf }) ?? [];
+  const list = app.exp.bodies?.(s, app.params, { scale: cam.scale, size: sizeOf }) ?? [];
+  // I corpi che dichiarano solo le forze ricevono i simboli da accendere; `auto` = le frecce le disegna core/fbd.js.
+  for (const b of list) if (b.key === app.sizeSel && b.forces && !b.picks) {
+    const M = manimPalette(colors), k = b.key;
+    b.auto = true;
+    b.scene ??= typeof app.exp.sceneVec === 'function' ? app.exp.sceneVec(app.params) : app.exp.sceneVec;   // frecce che la scena disegna già
+    b.picks = autoPicks(b, app.lit[k] ??= pickState(), { hue: c => seriesColor(M, colors, c), trail: { on: app.bodyTrail.has(k),
+      run: () => { if (app.bodyTrail.has(k)) { app.bodyTrail.delete(k); delete app.trails[k]; } else app.bodyTrail.add(k); } } });
+  }
+  return list;
 }
 
 function selectedResizable() {

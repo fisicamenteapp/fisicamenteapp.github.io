@@ -22,22 +22,44 @@ function tipPx(P, b, ux, uy, L) {
 }
 
 // Le forze sul corpo selezionato: frecce dal centro, scala compressa comune (la più intensa è la più lunga).
-export function drawFBD(P, b, { alpha = 1 } = {}) {
+// Simboli da accendere sul corpo toccato, per gli esperimenti che dichiarano solo `forces` (chi ha `picks` suoi disegna da sé).
+// st = { off, on }: forze spente e voci in più accese ('sum', 'v', 'trail'). Le forze partono accese.
+// `scene: ['v']` nel corpo = quella freccia è già sulla scena, niente simbolo doppio.
+export const pickState = () => ({ off: new Set(), on: new Set() });
+export function autoPicks(b, st, { hue, trail }) {
+  const fs = (b.forces ?? []).filter(f => Math.hypot(f.fx, f.fy) > 1e-9), own = b.scene ?? [];
+  const flip = (set, k) => () => { set.has(k) ? set.delete(k) : set.add(k); };
+  const out = fs.map(f => ({ id: f.name, tex: f.name, color: hue(f.color), on: !st.off.has(f.name), run: flip(st.off, f.name) }));
+  if (fs.length > 1) out.push({ id: 'sum', tex: '\\Sigma F', color: hue('acc'), on: st.on.has('sum'), run: flip(st.on, 'sum') });
+  if (b.v && !own.includes('v')) out.push({ id: 'v', tex: 'v', color: hue('vel'), on: st.on.has('v'), run: flip(st.on, 'v') });
+  if (!b.noTrail) out.push({ id: 'trail', tex: '\\text{scia}', color: hue('text'), on: trail.on, run: trail.run });
+  return out;
+}
+// Frecce accese: tutte le forze del corpo nella stessa scala, così si confrontano a occhio.
+export function drawPicks(P, b, st) {
+  const fs = (b.forces ?? []).filter(f => Math.hypot(f.fx, f.fy) > 1e-9), show = fs.filter(f => !st.off.has(f.name));
+  const sx = fs.reduce((q, f) => q + f.fx, 0), sy = fs.reduce((q, f) => q + f.fy, 0), top = Math.max(...fs.map(f => Math.hypot(f.fx, f.fy)), 1e-12);
+  const sum = fs.length > 1 && st.on.has('sum') && Math.hypot(sx, sy) > 1e-3 * top ? [{ name: '\\Sigma F', fx: sx, fy: sy, color: 'acc', wide: true }] : [];
+  drawFBD(P, { ...b, forces: [...sum, ...show] }, { top });
+  if (st.on.has('v') && !(b.scene ?? []).includes('v')) drawVel(P, b);
+}
+
+export function drawFBD(P, b, { alpha = 1, top = 0 } = {}) {
   const M = P.M ?? palette(P.c), ctx = P.ctx;
   const fs = (b.forces ?? []).filter(f => Math.hypot(f.fx, f.fy) > 1e-9);
   if (!fs.length) return;
   const Fmax = Math.max(...fs.map(f => Math.hypot(f.fx, f.fy)));
   const [a, c] = P.S(b.x, b.y), placed = [];
   for (const f of fs) {
-    const F = Math.hypot(f.fx, f.fy), L = Math.max(30, arrowPx(F, Fmax, { min: 30, max: 110 })) + b.rPx * 0.2;
+    const F = Math.hypot(f.fx, f.fy), L = (top ? Math.max(18, 100 * F / top) : Math.max(30, arrowPx(F, Fmax, { min: 30, max: 110 }))) + b.rPx * 0.2;
     const [ex, ey] = tipPx(P, b, f.fx / F, f.fy / F, L), col = P.col(f.color);
-    arrowS(ctx, a, c, ex, ey, col, { width: 3, tip: 12, alpha, halo: M.bg });
+    arrowS(ctx, a, c, ex, ey, col, { width: f.wide ? 6 : 3, tip: f.wide ? 16 : 12, alpha: f.wide ? 0.55 * alpha : alpha, halo: M.bg });
     // Nome oltre la punta; se si sovrappone a uno già scritto scivola di lato.
     const ux = (ex - a) / L, uy = (ey - c) / L;
     let lx = ex + ux * 16, ly = ey + uy * 16;
-    for (let k = 0; k < 4 && placed.some(([px, py]) => Math.hypot(px - lx, py - ly) < 22); k++) { lx += -uy * 14; ly += ux * 14; }
+    for (let k = 0; k < 4 && placed.some(([px, py]) => Math.hypot(px - lx, py - ly) < 30); k++) { lx += -uy * 16; ly += ux * 16; }
     placed.push([lx, ly]);
-    tex(P, lx, ly, `\\vec ${f.name.length > 1 && !f.name.startsWith('\\') ? `{${f.name}}` : f.name}`, { size: 17, color: col, halo: M.bg, alpha });
+    tex(P, lx, ly, f.wide ? '\\Sigma\\vec F' : `\\vec ${f.name.length > 1 && !f.name.startsWith('\\') ? `{${f.name}}` : f.name}`, { size: 17, color: col, halo: M.bg, alpha });
   }
 }
 

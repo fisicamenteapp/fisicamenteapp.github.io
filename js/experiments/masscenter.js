@@ -274,6 +274,7 @@ const relTune = (s, p) => is(p, 'rel') && (!hit(p) || early(s));
 
 export default {
   id: 'masscenter',
+  sceneVec: p => (p.showVel ? ['v'] : []),   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Centro di massa',
   subtitle: 'Media pesata, sistemi isolati, esplosioni e riferimento del centro',
   dt: 1 / 240,
@@ -383,7 +384,7 @@ export default {
     if (is(p, 'walk')) {
       const w = walk(p, s.t), H = p.veh === 'boat' ? 0.5 : 1, W = p.mp * G, F = p.mp * w.ap;
       return [
-        { key: 'man', title: '\\text{la persona}', x: w.xp, y: H + 0.9, rPx: 0.5 * scale, m: p.mp, color: K[1], noResize: true, params: ['mp', 'd'], a: [w.ap, 0], v: [w.vp, 0], forces: [f('P_p', 0, -W, 'weight'), f('N', 0, W, 'normal'), f('f', F, 0, 'friction')] },
+        { key: 'man', title: '\\text{la persona}', pickAt: [330, -90], x: w.xp, y: H + 0.9, rPx: 0.5 * scale, m: p.mp, color: K[1], noResize: true, params: ['mp', 'd'], a: [w.ap, 0], v: [w.vp, 0], forces: [f('P_p', 0, -W, 'weight'), f('N', 0, W, 'normal'), f('f', F, 0, 'friction')] },
         { key: 'cart', title: `\\text{${p.veh === 'boat' ? 'la barca' : 'il carrello'}}`, x: w.xb, y: H - 0.2, rPx: 0.7 * scale, m: p.mb, color: K[2], noResize: true, params: ['mb'], a: [w.ab, 0], v: [w.vb, 0],
           forces: [f('P_b', 0, -p.mb * G, 'weight'), f('R', 0, p.mb * G + W, 'normal'), f('N_p', 0, -W, 'normal'), f('f', -F, 0, 'friction')] }];
     }

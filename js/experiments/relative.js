@@ -342,6 +342,7 @@ function drawView(Q, S, s, p, ui, sp, path) {
 
 export default {
   id: 'relative',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Moti relativi',
   subtitle: 'Due sistemi di riferimento e la composizione delle velocità',
   params: [

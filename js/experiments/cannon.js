@@ -26,6 +26,7 @@ function fallTime(s) {
 
 export default {
   id: 'cannon',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Il cannone di Newton',
   subtitle: 'Dalla caduta all\'orbita, fino alla fuga',
   timeUnit: 'min',

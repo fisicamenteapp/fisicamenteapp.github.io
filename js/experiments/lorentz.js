@@ -1155,6 +1155,7 @@ function drawAxes3d(P, V, M, origin, lx, ly, lz, ui, uName = unitView('cm').name
 
 export default {
   id: 'lorentz',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Cariche in campi E e B',
   subtitle: 'Forza di Lorentz, moto ciclotronico e selettore di velocità',
   axes: true,

@@ -61,6 +61,7 @@ function lawTeX(name, x0, v0, a) {
 
 export default {
   id: 'uniform',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Moto rettilineo',
   subtitle: 'MRU, moto uniformemente accelerato (MRUA), incontro e sorpasso',
   gridLabels: p => !p.showTrace,   // con il grafico x(t) acceso i numeri li porta il suo asse x, allineato alla scena

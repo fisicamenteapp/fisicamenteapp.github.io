@@ -36,6 +36,7 @@ const dtWedge = (p, s) => { const e = el0(p, s); return e.bound ? e.T / NW : 0.2
 
 export default {
   id: 'orbits',
+  sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Orbite e leggi di Keplero',
   subtitle: 'Ellissi, aree uguali, T² ∝ a³',
   timeUnit: p => scaleOf(p).T,
