@@ -65,13 +65,13 @@ $('q').addEventListener('input', search);
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && shown.length) location.href = appUrl(items[cur].id); if (e.key === 'Escape') { $('q').value = ''; search(); } });
 
 /* ---------- Dal vivo: un solo WebGL, solo l'oggetto scelto, solo se si vede ---------- */
-const box = $('live'); let vivo = null, job = 0, raf = 0, last = 0, warm = 0, seen = true, timer = 0;
+const box = $('live'); let lost = false, vivo = null, job = 0, raf = 0, last = 0, warm = 0, seen = true, timer = 0;
 const webgl = (() => { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } })();
 // La scena si disegna sempre a 560 × 420, come le figure ferme, e si ingrandisce con la risoluzione: scritte e tratti restano nelle stesse proporzioni.
 const size = () => vivo.size(560, 420, Math.min(2, li[cur].clientWidth / 560 * Math.min(devicePixelRatio || 1, 2)));
 function live(i) {
   job++; clearTimeout(timer); cancelAnimationFrame(raf); raf = 0; box.classList.remove('go'); box.hidden = true;
-  if (i < 0 || calm.matches || !webgl) return;
+  if (i < 0 || calm.matches || !webgl || lost) return;
   timer = setTimeout(() => start(i, job), 220);   // scorrendo in fretta non si carica niente
 }
 async function start(i, my) {
@@ -88,6 +88,8 @@ function loop(ts) {
   if (warm > 0.95 && !box.classList.contains('go')) box.classList.add('go');   // le frecce sono già cresciute: il passaggio dalla figura ferma non si nota
   raf = requestAnimationFrame(loop);
 }
+// Se la scheda grafica si riavvia, da lì in poi restano le figure ferme.
+$('stage3d').addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; live(-1); });
 const wake = () => { if (!raf && vivo?.exp && !box.hidden) { last = 0; raf = requestAnimationFrame(loop); } };
 new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }).observe($('shelf'));
 document.addEventListener('visibilitychange', wake);

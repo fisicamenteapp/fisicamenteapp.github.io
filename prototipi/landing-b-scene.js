@@ -19,7 +19,7 @@ export const SCENE = {
   uniform: { p: { scene: 'single', x0: -8, v: 8, a: -2, tMax: 8 }, t: 1.2 },
   projectile: { t: 2.3 },
   incline: { p: { alpha: 32 }, t: 1.0, box: [-0.3, 8.9, -0.5, 6.2] },
-  circular: { t: 0.5 },
+  circular: { t: 0.5, box: [-6.6, 6.6, -7.2, 6.2] },
   collision1d: { t: 0.2, box: [-3.7, 3.4, -1.9, 2.2], p: { x1: -2.6, x2: 0.9 } },
   collision2d: { t: 0.6, box: [-3.4, 3.4, -2.6, 2.4] },
   pulleys: { t: 0.35, box: [-2.9, 2.9, -0.5, 6.0] },

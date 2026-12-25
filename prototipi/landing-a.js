@@ -87,8 +87,10 @@ const boxes = q => [
 ];
 function solids(q, tank) {
   const e = [q.O[0] + q.d[0] * q.end + q.n[0] * (TH / 2 + A / 2), q.O[1] + q.d[1] * q.end + q.n[1] * (TH / 2 + A / 2)], b = [q.O[0] + q.n[0] * (TH / 2 + A / 2) - q.d[0] * 0.07, q.O[1] + q.n[1] * (TH / 2 + A / 2) - q.d[1] * 0.07];
-  const top = L * 0.86, P = [q.O[0] + q.d[0] * top - q.n[0] * TH / 2, q.O[1] + q.d[1] * top - q.n[1] * TH / 2], bars = P[1] - H > 0.12 ? [-0.62, 0.62].map(z => ({ a: [P[0], H, z], b: [P[0], P[1], z], r: 0.055, color: 'steel' })) : [];
-  return { boxes: tank ? boxes(q) : boxes(q).slice(0, -1), bars, springs: [{ a: b, b: [e[0] - q.d[0] * 0.02, e[1] - q.d[1] * 0.02], r: 0.3, n: 9, wire: 0.05, color: 'steel' }], cx: 5, far: 13, unit: 1.35 };
+  const top = L * 0.86, P = [q.O[0] + q.d[0] * top - q.n[0] * TH / 2, q.O[1] + q.d[1] * top - q.n[1] * TH / 2], up = P[1] - H > 0.12, bars = [-0.62, 0.62].map(z => ({ a: [P[0], up ? H : H - 0.15, z], b: [P[0], up ? P[1] : H - 0.08, z], r: 0.055, color: 'steel' }));   // ad asse abbassata i puntelli rientrano nel ripiano
+  // Le forme sono sempre le stesse, anche quando non si vedono: se il loro numero cambiasse, lo shader si ricompilerebbe a metà del moto.
+  const bs = boxes(q); if (!tank) Object.assign(bs.at(-1), { c: [TX, -6, 0], draw: false });
+  return { boxes: bs, bars, springs: [{ a: b, b: [e[0] - q.d[0] * 0.02, e[1] - q.d[1] * 0.02], r: 0.3, n: 9, wire: 0.05, color: 'steel' }], cx: 5, far: 13, unit: 1.35 };
 }
 
 /* ---------- Camera ---------- */
@@ -232,11 +234,12 @@ function frame(ts) {
   const g = goal(); pos = pos == null || calm.matches ? g : mix(pos, g, 1 - Math.exp(-dt / 0.11)); if (Math.abs(pos - g) < 1e-4) pos = g;
   if (!calm.matches) { demo(dt); step(dt, [pos < 2 ? 1 : 0, pos > 1 && pos < 2.4 ? 1 : 0, pos > 2.6 ? 1 : 0]); } else { sim.sub = held === 'gPush' ? sim.sub : SUB; }
   for (const [i, b] of beats.entries()) { const o = clamp(1.25 - Math.abs(-film.getBoundingClientRect().top / Hh - AT[i]) / 0.27, i === 3 && pos === 3 ? 1 : 0, 1).toFixed(2); if (b.style.opacity !== o) b.style.opacity = o; }   // il testo non passa mai sopra il modello
+  if (first) { first = false; draw(3); }   // prepara subito anche acqua e vetro, prima che servano
   if (!draw(pos)) { fallback(); return; }
   if (!calm.matches) raf = requestAnimationFrame(frame);
 }
 function wake() { if (!raf && on && !dead) raf = requestAnimationFrame(frame); }
-let dead = false;
+let dead = false, first = true;
 function still() { if (dead) $('stage').style.backgroundImage = `url(landing-img/cubo-${root.dataset.theme}.webp)`; }
 function fallback() { dead = true; document.body.classList.add('still'); still(); numbers(M * G * Math.sin(sim.alpha * DEG), -7.2, 0); }
 new IntersectionObserver(([e]) => document.querySelector('.head').classList.toggle('solid', e.isIntersecting), { rootMargin: '-64px 0px 0px' }).observe($('argomenti'));
