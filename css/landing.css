@@ -1,17 +1,17 @@
 /* Fisicamente, Home (index.html). Autosufficiente: non importa css/style.css, ma usa gli stessi colori dell'app e il Computer Modern di KaTeX. */
 :root, :root[data-theme="light"] {
-  --bg: #f6f3ea; --text: #23211c; --soft: #59554a; --hair: rgba(35, 33, 28, .16); --focus: #176d8e; --shelf: #b3a88f; --mute: #a39c8a; --sun: #cf9a12;
+  --bg: #f6f3ea; --text: #23211c; --soft: #59554a; --hair: rgba(35, 33, 28, .16); --focus: #176d8e; --shelf: #b3a88f;
   --weight: #c6362c; --spring: #0f7a61; --normal: #3f7723; --vel: #176d8e; --acc: #8f6808; --friction: #b0540d; --tension: #7d55b0; --applied: #a32c92;
   --c-bg: #f6f3ea; color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0b0b0d; --text: #ece9e0; --soft: #aaa69b; --hair: rgba(236, 233, 224, .17); --focus: #58c4dd; --shelf: #343741; --mute: #77746c; --sun: #f7e04a;
+  --bg: #0b0b0d; --text: #ece9e0; --soft: #aaa69b; --hair: rgba(236, 233, 224, .17); --focus: #58c4dd; --shelf: #343741;
   --weight: #fc6255; --spring: #5cd0b3; --normal: #83c167; --vel: #58c4dd; --acc: #ffff00; --friction: #f0ac5f; --tension: #caa3e8; --applied: #e36bd2;
   --c-bg: #0b0b0d; color-scheme: dark;
 }
 :root { --cm: KaTeX_Main, "Latin Modern Roman", "Times New Roman", serif; --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif; --edge: clamp(20px, 4.4vw, 64px); }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; background: var(--bg); color: var(--text); font: 17px/1.5 var(--ui); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+html { background: var(--bg); color: var(--text); font: 17px/1.5 var(--ui); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
 body { min-height: 100vh; }
 a { color: inherit; text-decoration: none; }
 button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; }
@@ -32,38 +32,48 @@ h1, h2, h3 { font-family: var(--cm); font-weight: 400; text-wrap: balance; }
 @media (hover: hover) { .head a:not(.enter):hover, .foot a:not(.enter):hover { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; } .enter:hover { opacity: .86; } }
 @media (max-width: 560px) { .head { gap: 0; } .head .mark { font-size: 20px; } .head a:not(.mark), .head button { padding: 0 8px; } .head a.enter { padding: 0 15px; margin-left: 4px; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } }
 [hidden] { display: none !important; }
 
+/* Chi torna trova subito gli argomenti: la storia del cubo non occupa altezza e si riapre dalla testata. */
+.to-cube, [data-home="breve"] .to-index, [data-home="breve"] .film, [data-home="breve"] .story { display: none !important; }
+[data-home="breve"] .to-cube { display: inline !important; }
+[data-home="breve"] .index { padding-top: calc(76px + env(safe-area-inset-top)); }
+[data-home="breve"] .top { margin-bottom: 16px; } [data-home="breve"] .row { margin-bottom: 26px; } [data-home="breve"] .resume { margin-bottom: 18px; }
+
 /* ---------- Apertura: una scena sola, fissa dietro, e il testo che scorre davanti ---------- */
-.film { position: relative; height: calc(4.9 * var(--vh, 100vh)); }
+.film { position: relative; height: calc(3.4 * var(--vh, 100vh)); }
 .stage { position: sticky; top: 0; height: var(--vh, 100vh); overflow: hidden; background: var(--bg) center / cover no-repeat; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #stage3d { display: none; }
-#ink { pointer-events: none; }
-.still #stage3d, .still #ink, .still .grab { display: none !important; }
+#ink, #veil { pointer-events: none; }
+#veil { opacity: 0; }
+.still #stage3d, .still #ink, .still #veil, .still .grab { display: none !important; }
 .beat { position: absolute; left: var(--edge); width: min(25rem, 36vw); height: var(--vh, 100vh); top: calc(var(--at) * var(--vh, 100vh)); display: flex; flex-direction: column; justify-content: center; pointer-events: none; }
 .beat h2 { font-size: clamp(34px, 3.7vw, 50px); line-height: 1.08; letter-spacing: -.01em; }
 .beat p { margin-top: 16px; font-size: 18px; color: var(--soft); max-width: 24em; text-wrap: pretty; }
 #b0 { width: min(46rem, 62vw); justify-content: flex-start; padding-top: calc(16 * var(--vh, 100vh) / 100); }
 #b0 h1 { font-size: clamp(54px, 9.2vw, 128px); line-height: 1; letter-spacing: -.03em; margin-left: -.04em; }
 #b0 p { font-size: clamp(18px, 1.75vw, 22px); line-height: 1.45; color: var(--text); margin-top: 22px; max-width: 22em; }
+.down { pointer-events: auto; align-self: flex-start; margin-top: 28px; min-height: 52px; line-height: 52px; padding: 0 28px; border-radius: 26px; font-size: 18px; }
 .law { margin-top: 34px; font-family: var(--cm); white-space: nowrap; }
 .law .f .katex { font-size: 34px; }
 .law .n { margin-top: 12px; font-size: 23px; font-variant-numeric: tabular-nums; }
+.law .n { transition: opacity .3s; } .law .n.off { opacity: 0; }
 .law b { font-weight: 400; display: inline-block; text-align: center; }
 #n2a { min-width: 3.1em; } #n3a { min-width: 1.8em; }
 #b3 { left: auto; right: var(--edge); }
 
-.grab { position: absolute; left: 0; top: 0; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: 50%; }
+.grab { position: absolute; left: 0; top: 0; touch-action: pan-y; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: 50%; }
 .grab:active { cursor: grabbing; }
 .grab.ring { width: 56px; height: 56px; margin: -28px; }
 .grab.ring::before, .grab.body::before { content: ""; position: absolute; inset: 17px; border-radius: 50%; border: 2.5px solid var(--acc); background: color-mix(in srgb, var(--acc) 45%, var(--bg)); transition: inset .18s; }
 .grab.body::before { inset: 37px; border-color: var(--text); background: color-mix(in srgb, var(--text) 30%, transparent); }
-#gPull { touch-action: pan-y; }   /* si tira di lato: in verticale la pagina scorre */
 #gPush::before { transform: translate(38px, 20px); }
 .grab.ring:hover::before, .grab.ring:active::before { inset: 14px; }
 .grab.body { width: 96px; height: 96px; margin: -48px; border-radius: 16px; }
+.grab.held::before { transform: scale(1.5); }
+#gPush.held::before { transform: translate(38px, 20px) scale(1.5); }
 .grab[hidden] { display: none; }
 
 /* ---------- Scaffali: figure appoggiate a una mensola, un capitolo per volta ---------- */
@@ -81,26 +91,19 @@ h1, h2, h3 { font-family: var(--cm); font-weight: 400; text-wrap: balance; }
 .row h3 { font-size: 26px; line-height: 1.2; margin-bottom: 14px; }
 .row .go { display: inline-block; min-height: 44px; line-height: 44px; margin: -8px 0 6px; color: var(--soft); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 .row ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); row-gap: 26px; }
-@media (min-width: 900px) { .row ul { grid-template-columns: repeat(6, 1fr); } }   /* i capitoli da sei stanno su un ripiano solo */
+@media (min-width: 900px) { .row ul { grid-template-columns: repeat(4, minmax(0, 1fr)); } }   /* poche e grandi: le scene dell'app devono leggersi */
 .row a { display: block; }
 .pic { display: block; position: relative; aspect-ratio: 4 / 3; border-bottom: 6px solid var(--shelf); overflow: hidden; }
-.pic img, .segno { position: absolute; inset: 0; width: 100%; height: 100%; transition: transform .25s; transform-origin: 50% 100%; }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; transition: transform .25s; transform-origin: 50% 100%; }
 .pic img { --m: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 5%, #000 93%, transparent); -webkit-mask-image: var(--m); mask-image: var(--m); -webkit-mask-composite: source-in; mask-composite: intersect; }
-.segno { inset: auto 7% 4%; width: 86%; height: auto; }
+/* Se una miniatura non si apre: il titolo in grande su un foglio quadrettato, mai un vuoto. */
+.pic.miss { display: grid; place-items: center; padding: 14px; background: repeating-linear-gradient(to right, var(--hair) 0 1px, transparent 1px 28px), repeating-linear-gradient(to bottom, var(--hair) 0 1px, transparent 1px 28px); }
+.pic.miss img { display: none; }
+.pic.miss::after { content: attr(data-t); font: 400 24px/1.15 var(--cm); text-align: center; background: var(--bg); padding: 4px 8px; }
 .row .t { display: block; padding: 9px 14px 0 0; min-height: 44px; font-size: 17px; line-height: 1.25; }
 .row .t i, .resume i { font-family: KaTeX_Math, var(--cm); font-size: 1.06em; }
 .best .t { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
 @media (hover: hover) { .row a:hover .pic > * { transform: scale(1.06); } .row a:hover .t { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; } }
-.s-text { stroke: var(--text); } .f-text { fill: var(--text); }
-.s-soft { stroke: var(--mute); } .f-soft { fill: var(--mute); }
-.s-vel { stroke: var(--vel); } .f-vel { fill: var(--vel); }
-.s-weight { stroke: var(--weight); } .f-weight { fill: var(--weight); }
-.s-acc { stroke: var(--sun); } .f-acc { fill: var(--sun); }
-.s-normal { stroke: var(--normal); } .f-normal { fill: var(--normal); }
-.s-friction { stroke: var(--friction); } .f-friction { fill: var(--friction); }
-.s-tension { stroke: var(--tension); } .f-tension { fill: var(--tension); }
-.s-spring { stroke: var(--spring); } .f-spring { fill: var(--spring); }
-.hole { fill: var(--bg); } .hole-s { stroke: var(--bg); }
 
 /* ---------- Percorso di matematica: qui l'ordine conta, quindi si numera ---------- */
 .path { padding: 8vh var(--edge) 4vh; }
@@ -112,8 +115,9 @@ h1, h2, h3 { font-family: var(--cm); font-weight: 400; text-wrap: balance; }
 .path [aria-current] b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
 @media (hover: hover) { .path a:hover b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; } }
 
-.resume { pointer-events: auto; align-self: flex-start; margin-top: 14px; min-height: 44px; line-height: 44px; font-size: 17px; color: var(--soft); }
-.resume b { font-weight: 400; color: var(--text); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.resume { display: inline-flex; align-items: center; gap: 16px; margin-bottom: 26px; font-size: 17px; line-height: 1.3; color: var(--soft); }
+.resume img { width: 80px; height: 60px; }
+.resume b { display: block; font: 400 22px/1.25 var(--cm); color: var(--text); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 
 .foot { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: center; padding: 7vh var(--edge) calc(9vh + env(safe-area-inset-bottom)); }
 .foot .enter { min-height: 52px; line-height: 52px; padding: 0 28px; border-radius: 26px; font-size: 18px; }
@@ -126,6 +130,7 @@ h1, h2, h3 { font-family: var(--cm); font-weight: 400; text-wrap: balance; }
   .beat p { font-size: 17px; margin-top: 10px; }
   .law { margin-top: 18px; } .law .f .katex { font-size: 28px; } .law .n { font-size: 20px; margin-top: 6px; }
   .top { flex-direction: column; align-items: stretch; margin-bottom: 34px; } .find { flex: none; }
-  .row ul { grid-template-columns: repeat(2, 1fr); } .row { margin-bottom: 34px; } .path ol { grid-template-columns: 1fr; gap: 0; }
+  [data-home="breve"] .top { gap: 14px; margin-bottom: 16px; } .resume { margin-bottom: 18px; }
+  .row ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row { margin-bottom: 34px; } .path ol { grid-template-columns: 1fr; gap: 0; }
 }
 @media (max-height: 520px) { .beat, #b0 { justify-content: flex-start; padding-top: 70px; } .law { margin-top: 14px; } }

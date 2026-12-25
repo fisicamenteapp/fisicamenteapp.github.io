@@ -20,13 +20,20 @@
   <link rel="stylesheet" href="css/landing.css">
   <script>
     try { const t = JSON.parse(localStorage.getItem('fs.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* resta scuro */ }
+    // La storia del cubo si vede intera solo alla prima visita: chi torna, o apre l'app installata, trova subito gli argomenti. Si decide qui, prima del primo disegno.
+    (() => {
+      const r = document.documentElement; let back = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+      try { back ||= !!(localStorage.getItem('fs.lastExp') || localStorage.getItem('fs.homeSeen')); } catch { /* senza memoria vale la prima visita */ }
+      if (back) { r.dataset.back = ''; if (location.hash !== '#cubo') r.dataset.home = 'breve'; }
+    })();
     document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0b0d' : '#f6f3ea';
   </script>
 </head>
 <body>
   <header class="head" id="head">
     <a class="mark" href="#top">Fisicamente</a>
-    <a href="#indice">Argomenti</a>
+    <a class="to-index" href="#indice">Argomenti</a>
+    <a class="to-cube" href="#cubo">Il cubo</a>
     <button class="theme" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></button>
     <a class="enter" href="app.html">Apri l’app</a>
   </header>
@@ -36,26 +43,27 @@
       <div class="stage" id="stage">
         <canvas id="stage3d" aria-hidden="true"></canvas>
         <canvas id="ink" aria-hidden="true"></canvas>
+        <canvas id="veil" aria-hidden="true"></canvas>
         <button class="grab ring" id="gAngle" type="button" role="slider" aria-label="Inclinazione del piano" aria-valuemin="8" aria-valuemax="32" hidden></button>
-        <button class="grab body" id="gPull" type="button" role="slider" aria-label="Allungamento della molla" aria-valuemin="-10" aria-valuemax="10" hidden></button>
+        <button class="grab body" id="gPull" type="button" role="slider" aria-label="Allungamento della molla" aria-valuemin="-11" aria-valuemax="11" hidden></button>
         <button class="grab body" id="gPush" type="button" role="slider" aria-label="Altezza del cubo nell’acqua" aria-valuemin="-8" aria-valuemax="7" hidden></button>
       </div>
       <section class="beat" id="b0" data-at="0">
         <h1>Fisicamente</h1>
         <p>La fisica e la matematica del liceo e del primo anno di università, con modelli che si muovono e si toccano.</p>
-        <a class="resume" id="resume" href="app.html" hidden>Riprendi da <b id="resumeTitle"></b></a>
+        <a class="enter down" href="#indice">Vedi gli argomenti</a>
       </section>
-      <section class="beat" id="b1" data-at="1">
+      <section class="beat" id="b1" data-at="0.8">
         <h2>Il piano inclinato</h2>
         <p>Più il piano è ripido, più il peso tira lungo il piano.</p>
         <div class="law"><div class="f" id="f1"></div><div class="n"><span>0,44 · 9,81 · sin&#8202;</span><b class="t-acc" id="n1a"></b><span> = </span><b class="t-weight" id="n1"></b></div></div>
       </section>
-      <section class="beat" id="b2" data-at="2.3">
+      <section class="beat" id="b2" data-at="1.6">
         <h2>La molla</h2>
         <p>Allungata tira, compressa spinge.</p>
         <div class="law"><div class="f" id="f2"></div><div class="n"><span>−80 · </span><b class="t-vel" id="n2a"></b><span> = </span><b class="t-spring" id="n2"></b></div></div>
       </section>
-      <section class="beat" id="b3" data-at="3.9">
+      <section class="beat" id="b3" data-at="2.4">
         <h2>Il galleggiamento</h2>
         <p>Il cubo si ferma quando l’acqua spostata pesa quanto lui.</p>
         <div class="law"><div class="f" id="f3"></div><div class="n"><span>1,00 · </span><b id="n3a"></b><span> · 9,81 = </span><b class="t-normal" id="n3"></b></div></div>
@@ -69,6 +77,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
           <input id="q" type="search" placeholder="Cerca un argomento" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
       </div>
+      <a class="resume" id="resume" href="app.html" hidden><img id="resumePic" width="520" height="390" alt=""><span>Riprendi da <b id="resumeTitle"></b></span></a>
       <p class="sr" id="count" role="status"></p>
       <p class="none" id="none" hidden></p>
       <div id="shelves"></div>
@@ -82,7 +91,7 @@
 
   <footer class="foot">
     <a class="enter" href="app.html">Apri l’app</a>
-    <p>Funziona nel browser, anche senza rete, su iPad e su computer. Il cubo in cima alla pagina ha lo spigolo di 9 cm e pesa 440 grammi; il suo moto è rallentato di circa tre volte.</p>
+    <p>Funziona nel browser, anche senza rete, su iPad e su computer.<span class="story"> Il cubo in cima alla pagina ha lo spigolo di 9 cm, pesa 440 grammi ed è zavorrato in basso; il suo moto è rallentato di circa tre volte.</span></p>
   </footer>
   <script type="module" src="js/landing.js"></script>
 </body>

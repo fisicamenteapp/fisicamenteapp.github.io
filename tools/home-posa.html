@@ -1,53 +1,79 @@
 <!doctype html><html lang="it" data-theme="dark"><head><meta charset="utf-8"><title>Banco di posa della Home</title>
 <!-- Posa gli esperimenti veri col motore 3D e ne fa le miniature degli scaffali. Lo pilota genera-home.py; non fa parte dell'app. -->
 <link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../vendor/katex/katex.min.css"><script src="../vendor/katex/katex.min.js"></script></head>
-<body class="clean-capture guided"><canvas id="stage3d" style="width:480px;height:360px"></canvas>
+<body class="clean-capture guided"><canvas id="stage3d" style="position:absolute;left:0;top:0"></canvas>
 <script type="module">
 import { AREAS, mathPath } from '../js/experiments/registry.js';
-import { segno } from '../js/landing-segni.js';
 import { Camera } from '../js/core/camera.js';
-import { Painter, readColors } from '../js/core/render.js';
+import { Painter, readColors, drawGrid } from '../js/core/render.js';
+import { setAxesShown, setGrid2d } from '../js/core/manim.js';
+import { Ink } from '../js/core/ink.js';
 import { store } from '../js/core/store.js';
 import * as m3 from '../js/core/manim3d.js';
 import { solidKit } from '../js/core/solid3d.js';
 
 const mem = {}; store.get = (k, d) => mem[k] ?? d; store.set = (k, v) => { mem[k] = v; };
-const noop = () => {}, W = 480, H = 360, cam = new Camera();
+const noop = () => {}, cam = new Camera();
 const api = new Proxy({ cam, ink: { strokes: [], draw: noop }, running: true, areas: [], isFresh: () => false, view: () => null, live: () => null, has: () => false }, { get: (o, k) => (k in o ? o[k] : noop) });
 solidKit.COL.ground = ['#0c0c0e', '#f2ede1'];   // pavimento quasi del colore della pagina: resta l'ombra, sparisce il riquadro
-// Parametri, istante e inquadratura (xmin, xmax, ymin, ymax) di ogni modello.
+// Ogni miniatura è un fotogramma della scena vera dell'app. Qui si sceglie solo come fotografarla:
+//   pre = caso già pronto dell'esperimento (inizio del nome); p = parametri; t = istante (s); box = inquadratura [xmin, xmax, ymin, ymax];
+//   assi, griglia = gli interruttori «Assi e numeri» e «Griglia» dell'app (spenti se non detto); vis = tela in px: più è piccola, più i tratti
+//   risultano spessi; taglio = [centro x, centro y, larghezza] in frazioni della tela; ink = anche lo strato 2D sopra un modello 3D.
 const SCENE = {
-  incline: { p: { alpha: 32 }, t: 0.8, box: [0.1, 8.5, -0.2, 5.9] }, circular: { t: 0.5, box: [-4.9, 4.9, -5.2, 4.6] },
-  collision1d: { p: { x1: -1.5, x2: 0.9 }, box: [-2.4, 2.1, -1.1, 1.7] }, collision2d: { t: 0.9, box: [-2.5, 0.9, -1.35, 1.35] }, pulleys: { t: 0.35, box: [-2.1, 2.1, 0.6, 5.7] },
-  lever: { box: [-1.9, 2.3, -0.3, 2.4] }, rolling: { t: 1.0, box: [-0.4, 5.6, -0.8, 2.9] }, inertia: { t: 0.8, box: [-2.0, 2.0, 0.2, 3.5] }, angmom: { t: 0.5, box: [-1.7, 1.7, -1.1, 1.4] },
+  board: { mano: true, griglia: true }, builder: { pre: 'Piano inclinato', t: 0.35, box: [-0.4, 6.3, -0.5, 4.2] },
+  uniform: { pre: 'Frenata', t: 1.2, box: [-9.5, 6, -4.5, 5] }, projectile: { pre: 'Superare un muro', t: 2.6, vis: 520, p: { showComp: false } },
+  incline: { p: { alpha: 32 }, t: 0.8, box: [0.1, 8.5, -0.2, 5.9] }, circular: { t: 0.5, box: [-4.9, 4.9, -5.2, 4.6] }, relative: { pre: 'Fiume: traversata', p: { view: 'S' }, t: 4, vis: 900, taglio: [0.31, 0.6, 0.38] },
+  collision1d: { p: { x1: -1.5, x2: 0.9 }, box: [-2.4, 2.1, -1.1, 1.7] }, collision2d: { t: 0.9, box: [-2.5, 0.9, -1.35, 1.35] }, masscenter: { p: { showProj: false }, box: [0, 6.2, 0, 3.4] }, pulleys: { t: 0.35, box: [-2.1, 2.1, 0.6, 5.7] },
+  lever: { box: [-1.9, 2.3, -0.3, 2.4] }, rolling: { t: 1.0, box: [-0.4, 5.6, -0.8, 2.9] }, inertia: { t: 0.8, box: [-2.0, 2.0, 0.2, 3.5] }, angmom: { t: 0.5, box: [-1.75, 1.75, -1.35, 1.4] },
   spring: { p: { showTrace: false }, box: [-1.4, 1.0, -0.5, 1.1] }, pendulum: { t: 0.2, box: [-0.85, 0.85, -1.85, 0.12] },
-  stars: { p: { scene: 'one', M: 1 }, zoom: [0.645, 0.353, 0.46] },
-  stevin: { t: 0.8, box: [-2.1, 2.4, -0.5, 2.5] }, archimedes: { t: 0.3, box: [-1.1, 1.1, -0.35, 1.6] }, bernoulli: { t: 0.5, box: [-2.9, 2.9, -0.4, 2.5] },
-  gas: { t: 0.8, box: [-1.5, 1.5, -2.2, 1.9] }, 
-  
-  potential: { box: [-0.46, 0.46, -0.34, 0.3] }, surfaces: { box: [-4.6, 4.6, -4.2, 4.2] },
+  string: { pre: 'Stazionaria, 3ª', p: { showTrace: false, A: 0.12, loss: 5 }, t: 14.2, box: [-0.4, 10.4, -3, 3] }, sources: { p: { showTrace: false }, t: 8, box: [-6, 6, -4.2, 4.2] }, slit1: { t: 12, box: [-4, 16, -7.5, 7.5] }, slit2: { t: 12, box: [-4, 16, -7.5, 7.5] },
+  orbits: { pre: 'Ellisse', p: { show3d: false }, t: 2.1, vis: 420 }, cannon: { pre: 'Ricade lontano', t: 500 }, gfield: { box: [-3.6, 3.6, -2.7, 2.7] }, threebody: { pre: 'Figura a otto', t: 5, p: { showCM: false }, box: [-1.35, 1.35, -0.95, 0.95] },
+  stars: { p: { scene: 'one', M: 1 }, vis: 480, taglio: [0.645, 0.353, 0.46] },
+  stevin: { t: 0.8, box: [-2.1, 2.4, -0.5, 2.5] }, archimedes: { t: 0.3, box: [-1.1, 1.1, -0.35, 1.6] }, bernoulli: { t: 0.5, box: [-3.1, 3.3, -0.6, 2.6] },
+  gas: { t: 0.8, box: [-1.5, 1.5, -2.2, 1.9] }, cycles: { p: { show3d: false }, t: 3, vis: 640, taglio: [0.36, 0.25, 0.5] },
+  charges: { pre: 'Dipolo', dopo: m => { m['charges.scene'].show.show3d = true; } }, potential: { box: [-0.46, 0.46, -0.34, 0.3] }, bfield: { pre: 'Spira' }, lorentz: { pre: 'Ciclotrone', p: { show3d: false }, t: 2.6 }, emwave: { t: 0.5, box: [-1.55, 1.55, -0.95, 0.95] },
+  circuits: { p: { showTrace: false }, t: 0.6, box: [-3.2, 3.3, -2.5, 2.0] },
+  refraction: { box: [-0.24, 0.24, -0.17, 0.19] }, lenses: { box: [-0.36, 0.26, -0.2, 0.2] }, mirrors: { box: [-0.4, 0.08, -0.17, 0.17] },
+  numbers: { box: [-7.4, 6.6, -5.2, 4.4] }, functions: { assi: true, box: [-3.4, 3.4, -2.7, 2.9], p: { showZeros: false, showProj: false } }, explog: { box: [-3, 3, -0.8, 4.4], assi: true }, trig: { p: { scene: 'circle', t: 2.2 }, taglio: [0.5, 0.5, 0.92] }, sequences: {}, limits: { taglio: [0.5, 0.5, 1] }, derivatives: { vis: 480, taglio: [0.64, 0.47, 0.58] }, expderiv: { assi: true, box: [-3, 3, -0.8, 4.4] },
+  integrals: { box: [-0.8, 3.8, -0.7, 5], assi: true }, odemeth: { p: { k: 6 }, vis: 480, taglio: [0.74, 0.5, 0.5] }, odes: { pre: 'Popolazione', p: { fam: true }, vis: 480, taglio: [0.5, 0.48, 0.66] }, odes2: { pre: 'Attrito leggero', t: 9, taglio: [0.56, 0.5, 0.72] }, taylor: { p: { n: 7 } }, complex: { p: { scene: 'plane' } },
+  surfaces: { box: [-4.6, 4.6, -4.2, 4.2] },
 };
+// Lavagna: l'app si apre su un foglio vuoto. Il segno lo traccia l'inchiostro vero dell'app (js/core/ink.js), con i punti che darebbe la Pencil.
 let now = 1000; performance.now = () => now;
-m3.resize3d(W, H, 2); cam.setViewport(W, H);
+function mano() {
+  const pen = new Ink(), T = (c, pts) => { pen.begin(pts[0][0], pts[0][1], 0.5, 0.2, c); for (const [x, y] of pts.slice(1)) pen.add(x, y, 0.5); pen.cur = null; };
+  const seg = (a, b, n = 16) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n + 0.05 * Math.sin(i * 1.3), a[1] + (b[1] - a[1]) * i / n + 0.05 * Math.sin(i * 0.9)]);
+  T('ink', seg([-6, -4], [6.4, -4])); T('ink', [[5.8, -3.6], [6.5, -4], [5.8, -4.4]]); T('ink', seg([-5.4, -4.6], [-5.4, 4.4])); T('ink', [[-5.8, 3.8], [-5.4, 4.5], [-5, 3.8]]);
+  T('inkBlue', Array.from({ length: 41 }, (_, i) => { const u = i / 40; return [-5.4 + 10.4 * u, -4 + 27 * u * (1 - u)]; })); T('inkRed', seg([-0.2, 2.7], [-0.2, 0.2])); T('inkRed', [[-0.6, 0.8], [-0.2, 0.1], [0.2, 0.8]]);
+  return pen;
+}
+const OUT = [520, 390];
 window.posa = async (id, theme) => {
   document.documentElement.dataset.theme = theme;
-  const { default: e } = await import(`../js/experiments/${id}.js`), set = SCENE[id] ?? {}, p = Object.fromEntries((e.params ?? []).map(q => [q.key, q.value]));
-  if ('show3d' in p) p.show3d = true; Object.assign(p, set.p); if (e.flatKey) p[e.flatKey] = false; for (const k in set.p ?? {}) e.coerce?.(p, k);
-  const colors = readColors(), ink = document.createElement('canvas'); ink.width = W; ink.height = H; const x = ink.getContext('2d');
-  e.mount?.(api); if (set.preset) e.presets.find(q => q.label.startsWith(set.preset)).apply(api); set.after?.(mem);
-  const s = e.init(p), h = e.dt ?? 1 / 240; for (let t = 0; t < (set.t ?? 0) * (e.timeScale?.(s, p) ?? 1); t += h) e.step(s, h, p);
-  const pad = { top: 10, right: 10, bottom: 10, left: 10 }; cam.padFn = () => pad;
+  const { default: e } = await import(`../js/experiments/${id}.js`), set = SCENE[id] ?? {}, W = set.vis ?? 340, H = Math.round(W * 0.75), D = 1120 / W;
+  setAxesShown(!!set.assi); setGrid2d(!!set.griglia); cam.setViewport(W, H); m3.resize3d(W, H, D); Object.defineProperty(window, 'devicePixelRatio', { value: D, configurable: true });
+  const p = Object.fromEntries((e.params ?? []).map(q => [q.key, q.value])), pre = set.pre && (e.presets ?? []).find(q => q.label.startsWith(set.pre)); if (set.pre && !pre) throw Error('caso assente: ' + set.pre);
+  if ('show3d' in p) p.show3d = true; Object.assign(p, pre?.values, set.p); if (e.flatKey && p.show3d) p[e.flatKey] = false; for (const k in { ...pre?.values, ...set.p }) e.coerce?.(p, k);
+  const colors = readColors(), ink = document.createElement('canvas'); ink.width = W * D; ink.height = H * D; const x = ink.getContext('2d');
+  e.mount?.(api); if (pre?.apply) pre.apply(api); set.dopo?.(mem);
+  const s = e.init(p), h = e.dt ?? 1 / 240, T = (set.t ?? 0) * (e.timeScale?.(s, p) ?? 1); for (let t = 0; t < T && !e.done?.(s, p); t += h) e.step(s, h, p);
+  const pad = { top: 8, right: 8, bottom: 8, left: 8 }; cam.padFn = () => pad;
   Object.assign(cam, cam.target(set.box ? { xmin: set.box[0], xmax: set.box[1], ymin: set.box[2], ymax: set.box[3] } : e.view(p, s), pad), { fly: null, fitted: true }); cam.cz ??= 0; cam.baseScale = cam.scale;
-  for (let i = 0; i < 90; i++) { now += 1000 / 60; m3.begin3dFrame(); x.clearRect(0, 0, W, H); e.drawBackground?.(x, cam, colors); const P = new Painter(x, cam, colors); P.handle = P.sizeHandle = noop; e.draw(P, s, p, { active: null, api, size: () => 1, sel: null, past: [], sym: null, deriving: null }); if (i === 89 && !m3.is3dActive()) throw Error('non è in 3D: ' + id); m3.end3dFrame(); }
-  const c = document.createElement('canvas'), z = set.zoom, gl = document.getElementById('stage3d'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
-  z ? g.drawImage(gl, (z[0] - z[2] / 2) * gl.width, (z[1] - z[2] / 2) * gl.height, z[2] * gl.width, z[2] * gl.height, 0, 0, W, H) : g.drawImage(gl, 0, 0, W, H);
-  if (theme === 'dark') {   // in piccolo i modelli scuri si spengono: si schiarisce ciò che non è fondo
-    const d = g.getImageData(0, 0, W, H), a = d.data; for (let i = 0; i < a.length; i += 4) for (const [k, b] of [[0, 11], [1, 11], [2, 13]]) { const v = Math.max(0, a[i + k] - b - 5); a[i + k] = b + v * 1.35; } g.putImageData(d, 0, 0);
+  let solid = false; const pen = set.mano && mano(cam);
+  for (let i = 0; i < 90; i++) {
+    now += 1000 / 60; m3.begin3dFrame(); x.setTransform(D, 0, 0, D, 0, 0); x.clearRect(0, 0, W, H); if (e.drawBackground) e.drawBackground(x, cam, colors); else drawGrid(x, cam, colors, false);
+    const P = new Painter(x, cam, colors); P.handleAlpha = () => 0; P.handle = P.sizeHandle = noop; e.draw(P, s, p, { active: null, api, size: () => 1, sel: null, past: [], sym: null, deriving: null }); pen?.draw(x, cam, colors); solid = m3.is3dActive(); m3.end3dFrame();
   }
-  e.unmount?.(api); return c.toDataURL('image/webp', 0.8);
+  const c = document.createElement('canvas'), z = set.taglio ?? [0.5, 0.5, 1], gl = document.getElementById('stage3d'); [c.width, c.height] = OUT; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = colors.bg; g.fillRect(0, 0, ...OUT);
+  for (const l of [solid && gl, (!solid || set.ink) && ink]) if (l) g.drawImage(l, (z[0] - z[2] / 2) * l.width, (z[1] - z[2] / 2) * l.height, z[2] * l.width, z[2] * l.height, 0, 0, ...OUT);
+  if (theme === 'dark' && solid) {   // in piccolo i modelli scuri si spengono: si schiarisce ciò che non è fondo
+    const d = g.getImageData(0, 0, ...OUT), a = d.data; for (let i = 0; i < a.length; i += 4) for (const [k, b] of [[0, 11], [1, 11], [2, 13]]) { const v = Math.max(0, a[i + k] - b - 5); a[i + k] = b + v * 1.35; } g.putImageData(d, 0, 0);
+  }
+  e.unmount?.(api); return c.toDataURL('image/webp', 0.74);
 };
+window.PIENI = Object.keys(SCENE);
 const F = await (await fetch('./home-formule.json')).json(), html = t => katex.renderToString(t, { trust: true, strict: false, output: 'html' });
 const areas = AREAS.map(a => ({ id: a.id, title: a.title, subject: a.subject ?? 'fisica', items: a.experiments.map(e => ({ id: e.id, title: e.title, sub: e.subtitle })) }));
-window.PIENI = areas.flatMap(a => a.items).map(e => e.id).filter(id => !segno(id));
 window.DATI = `// Generato da tools/genera-home.py dal registro degli esperimenti: non modificare a mano.\nexport const AREE = ${JSON.stringify(areas, null, 1)};\nexport const PERCORSO = ${JSON.stringify(mathPath(), null, 1)};\nexport const FORMULE = ${JSON.stringify(Object.fromEntries(Object.entries(F).map(([k, t]) => [k, html(t)])), null, 1)};\n`;
 </script></body></html>

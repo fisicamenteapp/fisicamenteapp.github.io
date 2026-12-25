@@ -4,9 +4,9 @@
 Va lanciato quando cambia il registro degli esperimenti o l'aspetto di un modello 3D:
     python3 .claude/devserver.py 5184              (in un'altra finestra)
     python3 tools/genera-home.py dati              indice, percorso e formule  -> js/landing-dati.js
-    python3 tools/genera-home.py argomenti [id…]   miniature dei modelli pieni -> icons/argomenti/
+    python3 tools/genera-home.py argomenti [id…]   le 55 miniature, dalle scene vere -> icons/argomenti/
     python3 tools/genera-home.py cubo              immagini di riserva         -> icons/cubo/
-Serve Playwright per Python. Gli argomenti piani non hanno miniature da rigenerare: sono in js/landing-segni.js.
+Serve Playwright per Python. Caso, istante e inquadratura di ogni miniatura stanno in tools/home-posa.html (SCENE).
 """
 import base64
 import pathlib
@@ -49,7 +49,10 @@ def main(cosa, scelti):
             else:
                 for i in scelti or pg.evaluate('PIENI'):
                     for tema in ('dark', 'light'):
-                        tot += salva(f'icons/argomenti/{i}-{tema}.webp', pg.evaluate('([i, t]) => posa(i, t)', [i, tema]))
+                        try:
+                            tot += salva(f'icons/argomenti/{i}-{tema}.webp', pg.evaluate('([i, t]) => posa(i, t)', [i, tema]))
+                        except Exception as e:
+                            print('NON RIUSCITA', i, tema, str(e)[:240])
         b.close()
     print('fatto,', tot // 1024, 'kB')
 
