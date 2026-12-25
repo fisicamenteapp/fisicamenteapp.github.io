@@ -92,22 +92,71 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   cyls: [{ c, r, w, in, spin, color, bands, around, cast }] = cilindri con l'asse lungo z (dischi, tamburi, anelli), centro c, raggio r, spessore w.
 //     in = raggio interno (cavo); bands = larghezza in metri delle fasce concentriche sulla faccia; around = R disegna quattro copie a distanza R
 //     da c, a 45° + spin (masse su una ruota): per l'ombra contano come una sola. Al massimo 8 con ombra.
+//   rods: [{ a, b, r, r2, color, round, plate, spin, cast, draw }] = cilindri con l'asse qualunque, da a a b, raggio r (al massimo 14 con ombra).
+//     Facce piane con lo spigolo smussato; round: estremi a mezza sfera e raggio che può passare da r a r2 (membra, aste);
+//     plate: piatto girevole verticale, con la fascia a tacche sul bordo che gira con spin; draw: false = solo ombra.
+//   beams: [{ c, s, yaw, color, cast }] = scatole girate attorno alla verticale di yaw (al massimo 4 con ombra).
+//   turned: [{ c, prof, color, spin, sx, sz, pleats }] = solidi torniti attorno alla verticale: prof = [[raggio, quota], …] dal basso; sx, sz li
+//     schiacciano nelle due direzioni orizzontali; pleats = numero di pieghe. Non fanno ombra: la si dà con rods e draw: false, un po' più stretti.
+//   groups: [{ c: [x, z], r, n }] = al massimo due cilindri verticali che contengono tutta la scena (e le prime n aste nel primo, le altre nel secondo):
+//     da lontano per l'ombra conta solo il gruppo. near: [x0, x1, h] = rettangolo (nel verso di spin) che contiene quel che sta sul piatto girevole: lontano da lì
+//     il piatto non calcola l'ombra. Entrambi facoltativi, servono solo alla velocità.
 //   ropes: [{ pts, r, from }] = più funi nella stessa scena (rope resta per una sola).
 //   bound: [xmin, xmax, zmin, zmax] = pianta che contiene tutti gli oggetti con ombra (facoltativa): i punti del suolo il cui raggio verso la luce
 //     non la attraversa non calcolano l'ombra. Conviene quando il suolo è grande e gli oggetti sono molti.
+//   plates: [{ c, r, h, ri, color, col2, bevel, look, half, path }] = dischi con l'asse verticale (piattaforme, colonne, anelli): h altezza, ri raggio interno
+//     (al massimo 6 con ombra; cast: false = senza). look dipinge la faccia di sopra: 'sectors' (spicchi col2, girano con yaw), 'road' (strada larga
+//     2·half attorno a path.R, dentro e fuori col2), 'holes' (fondo forato), 'wall' (fori sulla parete).
+//     path: { R, th0, sweep, th, color, ref } = circonferenza tratteggiata di raggio R, arco percorso da th0, raggio fino all'angolo th, asse di riferimento.
+//   shapes: [{ pts, d, c, color, bevel, gloss }] = profilo nel piano xy estruso lungo z per d. Non fa ombra: la danno scatole con draw: false.
+//   boxes con draw: false fanno solo ombra.
+//   yaw: con up 'z' gira tutta la scena attorno alla verticale (radianti, antiorario): chi ruota resta fermo nel suo sistema; luce e occhio non girano.
 //   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo; light: direzione da cui viene la luce.
 //   pipe: { r1, r2, h1, h2, x } = condotto di vetro lungo x (da −x a x): qui solo l'ombra tenue, il resto lo disegna pipe3d.js.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
-const NB = 9, NW = 7, NS = 6, NR = 4, NY = 8, ND = 4;
+const NB = 9, NW = 7, NS = 6, NR = 4, NY = 8, ND = 4, NQ = 14, NZ = 4, NV = 6;
 const FRAG2 = `
   uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx, uCz, uTop; uniform int uNb, uNw, uNs, uNo, uNr;
   uniform vec2 uBr[${NB}]; uniform vec4 uSo[${NS}], uRa[${NR}]; uniform vec3 uRb[${NR}];
   uniform vec4 uYa[${NY}], uYb[${NY}]; uniform vec2 uYs[${NY}]; uniform int uNy; uniform vec4 uBd;   // cilindri: (centro, around), (raggio medio, mezza parete, mezzo spessore), (cos, sin)
   uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2]; uniform vec4 uPr; uniform float uPd, uMat; uniform vec3 uOb; uniform vec4 uPi; uniform vec2 uPl;
   uniform vec4 uDs[${ND}], uRp, uMk, uLn[${ND}]; uniform vec2 uDh[${ND}], uRz; uniform vec3 uLc[${ND}], uRs; uniform int uNd;
+  uniform vec4 uQa[${NQ}], uQb[${NQ}], uZa[${NZ}], uTt; uniform vec3 uZb[${NZ}]; uniform vec2 uZs[${NZ}]; uniform int uNq, uNz, uSelf; uniform vec4 uGr[2]; uniform vec4 uPt[2]; uniform vec3 uNear; float gT = 0.0;   // aste: (a, raggio), (verso, lunghezza; negativa se gli estremi sono tondi)
+  uniform vec4 uVa[${NV}]; uniform vec2 uVb[${NV}]; uniform int uNv; uniform vec4 uLk, uPw, uPu; uniform vec3 uC2, uPc;   // dischi verticali; aspetto (tipo, mezza strada, giro); percorso (R, th0, arco, th), (riferimento, spessore)
   varying vec3 vW, vN; varying vec2 vU;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+  float ray(vec2 q, float a, float R, float w) { vec2 e = vec2(cos(a), sin(a)); float x = dot(q, e), y = abs(q.x * e.y - q.y * e.x), f = fwidth(length(q)); return (1.0 - smoothstep(w - f, w + f, y)) * step(0.0, x) * (1.0 - smoothstep(R - f, R + f, x)); }
+  float arc(float a, float a0, float s) { return abs(s) >= 6.2831853 ? 1.0 : step(mod((a - a0) * (s < 0.0 ? -1.0 : 1.0), 6.2831853), abs(s)); }
+#ifdef F_V
+  // Faccia di sopra (o parete) di un disco verticale: q in pianta, antiorario; a è l'angolo nella scena, b quello solidale a chi gira.
+  vec3 paint(vec3 col, vec3 n) {
+    vec2 q = vec2(vW.x, -vW.z); float r = length(q), fr = max(fwidth(r), 1e-5), b = atan(q.y, q.x), a = b + uLk.z; bool top = n.y > 0.7;
+    vec3 ink = mix(vec3(0.20, 0.18, 0.15), vec3(0.97, 0.95, 0.89), uDark);
+    if (uLk.x == 1.0 && top) { float k = b * 12.0, w = 12.0 * fr / max(r, 1e-4); col = mix(col, uC2, smoothstep(-w, w, sin(k))); }
+    if (uLk.x == 2.0 && top) {
+      float d = abs(r - uPw.x), h = uLk.y; vec2 g = vec2(a * uPw.x, r) * 9.0; float gr = vn(q * 14.0) * 0.5 + vn(q * 37.0) * 0.5, as = 1.0 - smoothstep(h - fr, h + fr, d);
+      col = mix(uC2 * (0.90 + 0.20 * gr * (1.0 - smoothstep(0.03, 0.12, fr))), col * (0.92 + 0.16 * gr), as);
+      col = mix(col, vec3(0.93, 0.92, 0.87), 0.85 * (1.0 - smoothstep(0.016 - fr * 0.5, 0.016 + fr, abs(d - h * 0.88))));
+    }
+    if ((uLk.x == 3.0 && top) || (uLk.x == 4.0 && abs(n.y) < 0.4)) {   // fori: file concentriche sul fondo, file sfalsate sulla parete
+      float st = 0.30, v = top ? r / st : vW.y / st, row = floor(v), R0 = top ? (row + 0.5) * st : max(uLk.y, st), m = floor(6.2831853 * R0 / st), u = (b / 6.2831853 + 0.5) * m + 0.5 * mod(row, 2.0);
+      vec2 c = vec2(fract(u) - 0.5, fract(v) - 0.5) * st; float d = length(c), f = max(fr, fwidth(vW.y)) + 0.003;
+      if (!top || row > 1.5) col *= mix(0.34, 1.0, smoothstep(0.052 - f, 0.052 + f, d));
+    }
+    if (uPw.x > 0.0 && top) {
+      float w = uPu.y, d = abs(r - uPw.x), on = 1.0 - smoothstep(w - fr, w + fr, d), k = fract(a * 48.0 / 6.2831853) - 0.5, kw = 48.0 / 6.2831853 * fr / max(r, 1e-4);
+      col = mix(col, ink, (uLk.x == 2.0 ? 0.85 : 0.6) * on * (1.0 - smoothstep(0.27 - kw, 0.27 + kw, abs(k))));
+      float t = mod(uPw.w, 6.2831853), ra = 0.27 * uPw.x;
+      col = mix(col, ink, 0.55 * uPu.x * ray(q, -uLk.z, 10.0 * uPw.x, w * 0.5));
+      col = mix(col, ink, 0.10 * uPu.x * arc(a, 0.0, t) * (1.0 - smoothstep(ra - fr, ra + fr, r)));
+      col = mix(col, ink, 0.9 * uPu.x * arc(a, 0.0, t) * (1.0 - smoothstep(w * 0.8 - fr, w * 0.8 + fr, abs(r - ra))));
+      col = mix(col, ink, 0.75 * uPu.z * ray(q, uPw.w - uLk.z, uPw.x, w * 0.8));
+      col = mix(col, uPc, 0.95 * (1.0 - smoothstep(w * 1.7 - fr, w * 1.7 + fr, d)) * (abs(uPw.z) > 1e-4 ? arc(a, uPw.y, uPw.z) : 0.0));
+    }
+    return col;
+  }
+#endif
   // Distanza dall'elica: si riporta il punto alla spira più vicina.
   float coil(vec3 p, vec4 A, vec4 B, vec3 C) {
     vec3 q = p - A.xyz, e = cross(vec3(0.0, 0.0, 1.0), B.xyz); float ax = dot(q, B.xyz), u = dot(q, e), h = (B.w - 2.0 * C.z) / C.x;
@@ -127,19 +176,63 @@ const FRAG2 = `
     return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
   }
   float map(vec3 p) {
-    float d = uPd > 0.0 ? wedge(p) : 1e3;
+    // Gruppi: chi è fuori dal cilindro che ne contiene uno, tanto da non toccarne nemmeno la penombra, usa solo quello.
+    float g0 = 1e3, g1 = 1e3; bool far0 = false, far1 = false;
+#ifdef F_G
+    if (uGr[0].z > 0.0) {
+      float gm = max(0.4, gT / 7.0); g0 = length(p.xz - uGr[0].xy) - uGr[0].z; far0 = g0 > gm;
+      if (uGr[1].z > 0.0) { g1 = length(p.xz - uGr[1].xy) - uGr[1].z; far1 = g1 > gm; }
+      if (far0 && (far1 || uGr[1].z <= 0.0)) return min(g0, g1);
+      g0 = min(far0 ? g0 : 1e3, far1 ? g1 : 1e3);
+    }
+#endif
+    float d = 1e3;
+#ifdef F_P
+    if (uPd > 0.0) d = wedge(p);
+#endif
+#ifdef F_R
     if (uRz.y > 0.0 && uKind != 10.0) d = min(d, slope(p));   // è convesso: non fa ombra su sé stesso
-    for (int i = 0; i < ${ND}; i++) { if (i >= uNd) break; float k = length(p.xy - uDs[i].xy); vec2 q = vec2(max(k - uDs[i].w, uDh[i].y - k), abs(p.z - uDs[i].z) - uDh[i].x); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
-    if (uKind != 5.0) for (int i = 0; i < 2; i++) { if (i >= uNs) break; d = min(d, coil(p, uCa[i], uCb[i], uCc[i])); }
-    for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = p - uBc[i]; q.xy = vec2(uBr[i].x * q.x + uBr[i].y * q.y, uBr[i].x * q.y - uBr[i].y * q.x); q = abs(q) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
-    for (int i = 0; i < ${NS}; i++) { if (i >= uNo) break; d = min(d, length(p - uSo[i].xyz) - uSo[i].w); }
-    for (int i = 0; i < ${NR}; i++) { if (i >= uNr) break; vec3 e = uRb[i] - uRa[i].xyz, q = p - uRa[i].xyz; d = min(d, length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)) - uRa[i].w); }
-    for (int i = 0; i < ${NY}; i++) {
-      if (i >= uNy) break; vec3 q = p - uYa[i].xyz; float R = uYa[i].w * 0.70710678;
+#endif
+#ifdef F_D
+    for (int i = 0; i < F_D; i++) { float k = length(p.xy - uDs[i].xy); vec2 q = vec2(max(k - uDs[i].w, uDh[i].y - k), abs(p.z - uDs[i].z) - uDh[i].x); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+#endif
+#ifdef F_V
+    for (int i = 0; i < F_V; i++) { if (i >= uNv) break; float k = length(p.xz - uVa[i].xz); vec2 q = vec2(max(k - uVa[i].w, uVb[i].y - k), abs(p.y - uVa[i].y) - uVb[i].x); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+#endif
+#ifdef F_S
+    if (uKind != 5.0) for (int i = 0; i < F_S; i++) { d = min(d, coil(p, uCa[i], uCb[i], uCc[i])); }
+#endif
+#ifdef F_B
+    for (int i = 0; i < F_B; i++) { vec3 q = p - uBc[i]; q.xy = vec2(uBr[i].x * q.x + uBr[i].y * q.y, uBr[i].x * q.y - uBr[i].y * q.x); q = abs(q) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
+#endif
+#ifdef F_O
+    for (int i = 0; i < F_O; i++) { d = min(d, length(p - uSo[i].xyz) - uSo[i].w); }
+#endif
+#ifdef F_A
+    for (int i = 0; i < F_A; i++) { if (i >= uNr) break; vec3 e = uRb[i] - uRa[i].xyz, q = p - uRa[i].xyz; d = min(d, length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)) - uRa[i].w); }
+#endif
+#ifdef F_Y
+    for (int i = 0; i < F_Y; i++) {
+      vec3 q = p - uYa[i].xyz; float R = uYa[i].w * 0.70710678;
       if (R > 0.0) q.xy = abs(vec2(uYs[i].x * q.x + uYs[i].y * q.y, uYs[i].x * q.y - uYs[i].y * q.x)) - R;
       vec2 e = vec2(abs(length(q.xy) - uYb[i].x) - uYb[i].y, abs(q.z) - uYb[i].z); d = min(d, min(max(e.x, e.y), 0.0) + length(max(e, 0.0)));
     }
-    if (uKind != 3.0) for (int i = 0; i < ${NW}; i++) { if (i >= uNw) break; vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z - uW[i].w) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+#endif
+    d = min(d, g0);
+#ifdef F_Q
+    for (int i = 0; i < F_Q; i++) {
+      if (i == uSelf) continue;
+      if (float(i) < uGr[0].w ? far0 : far1) continue; vec3 q = p - uQa[i].xyz; float L = abs(uQb[i].w), t = dot(q, uQb[i].xyz);
+      if (uQb[i].w < 0.0) d = min(d, length(q - uQb[i].xyz * clamp(t, 0.0, L)) - uQa[i].w);
+      else { vec2 e = vec2(length(q - uQb[i].xyz * t) - uQa[i].w, abs(t - L * 0.5) - L * 0.5); d = min(d, min(max(e.x, e.y), 0.0) + length(max(e, 0.0))); }
+    }
+#endif
+#ifdef F_Z
+    for (int i = 0; i < F_Z; i++) { vec3 q = p - uZa[i].xyz; q = abs(vec3(uZs[i].x * q.x - uZs[i].y * q.z, q.y, uZs[i].y * q.x + uZs[i].x * q.z)) - uZb[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
+#endif
+#ifdef F_W
+    if (uKind != 3.0) for (int i = 0; i < F_W; i++) { vec2 q = vec2(length(p.xy - uW[i].xy) - uW[i].z, abs(p.z - uW[i].w) - uHw); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+#endif
     return d;
   }
   float duct(vec3 p) {   // condotto: uPi = (r1, r2, h1, h2), uPl = (mezza lunghezza, mezzo raccordo)
@@ -147,7 +240,7 @@ const FRAG2 = `
     return 0.8 * max(length(vec2(p.y - mix(uPi.z, uPi.w, k), p.z)) - mix(uPi.x, uPi.y, k), abs(p.x) - uPl.x);
   }
   float veil(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 24; i++) { float d = duct(o + l * t); r = min(r, 6.0 * d / t); if (r < 0.01 || o.y + l.y * t > uTop) break; t += clamp(d, 0.06, 1.0); } return mix(0.5, 1.0, smoothstep(0.0, 1.0, r)); }
-  float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 28; i++) { float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 12.0 || o.y + l.y * t > uTop) break; t += clamp(d, 0.05, 1.2); } return smoothstep(0.0, 1.0, r); }
+  float shadow(vec3 o, vec3 l) { float r = 1.0, t = 0.03; for (int i = 0; i < 28; i++) { gT = t; float d = map(o + l * t); r = min(r, 7.0 * d / t); if (r < 0.01 || t > 12.0 || o.y + l.y * t > uTop) break; t += clamp(d, 0.05, 1.2); } gT = 0.0; return smoothstep(0.0, 1.0, r); }
   void main() {
     float f = 1.0;
     if (uKind == 0.0) { f = 1.0 - smoothstep(0.35, 1.0, length((vW.xz - vec2(uCx, uCz)) / vec2(uFar, uFar * 0.62))); if (f < 0.004) { gl_FragColor = vec4(uBg, 1.0); return; } }
@@ -171,6 +264,7 @@ const FRAG2 = `
       vec2 q = vW.xy - uMk.xy, e = vec2(cos(uMk.z), sin(uMk.z)); float a = dot(q, e), b = abs(q.x * e.y - q.y * e.x), w = fwidth(b);
       col = mix(col, vec3(0.97, 0.95, 0.89), (1.0 - smoothstep(uMk.w - w, uMk.w + w, b)) * step(0.0, a));
     }
+#ifdef F_R
     if (uKind == 10.0 && abs(n.z) > 0.7) col *= mix(0.50, 0.80, smoothstep(0.0, 4.5, vW.y)) * mix(1.25, 1.0, uDark);   // la faccia davanti sta indietro: conta il piano
     if (uKind == 10.0 && n.y > 0.05 && abs(n.z) < 0.5) {
       vec2 e = normalize(uRp.zw - uRp.xy), g = vec2(dot(vW.xy - uRp.xy, e) - uRs.x, vW.z); float m = clamp(uMu, 0.0, 1.2) / 1.2 * step(g.y, uRs.z), fw = max(fwidth(g.x), fwidth(g.y));
@@ -185,13 +279,45 @@ const FRAG2 = `
       }
       for (int i = 0; i < 2; i++) col = mix(col, mix(vec3(0.22, 0.19, 0.15), wh, uDark), (i == 0 ? 0.35 : 0.8) * (1.0 - smoothstep(0.03 - ax, 0.03 + ax, abs(g.x - float(i) * uRs.y))));
     }
+#endif
+    if (uKind == 12.0 && uTt.x > 0.0) {   // piatto girevole: fascia a tacche sul bordo; tutù: pieghe
+      vec3 q = vW - uOb; float a = atan(-q.z, q.x) - uTt.y, k = length(q.xz) / uTt.z;
+      if (uTt.x < 1.5) {
+        float u = a * 36.0 / 6.2831853, w = fwidth(k), e = max(36.0 / 6.2831853 * fwidth(q.x / max(length(q.xz), 1e-3)) + 36.0 / 6.2831853 * fwidth(q.z / max(length(q.xz), 1e-3)), 1e-3), b = 1.0 - smoothstep(0.25 - e, 0.25 + e, abs(fract(u) - 0.5));
+        float band = smoothstep(0.925 - w, 0.925 + w, k) * (1.0 - smoothstep(0.965 - w, 0.965 + w, k)) * step(0.9, n.y);
+        col = mix(col, mix(vec3(0.30, 0.27, 0.22), vec3(0.93, 0.91, 0.86), uDark), 0.42 * band * b); col *= 1.0 - 0.22 * (1.0 - smoothstep(0.006, 0.006 + w, abs(k - 0.905))) * step(0.9, n.y);
+      } else { float c = sin(a * uTt.w); col *= 0.86 + 0.14 * c * smoothstep(0.2, 0.7, k); }
+    }
     if (uKind == 9.0 && uMu > 0.0 && abs(n.z) > 0.9) { float q = length(vU) / uMu, w = fwidth(q) * 3.14159; col *= mix(0.74, 1.08, smoothstep(-w, w, sin(3.14159 * q))); }   // fasce concentriche
+#ifdef F_V
+    if (uKind == 14.0) { col = paint(col, n); gloss = 40.0; spec = uMu >= 0.0 ? uMu : 0.14; }
+#endif
+    if (uKind == 15.0) { gloss = 60.0; spec = uMu >= 0.0 ? uMu : 0.3; }
     if (uKind == 0.0 && uBd.y > uBd.x) {   // suolo: il tratto di raggio sotto uTop, visto in pianta, tocca il rettangolo degli oggetti (allargato della penombra)?
       float T = (uTop - vW.y) / l.y, m = max(0.4, T / 7.0); vec2 k = T * l.xz, a = (uBd.xz - m - vW.xz) / k, b = (uBd.yw + m - vW.xz) / k, lo = min(a, b), hi = max(a, b);
       if (max(max(lo.x, lo.y), 0.0) > min(min(hi.x, hi.y), 1.0)) { gl_FragColor = vec4(mix(uBg, uCol, f), 1.0); return; }
     }
-    float sh = shadow(vW + g0 * 0.012, l), ao = 1.0; if (uPl.x > 0.0) sh *= veil(vW + g0 * 0.012, l);
-    for (int i = 1; i < 5; i++) { float h = 0.09 * float(i); ao -= (h - min(h, map(vW + g0 * (h + 0.012)))) * 1.15 / float(i); } ao = clamp(ao, 0.0, 1.0);
+    bool clear = false, dark = false;
+#ifdef F_Q
+    if (uKind == 0.0 && uPt[0].z > 0.0) {   // sotto un piatto girevole: il raggio verso la luce lo buca di sicuro, oppure passa lontano da tutti i gruppi
+      float T = (uTop - vW.y) / l.y, m = max(0.4, T / 7.0); vec2 h = T * l.xz; clear = uGr[0].z > 0.0;
+      for (int i = 0; i < 2; i++) {
+        if (uPt[i].z > 0.0 && length(vW.xz + l.xz * (uPt[i].w - vW.y) / l.y - uPt[i].xy) < uPt[i].z) dark = true;
+        if (uGr[i].z > 0.0) { vec2 w = uGr[i].xy - vW.xz; if (length(w - h * clamp(dot(w, h) / dot(h, h), 0.0, 1.0)) < uGr[i].z + m) clear = false; }
+      }
+    }
+    if (uKind == 12.0 && uTt.x == 1.0 && uNear.z > 0.0 && g0.y > 0.9) {   // piatto girevole: come per il suolo, ma con il rettangolo che gira con lui
+      vec2 w = vW.xz - uOb.xz, h = l.xz; float c = cos(uTt.y), s = sin(uTt.y), T = (uTop - vW.y) / l.y, m = max(0.4, T / 7.0);
+      w = vec2(c * w.x - s * w.y, s * w.x + c * w.y); h = T * vec2(c * h.x - s * h.y, s * h.x + c * h.y);
+      vec2 a = (vec2(uNear.x, -uNear.z) - m - w) / h, b = (uNear.yz + m - w) / h, lo = min(a, b), hi = max(a, b);
+      clear = max(max(lo.x, lo.y), 0.0) > min(min(hi.x, hi.y), 1.0);
+    }
+#endif
+    float sh = clear ? 1.0 : dark ? 0.0 : shadow(vW + g0 * 0.012, l), ao = 1.0;
+#ifdef F_I
+    if (uPl.x > 0.0) sh *= veil(vW + g0 * 0.012, l);
+#endif
+    if (!clear) for (int i = 1; i < 5; i++) { float h = 0.09 * float(i); ao -= (h - min(h, map(vW + g0 * (h + 0.012)))) * 1.15 / float(i); } ao = clamp(ao, 0.0, 1.0);
     if (uKind == 0.0) { float occ = mix(1.0, sh, mix(0.42, 0.72, uDark)) * mix(1.0, ao, 0.75); gl_FragColor = vec4(mix(uBg, uCol * occ, f), 1.0); return; }
     float dif = max(dot(n, l), 0.0) * sh, sky = 0.5 + 0.5 * n.y; vec3 hv = normalize(l + v);
     float amb = mix(0.62, 0.40, uDark), key = mix(0.52, 0.86, uDark);
@@ -221,12 +347,21 @@ const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vecto
   uYa: { value: Array.from({ length: NY }, () => new THREE.Vector4()) }, uYb: { value: Array.from({ length: NY }, () => new THREE.Vector4()) }, uYs: { value: Array.from({ length: NY }, () => new THREE.Vector2(1, 0)) },
   uBr: { value: Array.from({ length: NB }, () => new THREE.Vector2(1, 0)) }, uSo: { value: Array.from({ length: NS }, () => new THREE.Vector4()) }, uRa: { value: Array.from({ length: NR }, () => new THREE.Vector4()) }, uRb: { value: Array.from({ length: NR }, () => new THREE.Vector3()) },
   uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPr: { value: new THREE.Vector4() }, uPd: { value: 0 }, uPi: { value: new THREE.Vector4() }, uPl: { value: new THREE.Vector2() },
-  uDs: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uDh: { value: Array.from({ length: ND }, () => new THREE.Vector2()) }, uNd: { value: 0 }, uRp: { value: new THREE.Vector4() }, uRz: { value: new THREE.Vector2() },
-  uRs: { value: new THREE.Vector3() }, uLn: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: ND }, () => new THREE.Vector3()) } };
+  uDs: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uDh: { value: Array.from({ length: ND }, () => new THREE.Vector2()) }, uNd: { value: 0 }, uRp: { value: new THREE.Vector4() }, uRz: { value: new THREE.Vector2() }, uVa: { value: Array.from({ length: NV }, () => new THREE.Vector4()) }, uVb: { value: Array.from({ length: NV }, () => new THREE.Vector2()) }, uNv: { value: 0 },
+  uRs: { value: new THREE.Vector3() }, uLn: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: ND }, () => new THREE.Vector3()) },
+  uQa: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) }, uQb: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) }, uNq: { value: 0 }, uNz: { value: 0 }, uGr: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uNear: { value: new THREE.Vector3() }, uPt: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+  uZa: { value: Array.from({ length: NZ }, () => new THREE.Vector4()) }, uZb: { value: Array.from({ length: NZ }, () => new THREE.Vector3()) }, uZs: { value: Array.from({ length: NZ }, () => new THREE.Vector2(1, 0)) } };
+// Lo shader si compila con le sole famiglie di forme presenti nella scena e col loro numero (F_B = scatole, F_W = ruote…): cicli a
+// lunghezza fissa e niente per le assenti (fino a 2,5 volte più veloce). Il numero non deve cambiare durante il moto: ogni cambio ricompila (le aste A hanno posto fisso: il filo sul piolo ne aggiunge una).
+// Una famiglia nuova: la sua lettera nella chiamata a setFam in solidScene e `#ifdef F_x` attorno al suo ciclo in map().
+let fam = '', defs = {};
+export const famLog = new Set();
+const setFam = o => { const k = Object.keys(o).filter(q => o[q]).map(q => q + o[q]).join(''); if (k !== fam) { fam = k; famLog.add(k); defs = Object.fromEntries(Object.keys(o).filter(q => o[q]).map(q => ['F_' + q, o[q]])); } };
 const part = (kind, geo, col, mu = -1) => {
-  const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 || kind === 11 ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, uMk: { value: new THREE.Vector4() }, uMat: { value: 0 }, uOb: { value: new THREE.Vector3() }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
-  m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.material.uniforms.uMk.value.w = 0; m.frustumCulled = false; m.renderOrder = kind === 0 ? 1 : 0;   // il suolo per ultimo: dove è coperto non si calcola
+  const m = take('free' + kind + fam, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ defines: { ...defs }, vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 || kind === 11 || kind === 12 || kind === 14 ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, uMk: { value: new THREE.Vector4() }, uTt: { value: new THREE.Vector4() }, uSelf: { value: -1 }, uMat: { value: 0 }, uOb: { value: new THREE.Vector3() }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}),
+      ...(kind === 14 ? { uLk: { value: new THREE.Vector4() }, uPw: { value: new THREE.Vector4() }, uPu: { value: new THREE.Vector4() }, uC2: { value: new THREE.Vector3() }, uPc: { value: new THREE.Vector3() } } : {}) } })));
+  m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.material.uniforms.uMk.value.w = 0; m.material.uniforms.uTt.value.x = 0; m.material.uniforms.uSelf.value = -1; m.frustumCulled = false; m.renderOrder = kind === 0 ? 1 : 0;   // il suolo per ultimo: dove è coperto non si calcola
   return m;
 };
 // Geometrie tenute finché servono: oltre 40 si butta la più vecchia (trascinando un cursore ne nasce una per valore).
@@ -271,7 +406,15 @@ const discGeo = (r, w, ri, b) => keep(['d', r, w, ri, b].join(), () => {
   return new THREE.LatheGeometry(q, 72).rotateX(Math.PI / 2);
 });
 
-const UP = new THREE.Vector3(0, 1, 0), RN = 10, RP = 240;
+// Asta con estremi a mezza sfera (raggi r e r2) e solido tornito, tutti e due attorno all'asse y.
+const limbGeo = (r, r2, L) => keep('l' + [r, r2, L].map(v => v.toFixed(3)).join(), () => {
+  const q = [], P = (x, y) => q.push(new THREE.Vector2(x, y));
+  for (let i = 0; i <= 8; i++) { const t = i / 8 * Math.PI / 2; P(r * Math.sin(t), -r * Math.cos(t)); }
+  for (let i = 0; i <= 8; i++) { const t = i / 8 * Math.PI / 2; P(r2 * Math.cos(t), L + r2 * Math.sin(t)); }
+  return new THREE.LatheGeometry(q, 24);
+});
+const turnGeo = prof => keep('t' + prof.flat().map(v => v.toFixed(3)).join(), () => new THREE.LatheGeometry(new THREE.SplineCurve(prof.map(q => new THREE.Vector2(...q))).getPoints(prof.length * 6).map(q => q.setX(Math.max(0, q.x))), 48));
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), RN = 10, RP = 240;
 function ropeGeo(pts, r, from, slot = 0) {
   const g = cache['rope' + slot] ??= (() => {
     const q = new THREE.BufferGeometry(), idx = [], n = RP * (RN + 1);
@@ -296,24 +439,41 @@ function ropeGeo(pts, r, from, slot = 0) {
 }
 const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'], green: ['#6fa85a', '#4f8a3f'], yellow: ['#d9b23c', '#b98d1f'], wood: ['#8a6a48', '#a98560'] };
 
+// Profilo qualunque estruso lungo z, con gli spigoli smussati.
+const shapeGeo = (pts, d, b) => keep('s' + d.toFixed(3) + b.toFixed(3) + pts.flat().map(v => v.toFixed(3)).join(), () => {
+  const q = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? q.lineTo(x, y) : q.moveTo(x, y))); q.closePath();
+  const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
+});
+const LOOK = { sectors: 1, road: 2, holes: 3, wall: 4 }, YAW = new THREE.Matrix4();
+
 const MAT = { wood: 1, ice: 2, metal: 3 };
 
 const LIGHT = [-0.42, 0.88, 0.62];
-export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT }) {
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, rods = [], beams = [], turned = [], groups = [], near = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT, plates = [], shapes = [], yaw = 0 }) {
   if (!st.active) return;
   const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.filter(w => w.cast !== false).slice(0, NW);
   SH.uLight.value.set(...light); SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...(up === 'z' ? [st.camPos[0], st.camPos[2], -st.camPos[1]] : st.camPos)).divideScalar(unit); up === 'z' ? SH.uM.value.makeRotationX(Math.PI / 2) : SH.uM.value.identity(); SH.uCz.value = cz / unit; SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
   cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); SH.uBr.value[i].set(Math.cos(b.ang ?? 0), Math.sin(b.ang ?? 0)); });
-  const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR), ys = cyls.filter(c => c.cast !== false).slice(0, NY);
+  if (yaw) { SH.uM.value.multiply(YAW.makeRotationY(yaw)); for (const u of [SH.uLight, SH.uEye]) u.value.applyAxisAngle(UP, -yaw); }
+  const vs = plates.filter(c => c.cast !== false).slice(0, NV); SH.uNv.value = vs.length;
+  vs.forEach((c, i) => { SH.uVa.value[i].set(...c.c, c.r).divideScalar(unit); SH.uVb.value[i].set(c.h / 2, c.ri ?? 0).divideScalar(unit); });
+  const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR), qs = rods.filter(b => b.cast !== false).slice(0, NQ), zs = beams.filter(b => b.cast !== false).slice(0, NZ), ys = cyls.filter(c => c.cast !== false).slice(0, NY);
   SH.uPl.value.set(pipe ? pipe.x / unit : 0, 1 / unit); if (pipe) SH.uPi.value.set(pipe.r1, pipe.r2, pipe.h1, pipe.h2).divideScalar(unit);
   // Quota oltre la quale non c'è più niente: il raggio dell'ombra si ferma lì, e i punti in luce costano molto meno.
-  SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire)) / unit;
+  SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ...vs.map(b => b.c[1] + b.h / 2), ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire), ...qs.map(b => { const h = Math.abs(b.b[1] - b.a[1]), L = Math.hypot(b.b[0] - b.a[0], h, b.b[2] - b.a[2]) || 1; return Math.max(b.a[1], b.b[1]) + b.r * (b.round ? 1 : Math.sqrt(Math.max(0, 1 - h * h / L / L))); }), ...zs.map(b => b.c[1] + b.s[1] / 2)) / unit;
+  setFam({ B: cast.length, W: ws.length, S: Math.min(2, springs.length), O: os.length, A: rs.length ? NR : 0, Y: ys.length, D: Math.min(ND, discs.length), R: ramp ? 1 : 0, P: prism ? 1 : 0, I: pipe ? 1 : 0, Q: qs.length, Z: zs.length, G: groups.length, V: vs.length || (plates.length ? 1 : 0) });
   bound ? SH.uBd.value.set(...bound).divideScalar(unit) : SH.uBd.value.set(0, 0, 0, 0);
   SH.uNy.value = ys.length;
   ys.forEach((c, i) => {
     const ri = c.in ?? 0; SH.uYa.value[i].set(c.c[0], c.c[1], c.c[2] ?? 0, c.around ?? 0).divideScalar(unit);
     SH.uYb.value[i].set(ri ? (c.r + ri) / 2 : 0, ri ? (c.r - ri) / 2 : c.r, c.w / 2, 0).divideScalar(unit); SH.uYs.value[i].set(Math.cos(c.spin ?? 0), Math.sin(c.spin ?? 0));
   });
+  SH.uNq.value = qs.length; SH.uNz.value = zs.length;
+  for (let i = 0; i < 2; i++) { const g = groups[i]; g ? SH.uGr.value[i].set(g.c[0] / unit, g.c[1] / unit, g.r / unit, groups[1] ? g.n : 99) : SH.uGr.value[i].set(0, 0, 0, 99); }
+  const pt = qs.filter(b => b.plate); for (let i = 0; i < 2; i++) { const b = pt[i]; b ? SH.uPt.value[i].set(b.b[0], b.b[2], b.r, (b.a[1] + b.b[1]) / 2).divideScalar(unit) : SH.uPt.value[i].set(0, 0, 0, 0); }
+  near ? SH.uNear.value.set(...near).divideScalar(unit) : SH.uNear.value.set(0, 0, 0);
+  qs.forEach((b, i) => { const v = new THREE.Vector3(...b.b).sub(new THREE.Vector3(...b.a)), L = v.length() || 1e-6; SH.uQa.value[i].set(...b.a, b.round ? Math.min(b.r, b.r2 ?? b.r) : b.r).divideScalar(unit); v.divideScalar(L); SH.uQb.value[i].set(v.x, v.y, v.z, (b.round ? -L : L) / unit); });
+  zs.forEach((b, i) => { SH.uZa.value[i].set(...b.c, 0).divideScalar(unit); SH.uZb.value[i].set(...b.s).divideScalar(2 * unit); SH.uZs.value[i].set(Math.cos(b.yaw ?? 0), Math.sin(b.yaw ?? 0)); });
   SH.uNd.value = Math.min(ND, discs.length); SH.uRz.value.set(0, 0);
   discs.slice(0, ND).forEach((b, i) => { SH.uDs.value[i].set(b.c[0], b.c[1], b.c[2] ?? 0, b.r).divideScalar(unit); SH.uDh.value[i].set(b.w / 2, b.ri ?? 0).divideScalar(unit); });
   const mark = (m, b) => m.material.uniforms.uMk.value.set(b.c[0] / unit, b.c[1] / unit, b.spin ?? 0, b.r * 0.1 / unit);
@@ -343,13 +503,25 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
       const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
     }), col(prism.color)).position.set(x, floor, 0);
   }
-  for (const b of boxes) { const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); }
+  for (const b of boxes) { if (b.draw === false) continue; const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); }
   for (const b of balls) { const m = part(6, cache.ball ??= new THREE.SphereGeometry(1, 56, 36), col(b.color), b.mark && b.mark !== 'radius' ? 1 : -1); if (b.mark === 'radius') mark(m, b); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); m.scale.setScalar(b.r); b.q ? m.quaternion.set(...b.q) : m.rotation.set(0, 0, b.spin ?? 0); }
   for (const b of discs) { const m = part(11, discGeo(b.r, b.w, b.ri ?? 0, Math.min(0.04 * unit, b.w * 0.12, (b.r - (b.ri ?? 0)) * 0.4)), col(b.color)); if (b.mark) mark(m, b); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); }
   for (const b of bars) {
     const m = part(7, cache.bar ??= new THREE.CylinderGeometry(1, 1, 1, 24), col(b.color)), A = new THREE.Vector3(b.a[0], b.a[1], b.a[2] ?? 0), B = new THREE.Vector3(b.b[0], b.b[1], b.b[2] ?? 0), L = A.distanceTo(B) || 1e-6;
     m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(b.r, L, b.r); m.quaternion.setFromUnitVectors(UP, B.sub(A).divideScalar(L));
   }
+  for (const b of rods) {
+    if (b.draw === false) continue;
+    const A = new THREE.Vector3(...b.a), v = new THREE.Vector3(...b.b).sub(A), L = v.length() || 1e-6; v.divideScalar(L);
+    const m = part(12, b.round ? limbGeo(b.r, b.r2 ?? b.r, L) : discGeo(b.r, L, 0, Math.min(0.03 * unit, L * 0.14, b.r * 0.3)), col(b.color));
+    m.quaternion.setFromUnitVectors(b.round ? UP : FWD, v); m.scale.setScalar(1); m.position.copy(A); if (!b.round) m.position.addScaledVector(v, L / 2);
+    if (b.plate) { m.renderOrder = -1; m.material.uniforms.uSelf.value = qs.indexOf(b); m.material.uniforms.uOb.value.copy(A).divideScalar(unit); m.material.uniforms.uTt.value.set(1, b.spin ?? 0, b.r / unit, 0); }
+  }
+  for (const b of turned) {
+    const m = part(12, turnGeo(b.prof), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.spin ?? 0, 0); m.scale.set(b.sx ?? 1, 1, b.sz ?? 1);
+    if (b.pleats) { m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); m.material.uniforms.uTt.value.set(2, b.spin ?? 0, Math.max(...b.prof.map(q => q[0])) / unit, b.pleats); }
+  }
+  for (const b of beams) { const m = part(13, boxGeo(b.s, unit), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.yaw ?? 0, 0); }
   for (const w of [...ws, ...wheels.filter(w => w.cast === false)]) {
     const z0 = w.c[2] ?? 0;
     for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z0 + z * wheelW); m.rotation.set(0, 0, w.spin); }
@@ -359,6 +531,14 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
     const a = (c.spin ?? 0) + Math.PI * (0.25 + k / 2), R = c.around ?? 0, m = part(9, cylGeo(c.r, c.w, c.in), col(c.color), c.bands ? c.bands : -1);
     m.position.set(c.c[0] + R * Math.cos(a), c.c[1] + R * Math.sin(a), c.c[2] ?? 0); m.rotation.set(0, 0, c.spin ?? 0);
   }
+  for (const c of plates) {
+    const m = part(14, discGeo(c.r, c.h, c.ri ?? 0, c.bevel ?? Math.min(0.04 * unit, c.h * 0.3, (c.r - (c.ri ?? 0)) * 0.4)), col(c.color), c.gloss ?? -1), u = m.material.uniforms, q = c.path;
+    m.position.set(...c.c); m.rotation.set(-Math.PI / 2, 0, 0);
+    u.uLk.value.set(LOOK[c.look] ?? 0, (c.half ?? c.ri ?? 0) / unit, yaw, 0); u.uC2.value.copy(col(c.col2 ?? c.color));
+    q ? u.uPw.value.set(q.R / unit, q.th0, q.sweep, q.th) : u.uPw.value.set(0, 0, 0, 0);
+    if (q) { u.uPu.value.set(q.ref ?? 1, (q.w ?? 0.03 * unit) / unit, q.ray ?? 1, 0); u.uPc.value.copy(col(q.color)); }
+  }
+  for (const c of shapes) part(15, shapeGeo(c.pts, c.d, c.bevel ?? 0.03 * unit), col(c.color), c.gloss ?? -1).position.set(...c.c);
   (rope ? [rope, ...ropes] : ropes).forEach((q, i) => part(3, ropeGeo(q.pts, q.r ?? 0.034, q.from ?? 0, i), col('rope')));
 }
 
