@@ -73,7 +73,11 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 /* ---------------- Scena libera: scatole, ruote con la gola e una fune ---------------- */
 // solidScene({ boxes: [{ c, s, color, mu, cast }], wheels: [{ c, r, w, spin }], rope: { pts, r, from }, cx, far })
 //   boxes: centro e lati (metri); mu dà la grana alla faccia di sopra; cast: false = non fa ombra (staffe sottili).
-//   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro.
+//   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro; mat: 'wood' | 'ice' | 'metal' = venature,
+//     ghiaccio velato, metallo spazzolato (senza mat la tinta è uniforme).
+//   tank: { w, d, h, t, level, rest, color, top, murk, body: { c, s } } = vasca di vetro con il liquido, fondo interno a y = 0, centrata
+//     nell'origine: lati interni w e d, altezza h, vetro spesso t; level = pelo libero, rest = livello a riposo (la fascia in mezzo è più
+//     chiara), murk = opacità per metro. body è il cubo immerso: il liquido si vela solo fino a lui, senza ordinare trasparenze.
 //   balls: [{ c, r, color, spin, mark }] = sfere (al massimo 6 con ombra); mark disegna un meridiano che gira con spin
 //     (o con q = [x, y, z, w], quaternione, se l'asse di rotazione è qualunque).
 //   up: 'z' = scena vista dall'alto (camera3d con up 'z'): si costruisce comunque con y in alto, il punto (x, y, z) dell'esperimento
@@ -89,7 +93,7 @@ const NB = 9, NW = 7, NS = 6, NR = 4;
 const FRAG2 = `
   uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx, uCz, uTop; uniform int uNb, uNw, uNs, uNo, uNr;
   uniform vec2 uBr[${NB}]; uniform vec4 uSo[${NS}], uRa[${NR}]; uniform vec3 uRb[${NR}];
-  uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2]; uniform vec4 uPr; uniform float uPd;
+  uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2]; uniform vec4 uPr; uniform float uPd, uMat; uniform vec3 uOb;
   varying vec3 vW, vN; varying vec2 vU;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -127,6 +131,12 @@ const FRAG2 = `
       float a = vU.x * 44.0 + vU.y, w = fwidth(a), s = mix(sin(a) * 0.5 + 0.5, 0.5, smoothstep(1.2, 3.0, w)), q = abs(fract(vU.x / 0.4) - 0.5) * 0.4;
       col *= 0.68 + 0.5 * s; col = mix(col * 0.38, col, smoothstep(0.022, 0.034, q)); spec = 0.05;
     }
+    if (uMat > 0.5) {   // materiale della scatola, legato al corpo: si muove con lui
+      vec3 q = vW - uOb;
+      if (uMat < 1.5) { float d = length(q.yz * vec2(1.0, 0.8) + vec2(1.1, 0.7)) + 0.10 * vn(q.xz * vec2(1.6, 2.0) + q.y) + 0.02 * vn(vec2(q.x * 3.0, q.y * 30.0)), a = d * 40.0, s = mix(sin(a) * 0.5 + 0.5, 0.5, smoothstep(1.5, 3.5, fwidth(a))); col *= 0.86 + 0.20 * s * s + 0.14 * vn(vec2(q.x * 5.0, (q.y + q.z) * 60.0)); spec = 0.05; gloss = 12.0; }
+      else if (uMat < 2.5) { float c = vn(q.xy * 2.6 + q.z * 1.7) * 0.6 + vn(q.zy * 7.0 + q.x * 5.0) * 0.4; col = mix(col, vec3(0.95, 0.98, 1.0), 0.42 * smoothstep(0.35, 0.8, c) + 0.35 * pow(1.0 - max(dot(n, v), 0.0), 2.0)); gloss = 80.0; spec = 0.5; }
+      else { vec3 e = reflect(-v, n); col *= 0.80 + 0.42 * smoothstep(-0.35, 0.75, e.y) + 0.07 * (vn(vec2(q.x * 4.0, (q.y + q.z) * 120.0)) - 0.5); gloss = 44.0; spec = 0.55; }
+    }
     if (uKind == 6.0 && uMu > 0.0) { float m = abs(fract(vU.x * 2.0) - 0.5) * sin(3.14159 * vU.y); col *= mix(0.45, 1.0, smoothstep(0.012, 0.02, m)); }   // meridiano della sfera
     float sh = shadow(vW + g0 * 0.012, l), ao = 1.0;
     for (int i = 1; i < 5; i++) { float h = 0.09 * float(i); ao -= (h - min(h, map(vW + g0 * (h + 0.012)))) * 1.15 / float(i); } ao = clamp(ao, 0.0, 1.0);
@@ -160,7 +170,7 @@ const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vecto
   uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPr: { value: new THREE.Vector4() }, uPd: { value: 0 } };
 const part = (kind, geo, col, mu = -1) => {
   const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
+    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, uMat: { value: 0 }, uOb: { value: new THREE.Vector3() }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
   m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.frustumCulled = false; m.renderOrder = kind === 0 ? 1 : 0;   // il suolo per ultimo: dove è coperto non si calcola
   return m;
 };
@@ -212,7 +222,57 @@ function ropeGeo(pts, r, from) {
 }
 const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'], green: ['#6fa85a', '#4f8a3f'], yellow: ['#d9b23c', '#b98d1f'], wood: ['#8a6a48', '#a98560'] };
 
-export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], prism = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y' }) {
+/* ---------------- Vasca di vetro con il liquido ---------------- */
+// Il liquido è una scatola sola, disegnata dopo i corpi pieni: a ogni pixel si calcola quanto liquido attraversa lo sguardo prima di
+// incontrare il cubo o di uscire, e da lì l'opacità. Un solo strato: niente trasparenze da ordinare, costo minimo.
+const MAT = { wood: 1, ice: 2, metal: 3 };
+const VERT9 = `varying vec3 vW, vN; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const WATER = `
+  uniform vec3 uEye, uA, uB, uC, uH, uCol, uTopC; uniform float uRest, uMurk, uDark; varying vec3 vW, vN;
+  vec2 hit(vec3 o, vec3 d, vec3 a, vec3 b) { vec3 p = (a - o) / d, q = (b - o) / d, m = min(p, q), M = max(p, q); return vec2(max(m.x, max(m.y, m.z)), min(M.x, min(M.y, M.z))); }
+  void main() {
+    vec3 d = normalize(vW - uEye) + vec3(1e-5); float t0 = length(vW - uEye), t1 = hit(uEye, d, uA, uB).y; vec2 c = hit(uEye, d, uC - uH, uC + uH);
+    float body = c.x < c.y && c.x < t1 && c.y > t0 ? 1.0 : 0.0; if (body > 0.5) t1 = max(c.x, t0);
+    float a = 1.0 - exp(-uMurk * max(t1 - t0, 0.0)); a = max(a, 0.24 * body);
+    float deep = clamp((uB.y - uEye.y - d.y * t1) / max(uB.y - uA.y, 1e-3), 0.0, 1.0); vec3 col = mix(uCol, uCol * mix(0.80, 0.52, uDark), deep);
+    if (vN.y > 0.5) {   // pelo libero: più chiaro, con un filo d'ombra attorno al corpo che lo attraversa
+      float f = pow(1.0 - max(-d.y, 0.0), 4.0), s = 0.20 + 0.34 * f; vec2 q = abs(vW.xz - uC.xz) - uH.xz; float e = length(max(q, 0.0));
+      if (abs(uC.y - vW.y) < uH.y) s *= 0.55 + 0.45 * smoothstep(0.0, 0.10, e);
+      col = mix(col, uTopC, s / max(1.0 - (1.0 - a) * (1.0 - s), 1e-3)); a = 1.0 - (1.0 - a) * (1.0 - s);
+    } else if (vW.y > uRest) { col = mix(col, uTopC, 0.55); a = 1.0 - (1.0 - a) * 0.62; }   // liquido salito sopra il livello a riposo
+    gl_FragColor = vec4(col, a);
+  }`;
+const GLASS = `
+  uniform vec3 uEye, uH, uCol; uniform float uT, uY; varying vec3 vW, vN;
+  void main() {
+    vec3 q = uH - abs(vW - vec3(0.0, uY, 0.0)), n = normalize(vN), v = normalize(uEye - vW); float a = 0.03 + 0.20 * pow(1.0 - abs(dot(n, v)), 3.0), e;
+    if (n.y < -0.5) discard;
+    if (n.y > 0.5) { e = min(q.x, q.z); if (e > uT) discard; a = 0.62; }
+    else { e = abs(n.x) > 0.5 ? q.z : q.x; float w = fwidth(e) * 1.2, top = q.y; if (vW.y < uY) top = 1e3;
+      a += 0.30 * (1.0 - smoothstep(uT - w, uT + w, e)) + 0.45 * (1.0 - smoothstep(w, 2.6 * w, min(e, top))); }
+    gl_FragColor = vec4(uCol, min(a, 0.8));
+  }`;
+const clearMesh = (key, frag, side, order, names) => {
+  const m = take(key, () => new THREE.Mesh(cache.cube ??= new THREE.BoxGeometry(1, 1, 1), new THREE.ShaderMaterial({ vertexShader: VERT9, fragmentShader: frag, transparent: true, depthWrite: false, side, extensions: { derivatives: true },
+    uniforms: Object.fromEntries([...names[0].map(k => [k, { value: new THREE.Vector3() }]), ...names[1].map(k => [k, { value: 0 }])]) })));
+  m.frustumCulled = false; m.renderOrder = order; return m;
+};
+function tankParts({ w, d, h, t = 0.03, level, rest = level, color, top = color, murk = 0.8, body = null }, dark) {
+  const eye = new THREE.Vector3(...st.camPos);
+  if (level > 1e-3) {
+    const m = clearMesh('liquid', WATER, THREE.FrontSide, 1.5, [['uEye', 'uA', 'uB', 'uC', 'uH', 'uCol', 'uTopC'], ['uRest', 'uMurk', 'uDark']]), u = m.material.uniforms;
+    m.position.set(0, level / 2, 0); m.scale.set(w, level, d);
+    u.uEye.value.copy(eye); u.uA.value.set(-w / 2, 0, -d / 2); u.uB.value.set(w / 2, level, d / 2); u.uCol.value.copy(rgb(color)); u.uTopC.value.copy(rgb(top)); u.uRest.value = rest; u.uMurk.value = murk; u.uDark.value = dark ? 1 : 0;
+    if (body) { u.uC.value.set(...body.c); u.uH.value.set(...body.s).multiplyScalar(0.5); } else { u.uC.value.set(0, -9, 0); u.uH.value.set(0, 0, 0); }
+  }
+  for (const [k, side, order] of [['glassB', THREE.BackSide, 1.4], ['glassF', THREE.FrontSide, 1.6]]) {
+    const m = clearMesh(k, GLASS, side, order, [['uEye', 'uH', 'uCol'], ['uT', 'uY']]), u = m.material.uniforms;
+    m.position.set(0, h / 2, 0); m.scale.set(w + 2 * t, h, d + 2 * t);
+    u.uEye.value.copy(eye); u.uH.value.set(w / 2 + t, h / 2, d / 2 + t); u.uCol.value.copy(rgb(dark ? '#cfe6ee' : '#4f6f7c')); u.uT.value = t; u.uY.value = h / 2;
+  }
+}
+
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], prism = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', tank = null }) {
   if (!st.active) return;
   const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.filter(w => w.cast !== false).slice(0, NW);
   SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...(up === 'z' ? [st.camPos[0], st.camPos[2], -st.camPos[1]] : st.camPos)).divideScalar(unit); up === 'z' ? SH.uM.value.makeRotationX(Math.PI / 2) : SH.uM.value.identity(); SH.uCz.value = cz / unit; SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
@@ -240,7 +300,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
       const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
     }), col(prism.color)).position.set(x, floor, 0);
   }
-  for (const b of boxes) { const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); }
+  for (const b of boxes) { const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); }
   for (const b of balls) { const m = part(6, cache.ball ??= new THREE.SphereGeometry(1, 56, 36), col(b.color), b.mark ? 1 : -1); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); m.scale.setScalar(b.r); b.q ? m.quaternion.set(...b.q) : m.rotation.set(0, 0, b.spin ?? 0); }
   for (const b of bars) {
     const m = part(7, cache.bar ??= new THREE.CylinderGeometry(1, 1, 1, 24), col(b.color)), A = new THREE.Vector3(b.a[0], b.a[1], b.a[2] ?? 0), B = new THREE.Vector3(b.b[0], b.b[1], b.b[2] ?? 0), L = A.distanceTo(B) || 1e-6;
@@ -252,4 +312,5 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
     part(4, axleGeo(w.r * 0.13, wheelW * 1.9), col('steel')).position.set(w.c[0], w.c[1], z0);
   }
   if (rope) part(3, ropeGeo(rope.pts, rope.r ?? 0.034, rope.from ?? 0), col('rope'));
+  if (tank) tankParts(tank, dark);
 }

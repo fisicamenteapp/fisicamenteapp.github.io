@@ -1,10 +1,22 @@
 import { rk4, tn, clamp } from '../core/math.js';
-import { mixHex, tex, flatFill } from '../core/manim.js';
+import { mixHex, tex, texBox, flatFill, palette } from '../core/manim.js';
+import { forceScale, scaleBar } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { line as line3 } from '../core/manim3d.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, brace, symVal, rate01, CT } from '../core/annot.js';
+import { Stage, C, brace, symVal, rate01, CT } from '../core/annot.js';
 import { chartRight } from '../core/osc.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('archimedes', { default3d: true, labels: false });
+const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
+const guided = () => document.body.classList.contains('guided');
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
+let view3 = null, ink = null;      // ultima camera 3D e palette, per toccare e trascinare a camera girata
+// Frecce accese all'inizio: solo quelle che decidono il moto. Le altre si accendono dai simboli accanto al cubo.
+const on = new Set(['P', 'SA', 'N']);
+const lit = id => (lessonOn() ? ['P', 'SA', 'N'].includes(id) : on.has(id));
+const at3 = (x, y, z = 0) => (view3 ? view3.p(x, y, z) : [x, y]);
 const TRACE_DT = 1 / 60;
 
 // Vasca a sezione quadrata (lato W_t = 1,40 m → area A_t = 1,96 m²), centrata in x = 0 con fondo interno a y = 0.
@@ -13,7 +25,7 @@ const AT = WT * WT;
 const WALL_T = 0.045;
 
 // Altezza delle pareti della vasca: lascia sempre un margine sopra il livello massimo del liquido.
-const tankHeight = p => Math.max(2.1, p.H0 + (p.L ** 3) / AT + 0.28);
+const tankHeight = p => Math.max(1.65, p.H0 + (p.L ** 3) / AT + 0.28);
 
 // Calcolo esatto accoppiato tra quota della base del cubo y >= 0, livello del liquido y_liq e altezza immersa h_imm.
 // Il volume di liquido V_f0 = A_t * H0 resta rigorosamente costante; le tre regioni si raccordano con continuità.
@@ -92,21 +104,75 @@ function fluidColors(M, rhof) {
   return { fill, surface, alpha };
 }
 
+/* ---------------- Modello pieno ---------------- */
+
+const FLOOR = -0.07;   // suolo sotto la vasca: il fondo è una lastra piena
+// Il materiale dice la densità: legno, ghiaccio, plastica, metallo.
+function material(M, rhoc) {
+  if (rhoc < 820) return { color: M.dark ? '#b98a57' : '#c2935c', mat: 'wood' };
+  if (rhoc <= 960) return { color: M.dark ? '#a9d3e6' : '#b4dcec', mat: 'ice' };
+  return rhoc < 2000 ? { color: 'green' } : { color: M.dark ? '#a6afbd' : '#8f959f', mat: 'metal' };
+}
+function solids(p, y, L, kz, fs, fc, M) {
+  const s = L * kz, body = { c: [0, y + L / 2, 0], s: [s, s, s] };
+  return { unit: 0.42, floor: FLOOR, far: 9, boxes: [{ ...body, ...material(M, p.rhoc) }, { c: [0, FLOOR / 2, 0], s: [WT + 2 * WALL_T, -FLOOR, WT + 2 * WALL_T], color: 'solid' }],
+    tank: { w: WT, d: WT, h: tankHeight(p), t: 0.028, level: fs.yLiq, rest: p.showDisplaced ? p.H0 : fs.yLiq, color: fc.fill, top: fc.surface, murk: 0.55 + 1.1 * clamp((p.rhof - 1600) / 3000, 0, 1), body } };
+}
+
+// Freccia con il nome (e il valore, a cubo toccato) in punta.
+function arrow(P, S, key, x, y, dy, color, label, sd = 1) {
+  if (Math.abs(dy) * P.cam.scale < 3) return;
+  P.arrow(x, y, x, y + dy, { color, key, width: 3.6 });
+  if (S.snap) return;
+  const [a, b] = P.S(x, y + dy), B = texBox(P, label, 17);
+  tex(P, a + sd * (B.w / 2 + 12), b + (dy > 0 ? 2 : -2), label, { size: 17, color: P.M.vec[color], halo: P.M.bg, alpha: rate01(S.grow('arr:' + key)) });
+}
+
+// Peso e spinta partono dallo stesso punto, nella stessa scala: a occhio si vede quale vince. La scala non cambia durante il moto.
+function forces(P, S, p, ui, ev, y, vy, L) {
+  const full = p.rhof * ev.fs.V * p.g, top = full < 1.75 * ev.P ? Math.max(ev.P, Math.min(full, 1.25 * ev.P)) : Math.max(ev.P, ev.SA, evalForces(p.y0, 0, p).SA);
+  const fs = forceScale(S, [top]), k = fs.k / P.cam.scale, cy = y + L / 2, sep = ev.N > 1e-4 ? 0.3 * L : 0;
+  const nm = (sym, F, vec = `\\vec{${sym}}`) => (ui.sel ? `${sym}=${uq('N', Math.abs(F), Math.abs(F) < 100 ? 1 : 0)}` : vec);
+  if (lit('P')) arrow(P, S, 'P', 0, cy, -ev.P * k, 'weight', nm('P', ev.P));
+  if (lit('SA')) arrow(P, S, 'SA', -sep, cy, ev.SA * k, 'normal', nm('S_A', ev.SA), sep ? -1 : 1);
+  if (lit('N')) arrow(P, S, 'N', sep, 0, ev.N * k, 'tension', nm('N', ev.N));
+  if (lit('Fv') && Math.abs(ev.Fv) > 1e-3 * ev.P) arrow(P, S, 'Fv', -0.36 * L, cy, ev.Fv * k, 'friction', nm('F_v', ev.Fv), -1);
+  const R = ev.N > 0 ? 0 : ev.SA - ev.P + ev.Fv;
+  if (lit('sum') && Math.abs(R) > 1e-3 * ev.P) arrow(P, S, 'sum', L / 2 + 0.08, cy, R * k, 'acc', nm('\\Sigma F', R, '\\Sigma\\vec F'));
+  if (lit('v') && Math.abs(vy) > 1e-3) arrow(P, S, 'v', -L / 2 - 0.08, cy, vy * 0.35, 'vel', ui.sel ? `v=${uq('m/s', Math.abs(vy))}` : '\\vec v', -1);
+  if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
+}
+
+// Pressione sulle facce: frecce lunghe quanto la profondità del punto in cui premono.
+function pressure(P, S, y, L, fs, color) {
+  const g = S.grow('press', 0.8), h = L / 2, put = (x, yy, dx, dy) => { const l = 0.36 * (fs.yLiq - yy) * g; if (l * P.cam.scale > 5) P.arrow(x - dx * l, yy - dy * l, x, yy, { color, width: 2.6 }); };
+  for (const s of [-1, 1]) { put(s * 0.33 * L, y, 0, 1); put(s * 0.33 * L, y + L, 0, -1); for (const q of [0.2, 0.8]) put(s * h, y + q * L, -s, 0); }
+}
+
 const ARCHIMEDES = {
   id: 'archimedes',
   title: 'Spinta di Archimede',
   subtitle: 'Galleggiamento, equilibrio e affondamento',
 
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('archimedes', !!p.show3d, dx, dy); },
+  axes: true,
+
   params: [
-    { key: 'rhoc', label: 'Densità del corpo ρc', short: 'ρc', unit: 'kg/m³', min: 100, max: 15000, step: 25, value: 600, quick: true, tune: true },
-    { key: 'rhof', label: 'Densità del fluido ρf', short: 'ρf', unit: 'kg/m³', min: 500, max: 13600, step: 25, value: 1000, quick: true, tune: true },
+    { key: 'rhoc', label: 'Densità del corpo ρc', short: 'ρc', unit: 'kg/m³', min: 100, max: 15000, step: 25, value: 600, quick: true, tune: true, inView: true },
+    { key: 'rhof', label: 'Densità del fluido ρf', short: 'ρf', unit: 'kg/m³', min: 500, max: 13600, step: 25, value: 1000, quick: true, tune: true, inView: true },
     { key: 'L', label: 'Lato del cubo L', short: 'L', unit: 'm', min: 0.15, max: 0.70, step: 0.05, value: 0.40, quick: true, tune: true },
     { key: 'H0', label: 'Livello iniziale fluido H₀', unit: 'm', min: 0.50, max: 1.80, step: 0.05, value: 1.00, tune: true },
     { key: 'y0', label: 'Quota iniziale base y₀', unit: 'm', min: 0.00, max: 2.00, step: 0.02, value: 0.85 },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 60, step: 5, value: 15 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showForces', type: 'toggle', label: 'Forze sul corpo', short: 'Forze', icon: 'buoyancy', value: true, live: true },
     { key: 'showDisplaced', type: 'toggle', label: 'Livello a riposo H₀ e volume immerso', value: true, live: true },
+    { key: 'showPress', type: 'toggle', label: 'Pressione sulle facce', value: false, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Grafico quota y(t)', value: false, live: true, refit: true },
   ],
 
@@ -120,6 +186,10 @@ const ARCHIMEDES = {
 
   view(p) {
     const ymax = Math.max(tankHeight(p) + 0.22, p.y0 + p.L + 0.35);
+    if (p.show3d) {   // la vasca ha una profondità: davanti scende e si allarga
+      const room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : null;
+      return { xmin: p.showTrace ? (narrow() ? -1.85 : -1.5) : -1.3, xmax: p.showTrace ? 2.95 : 1.3, ymin: -0.5, ymax: ymax + 0.12, room };
+    }
     if (p.showTrace) return { xmin: -1.15, xmax: 2.85, ymin: -0.28, ymax };
     return { xmin: -1.35, xmax: 1.35, ymin: -0.28, ymax };
   },
@@ -207,11 +277,18 @@ const ARCHIMEDES = {
     if (ev.N > 1e-6) forces.push({ name: 'N', fx: 0, fy: ev.N, color: 'tension' });
     if (Math.abs(ev.Fv) > 1e-3 * ev.P) forces.push({ name: 'Fv', fx: 0, fy: ev.Fv, color: 'friction' });
 
+    const pick = (id, sym, c) => ({ id, tex: sym, color: ink?.vec[c], on: lit(id), run: () => { on.has(id) ? on.delete(id) : on.add(id); } });
+    const picks = [pick('P', 'P', 'weight'), pick('SA', 'S_A', 'normal'), ...(ev.N > 1e-6 ? [pick('N', 'N', 'tension')] : []), pick('Fv', 'F_v', 'friction'), pick('sum', '\\Sigma F', 'acc'), pick('v', 'v', 'vel')];
+    const [bx, by] = at3(0, y + p.L / 2);
+    // I simboli stanno fuori dalla vasca e fermi: a sinistra in basso, oppure sopra il bordo se lo schermo è stretto.
+    const [qx, qy] = narrow() ? at3(0, tankHeight(p), 0) : at3(-WT / 2, 0.42, view3 ? WT / 2 : 0);
     return [{
       key: 'block',
       title: 'il cubo',
-      x: 0,
-      y: y + p.L / 2,
+      x: bx,
+      y: by,
+      picks,
+      pickAt: narrow() ? [(qx - bx) * scale, (by - qy) * scale - 34] : [(qx - bx) * scale - 145, (by - qy) * scale],
       rPx: Math.max(p.L * Math.SQRT1_2 * scale, 14),
       m: ev.m,
       color: 'weight',
@@ -225,13 +302,12 @@ const ARCHIMEDES = {
 
   handles(s, p) {
     const fs = fluidState(p.y0, p);
-    return [
-      { id: 'block', x: 0, y: p.y0 + p.L / 2, r: 30 },
-      { id: 'level', x: WT * 0.4, y: fs.yLiq, r: 26 },
-    ];
+    const [bx, by] = at3(0, p.y0 + p.L / 2), [lx, ly] = at3(WT * 0.4, fs.yLiq, view3 ? WT / 2 : 0);
+    return [{ id: 'block', x: bx, y: by, r: 30 }, { id: 'level', x: lx, y: ly, r: 26 }];
   },
 
-  drag(id, _wx, wy, p) {
+  drag(id, wx, wy, p) {
+    if (view3) wy = view3.unproject(wx, wy, id === 'level' ? WT / 2 : 0)[1];
     if (id === 'block') {
       p.y0 = clamp(Math.round((wy - p.L / 2) * 50) / 50, 0, 2.0);
     } else if (id === 'level') {
@@ -249,7 +325,16 @@ const ARCHIMEDES = {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui);
+    const S = stage.begin(P, ui), deg = Math.PI / 180, S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'archimedes', !!p.show3d, 13 * deg, -20 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    ink = S.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
     const M = S.M;
     const ctx = P.ctx;
     const sc = P.cam.scale;
@@ -258,11 +343,13 @@ const ARCHIMEDES = {
     const yTrue = fresh ? p.y0 : s.y;
     const vyTrue = fresh ? 0 : s.vy;
     const [y, L] = S.smooth('geom', [yTrue, p.L], 0.1, live);
-    const ev = evalForces(y, vyTrue, { ...p, L });
+    const near = Math.abs(y - yTrue) < 4e-3;   // la quota mostrata insegue quella vera: a un soffio dal fondo la reazione N c'è già
+    const ev = evalForces(near ? yTrue : y, vyTrue, { ...p, L });
     const { fs } = ev;
     const hT = tankHeight(p);
     const halfT = WT / 2;
     const halfB = L / 2;
+    if (V) { this.solid(P, S, s, p, ui, V, { y, L, vy: vyTrue, ev, hT, fresh }); return; }
 
     // Piano d'appoggio sotto il fondo esterno della vasca.
     P.ground(-WALL_T);
@@ -425,38 +512,8 @@ const ARCHIMEDES = {
       }
     }
 
-    // Frecce delle forze sul corpo (quando il blocco non è selezionato per il diagramma di corpo libero).
-    if (p.showForces && ui.sel !== 'block') {
-      const cy = y + L / 2;
-      const ref = Math.max(ev.P, p.rhof * fs.V * p.g, 1);
-      const sep = ev.N > 1e-4 ? Math.min(0.2 * L, 17 / sc) : 0;
-
-      // Peso P dal baricentro verso il basso.
-      const lP = arrowPx(ev.P, ref, { min: 32, max: 96 }) / sc;
-      if (lP * sc > 6) {
-        P.arrow(0, cy, 0, cy - lP, { color: 'weight', key: 'P', width: 3.4, label: 'P' });
-      }
-
-      // Spinta di Archimede S_A verso l'alto (leggermente a sinistra se coesiste con N).
-      const lS = arrowPx(ev.SA, ref, { min: 32, max: 96 }) / sc;
-      if (lS * sc > 6) {
-        const yS0 = fs.hImm > 0 ? y + fs.hImm * 0.5 : cy;
-        P.arrow(-sep, yS0, -sep, yS0 + lS, { color: 'normal', key: 'SA', width: 3.4, label: 'SA' });
-      }
-
-      // Reazione normale N del fondo quando il cubo poggia a y = 0.
-      const lN = arrowPx(ev.N, ref, { min: 30, max: 96 }) / sc;
-      if (lN * sc > 6) {
-        P.arrow(sep, 0, sep, lN, { color: 'tension', key: 'N', width: 3.2, label: 'N' });
-      }
-
-      // Resistenza viscosa F_v durante il moto in fluido.
-      const lFv = arrowPx(Math.abs(ev.Fv), ref, { min: 26, max: 70 }) / sc;
-      if (Math.abs(ev.Fv) > 0.02 * ev.P && lFv * sc > 10) {
-        const xFv = -halfB * 0.55;
-        P.arrow(xFv, cy, xFv, cy + Math.sign(ev.Fv) * lFv, { color: 'friction', key: 'Fv', width: 2.6, label: 'Fv' });
-      }
-    }
+    if (p.showPress) pressure(P, S, y, L, fs, fc.surface);
+    if (p.showForces) forces(P, S, p, ui, ev, y, vyTrue, L);
 
     // Punto baricentro del cubo.
     P.circle(0, y + L / 2, 2.5, { fill: M.text, alpha: 0.85 });
@@ -484,9 +541,55 @@ const ARCHIMEDES = {
     }
   },
 
+  // Le scritte del modello pieno: livello a riposo, altezza immersa, forze. Il resto (vasca, liquido, cubo) è in solidScene.
+  solid(P, S, s, p, ui, V, { y, L, vy, ev, hT, fresh }) {
+    const { fs } = ev, M = S.M, fc = fluidColors(M, p.rhof), kz = 0.35 + 0.65 * S.born('block'), h = L / 2, W = WT / 2, D = W + 0.002, inPlane = P.S;
+    solidScene(solids(p, y, L, kz, fs, fc, M));
+    const loop = (a, b, yy, o) => line3([[-a, yy, b], [a, yy, b], [a, yy, -b], [-a, yy, -b], [-a, yy, b]], o);
+    loop(W + 0.014, W + 0.014, hT, { color: M.dark ? '#cfe6ee' : '#4f6f7c', width: 2, alpha: 0.75 });   // bordo del vetro: visto quasi di taglio, da solo si spezzetta
+    loop(W, W, fs.yLiq, { color: fc.surface, width: 2, alpha: 0.9 });
+    if (y < fs.yLiq && y + L > fs.yLiq) loop(h * kz + 0.003, h * kz + 0.003, fs.yLiq, { color: fc.surface, width: 2.2, alpha: 0.95 });   // dove il pelo libero taglia il cubo
+    const front = z => { P.S = (a, b) => P.flat(...V.p(a, b, z)); };
+    if (p.showDisplaced) {
+      const g = S.grow('h0', 0.6);
+      line3([[-W, p.H0, -D], [-W, p.H0, D], [W, p.H0, D]], { color: M.text, width: 1.5, alpha: 0.7 * g, dashed: true, dashPx: 5 });
+      front(D);
+      const [hx, hy] = P.S(-W, p.H0);
+      tex(P, hx - 12, hy + 4, symVal(P, 'H_0', uq('m', p.H0)), { size: 15, color: M.muted, align: 'right', halo: M.bg, alpha: 0.9 * g });
+      const dh = fs.yLiq - p.H0;   // di quanto è salito il livello: il posto che il cubo ha preso al liquido
+      if (dh > 0.004) tex(P, hx - 12, hy + 26, symVal(P, '\\Delta h', uq('cm', dh * 100, 1)), { size: 15, color: fc.surface, align: 'right', halo: M.bg, alpha: 0.95 * g });
+      if (fs.hImm * P.cam.scale > 22 && !p.showPress) {   // la graffa sta sullo spigolo destro davanti del cubo
+        front(h);
+        const gb = S.grow('braceH', 0.7), a = [h, y + fs.hImm], b = [h, y];
+        brace(P, a, b, null, { side: 1, gap: 8, grow: gb, color: fc.surface, alpha: 0.95 });
+        if (gb > 0.5 && !(p.showTrace && narrow())) {   // sullo schermo stretto quel posto è del grafico
+          // Il valore sta fuori dalla vasca, legato alla graffa da un filo: sull'acqua si leggerebbe male.
+          const [ex, ey] = P.S(h, y + fs.hImm / 2), la = 0.95 * rate01(gb), [q0] = V.p(W, 0, W), [q1] = V.p(W, 0, -W), tx = P.flat(Math.max(q0, q1), 0)[0] + 22;
+          const ctx = P.ctx; ctx.save(); ctx.globalAlpha = 0.6 * la; ctx.strokeStyle = fc.surface; ctx.lineWidth = 1.3; ctx.setLineDash([2, 4]);
+          ctx.beginPath(); ctx.moveTo(ex + 23, ey); ctx.lineTo(tx - 6, ey); ctx.stroke(); ctx.restore();
+          tex(P, tx, ey - 6, symVal(P, 'h_{\\mathrm{imm}}', uq('m', fs.hImm)), { size: 15, color: fc.surface, align: 'left', halo: M.bg, alpha: la });
+          tex(P, tx, ey + 15, `${Math.round(fs.frac * 100)}\\%\\ \\text{immerso}`, { size: 14, color: M.muted, align: 'left', halo: M.bg, alpha: la });
+        }
+      }
+      P.S = inPlane;
+    }
+    if (p.showPress) pressure(P, S, y, L, fs, fc.surface);
+    if (p.showForces) forces(P, S, p, ui, ev, y, vy, L);
+    P.circle(0, y + h, 2.5, { fill: M.text, alpha: 0.85 });
+    if (p.showTrace) {
+      const left = Math.max(P.flat(...V.p(W, 0, W))[0], P.flat(...V.p(W, 0, -W))[0]) + (p.showDisplaced && !narrow() ? 112 : 14);   // prima del grafico c'è l'altezza immersa
+      chartRight(P, fresh || !s.trace ? [] : s.trace, fresh ? 0 : s.t, { left, vmin: 0, vmax: Math.max(hT, p.y0 + L + 0.1), tSpan: p.tMax, color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: y, link: [P.S(h, y)[0] + 6, P.S(0, y)[1]] });
+    }
+  },
+
   // Condizione mostrata sulla scena: la decide il confronto tra le densità.
   // In lezione la scena scende di meno: la scritta si alza per non finire sulla linea del suolo e sullo zero dell'asse.
-  regime(s, p) { return { up: document.body.classList.contains('guided') ? 46 : 0, ...this.condition(s, p) }; },
+  regime(s, p) {
+    const c = this.condition(s, p);
+    if (p.show3d && narrow()) return guided() ? { ...c, top: 182 } : document.body.classList.contains('insp-open') ? null : { ...c, top: 190 };   // stretto: fra le formule e la vasca
+    if (p.show3d && !guided() && document.body.classList.contains('insp-open') && innerWidth < 1200) return { ...c, top: 112 };   // pannello aperto: in basso a sinistra c'è lo spigolo della vasca
+    return { up: guided() ? 46 : 0, ...c };
+  },
   condition(s, p) {
     const c = `\\rho_c=${tn(p.rhoc, 0)}`, f = `\\rho_f=${tn(p.rhof, 0)}\\ \\mathrm{kg/m^3}`;
     if (p.rhoc === p.rhof) return { key: 'neutral', color: 'normal', title: '\\text{Equilibrio indifferente}', why: `${c}=${f}` };
@@ -548,11 +651,11 @@ const ARCHIMEDES = {
 
   // Le densità si possono cambiare in corsa (tune): nelle prove a moto avviato il cubo affonda o risale davvero.
   lesson: {
-    base: { rhoc: 600, rhof: 1000, L: 0.4, H0: 1, y0: 0.85, g: 9.81, tMax: 15, showForces: true, showDisplaced: true, showTrace: false },
+    base: { rhoc: 600, rhof: 1000, L: 0.4, H0: 1, y0: 0.85, g: 9.81, tMax: 15, showForces: true, showDisplaced: true, showPress: false, showTrace: false },
     steps: [
       { title: 'Qualcosa lo regge', play: true, set: { y0: 1 },
         say: 'Il cubo di legno affonda un poco, risale e si ferma. Il peso $[weight \\vec P]$ è sempre lo stesso; a reggerlo è una forza dell’acqua verso l’alto, la spinta di Archimede $[normal \\vec S_A]$.' },
-      { title: 'Da dove viene la spinta', set: { y0: 0.3 }, derive: 'arch',
+      { title: 'Da dove viene la spinta', set: { y0: 0.3, showPress: true }, derive: 'arch',
         say: 'Più si scende, più la pressione è alta: l’acqua preme sulla faccia di sotto più che su quella di sopra. La differenza è $[normal S_A] = \\rho_f V_{\\mathrm{imm}} g$, il peso dell’acqua spostata.' },
       { title: 'Conta solo la parte immersa', set: { y0: 1.1 },
         say: 'Fuori dall’acqua la spinta è zero. Appena il cubo entra, $[normal \\vec S_A]$ cresce insieme al volume immerso.',
