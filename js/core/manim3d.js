@@ -503,7 +503,7 @@ export function sync3d(P, V) {
   // Sorgente luminosa in view space: in alto a sinistra davanti alla scena, come [-10, 10, 10] di ManimGL
   st.lightViewPos.set(-0.85 * D, 0.95 * D, 0.88 * D);
 
-  st.cam.fov = FOV_DEG;
+  st.cam.fov = V.fov * 180 / Math.PI;
   st.cam.aspect = st.w / Math.max(1, st.h);
   st.cam.near = Math.max(1e-4, D * 0.015);
   st.cam.far = Math.max(20, D * 65);

@@ -169,7 +169,8 @@ export function chartTrace(P, pts, tNow, { left, right, vy, vmin, vmax, tSpan, c
 // numerate, come un grafico classico. top: y schermo dell'asse x (t = 0); shift: metri da aggiungere ai valori per
 // trovarne la posizione sulla scena (disegni traslati, come «Da S′»); pxs: px al secondo (comune con y(t));
 // link: y schermo del piede del corpo, da cui scende il richiamo tratteggiato fino al pallino.
-export function chartBelow(P, pts, tNow, { top, vmin, vmax, tSpan, pxs = null, shift = 0, color, grow = 1, name = 'x', unit = 'm', nowV = null, link = null, alpha = 1 } = {}) {
+// nums: false = niente tacche e numeri sull'asse x (li porta già il righello della scena, allineato).
+export function chartBelow(P, pts, tNow, { top, vmin, vmax, tSpan, pxs = null, shift = 0, color, grow = 1, name = 'x', unit = 'm', nowV = null, link = null, alpha = 1, nums = true } = {}) {
   const M = P.M ?? palette(P.c), ctx = P.ctx, pad = free(P.cam), bottom = P.cam.h - pad.bottom - 30;
   const avail = bottom - top - 28;
   if (avail < 50 || grow <= 0.01 || !(tSpan > 0)) return;
@@ -200,14 +201,14 @@ export function chartBelow(P, pts, tNow, { top, vmin, vmax, tSpan, pxs = null, s
   const vStart = Math.max(vmin, P.cam.toWorld(axisL, 0)[0] - shift), vEnd = Math.min(vmax, P.cam.toWorld(axisR, 0)[0] - shift);
   ctx.globalAlpha = 0.7 * alpha; ctx.lineWidth = 1; ctx.beginPath();
   for (let k = Math.ceil(t0w / ts - 1e-9) * ts; k <= t0w + tSpan + 1e-9; k += ts) { const y = ty(k); if (y > top + 2) { ctx.moveTo(x0a - 4, y); ctx.lineTo(x0a + 4, y); tT.push([y, k]); } }
-  for (let v = Math.ceil(vStart / vs - 1e-9) * vs; v <= vEnd + 1e-9; v += vs) { const x = vx(v); ctx.moveTo(x, top - 4); ctx.lineTo(x, top + 4); vT.push([x, v]); }
+  if (nums) for (let v = Math.ceil(vStart / vs - 1e-9) * vs; v <= vEnd + 1e-9; v += vs) { const x = vx(v); ctx.moveTo(x, top - 4); ctx.lineTo(x, top + 4); vT.push([x, v]); }
   ctx.stroke();
   ctx.restore();
   if (la > 0.01) {
     const o = { size: 13, color: M.muted, halo: M.bg, alpha: 0.9 * la };
     for (const [y, k] of tT) tex(P, x0a - 9, y + 4.5, tn(k, td), { ...o, align: 'right' });
     for (const [x, v] of vT) if (Math.abs(x - x0a) > (Math.abs(x0a - x0) < 1 ? 6 : 16) || t0w > 0) tex(P, x, top - 9, tn(v * U.f, vd), o);
-    if (t0w === 0 && vmin <= 0 && vmax >= 0 && Math.abs(x0a - x0) < 1) tex(P, x0a - 9, top - 9, '0', { ...o, align: 'right' });   // l'origine, una volta sola
+    if (nums && t0w === 0 && vmin <= 0 && vmax >= 0 && Math.abs(x0a - x0) < 1) tex(P, x0a - 9, top - 9, '0', { ...o, align: 'right' });   // l'origine, una volta sola
     tex(P, xEnd + 12, top + 5, `${name}\\ (\\mathrm{${U.name}})`, { size: 16, color: col, halo: M.bg, align: 'left', alpha: la });
     tex(P, x0a + 12, tEnd - 4, 't\\ (\\mathrm{s})', { size: 16, color: M.muted, halo: M.bg, align: 'left', alpha: la });
   }

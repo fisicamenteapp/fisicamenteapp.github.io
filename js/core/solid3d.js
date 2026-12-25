@@ -95,7 +95,7 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   rods: [{ a, b, r, r2, color, round, plate, spin, cast, draw }] = cilindri con l'asse qualunque, da a a b, raggio r (al massimo 14 con ombra).
 //     Facce piane con lo spigolo smussato; round: estremi a mezza sfera e raggio che può passare da r a r2 (membra, aste);
 //     plate: piatto girevole verticale, con la fascia a tacche sul bordo che gira con spin; draw: false = solo ombra.
-//   beams: [{ c, s, yaw, color, cast }] = scatole girate attorno alla verticale di yaw (al massimo 4 con ombra).
+//   beams: [{ c, s, yaw, color, cast, draw }] = scatole girate attorno alla verticale di yaw (al massimo 4 con ombra); draw: false = solo ombra.
 //   turned: [{ c, prof, color, spin, sx, sz, pleats }] = solidi torniti attorno alla verticale: prof = [[raggio, quota], …] dal basso; sx, sz li
 //     schiacciano nelle due direzioni orizzontali; pleats = numero di pieghe. Non fanno ombra: la si dà con rods e draw: false, un po' più stretti.
 //   groups: [{ c: [x, z], r, n }] = al massimo due cilindri verticali che contengono tutta la scena (e le prime n aste nel primo, le altre nel secondo):
@@ -311,7 +311,7 @@ const FRAG2 = `
 #ifdef F_V
     if (uKind == 14.0) { col = paint(col, n); gloss = 40.0; spec = uMu >= 0.0 ? uMu : 0.14; }
 #endif
-    if (uKind == 15.0) { gloss = 60.0; spec = uMu >= 0.0 ? uMu : 0.3; }
+    if (uKind == 15.0 || uKind == 18.0) { gloss = 60.0; spec = uMu >= 0.0 ? uMu : 0.3; }
     if (uKind == 0.0 && uBd.y > uBd.x) {   // suolo: il tratto di raggio sotto uTop, visto in pianta, tocca il rettangolo degli oggetti (allargato della penombra)?
       float T = (uTop - vW.y) / l.y, m = max(0.4, T / 7.0); vec2 k = T * l.xz, a = (uBd.xz - m - vW.xz) / k, b = (uBd.yw + m - vW.xz) / k, lo = min(a, b), hi = max(a, b);
       if (max(max(lo.x, lo.y), 0.0) > min(min(hi.x, hi.y), 1.0)) { gl_FragColor = vec4(mix(uBg, uCol, f), 1.0); return; }
@@ -520,7 +520,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
   os.forEach((b, i) => SH.uSo.value[i].set(b.c[0], b.c[1], b.c[2] ?? 0, b.r).divideScalar(unit));
   rs.forEach((b, i) => { SH.uRa.value[i].set(b.a[0], b.a[1], b.a[2] ?? 0, b.r).divideScalar(unit); SH.uRb.value[i].set(b.b[0], b.b[1], b.b[2] ?? 0).divideScalar(unit); });
   ws.forEach((w, i) => SH.uW.value[i].set(w.c[0], w.c[1], w.r * RIM, w.c[2] ?? 0).divideScalar(unit));
-  const ground = part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground')); ground.position.set(0, floor, 0); ground.scale.setScalar(Math.max(1, unit));
+  const ground = part(0, cache.ground2 ??= new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), col('ground')); ground.position.set(cx, floor, cz); ground.scale.setScalar(Math.max(1, unit));
   SH.uNs.value = Math.min(2, springs.length);
   springs.slice(0, 2).forEach((q, i) => {
     const L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), lead = Math.min(q.r * 0.9, L * 0.1), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], w = Math.min(q.wire, (L - 2 * lead) / q.n * 0.46);
@@ -566,7 +566,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
       fragmentShader: 'varying vec2 vQ; uniform vec3 uC; uniform float uA; void main() { gl_FragColor = vec4(uC, uA * (1.0 - smoothstep(0.55, 1.0, length(vQ)))); }' })));
     m.position.set(...b.c); m.scale.set(b.r, 1, b.r); m.material.uniforms.uC.value.copy(rgb(b.color ?? '#000000')); m.material.uniforms.uA.value = b.alpha ?? 0.5; m.renderOrder = 2; m.frustumCulled = false;
   }
-  for (const b of beams) { const m = part(13, boxGeo(b.s, unit), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.yaw ?? 0, 0); }
+  for (const b of beams) { if (b.draw === false) continue; const m = part(13, boxGeo(b.s, unit), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.yaw ?? 0, 0); }
   for (const w of [...ws, ...wheels.filter(w => w.cast === false)]) {
     const z0 = w.c[2] ?? 0;
     for (const z of [-0.37, 0, 0.37]) { const m = part(2, wheelGeo(w.r, wheelW, z !== 0), col('steel')); m.position.set(w.c[0], w.c[1], z0 + z * wheelW); m.rotation.set(0, 0, w.spin); }

@@ -9,13 +9,14 @@ Serve Playwright per Python. Caso, istante e inquadratura di ogni miniatura stan
 le formule in tools/home-formule.json.
 """
 import base64
+import os
 import pathlib
 import sys
 
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-URL = 'http://localhost:5174/'
+URL = f"http://localhost:{os.environ.get('PORTA', '5174')}/"   # PORTA=… se il server di questa cartella sta altrove
 
 
 def salva(nome, dataurl):
