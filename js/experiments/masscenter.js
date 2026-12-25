@@ -7,19 +7,29 @@
 //   rel   — due corpi (molla o urto) visti insieme dal laboratorio e dal centro di massa
 
 import { clamp, deg, tn } from '../core/math.js';
-import { ballM, blockM, springM, tex } from '../core/manim.js';
+import { ballM, blockM, springM, tex, palette, reducedMotion } from '../core/manim.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { fluidTank, liquid } from '../core/fluid3d.js';
+import { launcher, ruler, FIELD } from '../core/launch3d.js';
 import { Stage, C, CT, brace, dropLines, symVal } from '../core/annot.js';
 import { person, flatcar, water } from '../core/shapes.js';
 import { sceneStrip, hint } from '../core/strip.js';
 import { uq } from '../core/units.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('masscenter', { default3d: true, labels: false });
+let view3 = null;   // ultima camera 3D, per toccare e trascinare a camera girata
+const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
 const G = 9.81, T = s => `\\text{${s}}`;
 const K = { 1: 'vel', 2: 'weight', 3: 'normal', c: 'friction', i: 'applied', u: 'spring' };   // corpi, centro, K', molla
 const BODY = { 1: 'blue', 2: 'red', 3: 'green' };
 const is = (p, s) => p.scene === s, hit = p => p.link === 'hit';
 const guided = () => document.body.classList.contains('guided');
 const lab = (P, x, y, s, color, dx = 0, dy = 0, o = {}) => { const [a, b] = P.S(x, y); tex(P, a + dx, b + dy, s, { size: 16, color, halo: P.M.bg, ...o }); };
+
+// Posto in px attorno alla scena piena: sotto per la condizione (in lezione sta più in basso), a sinistra per il lanciatore.
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
+const roomOf = p => (!p.show3d ? null : { bottom: { find: 30, walk: p.veh === 'boat' ? 34 : 0, blast: 46, rel: 34 }[p.scene] + (guided() || phone() ? 0 : 36), left: is(p, 'blast') ? (phone() ? 52 : 30) : 0 });
 
 /* ---------------- Fisica (moto esatto) ---------------- */
 
@@ -78,6 +88,82 @@ function stepRel(s, dt, p) {
   Object.assign(s, { x1: xc - p.m2 / R.M * r, x2: xc + p.m1 / R.M * r, v1: R.vc - p.m2 / R.M * v, v2: R.vc + p.m1 / R.M * v });
 }
 
+/* ---------------- Modello pieno ---------------- */
+
+// Trovare il centro: masse infilate su una bacchetta, imperniata in C a un'asta. Un corpo appeso nel suo centro sta in equilibrio
+// con qualunque inclinazione, quindi la figura è vera comunque si spostino le masse. L'asta sale quando la costruzione è finita.
+const buildQ = (p, t) => (t > 0 ? clamp((t - (p.m3 > 0 ? 3.8 : 1.8)) / 0.2 + 1, 0, 1) : 1);
+function solidFind(o, s, p) {
+  const pts = points(p), [, cx, cy] = center(pts), [, ax, ay] = center(pts.slice(0, 2)), zb = -Math.max(...pts.map(q => rBall(q[0]))) - 0.16, h = Math.max(0.12, cy * buildQ(p, s.t) ** 2), rod = (a, b) => o.rods.push({ a: [...a, 0], b: [...b, 0], r: 0.045, color: 'steel' });
+  rod([p.x1, p.y1], [p.x2, p.y2 + 1e-4]);
+  if (p.m3 > 0) rod([ax, ay], [p.x3, p.y3 + 1e-4]);
+  o.rods.push({ a: [cx, 0, zb], b: [cx, h + 0.05, zb], r: 0.05, color: 'wood' }, { a: [cx, 0, zb], b: [cx, 0.09, zb], r: 0.42, color: 'wood' }, { a: [cx, h, zb], b: [cx, h, 0.07], r: 0.032, color: 'wood' });
+  pts.forEach(([m, x, y], i) => o.balls.push({ c: [x, y, 0], r: rBall(m), color: BODY[i + 1] }));
+  o.boxes.push({ c: [3.1, -0.15, -0.1], s: [26, 0.3, 2.4], color: 'solid', mu: 0.06 });
+  o.bars.push({ a: [0, 0, 0], b: [0, 4.5, 0], r: 0.022, color: 'steel' });   // asta delle quote (asse y)
+  o.cx = 3.1; o.floor = -0.3;
+}
+
+// Persona alta 1,75 m che cammina: i piedi seguono la strada fatta sul carrello (s), il passo si accorcia quando rallenta.
+function walker(o, x, H, s, w) {
+  const f = 2 * Math.PI * s / 1.3, A = 0.3 * clamp(w / 0.7, 0, 1), limb = (a, b, r, r2, color) => o.rods.push({ a, b, r, r2, round: true, color }), hip = H + 0.88 - 0.12 * A * A / 0.09 * 0.4;
+  for (const k of [-1, 1]) {
+    const sn = k * Math.sin(f), z = 0.1 * k, foot = [x + A * sn, H + 0.06 + 0.3 * A * Math.max(0, k * Math.cos(f)), z], kn = [(x + foot[0]) / 2 + 0.05 + 0.25 * A * Math.max(0, k * Math.cos(f)), (hip + foot[1]) / 2, z];
+    limb([x, hip, z], kn, 0.085, 0.07, '#4a5468'); limb(kn, foot, 0.07, 0.055, '#4a5468');
+    limb([x, H + 1.36, 0.24 * k], [x - 0.9 * A * sn + 0.04, H + 0.84, 0.29 * k], 0.06, 0.045, 'blue');
+  }
+  limb([x, hip + 0.06, 0], [x + 0.02, H + 1.3, 0], 0.165, 0.19, 'blue');
+  o.balls.push({ c: [x + 0.03, H + 1.61, 0], r: 0.145, color: '#d8a883' }, { c: [x - 0.012, H + 1.655, 0], r: 0.138, color: '#4b3527', cast: false });
+}
+const DK = 1.7;                                                      // larghezza del carrello e della barca (m)
+function solidWalk(o, s, p, W) {
+  const w = walk(p, s.t), boat = p.veh === 'boat', H = boat ? 0.5 : 1, h = LC / 2, len = 3 * (W.xmax - W.xmin);
+  walker(o, w.xp, H, w.s, w.w);
+  if (boat) {
+    const pier = Math.abs(p.vc) < 1e-9, x0 = W.xmin - 1.5, x1 = pier ? h + 0.04 : W.xmax + 1.5;
+    o.shapes = [{ pts: [[-h, H], [-h + 0.35, -0.35], [h - 0.55, -0.35], [h, H]], d: DK, c: [w.xb, 0, 0], color: 'wood', bevel: 0.05 }];
+    o.boxes.push({ c: [w.xb, 0.08, 0], s: [LC - 0.5, 0.82, DK - 0.04], draw: false });
+    if (pier) o.boxes.push({ c: [h + 5.05, (H - 1.25) / 2, 0], s: [10, H + 1.25, 2.7], color: 'solid', mu: 0.3 });
+    o.floor = -1.25; o.cx = (x0 + x1) / 2;
+    o.after = dark => fluidTank({ x: (x0 + x1) / 2, z: 0, w: x1 - x0, d: 2.6, y: -1.24, level: 0, h: 1.5, liq: liquid(1000, dark), body: { c: [w.xb, -0.175, 0], s: [LC - 0.95, 0.35, DK] }, ground: -1.25 });
+    return;
+  }
+  o.boxes.push({ c: [w.xb, H - 0.04, 0], s: [LC, 0.08, DK], color: 'wood' }, { c: [w.xb, H - 0.23, 0], s: [LC, 0.3, DK - 0.12], color: 'red' });
+  const r = 0.32 / 1.13;
+  for (const k of [-1, 1]) {
+    o.boxes.push({ c: [w.xb + k * 1.7, 0.54, 0], s: [0.5, 0.24, DK - 0.7], color: 'steel' });
+    for (const z of [1, -1]) o.wheels.push({ c: [w.xb + k * 1.7, 0.32, z * (DK / 2 - 0.12)], r, spin: -w.xb / 0.32, cast: z > 0 });
+  }
+  o.boxes.push({ c: [0, -0.17, 0], s: [len, 0.34, DK + 0.8], color: 'solid', mu: 0.06 }); o.floor = -0.34;
+}
+
+// Esplosione: come nel moto parabolico la quota è quella del centro, quindi il terreno sta un raggio (R0) più in basso. I pezzi hanno
+// raggi diversi: negli ultimi due raggi di quota scendono (o salgono) di quel poco che serve perché ognuno appoggi davvero a terra.
+const rPiece = m => (6.5 * Math.cbrt(m) + 4) * 1.15;                  // px
+function solidBlast(o, s, p, W, k, dark) {
+  const B = blast(p), t = Math.min(s.t, B.tEnd), q = blastAt(p, B, t), R0 = rPiece(B.M) * k, w = W.xmax - W.xmin, z1 = 3.4 * R0, h = 2 * R0, cx = (W.xmin + W.xmax) / 2;
+  const put = (x, y, r, color) => { o.balls.push({ c: [x, y + (r - R0) * clamp(1 - y / (2 * R0), 0, 1), 0], r, color, cast: false }); o.spots.push({ c: [x, -R0 * 0.97, 0], r: 1.25 * r, alpha: dark ? 0.62 : 0.42 }); };
+  launcher(o, R0, 0, p.al * deg, 0, dark);
+  o.boxes.push({ c: [cx, -R0 - h / 2, 0], s: [4 * w, h, 2 * z1], color: FIELD[dark ? 0 : 1], mu: 0.22 });
+  if (q.one) put(...q.c, R0, 'yellow'); else q.r.forEach((r, i) => put(r.x, r.y, rPiece(i ? p.m2 : p.m1) * k, BODY[i + 1]));
+  Object.assign(o, { unit: 3.2 * R0, floor: -R0 - h, cx, far: Math.max(1.25 * w, 40 * R0) / (3.2 * R0), light: [-0.16, 0.86, 0.60] });
+  return { R0, h, z1 };
+}
+
+// Due guide uguali, una sopra l'altra: lo stesso moto dal laboratorio e dal centro. La luce arriva da davanti: quella di sopra non fa ombra su quella di sotto.
+const ZR = 0.72, HR = 0.26;
+function solidRel(o, s, p) {
+  const R = rel(s, p), w = [side(p.m1), side(p.m2)], yb = Math.min(...w) / 2;
+  for (const [y0, sh] of [[LAB, 0], [CMF, R.xc]]) {
+    const X = [s.x1 - sh, s.x2 - sh];
+    w.forEach((a, i) => o.boxes.push({ c: [X[i], y0 + a / 2, 0], s: [a, a, a], color: BODY[i + 1] }));
+    if (!hit(p)) o.springs.push({ a: [X[0] + w[0] / 2, y0 + yb], b: [X[1] - w[1] / 2, y0 + yb], n: 9, r: Math.min(0.14, 0.7 * yb), wire: 0.018 * clamp((p.k / 12) ** 0.25, 0.7, 1.6), color: palette({ bg: '#0B0B0D' }).vec.spring });
+    o.boxes.push({ c: [0, y0 - HR / 2, 0], s: [12.6, HR, 2 * ZR], color: 'solid', mu: 0.04 });
+  }
+  for (const x of [-5.7, 5.7]) o.rods.push({ a: [x, -1.3, -ZR - 0.09], b: [x, LAB + 0.12, -ZR - 0.09], r: 0.07, color: 'steel' });
+  o.floor = -1.3; o.light = [-0.18, 0.80, 0.66];
+}
+
 /* ---------------- Scene ---------------- */
 
 // Il simbolo del centro di massa: cerchio a quarti.
@@ -92,57 +178,60 @@ function cmMark(P, x, y, { label = 'C', dx = 0, dy = -21, alpha = 1, r = 8 } = {
 }
 const rBall = m => 0.17 * Math.cbrt(m) + 0.05;
 
-function drawFind(P, S, s, p, ui) {
+function drawFind(P, S, s, p, ui, V) {
   const M = P.M, pts = points(p), [, cx, cy] = center(pts), gold = M.vec[K.c], two = pts.length < 3;
   const [, ax, ay] = center(pts.slice(0, 2)), g = S.grow('seg', 0.7), go = s.t > 0, q1 = go ? clamp(s.t / 1.8, 0, 1) : 1, q2 = go ? clamp((s.t - 2.1) / 1.7, 0, 1) : 1;
   const ease = q => q * q * (3 - 2 * q), at = (A, B, q) => [A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q];
   const p1 = [p.x1, p.y1], p2 = [p.x2, p.y2], p3 = [p.x3, p.y3], A = [ax, ay];
-  P.line([p1, at(p1, p2, g)], { color: M.text, width: 1.6, alpha: 0.6 });
-  if (!two && (!go || q1 >= 1)) P.line([A, at(A, p3, g)], { color: M.text, width: 1.6, alpha: 0.6 });
+  if (!V) P.line([p1, at(p1, p2, g)], { color: M.text, width: 1.6, alpha: 0.6 });
+  if (!V && !two && (!go || q1 >= 1)) P.line([A, at(A, p3, g)], { color: M.text, width: 1.6, alpha: 0.6 });
   const now = !go ? [cx, cy] : q1 < 1 ? at(p1, A, ease(q1)) : two ? A : at(A, [cx, cy], ease(q2)), done = !go || (two ? q1 >= 1 : q2 >= 1);
   if (two && done && Math.hypot(p.x2 - p.x1, p.y2 - p.y1) > 0.8) {
     const sd = p.x2 >= p.x1 ? -1 : 1, D = Math.hypot(p.x2 - p.x1, p.y2 - p.y1), v = (n, m) => (p.num ? symVal(P, `d_${n}`, uq('m', D * m / (p.m1 + p.m2))) : `d_${n}`);
     brace(P, p1, now, v(1, p.m2), { side: sd, gap: 24, color: M.vec[K[1]], grow: S.grow('d1', 0.8) });
     brace(P, now, p2, v(2, p.m1), { side: sd, gap: 24, color: M.vec[K[2]], grow: S.grow('d2', 0.8) });
   }
+  if (V) for (let y = 1; y <= 4; y++) { const [a, b] = P.S(0, y); P.line([P.cam.toWorld(a - 6, b), P.cam.toWorld(a + 6, b)].map(q => V.unproject(...q, 0)), { color: M.text, width: 1.4, alpha: 0.6 }); }   // tacche ogni metro
   if (p.showProj && done) {
     dropLines(P, cx, cy, { toY: 0, toX: 0, color: gold, alpha: S.grow('proj', 0.6) });
-    if (cy > 0.35) lab(P, cx, 0, p.num ? symVal(P, 'x_c', uq('m', cx)) : 'x_c', gold, 0, 17);
+    if (cy > 0.35) lab(P, cx, 0, p.num ? symVal(P, 'x_c', uq('m', cx)) : 'x_c', gold, V ? 0.42 * P.cam.scale + 12 : 0, V ? 4 : 17, V ? { align: 'left' } : {});
     if (cx > 0.35) lab(P, 0, cy, p.num ? symVal(P, 'y_c', uq('m', cy)) : 'y_c', gold, -12, 0, { align: 'right' });
   }
   if (!two && (!go || q1 >= 1)) cmMark(P, ax, ay, { label: 'C_{12}', r: 5, alpha: 0.75, dy: ay > p.y3 ? -19 : 19 });
   pts.forEach(([m, x, y], i) => {
-    const r = rBall(m), up = two || y >= cy ? -1 : 1;
-    ballM(P, M, x, y, { r, color: BODY[i + 1], grow: S.born('m' + i), selected: ui.active === 'p' + (i + 1) });
+    const r = rBall(m), up = V || two || y >= cy ? -1 : 1;
+    if (!V) ballM(P, M, x, y, { r, color: BODY[i + 1], grow: S.born('m' + i), selected: ui.active === 'p' + (i + 1) });
     lab(P, x, y, p.num ? symVal(P, `m_${i + 1}`, uq('kg', m, 1)) : `m_${i + 1}`, M.vec[K[i + 1]], 0, up * (r * P.cam.scale + 17));
   });
   cmMark(P, ...now, { label: done ? 'C' : null, dy: -21, dx: two ? -5 : 16, r: 9 });
 }
 
-function drawWalk(P, S, s, p) {
+function drawWalk(P, S, s, p, ui, V) {
   const M = P.M, w = walk(p, s.t), sc = P.cam.scale, boat = p.veh === 'boat', H = boat ? 0.5 : 1, gold = M.vec[K.c], drift = p.vc * s.t, go = s.t > 0;
-  if (boat) {
+  if (V) { /* mezzo e persona sono solidi */ } else if (boat) {
     water(P, -1.25, 0, { phase: 0 });
     if (Math.abs(p.vc) < 1e-9) P.poly([[LC / 2 + 0.05, -1.25], [LC / 2 + 0.05, H], [LC / 2 + 9, H], [LC / 2 + 9, -1.25]], { fill: M.solid, stroke: M.solidEdge });
     const h = LC / 2, X = x => w.xb + x;
     P.poly([[X(-h), H], [X(h), H], [X(h - 0.55), -0.35], [X(-h + 0.35), -0.35]], { fill: M.body.wood, stroke: M.text, width: 1.8, alpha: 0.95 });
   } else { P.ground(0); flatcar(P, w.xb, { len: LC, deck: H, color: 'red', rot: -w.xb / 0.32, minPx: 0 }); }
   // Dove sarebbero carrello e persona senza la passeggiata.
-  const far = Math.abs(w.s) > 0.02;
+  const far = Math.abs(w.s) > 0.02, db0 = w.xb - drift, yb = V ? H - 0.38 : -0.4;
   if (far) {
-    P.line([[drift - LC / 2, H], [drift - LC / 2, H - 0.36], [drift + LC / 2, H - 0.36], [drift + LC / 2, H]], { color: M.text, width: 1.3, dash: [4, 5], alpha: 0.6 });
+    // Nel modello pieno resta solo la parte che il carrello ha lasciato libera, così non gli passa davanti.
+    if (V) { const a = db0 < 0 ? w.xb + LC / 2 : w.xb - LC / 2, b = a - db0; P.line([[a, H], [b, H], [b, H - 0.38], [a, H - 0.38]], { color: M.text, width: 1.3, dash: [4, 5], alpha: 0.6 }); }
+    else P.line([[drift - LC / 2, H], [drift - LC / 2, H - 0.36], [drift + LC / 2, H - 0.36], [drift + LC / 2, H]], { color: M.text, width: 1.3, dash: [4, 5], alpha: 0.6 });
     P.line([[XI0 + drift, H], [XI0 + drift, H + 2.05]], { color: M.vec[K[1]], width: 1.3, dash: [4, 5], alpha: 0.7 });
   }
-  person(P, w.xp, H, { minPx: 0, shirt: 'blue' });
+  if (!V) person(P, w.xp, H, { minPx: 0, shirt: 'blue' });
   lab(P, w.xp, H + 0.9, 'm_p', M.vec[K[1]], 0.42 * sc, 10);
-  lab(P, w.xb, H - 0.19, 'm_b', M.text, 0, 0, { size: 14, halo: null });
+  (V ? (a, b, c, d, e, f, g, o) => tex(P, ...P.flat(...V.p(b, c - 0.04, DK / 2)), d, { size: 16, color: '#fff' }) : lab)(P, w.xb, H - 0.19, 'm_b', M.text, 0, 0, { size: 14, halo: null });
   // Centro: retta verticale e simbolo alla sua quota.
   const yc = (p.mp * (H + 0.95) + p.mb * H * 0.65) / (p.mp + p.mb);
   P.line([[w.xc, -0.1], [w.xc, H + 2.35]], { color: gold, width: 1.6, dash: [5, 5], alpha: 0.9 });
   cmMark(P, w.xc, yc, { label: null }); lab(P, w.xc, -0.1, 'C', gold, 0, 13);
   const v = (sym, d) => (p.num ? symVal(P, sym, uq('m', Math.abs(d))) : sym), dp = w.xp - XI0 - drift, db = w.xb - drift;
   if (Math.abs(dp) * sc > 24) brace(P, [XI0 + drift, H + 1.95], [w.xp, H + 1.95], v('\\Delta x_p', dp), { side: 1, gap: 6, color: M.vec[K[1]] });
-  if (Math.abs(db) * sc > 24) brace(P, [w.xb + LC / 2, -0.4], [drift + LC / 2, -0.4], v('\\Delta x_b', db), { side: -1, gap: 6, color: M.vec[K[2]] });
+  if (Math.abs(db) * sc > 24) brace(P, [w.xb + LC / 2, yb], [drift + LC / 2, yb], v('\\Delta x_b', db), { side: -1, gap: 6, color: M.vec[K[2]] });
   if (p.showVel) {
     const ar = (x, y, vel, k, l) => Math.abs(vel) > 0.04 && P.arrow(x, y, x + vel, y, { color: k, width: 3.2, key: l, label: l });
     ar(w.xp + 0.3, H + 1.35, w.vp, K[1], 'v_p'); ar(w.xb + (w.vb < 0 ? -LC / 2 - 0.5 : LC / 2 + 0.5), H - 0.19, w.vb, K[2], 'v_b');
@@ -152,9 +241,9 @@ function drawWalk(P, S, s, p) {
   if (!go) P.line([[XI0, H + 0.02], [XI0 + p.d, H + 0.02]], { color: M.vec[K[1]], width: 3, dash: [6, 6], alpha: 0.9 });
 }
 
-function drawBlast(P, S, s, p, ui) {
-  const M = P.M, B = blast(p), t = Math.min(s.t, B.tEnd), q = blastAt(p, B, t), sc = P.cam.scale, gold = M.vec[K.c], g = S.grow('par', 1), px = m => (6.5 * Math.cbrt(m) + 4) / sc;
-  P.ground(0);
+function drawBlast(P, S, s, p, ui, V) {
+  const M = P.M, B = blast(p), t = Math.min(s.t, B.tEnd), q = blastAt(p, B, t), sc = P.cam.scale, gold = M.vec[K.c], g = S.grow('par', 1), px = m => (V ? rPiece(m) * V.kpx : 6.5 * Math.cbrt(m) + 4) / (V ? 1 : sc);
+  if (!V) P.ground(0);
   const arc = (f, a, b, n = 60) => Array.from({ length: n + 1 }, (_, i) => f(a + (b - a) * i / n));
   P.line(arc(u => para(B, u), 0, B.tf * g), { color: gold, width: 1.8, dash: [6, 6], alpha: 0.75 });
   const cAt = u => blastAt(p, B, u).c;
@@ -169,13 +258,19 @@ function drawBlast(P, S, s, p, ui) {
     const n = [Math.cos(p.be * deg), Math.sin(p.be * deg)], L = 34 / sc;
     P.line([[B.rb[0] - n[0] * L, B.rb[1] - n[1] * L], [B.rb[0] + n[0] * L, B.rb[1] + n[1] * L]], { color: M.text, width: 1.6, dash: [3, 4], alpha: 0.7 });
   }
-  if (q.one) ballM(P, M, ...q.c, { r: px(B.M), color: 'yellow', spin: 0 });
+  // Lampo dello scoppio: 0,18 s, solo luce.
+  if (V && !reducedMotion() && t >= B.tb && t < B.tb + 0.18) {
+    const f = (t - B.tb) / 0.18, [a, b] = P.S(...B.rb), R = px(B.M) * sc * (1.5 + 3 * Math.sqrt(f)), gr = P.ctx.createRadialGradient(a, b, 0, a, b, R);
+    gr.addColorStop(0, `rgba(255,236,170,${0.9 * (1 - f)})`); gr.addColorStop(1, 'rgba(255,190,80,0)');
+    P.ctx.save(); P.ctx.fillStyle = gr; P.ctx.beginPath(); P.ctx.arc(a, b, R, 0, 7); P.ctx.fill(); P.ctx.restore();
+  }
+  if (V && q.one) { /* il proiettile è solido */ } else if (q.one) ballM(P, M, ...q.c, { r: px(B.M), color: 'yellow', spin: 0 });
   else {
     P.line([[q.r[0].x, q.r[0].y], [q.r[1].x, q.r[1].y]], { color: M.text, width: 1.2, alpha: 0.5 });
     q.r.forEach((r, i) => {
       const m = i ? p.m2 : p.m1, R = px(m);
-      ballM(P, M, r.x, r.y + (r.land ? R : 0), { r: R, color: BODY[i + 1] });
-      lab(P, r.x, r.y, `m_${i + 1}`, M.vec[K[i + 1]], 0, r.land ? 20 : (r.y < q.c[1] ? 1 : -1) * (R * sc + 16));
+      if (!V) ballM(P, M, r.x, r.y + (r.land ? R : 0), { r: R, color: BODY[i + 1] });
+      lab(P, r.x, r.y, `m_${i + 1}`, M.vec[K[i + 1]], 0, r.land ? (V ? -R * sc - 16 : 20) : (r.y < q.c[1] ? 1 : -1) * (R * sc + 16));
       if (p.showVel && !r.land) { const L = 2.6 / sc; P.arrow(r.x, r.y, r.x + r.v[0] * L, r.y + r.v[1] * L, { color: K[i + 1], key: 'v' + i, width: 2.8 }); }
     });
   }
@@ -183,19 +278,20 @@ function drawBlast(P, S, s, p, ui) {
 }
 
 const LAB = 2, CMF = 0;                                             // quote dei due piani
-function drawRel(P, S, s, p, ui) {
+function drawRel(P, S, s, p, ui, V) {
   const M = P.M, R = rel(s, p), gold = M.vec[K.c], w1 = side(p.m1), w2 = side(p.m2), kv = 0.42;
   const lane = (y0, sh, vsh, name, key) => {
-    P.line([[-6, y0], [6, y0]], { color: M.text, width: 1.8, alpha: 0.85 });
-    lab(P, 6, y0, name, M.muted, 0, -13, { align: 'right', size: 14 });
-    const X = [s.x1 - sh, s.x2 - sh], V = [s.v1 - vsh, s.v2 - vsh], C0 = R.xc - sh, yb = y0 + Math.min(w1, w2) / 2;
-    if (!hit(p)) springM(P, M, [X[0] + w1 / 2, yb], [X[1] - w2 / 2, yb]);
+    if (!V) P.line([[-6, y0], [6, y0]], { color: M.text, width: 1.8, alpha: 0.85 });
+    lab(P, 6, y0, name, M.muted, 0, V ? -30 : -13, { align: 'right', size: 14 });
+    const X = [s.x1 - sh, s.x2 - sh], vel = [s.v1 - vsh, s.v2 - vsh], C0 = R.xc - sh, yb = y0 + Math.min(w1, w2) / 2;
+    if (!V && !hit(p)) springM(P, M, [X[0] + w1 / 2, yb], [X[1] - w2 / 2, yb]);
     [w1, w2].forEach((w, i) => {
       if (Math.abs(X[i]) > 6.6) return;
-      blockM(P, M, X[i], y0 + w / 2, { w, h: w, color: BODY[i + 1], grow: S.born(key + i) });
-      lab(P, X[i], y0 + w / 2, `m_${i + 1}`, M.text, 0, 0, { size: 14, halo: null });
+      if (!V) blockM(P, M, X[i], y0 + w / 2, { w, h: w, color: BODY[i + 1], grow: S.born(key + i) });
+      if (V) tex(P, ...P.flat(...V.p(X[i], y0 + w / 2, w / 2)), `m_${i + 1}`, { size: 16, color: '#fff' });
+      else lab(P, X[i], y0 + w / 2, `m_${i + 1}`, M.text, 0, 0, { size: 14, halo: null });
       const l = `v_${i + 1}${key === 'c' ? "'" : ''}`;
-      if (p.showVel && Math.abs(V[i]) > 0.03) P.arrow(X[i], y0 + w + 0.15, X[i] + kv * V[i], y0 + w + 0.15, { color: K[i + 1], width: 3.2, key: key + 'v' + i, label: l });
+      if (p.showVel && Math.abs(vel[i]) > 0.03) P.arrow(X[i], y0 + w + 0.15, X[i] + kv * vel[i], y0 + w + 0.15, { color: K[i + 1], width: 3.2, key: key + 'v' + i, label: l });
     });
     cmMark(P, C0, y0, { label: 'C', dy: 21 });
     if (key === 'l' && p.showVel && Math.abs(R.vc) > 0.03) P.arrow(C0 + 0.16, y0, C0 + 0.16 + kv * R.vc, y0, { color: K.c, width: 3.2, key: 'vc', label: 'v_c' });
@@ -208,10 +304,12 @@ function drawRel(P, S, s, p, ui) {
   const ci = M.vec[K.i], cu = M.vec[K.u];
   bar(LAB - 0.46, [[R.Kc, gold, 'K_c'], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
   bar(CMF - 0.46, [[R.Kc, gold, null], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
-  if (s.t === 0) for (const h of handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
+  if (s.t === 0) for (const h of spots(s, p)) P.handle(h.x, h.y, ui.active === h.id);
 }
 
-function handles(s, p) {
+// Maniglie nel piano della scena; `handles` le porta dove la camera 3D le mostra.
+const handles = (s, p) => spots(s, p).map(h => { const [x, y] = at3(p, h.x, h.y); return { ...h, x, y }; });
+function spots(s, p) {
   if (is(p, 'find')) return s.t > 0 ? [] : points(p).map((q, i) => ({ id: 'p' + (i + 1), x: q[1], y: q[2], r: 34 }));
   if (s.t > 0) return [];
   if (is(p, 'walk')) return [{ id: 'd', x: XI0 + p.d, y: p.veh === 'boat' ? 0.5 : 1, r: 34 }];
@@ -278,6 +376,11 @@ export default {
   title: 'Centro di massa',
   subtitle: 'Media pesata, sistemi isolati, esplosioni e riferimento del centro',
   dt: 1 / 240,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors, true); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('masscenter', !!p.show3d, dx, dy); },
   gridLabels: p => (is(p, 'blast') || is(p, 'find') ? 'x' : false),
 
   params: [
@@ -304,6 +407,7 @@ export default {
     num('e', 'Coefficiente di restituzione e', 'e', '', 0, 1, 0.01, 1, p => is(p, 'rel') && hit(p), { quick: true, tune: early, snap: [0, 1], snapR: 0.03 }),
     ...['x1', 'y1', 'x2', 'y2', 'x3', 'y3'].map(k => ({ key: k, label: k, unit: 'm', min: -1, max: 8, step: 0.1, value: FIND[k], hidden: true })),
     { key: 'veh', type: 'select', label: 'Mezzo', value: 'cart', hidden: true, options: [{ value: 'cart', label: 'Carrello' }, { value: 'boat', label: 'Barca' }] },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true },
     { key: 'num', type: 'toggle', label: 'Valori', value: false, live: true },
     { key: 'showProj', type: 'toggle', label: 'Coordinate del centro', value: true, live: true, showIf: p => is(p, 'find') },
     { key: 'showVel', type: 'toggle', label: 'Velocità', value: true, live: true, showIf: p => !is(p, 'find') },
@@ -335,14 +439,14 @@ export default {
   ],
 
   view(p) {
-    if (is(p, 'find')) return { xmin: -1.2, xmax: 7.4, ymin: -1.7, ymax: 4.9 };
-    if (is(p, 'rel')) return { xmin: -6, xmax: 6, ymin: -1.85, ymax: 5.7 };
+    if (is(p, 'find')) return { xmin: -1.2, xmax: 7.4, ymin: -1.7, ymax: 4.9, room: roomOf(p) };
+    if (is(p, 'rel')) return { xmin: -6, xmax: 6, ymin: -1.85, ymax: 5.7, room: roomOf(p) };
     if (is(p, 'blast')) {
       const B = blast(p), x0 = Math.min(0, B.f[0].x, B.f[1].x), x1 = Math.max(B.R, B.f[0].x, B.f[1].x), h = Math.max(B.H, B.f[0].top, B.f[1].top);
-      return { xmin: x0 - 0.05 * (x1 - x0), xmax: x1 + 0.05 * (x1 - x0), ymin: -0.46 * h, ymax: 1.6 * h };
+      return { xmin: x0 - 0.05 * (x1 - x0), xmax: x1 + 0.05 * (x1 - x0), ymin: -0.46 * h, ymax: (p.show3d ? 1.35 : 1.6) * h, room: roomOf(p) };
     }
     const w = walk(p, this.tEnd(p)), a = Math.min(0, w.xb), b = Math.max(0, w.xb);
-    return { xmin: a - LC / 2 - 0.9, xmax: b + LC / 2 + 0.9, ymin: p.veh === 'boat' ? -3 : -2.4, ymax: p.vc > 0 ? 6.8 : 4.6 };
+    return { xmin: a - LC / 2 - 0.9, xmax: b + LC / 2 + 0.9, ymin: p.veh === 'boat' ? -3 : -2.4, ymax: p.vc > 0 ? 6.8 : 4.6, room: roomOf(p) };
   },
   tEnd: p => (is(p, 'find') ? buildT(p) : is(p, 'walk') ? walkT(p) + (p.vc > 0 ? 0.8 : 0.4) : is(p, 'blast') ? blast(p).tEnd : 12),
 
@@ -379,7 +483,8 @@ export default {
         is(p, 'walk') ? { title: 'Quantità di moto', series: [{ key: 'q1', label: 'persona (kg·m/s)', color: 'vel' }, { key: 'q2', label: 'carrello (kg·m/s)', color: 'weight' }, { key: 'Q', label: 'Q (kg·m/s)', color: 'friction' }] }
           : { title: 'Energia', series: [{ key: 'K', label: 'K (J)', color: 'vel' }, { key: 'Kc', label: 'K_c (J)', color: 'friction' }, { key: 'Ki', label: 'K′ (J)', color: 'applied' }, { key: 'U', label: 'U (J)', color: 'spring' }] }]),
 
-  bodies(s, p, { scale }) {
+  bodies(s, p, o) { return this.flatBodies(s, p, o).map(b => { const [x, y] = at3(p, b.x, b.y); return { ...b, x, y }; }); },
+  flatBodies(s, p, { scale }) {
     const f = (name, fx, fy, color) => ({ name, fx, fy, color });
     if (is(p, 'walk')) {
       const w = walk(p, s.t), H = p.veh === 'boat' ? 0.5 : 1, W = p.mp * G, F = p.mp * w.ap;
@@ -401,8 +506,9 @@ export default {
 
   handles,
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     const r = (v, a, b, q = 10) => clamp(Math.round(v * q) / q, a, b);
-    if (id[0] === 'p') { p['x' + id[1]] = r(wx, -1, 7.2); p['y' + id[1]] = r(wy, 0.2, 4.2); }
+    if (id[0] === 'p') { p['x' + id[1]] = r(wx, -1, 7.2); p['y' + id[1]] = r(wy, p.show3d ? Math.ceil(10 * rBall(p['m' + id[1]])) / 10 : 0.2, 4.2); }   // nel modello pieno la massa poggia al più sul piano
     else if (id === 'd') p.d = r(wx - XI0, 0.5, 4.2);
     else if (id === 'tb') p.fb = r(wx / blast(p).R, 0.1, 0.9, 100);
     else if (id === 'A') { const M = p.m1 + p.m2, xc = p.vc > 0 ? -3.2 : 0; p.A = r((wx - xc) * M / p.m1 - L0, -0.6, 1.2, 20); }
@@ -412,11 +518,32 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui = {}) {
-    const S = stage.begin(P, ui), c = P.M.vec;
-    ({ find: drawFind, walk: drawWalk, blast: drawBlast, rel: drawRel })[p.scene](P, S, s, p, ui);
+    const S = stage.begin(P, ui), c = P.M.vec, S0 = P.S, [pi, ya] = { find: [8, -2.5], walk: [9, -3], blast: [12, -2], rel: [7, -2] }[p.scene];
+    const V3 = S.snap ? null : camera3d(S, 'masscenter', !!p.show3d, pi * deg, ya * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    P.flat = S0.bind(P);
+    if (V) { P.S = (x, y) => P.flat(...V.p(x, y, 0)); this.solids(P, S, s, p, V); }
+    ({ find: drawFind, walk: drawWalk, blast: drawBlast, rel: drawRel })[p.scene](P, S, s, p, ui, V);
+    P.S = S0;
     if (ui.deriving || guided()) return;
     sceneStrip(P, S, [], [{ find: () => hint(P, 'C', c[K.c], p.m3 > 0 ? 'prima il centro di due masse, poi la terza' : 'più vicino alla massa maggiore'), walk: () => hint(P, 'd', c[K[1]], 'quanto cammina la persona sul carrello'),
       blast: () => hint(P, 'u', P.M.text, 'velocità con cui i due pezzi si allontanano'), rel: () => hint(P, "K'", c[K.i], 'energia cinetica vista dal centro') }[p.scene]()]);
+  },
+
+  // Il modello pieno della scena e il suo righello.
+  solids(P, S, s, p, V) {
+    const { cam } = P, W = this.view(p), dark = P.M.dark, w = cam.w / cam.scale, o = { boxes: [], rods: [], balls: [], bars: [], wheels: [], springs: [], spots: [], wheelW: 0.14, cx: (W.xmin + W.xmax) / 2, far: Math.max(11, 0.95 * w) };
+    let rl = null;
+    if (is(p, 'find')) { solidFind(o, s, p); rl = { y: 0, h: 0.3, z: 1.1, zb: -1.3, from: 0, to: 7, lines: false }; }
+    else if (is(p, 'walk')) { solidWalk(o, s, p, W); if (p.veh !== 'boat') rl = { y: 0, h: 0.34, z: DK / 2 + 0.4, zb: -DK / 2 - 0.4, lines: false }; }
+    else if (is(p, 'blast')) {
+      const pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 }, m = roomOf(p);   // px → metri con la scala d'insieme, che non cambia durante il volo né zoomando
+      V.kpx = 1 / Math.min((cam.w - pad.left - pad.right - m.left) / (W.xmax - W.xmin), (cam.h - pad.top - pad.bottom - m.bottom) / (W.ymax - W.ymin));
+      const { R0, h, z1 } = solidBlast(o, s, p, W, V.kpx, dark); rl = { y: -R0, h, z: z1, zb: -z1 };
+    } else { solidRel(o, s, p); }
+    const { after, ...scene } = o;
+    solidScene(scene); after?.(P.M);
+    if (rl) ruler(P, V, rl);
   },
 
   regime(s, p) { return { up: guided() ? 0 : 36, ...this.state(s, p) }; },
@@ -533,6 +660,7 @@ $$\\vec F^{(ext)} = M\\vec a_c$$
 <p>Visti dal centro i corpi hanno velocità $\\vec v_i' = \\vec v_i - \\vec v_c$ e la loro quantità di moto totale è zero. L'energia cinetica si divide in due:</p>
 $$K = K' + \\tfrac12 M v_c^2$$
 <p>Per due corpi, con velocità relativa $v$ e massa ridotta $\\mu = \\frac{m_1m_2}{m_1+m_2}$, l'energia interna è $K' = \\tfrac12\\mu v^2$. Le forze interne non cambiano $K_c$, ma possono cambiare $K'$: lo fanno un'esplosione, una molla, un urto.</p>
+<p>Nel modello in 3D dell'esplosione distanze e quote sono in scala; il lanciatore, il proiettile e i pezzi sono ingranditi per vederli. Le quote sono quelle dei loro centri rispetto a quando toccano terra.</p>
 <h3>Esercizi</h3>
 <details><summary>1. Tre masse di 1, 2 e 3 kg sono nei punti (0; 0), (6; 0) e (0; 4) (in metri). Dov'è il centro?</summary><p>$x_c = \\frac{2\\cdot 6}{6} = 2$ m, $y_c = \\frac{3\\cdot 4}{6} = 2$ m.</p></details>
 <details><summary>2. Una persona di 70 kg è a poppa di una barca di 105 kg, con la prua che tocca il molo. Cammina per 4 m verso prua. Quanto dista ora la prua dal molo?</summary><p>Il centro resta fermo: $\\Delta x_b = -\\frac{70}{175}\\cdot 4 = -1{,}6$ m. La prua è a 1,6 m dal molo.</p></details>

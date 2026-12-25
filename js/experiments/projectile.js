@@ -1,13 +1,22 @@
 import { deg, rk4, tn, clamp } from '../core/math.js';
 import { ball } from '../core/shapes.js';
 import { trail } from '../core/look.js';
-import { tex, texBox, arrowS } from '../core/manim.js';
+import { tex, texBox, arrowS, palette } from '../core/manim.js';
 import { symTeX, symText } from '../core/law.js';
 import { uq, un } from '../core/units.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { launcher, ruler, FIELD } from '../core/launch3d.js';
 import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
 const stage = new Stage();   // regia: frecce che crescono, parabola che si disegna, graffe, corpi che nascono
+const back = background3d('projectile', { default3d: true, labels: false });
+let view3 = null;   // ultima camera 3D, per toccare e trascinare a camera girata
+// In lezione la condizione sta in basso: serve posto sotto il terreno e la graffa di R; su schermo stretto le formule stanno sopra.
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680, guided = () => document.body.classList.contains('guided');
+const room = p => (p.show3d && (guided() || phone()) ? { top: guided() && phone() ? 96 : 0, bottom: guided() ? (phone() ? 104 : 96) : 0, left: phone() ? 26 : 0 } : null);
+const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
 
 const isWall = p => p.scene === 'wall';
 const isComp = p => p.scene === 'comp' && p.theta > 0;   // sotto l'orizzontale non c'è un angolo complementare
@@ -15,8 +24,8 @@ const compAngle = p => clamp(90 - Math.max(0, p.theta), 0, 90);
 
 // Frecce in scala compressa e in px (vedi arrowPx): leggibili a qualsiasi zoom.
 const VREF = 40, AREF = 20;
-const V0 = { min: 64, max: 160 }, V = { min: 36, max: 130 }, A = { min: 36, max: 96 };
-let SC = 40;
+const V0 = { min: 64, max: 160 }, VL = { min: 36, max: 130 }, A = { min: 36, max: 96 };
+let SC = 40, RB = 0.3;   // px per metro; raggio della palla nel modello pieno (m)
 const v0Len = v0 => arrowPx(v0, VREF, V0) / SC;
 const kOf = (m, ref, o) => (m > 1e-9 ? arrowPx(m, ref, o) / m / SC : 0);
 
@@ -122,6 +131,45 @@ function drawPast(P, M, past) {
     tex(P, a + 9, b - 6, `${TEX[key]}=${val}`, { size: 14, align: 'left', color: M.vec[HUE[key]] ?? M.text, halo: M.bg, alpha: al + 0.4 });
   });
 }
+
+/* ---------------- Modello pieno ---------------- */
+
+// La quota y è quella del CENTRO della palla: a y = 0 la palla tocca terra, quindi il suolo sta un raggio più in basso,
+// la torre arriva un raggio sotto h₀ e il muro, alto h_M dal suolo, ha la faccia un raggio oltre x_M. Così i contatti sono veri.
+// Palla e lanciatore non sono in scala: si ingrandiscono con l'inquadratura (R_PX px di raggio), altrimenti a 40 m non si vedrebbero.
+const R_PX = 14;
+const lane2 = r => -5.6 * r;                         // corsia del secondo lancio (angoli complementari)
+// Raggio della palla: dalla scala con cui la scena entra nell'area libera, così non cambia durante il volo né zoomando.
+function ballR(P, s, p, view) {
+  const { cam } = P, b = view(p, s), pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 }, m = b.room ?? {};
+  const sc = Math.min((cam.w - pad.left - pad.right - (m.left ?? 0)) / (b.xmax - b.xmin), (cam.h - pad.top - pad.bottom - (m.top ?? 0) - (m.bottom ?? 0)) / (b.ymax - b.ymin));
+  return Math.max(0.12, R_PX / sc);
+}
+const slabH = r => 2 * r;                            // spessore del terreno: porta i numeri di x
+const front = r => 3.4 * r;                          // bordo davanti del terreno
+
+function solids(P, S, s, p, r, W) {
+  const dark = S.M.dark, fresh = s.t === 0, two = isComp(p), z1 = front(r), z0 = (two ? lane2(r) : 0) - z1, h = slabH(r), y0 = -r, xm = W.xmax / 2, w = W.xmax - W.xmin;
+  const out = { boxes: [], rods: [], balls: [], spots: [], unit: 3.2 * r, floor: y0 - h, cx: xm, cz: 0, light: [-0.16, 0.86, 0.60], far: Math.max(1.25 * w, 40 * r) / (3.2 * r) };
+  if (p.h0 > 0.02) out.boxes.push({ c: [-4.1 * r, p.h0 / 2 + y0, (z0 + z1) / 2], s: [5.6 * r, p.h0, z1 - z0 - 1.6 * r], color: 'solid' });
+  launcher(out, r, p.h0, p.theta * deg, 0, dark);
+  if (two) launcher(out, r, p.h0, compAngle(p) * deg, lane2(r), dark);
+  if (isWall(p)) out.boxes.push({ c: [p.xw + 2 * r, p.hw / 2 + y0, 0], s: [2 * r, p.hw, 2 * z1 - 0.8 * r], color: '#a98560', mat: 'brick' });
+  out.boxes.push({ c: [xm, y0 - h / 2, (z0 + z1) / 2], s: [4 * w, h, z1 - z0], color: FIELD[dark ? 0 : 1], mu: 0.22, cast: !two });
+  if (two) out.groups = [{ c: [-1.2 * r, -2.8 * r], r: 8.2 * r, n: 99 }];   // due lanciatori vicini: lontano da lì il terreno non cerca ombre
+  // L'ombra è a piombo sotto la palla: segna x(t) sul terreno (o sul muro, se la palla gli sta passando sopra).
+  const put = (x, y, z, color, k = 1, al = 1) => {
+    out.balls.push({ c: [x, y, z], r: r * k, color, cast: false });
+    const over = isWall(p) && x > p.xw + r && x < p.xw + 3 * r && y > p.hw - 0.01, top = over ? p.hw + y0 : y0;
+    out.spots.push({ c: [x, top + 0.03 * r, z], r: 1.25 * r * k, color: '#000000', alpha: (dark ? 0.62 : 0.42) * al });
+  };
+  const b = fresh ? [0, p.h0] : [s.x, s.y];
+  if (p.strobe && s.strobe.length <= 90) for (const q of s.strobe) if (Math.hypot(q[0] - b[0], q[1] - b[1]) > 0.9 * r) put(q[0], q[1], 0, dark ? '#8d4a44' : '#d08a80', 0.5, 0.8);
+  put(...b, 0, 'red');
+  if (s.b2) put(...(fresh ? [0, p.h0] : [s.b2.x, s.b2.y]), lane2(r), 'blue');
+  return out;
+}
+
 const asking = (s, p) => !!p.ask && !s?.landed;   // primo passo della lezione: finché non cade, niente parabola né misure
 
 const sceneRight = p => {
@@ -163,6 +211,12 @@ export default {
   title: 'Moto parabolico',
   subtitle: 'Lancio libero (anche verso il basso), ostacolo e angoli complementari',
   gridLabels: p => !p.showTrace,
+  flatKey: 'showTrace',   // i grafici sulla scena vogliono il disegno piatto
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors, this.gridLabels); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('projectile', !!p.show3d, dx, dy); },
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'free', refit: true, options: [
@@ -178,6 +232,7 @@ export default {
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'm', label: 'Massa m', unit: 'kg', min: 0.1, max: 100, step: 0.1, value: 1, tune: true },
     { key: 'k', label: 'Resistenza dell\'aria k', unit: '1/m', min: 0, max: 0.5, step: 0.001, value: 0, tune: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showComp', type: 'toggle', label: 'Componenti di v', value: true, live: true },
     { key: 'showAcc', type: 'toggle', label: 'Vettore accelerazione', value: false, live: true },
     { key: 'showIdeal', type: 'toggle', label: 'Parabola ideale', value: true, live: true },
@@ -216,7 +271,7 @@ export default {
     // Mentre si prevede dove cadrà, l'inquadratura vale per qualsiasi angolo: così non svela la risposta.
     if (asking(s, p)) {
       const u = p.v0 ** 2 / p.g, R = u * Math.sqrt(1 + 2 * p.g * p.h0 / p.v0 ** 2);
-      return { xmin: -3, xmax: R * 1.07 + 3, ymin: -2, ymax: (p.h0 + u / 2) * 1.06 + 2 };
+      return { xmin: -3, xmax: R * 1.07 + 3, ymin: p.show3d ? -Math.max(2, 0.07 * R) : -2, ymax: (p.h0 + u / 2) * 1.06 + 2, room: room(p) };
     }
     const id1 = ideal(p), id2 = isComp(p) ? ideal(p, null, compAngle(p)) : null;
     const old = past.map(q => ideal(q.p));   // le prove precedenti restano nell'inquadratura
@@ -225,6 +280,7 @@ export default {
     const padX = Math.max(3, 0.07 * R), xr = Math.max(R, 10) + padX;
     const top = Math.max(hmax, p.h0, 5) + Math.max(3, 0.08 * hmax);
     if (p.showTrace) return { xmin: -padX, xmax: xr + 0.75 * (xr + padX), ymin: -Math.max(0.9 * (xr + padX), 1.2 * top), ymax: top };
+    if (p.show3d) { const k = Math.max(xr + padX, 1.5 * top); return { xmin: -Math.max(padX, 0.085 * k), xmax: xr, ymin: -Math.max(1, 0.085 * k), ymax: top, room: room(p) }; }   // posto per il lanciatore, il terreno e la graffa di R
     return { xmin: -padX, xmax: xr, ymin: -2, ymax: top };
   },
 
@@ -280,9 +336,10 @@ export default {
     if (p.k > 0 && v > 1e-9) {
       forces.push({ name: 'F_a', fx: -p.m * p.k * v * s.vx, fy: -p.m * p.k * v * s.vy, color: 'friction' });
     }
+    const [bx, by] = at3(p, s.x, s.y);
     return [{
-      key: 'ball', title: 'il proiettile', x: s.x, y: s.y,
-      rPx: Math.max(0.18 * scale, 10) * size('ball'),
+      key: 'ball', title: 'il proiettile', x: bx, y: by, noResize: !!p.show3d,
+      rPx: p.show3d ? RB * scale : Math.max(0.18 * scale, 10) * size('ball'),
       m: p.m, color: 'weight', v: [s.vx, s.vy], a: [ax, ay], forces,
     }];
   },
@@ -293,11 +350,13 @@ export default {
       { id: 'v0', x: v0Len(p.v0) * Math.cos(th), y: p.h0 + v0Len(p.v0) * Math.sin(th) },
       { id: 'h0', x: 0, y: p.h0 },
     ];
-    if (isWall(p)) h.push({ id: 'wall', x: p.xw, y: p.hw });
+    if (isWall(p)) h.push({ id: 'wall', x: p.xw + (p.show3d ? RB : 0), y: p.hw - (p.show3d ? RB : 0) });
+    for (const q of h) [q.x, q.y] = at3(p, q.x, q.y);
     return h;
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) { [wx, wy] = view3.unproject(wx, wy, 0); if (id === 'wall') { wx -= RB; wy += RB; } }
     if (id === 'h0') p.h0 = clamp(Math.round(wy * 2) / 2, 0, 200);
     if (id === 'wall') {
       p.xw = clamp(Math.round(wx * 2) / 2, 1, 150);
@@ -313,34 +372,50 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale, ask = asking(s, p);
+    const S = stage.begin(P, ui), S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'projectile', !!p.show3d, clamp(13 - 11 * p.h0 / (p.h0 + ideal(p).R + 10), 5, 13) * deg, -2 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    P.flat = S0.bind(P);
+    const onLane = z => { P.S = V ? (x, y) => P.flat(...V.p(x, y, z)) : S0; };
+    onLane(0);
+    this.scene(P, S, s, p, ui, V, onLane);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V, onLane) {
+    const M = S.M, sc = P.cam.scale, ask = asking(s, p);
     if (!ui.snapshot) SC = sc;
     const [v0, theta, h0, g] = S.smooth('p', [p.v0, p.theta, p.h0, p.g], 0.11, !!ui.active || s.t > 0);
     const q = { ...p, v0, theta, h0, g };
     const th = theta * deg;
     const b = s.t > 0 ? s.b : null, id = ideal(q, b);
-    P.ground(0);
+    // r = 0 nel disegno piatto: lì il corpo è un punto e le quote partono dalla linea del suolo.
+    const r = V ? ballR(P, s, q, (a, b) => this.view(a, b, ui.past)) : 0, z2 = V && isComp(p) ? lane2(r) : 0;
+    if (V) { RB = r; solidScene(solids(P, S, s, q, r, this.view(q, s, ui.past))); ruler(P, V, { y: -r, h: slabH(r), z: front(r), zb: z2 - front(r), from: 0, mark: isComp(p) && p.showIdeal && !ask && h0 <= 0 && !(p.k > 0) ? id.R : 0 }); } else P.ground(0);
     if (ui.past?.length) drawPast(P, M, ui.past);
     if (s.guess) {
-      const x = s.guess.x, d = 6 / sc, o = { color: 'text', width: 2.2, alpha: ask ? 1 : 0.5 };
-      P.line([[x - d, -d], [x + d, d]], o); P.line([[x - d, d], [x + d, -d]], o);
+      const x = s.guess.x, d = (V ? 9 : 6) / sc, o = { color: 'text', width: 2.2, alpha: ask ? 1 : 0.5 };
+      // Croce sul terreno: in 3D distesa, attorno al punto che la palla toccherebbe.
+      const at = (a, b) => (V ? V.p(x + a, -r, b) : [x + a, b]), draw = (...l) => (V ? P.line(l.map(w => V.unproject(...w, 0)), o) : P.line(l, o)), e = V ? 2.4 * d : d;
+      draw(at(-d, -e), at(d, e)); draw(at(-d, e), at(d, -e));
     }
 
     // Piattaforma di lancio (solo se h₀ > 0).
     if (h0 > 0.02) {
-      const w = Math.max(1, 26 / sc);
-      flat(P, M, [[-w, 0], [0, 0], [0, h0], [-w, h0]], [[-w, h0], [0, h0]]);
-      P.line([[0, 0], [0, h0]], { color: 'normal', width: ui.sym === 'h0' ? 4.5 : 3 });
-      if (h0 * sc > 30) { const [a, b] = P.S(0, h0 * 0.2); tex(P, a + 9, b, 'h_0', { size: 18, align: 'left', color: M.vec.normal, halo: M.bg }); }
+      const w = Math.max(1, 26 / sc), xT = V ? -1.3 * r : 0;
+      if (!V) flat(P, M, [[-w, 0], [0, 0], [0, h0], [-w, h0]], [[-w, h0], [0, h0]]);
+      P.line([[xT, -r], [xT, h0 - r]], { color: 'normal', width: ui.sym === 'h0' ? 4.5 : 3 });
+      if (h0 * sc > 30) { const [a, b] = P.S(xT, h0 * 0.2); tex(P, a + 9, b, 'h_0', { size: 18, align: 'left', color: M.vec.normal, halo: M.bg }); }
     }
 
     // Muro / ostacolo verticale (trascinabile dalla cima).
     if (isWall(p)) {
       const wWall = Math.max(0.5, 14 / sc);
-      flat(P, M, [[p.xw - wWall / 2, 0], [p.xw + wWall / 2, 0], [p.xw + wWall / 2, p.hw], [p.xw - wWall / 2, p.hw]],
+      const xb = V ? p.xw + 3 * r : p.xw + wWall / 2;
+      if (!V) flat(P, M, [[p.xw - wWall / 2, 0], [p.xw + wWall / 2, 0], [p.xw + wWall / 2, p.hw], [p.xw - wWall / 2, p.hw]],
         [[p.xw - wWall / 2, p.hw], [p.xw + wWall / 2, p.hw]]);
       if (p.hw * sc > 24) {
-        brace(P, [p.xw + wWall / 2, 0], [p.xw + wWall / 2, p.hw], symVal(P, 'h_M', uq('m', p.hw, 1)),
+        brace(P, [xb, -r], [xb, p.hw - r], symVal(P, 'h_M', uq('m', p.hw, 1)),
           { side: -1, gap: 6, grow: S.grow('braceW', 0.7), color: M.muted, alpha: 0.9 });
       }
       const wc = wallCheck(q, id);
@@ -348,7 +423,7 @@ export default {
         P.line([[p.xw, p.hw], [p.xw, wc.yW]], { color: 'normal', width: 1.5, dash: [3, 3], alpha: 0.8 });
         P.circle(p.xw, wc.yW, 3.5, { fill: M.vec.normal });
       }
-      P.handle(p.xw, p.hw, ui.active === 'wall');
+      P.handle(p.xw + r, p.hw - r, ui.active === 'wall');
     }
 
     // Traiettoria ideale (senza attrito) e, in modalità complementare, anche la seconda parabola (90° − θ).
@@ -366,7 +441,7 @@ export default {
           const t = id2.tv * i / 120;
           pts2.push([id2.vx * t, h0 + id2.vy * t - 0.5 * g * t * t]);
         }
-        P.line(createPts(pts2, f), { color: 'tension', width: 1.4, dash: [6, 6], alpha: 0.75 });
+        onLane(z2); P.line(createPts(pts2, f), { color: 'tension', width: 1.4, dash: [6, 6], alpha: 0.75 }); onLane(0);
       }
 
       const gb = Math.min(1, Math.max(0, (f - 0.55) / 0.45)), dim = S.smooth('dim', [s.t > 0 && !s.landed ? 0.65 : 0.9], 0.25)[0];
@@ -378,7 +453,7 @@ export default {
       }
       if (id.R > 0.05) {
         P.circle(id.R, 0, 3, { fill: 'muted', alpha: gb });
-        brace(P, [0, 0], [id.R, 0], symVal(P, 'R', uq('m', id.R)), { side: -1, gap: 20, grow: gb, alpha: dim, color: M.text });
+        brace(P, [0, 0], [id.R, 0], symVal(P, 'R', uq('m', id.R)), { side: -1, gap: V ? Math.max(20, P.flat(...V.p(id.R / 2, -r - slabH(r), front(r)))[1] - P.S(id.R / 2, 0)[1] + 8) : 20, grow: gb, alpha: dim, color: M.text });
       }
     }
 
@@ -393,15 +468,16 @@ export default {
 
     // Scia e secondo proiettile (angoli complementari).
     if (s.b2) {
-      trail(P, s.b2.trail, 'tension', 2.2);
+      onLane(z2); trail(P, s.b2.trail, 'tension', 2.2);
       const [x2, y2] = s.t === 0 ? [0, h0] : [s.b2.x, s.b2.y];
-      ball(P, x2, y2, { r: 0.16, minPx: 9, color: 'blue' });
+      if (!V) ball(P, x2, y2, { r: 0.16, minPx: 9, color: 'blue' });
+      onLane(0);
     }
     trail(P, s.trail, 'vel', 2.5);
-    if (p.strobe) for (const [x, y] of s.strobe) P.circle(x, y, 3.5, { fill: M.body.red, alpha: 0.6 });
+    if (p.strobe && (!V || s.strobe.length > 90)) for (const [x, y] of s.strobe) P.circle(x, y, 3.5, { fill: M.body.red, alpha: 0.6 });
 
     const fresh = s.t === 0, [bx, by] = fresh ? [0, h0] : [s.x, s.y], kB = ui.size('ball') * S.born('ball');
-    ball(P, bx, by, { r: 0.18 * kB, minPx: 10 * kB, color: 'red' });
+    if (!V) ball(P, bx, by, { r: 0.18 * kB, minPx: 10 * kB, color: 'red' });
 
     // Vettore v₀ di lancio con angolo θ (anche θ < 0!).
     const L0 = arrowPx(v0, VREF, V0) / sc, tipx = L0 * Math.cos(th), tipy = h0 + L0 * Math.sin(th);
@@ -415,15 +491,17 @@ export default {
 
     if (isComp(p)) {
       const th2 = compAngle(q) * deg, t2x = L0 * Math.cos(th2), t2y = h0 + L0 * Math.sin(th2);
+      onLane(z2);
       P.arrow(0, h0, t2x, t2y, { color: 'tension', width: fresh ? 2.4 : 1.6, alpha: a0 * 0.85, dash: [5, 4], key: 'v0b' });
       tag(P, S, 'v0b', [0, h0], [t2x, t2y], `${Math.round(compAngle(q))}°`, M.vec.tension, { side: [-1, -1], at: 0.72, alpha: a0 * 0.9, size: 14 });
+      onLane(0);
     }
 
     // Vettori istantanei.
-    const KV = kOf(Math.hypot(s.vx, s.vy), VREF, V) * SC / sc;
+    const KV = kOf(Math.hypot(s.vx, s.vy), VREF, VL) * SC / sc;
     if (!fresh) {
       if (p.showComp) {
-        dropLines(P, s.x, s.y, { toY: 0, toX: 0, alpha: 0.45 * S.grow('proj', 0.5) });
+        dropLines(P, s.x, s.y, { toY: -r, toX: 0, alpha: 0.45 * S.grow('proj', 0.5) });
         const ex = [s.x + KV * s.vx, s.y], ey = [s.x, s.y + KV * s.vy];
         P.arrow(s.x, s.y, ...ex, { color: 'vel', width: 2, dash: [4, 4], key: 'vx', alpha: 0.7 });
         P.arrow(s.x, s.y, ...ey, { color: 'vel', width: 2, dash: [4, 4], key: 'vy', alpha: 0.7 });
@@ -583,7 +661,7 @@ export default {
       { title: 'Dove cade?', set: { ask: true },
         say: 'Il corpo parte a 18 m/s, con un angolo di 50°.',
         goal: { ask: 'Tocca il terreno nel punto in cui pensi che cada.', only: [], test: (p, s) => !!s.guess && s.landed,
-          tap(wx, wy, s) { if (s.t > 0) return false; s.guess = { x: Math.max(0, wx) }; return true; },
+          tap(wx, wy, s) { if (s.t > 0) return false; if (view3) [wx] = view3.unproject(wx, wy, 0); s.guess = { x: Math.max(0, wx) }; return true; },
           ok(p, s) { const g = s.guess?.x ?? s.x; return Math.abs(g - s.x) < 0.03 * s.x ? `Preciso: ${symText('length', s.x)}.` : `Avevi detto ${symText('length', g)}, cade a ${symText('length', s.x)}. Vediamo perché.`; } } },
       { title: 'Due moti in uno', play: true, sym: 'v0',
         say: 'Un lancio sembra un moto solo, ma sono due. Le frecce tratteggiate li separano: $[vel v_x]$ in orizzontale, $[vel v_y]$ in verticale.' },
@@ -611,6 +689,7 @@ export default {
   theory: `
 <h2>Moto parabolico</h2>
 <p>Un corpo lanciato con velocità iniziale $\\vec v_0$, inclinata di un angolo $\\theta$ sull'orizzontale (positivo verso l'alto, negativo verso il basso da un'altezza $h_0 &gt; 0$), descrive una <b>parabola</b>.</p>
+<p>Nel modello in 3D le distanze e le quote sono in scala; palla e lanciatore sono ingranditi, altrimenti non si vedrebbero. La quota $y$ è quella del centro della palla rispetto a quando è a terra, e l'ombra a piombo sul terreno segna la sua $x$.</p>
 
 <h3>Leggi orarie ed equazione della traiettoria</h3>
 $$x(t) = v_0\\cos\\theta\\,t \\qquad y(t) = h_0 + v_0\\sin\\theta\\,t - \\tfrac12 g t^2$$
