@@ -590,7 +590,7 @@ const ARCHIMEDES = {
   // In lezione la scena scende di meno: la scritta si alza per non finire sulla linea del suolo e sullo zero dell'asse.
   regime(s, p) {
     const c = this.condition(s, p);
-    if (p.show3d && narrow()) return guided() ? { ...c, top: 182 } : document.body.classList.contains('insp-open') ? null : { ...c, top: 190 };   // stretto: fra le formule e la vasca
+    if (p.show3d && narrow()) return guided() ? { ...c, top: 194 } : document.body.classList.contains('insp-open') ? null : { ...c, top: 190 };   // stretto: fra le formule e la vasca
     if (p.show3d && !guided() && document.body.classList.contains('insp-open') && innerWidth < 1200) return { ...c, top: 112 };   // pannello aperto: in basso a sinistra c'è lo spigolo della vasca
     return { up: guided() ? 46 : 0, ...c };
   },

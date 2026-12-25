@@ -22,7 +22,8 @@ const sizeH = p => 0.16 * Math.cbrt(p.mh / 0.3);
 const tLand = p => Math.sqrt(2 * (Y0 - 0.02) / accOf(p));
 
 // Yo-yo (ruota di Maxwell): la ruota stessa scende srotolando la fune fissata al soffitto; in fondo la fune passa
-// dall'altra parte del mozzo e la ruota risale (urto ideale, nessuna perdita), girando sempre nello stesso verso.
+// dall'altra parte del mozzo e la ruota risale (urto ideale, nessuna perdita) girando nello stesso verso. In cima si ferma e
+// riparte srotolandosi: da lì il verso è opposto.
 const YC0 = 2.5, YTOP = 3.25, YCMIN = RW + 0.08, DYO = YC0 - YCMIN;
 const isYo = p => p.scene === 'yoyo';
 // Confronto: due ruote uguali con lo stesso peso appeso, A con le masse a distanza r e B a distanza r2.
@@ -34,8 +35,9 @@ const tDown = p => Math.sqrt(2 * DYO / accYo(p));
 function kinYo(p, t) {
   const a = accYo(p), td = tDown(p), V = a * td, n = Math.floor(t / td), u = t - n * td, down = n % 2 === 0;
   const d = down ? 0.5 * a * u * u : DYO - (V * u - 0.5 * a * u * u), v = down ? -a * u : V - a * u;
-  const sPath = n * DYO + (down ? 0.5 * a * u * u : V * u - 0.5 * a * u * u);
-  return { y: YC0 - d, v, th: -sPath / RH, w: -Math.abs(v) / RH, side: down ? -1 : 1, taut: true, down, n };
+  // La fune cambia lato solo in fondo; in cima la ruota si ferma e riparte srotolandosi, quindi nel verso opposto.
+  const m = n % 4, side = m === 0 || m === 3 ? -1 : 1, path = m < 2 ? m * DYO + (down ? d : DYO - d) : (4 - m) * DYO - (down ? d : DYO - d);
+  return { y: YC0 - d, v, th: -path / RH, w: -side * v / RH, side, taut: true, down, n };
 }
 
 // Ruota con il peso: lo stato tiene y, th, w e taut. Finché il peso scende la ruota accelera; quando tocca terra
@@ -56,7 +58,7 @@ const notYo = (s, p) => !isYo(p);   // lo yo-yo a metà corsa riparte: la sua fu
 // La fune dello yo-yo pende dritta dal soffitto: è il centro della ruota a stare di fianco, a un raggio del mozzo. In fondo passa dall'altra parte.
 const at3 = (...q) => (view3 ? view3.p(...q) : [q[0], q[1]]);
 function yoX(p, k) {
-  const d = YC0 - k.y, near = k.n > 0 ? Math.min(d, DYO - d) : DYO - d, u = clamp(near / 0.07, 0, 1);
+  const u = clamp((DYO - YC0 + k.y) / 0.07, 0, 1);
   return -k.side * RH * u * u * (3 - 2 * u);
 }
 
@@ -466,7 +468,7 @@ $$a = \\frac{m g}{m + I / r_h^2}$$
 $$M g - T = M a \\qquad T\\, r_h = I\\,\\frac{a}{r_h}$$
 $$a = \\frac{g}{1 + I/(M r_h^2)}$$
 <p>Il mozzo è sottile, quindi $I/(M r_h^2)$ è grande e lo yo-yo scende piano: quasi tutta l'energia potenziale diventa energia di <b>rotazione</b>. Per un disco pieno con la fune avvolta sul bordo ($r_h = R$) si ottiene $a = \\tfrac23 g$.</p>
-<p>In fondo la fune passa dall'altro lato del mozzo: la ruota continua a girare nello stesso verso e si riarrotola, risalendo. Durante la salita il momento della tensione è opposto a $\\vec\\omega$ e la frena; l'accelerazione del centro resta $a$, verso il basso.</p>
+<p>In fondo la fune passa dall'altro lato del mozzo: la ruota continua a girare nello stesso verso e si riarrotola, risalendo. Durante la salita il momento della tensione è opposto a $\\vec\\omega$ e la frena; l'accelerazione del centro resta $a$, verso il basso. In cima la ruota si ferma un istante e riparte srotolandosi, quindi gira nel verso opposto.</p>
 
 <h3>Prova con la simulazione</h3>
 <ol>
