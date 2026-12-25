@@ -91,6 +91,40 @@ export function stepGas(g, { dt, t, N, T, h, di }) {
 }
 
 /* ---------------- Disegno ---------------- */
+// Colore termico della particella dal blu freddo (lenta) al rosso caldo (veloce)
+export function thermalColor(speedNorm, M, enabled) {
+  if (!enabled) return M.dark ? '#58C4DD' : '#1f86ad';
+  // Una sola scala, dal freddo al caldo, in quattro tinte: speedNorm ~ 0.35 (lenta) .. 1.0 (300 K) .. 1.9 (velocissima)
+  const c = M.dark ? ['#4C86C6', '#9DB6CC', '#E3B58F', '#EE7F45'] : ['#2F6DA8', '#7F9DB5', '#CF9A6C', '#CF5A22'];
+  return c[speedNorm < 0.75 ? 0 : speedNorm < 1.1 ? 1 : speedNorm < 1.45 ? 2 : 3];
+}
+
+// Colori delle molecole: una tabella per tema, così a ogni fotogramma non si creano stringhe.
+const luts = {};
+export function speedLut(M, on) {
+  const key = (M.dark ? 'd' : 'l') + (on ? 1 : 0);
+  if (luts[key]) return luts[key];
+  const a = luts[key] = new Float32Array(64 * 3);
+  for (let i = 0; i < 64; i++) { const c = thermalColor(0.35 + 1.55 * i / 63, M, on); for (let k = 0; k < 3; k++) a[3 * i + k] = parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16) / 255; }
+  return a;
+}
+
+// Pistone con la guarnizione, collare del vetro e zavorra, come posts di solidScene. at(x, y, z) = punto rispetto all'asse; top = bordo del vetro.
+// Zavorra: il suo peso equilibra la spinta del gas, quindi l'altezza della pila è proporzionale a p (load da 0 a 1; ogni disco vale 1/6 del fondo scala).
+export const PIST = 0.20, LOAD = 0.60;   // spessore del pistone, altezza della zavorra a fondo scala
+export function pistonSet({ at, yP, top, load, M }) {
+  const dark = M.dark, steel = dark ? '#8b93a6' : '#a89f8d', brass = dark ? '#c9a24a' : '#c09a3e', yR = yP + PIST, posts = [
+    { c: at(0, yP + PIST / 2), r: R - 0.012, h: PIST, color: steel, mat: 'metal' },
+    { c: at(0, yP + PIST / 2), r: R - 0.004, h: 0.05, color: dark ? '#23262e' : '#4d483f', cast: false },
+    { c: at(0, top + 0.03), r: R + 0.09, ri: R + 0.005, h: 0.09, color: steel, mat: 'metal' },
+  ];
+  if (load > 0.002) {
+    const one = LOAD / 6;
+    posts.push({ c: at(0, yR + load * LOAD / 2), r: 0.52, h: load * LOAD, draw: false });
+    for (let i = 0; i < 6 && load * 6 - i > 0.04; i++) { const e = Math.max(0.012, Math.round(Math.min(1, load * 6 - i) * 40) / 40 * one); posts.push({ c: at(0, yR + i * one + e / 2), r: 0.52, h: e * 0.94, color: brass, mat: 'metal', cast: false }); }
+  }
+  return posts;
+}
 const LIGHT = new THREE.Vector3(-0.42, 0.88, 0.62).normalize();
 const V_MOL = `attribute vec4 iA; attribute vec3 iC; varying vec3 vN, vW, vC; void main() { vN = position; vC = iC; vW = iA.xyz + position * iA.w; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
 const F_MOL = `uniform vec3 uEye, uLight; uniform float uDark; varying vec3 vN, vW, vC;

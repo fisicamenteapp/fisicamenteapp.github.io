@@ -117,6 +117,7 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   spots: [{ c, r, color, alpha }] = chiazze morbide distese in c (per esempio l'ombra a piombo di un corpo, che ne segna la x sul suolo). Non entrano nelle ombre.
 //   jacket: { c, r, ri, h, yaw, color } = mezza camicia isolante attorno a un cilindro verticale, in spaccato: il lato aperto guarda verso yaw
 //     (angolo della camera). La faccia tagliata è tratteggiata; fa ombra solo sul suolo, come se fosse intera.
+//     grow (da 0 a 1, facoltativo): quanta ne è salita dal basso. A 0 non si vede, ma resta nel conto delle forme: lo shader non si ricompila.
 //   pipe: { r1, r2, h1, h2, x } = condotto di vetro lungo x (da −x a x): qui solo l'ombra tenue, il resto lo disegna pipe3d.js.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
 const NB = 9, NW = 7, NS = 6, NR = 4, NY = 8, ND = 4, NQ = 14, NZ = 4, NV = 6;
@@ -493,6 +494,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
   SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ...vs.map(b => b.c[1] + b.h / 2), jacket ? jacket.c[1] + jacket.h / 2 : floor, ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire), ...qs.map(b => { const h = Math.abs(b.b[1] - b.a[1]), L = Math.hypot(b.b[0] - b.a[0], h, b.b[2] - b.a[2]) || 1; return Math.max(b.a[1], b.b[1]) + b.r * (b.round ? 1 : Math.sqrt(Math.max(0, 1 - h * h / L / L))); }), ...zs.map(b => b.c[1] + b.s[1] / 2)) / unit;
   setFam({ B: cast.length, W: ws.length, S: Math.min(2, springs.length), O: os.length, A: rs.length ? NR : 0, Y: ys.length, D: Math.min(ND, discs.length), R: ramp ? 1 : 0, P: prism ? 1 : 0, I: pipe ? 1 : 0, Q: qs.length, Z: zs.length, G: groups.length, J: jacket ? 1 : 0, V: vs.length || (plates.length ? 1 : 0) });
   bound ? SH.uBd.value.set(...bound).divideScalar(unit) : SH.uBd.value.set(0, 0, 0, 0);
+  if (jacket?.grow != null) { const g = Math.max(1e-3, jacket.grow), h = jacket.h * g; jacket = { ...jacket, h, full: jacket.h, g, c: [jacket.c[0], jacket.c[1] - jacket.h / 2 + h / 2, jacket.c[2]] }; }
   if (jacket) { SH.uJa.value.set(...jacket.c, jacket.r).divideScalar(unit); SH.uJh.value.set(jacket.h / 2, jacket.ri).divideScalar(unit); } else SH.uJa.value.set(0, 0, 0, 0);
   SH.uNy.value = ys.length;
   ys.forEach((c, i) => {
@@ -542,7 +544,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
     const m = part(16, discGeo(b.r, b.h, b.ri ?? 0, Math.min(0.025 * unit, b.h * 0.2, (b.r - (b.ri ?? 0)) * 0.4)), col(b.color)); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); m.rotation.set(Math.PI / 2, 0, 0);
     m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(b.c[0], b.c[1], b.c[2] ?? 0).divideScalar(unit);
   }
-  if (jacket) { const m = part(17, jacketGeo(jacket.r, jacket.ri, jacket.h), col(jacket.color)); m.position.set(...jacket.c); m.rotation.set(0, -jacket.yaw, 0); m.material.uniforms.uOb.value.set(...jacket.c).divideScalar(unit); }
+  if (jacket) { const m = part(17, jacketGeo(jacket.r, jacket.ri, jacket.full ?? jacket.h), col(jacket.color)); m.visible = (jacket.g ?? 1) > 2e-3; m.scale.y = jacket.g ?? 1; m.position.set(...jacket.c); m.rotation.set(0, -jacket.yaw, 0); m.material.uniforms.uOb.value.set(...jacket.c).divideScalar(unit); }
   for (const b of bars) {
     const m = part(7, cache.bar ??= new THREE.CylinderGeometry(1, 1, 1, 24), col(b.color)), A = new THREE.Vector3(b.a[0], b.a[1], b.a[2] ?? 0), B = new THREE.Vector3(b.b[0], b.b[1], b.b[2] ?? 0), L = A.distanceTo(B) || 1e-6;
     m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(b.r, L, b.r); m.quaternion.setFromUnitVectors(UP, B.sub(A).divideScalar(L));

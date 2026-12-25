@@ -8,7 +8,7 @@ import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { camera3d, orbit3d } from '../core/view3d.js';
 import { line as line3, is3dActive } from '../core/manim3d.js';
 import { solidScene } from '../core/solid3d.js';
-import { createGas, stepGas, heightOf, countOf, radiusOf, gasScene, glassTube, R as RCYL, H as HCYL } from '../core/gas3d.js';
+import { createGas, stepGas, heightOf, countOf, radiusOf, gasScene, glassTube, thermalColor, speedLut, pistonSet, PIST, R as RCYL, H as HCYL } from '../core/gas3d.js';
 import {
   R_GAS, KPA_PER_ATM, V_MIN, V_MAX, T_MIN, T_MAX, TRANS_DURATION,
   gasProps, stateA, stateB, currentState, sampleCurve, pvBounds, toC,
@@ -120,14 +120,6 @@ function procColor(scene, M) {
   if (scene === 'isobaric') return M.vec.acc;
   if (scene === 'isochoric') return M.pos;
   return M.vec.tension; // adiabatica
-}
-
-// Colore termico della particella dal blu freddo (lenta) al rosso caldo (veloce)
-function thermalColor(speedNorm, M, enabled) {
-  if (!enabled) return M.dark ? '#58C4DD' : '#1f86ad';
-  // Una sola scala, dal freddo al caldo, in quattro tinte: speedNorm ~ 0.35 (lenta) .. 1.0 (300 K) .. 1.9 (velocissima)
-  const c = M.dark ? ['#4C86C6', '#9DB6CC', '#E3B58F', '#EE7F45'] : ['#2F6DA8', '#7F9DB5', '#CF9A6C', '#CF5A22'];
-  return c[speedNorm < 0.75 ? 0 : speedNorm < 1.1 ? 1 : speedNorm < 1.45 ? 2 : 3];
 }
 
 // Scala cromatica satura del termometro: blu → ciano → ambra → rosso vivo sopra 450 K
@@ -1050,18 +1042,8 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW, compact = false, bar
 const YB = CYL.yBot, FLOOR = YB - 0.25;
 const TH3 = { x: -2.05, y0: YB + 0.10, y1: YB + 1.70 };   // termometro: ascissa dall'asse del cilindro, quote di T_MIN e T_MAX
 const GA3 = { x: 2.30, y: YB + 0.62, r: 0.32 };                    // manometro
-const ROD = 0.86, PIST = 0.20, LOAD = 0.60;                        // asta, spessore del pistone, altezza della zavorra a fondo scala
+const ROD = 0.86;                                                  // asta del pistone
 const temp3Y = T => TH3.y0 + clamp((T - T_MIN) / (T_MAX - T_MIN), 0, 1) * (TH3.y1 - TH3.y0);
-
-// Colori delle molecole: una tabella per tema, così a ogni fotogramma non si creano stringhe.
-const luts = {};
-function speedLut(M, on) {
-  const key = (M.dark ? 'd' : 'l') + (on ? 1 : 0);
-  if (luts[key]) return luts[key];
-  const a = luts[key] = new Float32Array(64 * 3);
-  for (let i = 0; i < 64; i++) { const c = thermalColor(0.35 + 1.55 * i / 63, M, on); for (let k = 0; k < 3; k++) a[3 * i + k] = parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16) / 255; }
-  return a;
-}
 
 // Quota lungo la verticale per (X, Z) che sullo schermo cade all'altezza sy: serve a trascinare pistone e termometro a camera girata.
 function axisY(P, V, X, Z, sy) {
@@ -1084,20 +1066,12 @@ function drawGas3D(P, V, S, st, p, cur, M, ui) {
   // Piastra: calda se il gas assorbe calore, fredda se lo cede, isolante nell'adiabatica.
   const hot = cur.Q > 8, cold = cur.Q < -8, q = 0.30 + 0.60 * clamp(Math.abs(cur.Q) / 1800, 0, 1);
   const foam = dark ? '#6b6382' : '#c2b8d2', plain = dark ? '#4a505e' : '#b9b09c', plate = adi ? foam : hot ? mixHex(plain, M.pos, q) : cold ? mixHex(plain, M.neg, q) : plain;
-  const steel = dark ? '#8b93a6' : '#a89f8d', brass = dark ? '#c9a24a' : '#c09a3e', yR = yP + PIST, grab = ui?.active === 'piston' || hoverHit?.kind === 'piston';
+  const steel = dark ? '#8b93a6' : '#a89f8d', yR = yP + PIST, grab = ui?.active === 'piston' || hoverHit?.kind === 'piston';
   const posts = [
     { c: at(0, YB - 0.125), r: adi ? 1.28 : 1.26, h: 0.25, color: plate },
-    { c: at(0, yP + PIST / 2), r: RCYL - 0.012, h: PIST, color: steel, mat: 'metal' },
-    { c: at(0, yP + PIST / 2), r: RCYL - 0.004, h: 0.05, color: dark ? '#23262e' : '#4d483f', cast: false },
-    { c: at(0, YB + HCYL + PIST + 0.03), r: RCYL + 0.09, ri: RCYL + 0.005, h: 0.09, color: steel, mat: 'metal' },
+    ...pistonSet({ at, yP, top: YB + HCYL + PIST, load: locked ? 0 : load, M }),
     { c: at(TH3.x, FLOOR + 0.04), r: 0.19, h: 0.08, color: steel, mat: 'metal' },
   ];
-  // Zavorra: il suo peso equilibra la spinta del gas, quindi l'altezza della pila è proporzionale a p (ogni disco vale 1/6 del fondo scala).
-  if (!locked && load > 0.002) {
-    const one = LOAD / 6;
-    posts.push({ c: at(0, yR + load * LOAD / 2), r: 0.52, h: load * LOAD, draw: false });
-    for (let i = 0; i < 6 && load * 6 - i > 0.04; i++) { const e = Math.max(0.012, Math.round(Math.min(1, load * 6 - i) * 40) / 40 * one); posts.push({ c: at(0, yR + i * one + e / 2), r: 0.52, h: e * 0.94, color: brass, mat: 'metal', cast: false }); }
-  }
   const pipeY = YB + 0.14, bars = [
     { a: at(0, yR), b: at(0, yR + ROD), r: 0.055, color: steel },
     { a: at(RCYL, pipeY), b: at(GA3.x, pipeY), r: 0.032, color: steel },

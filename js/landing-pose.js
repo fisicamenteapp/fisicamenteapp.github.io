@@ -15,7 +15,7 @@ export const SCENE = {
   orbits: { pre: 'Ellisse', p: { show3d: false }, t: 2.1, vis: 420 }, cannon: { pre: 'Ricade lontano', t: 500 }, gfield: { box: [-3.6, 3.6, -2.7, 2.7] }, threebody: { pre: 'Figura a otto', t: 5, p: { showCM: false }, box: [-1.35, 1.35, -0.95, 0.95] },
   stars: { p: { scene: 'one', M: 1 }, vis: 480, taglio: [0.645, 0.353, 0.46] },
   stevin: { t: 0.8, box: [-2.1, 2.4, -0.5, 2.5] }, archimedes: { t: 0.3, box: [-1.3, 1.3, -0.52, 1.8] }, bernoulli: { t: 0.5, box: [-3.1, 3.3, -0.6, 2.6] },
-  gas: { p: { showPV: false }, t: 0.8 }, cycles: { p: { show3d: false }, t: 3, vis: 640, taglio: [0.36, 0.25, 0.5] },
+  gas: { p: { showPV: false }, t: 0.8 }, cycles: { t: 2.2, box: [-6.2, 1.4, -2.8, 2.55] },
   charges: { pre: 'Dipolo', dopo: m => { m['charges.scene'].show.show3d = true; } }, potential: { box: [-0.46, 0.46, -0.34, 0.3] }, bfield: { pre: 'Spira' }, lorentz: { pre: 'Ciclotrone', p: { show3d: false }, t: 2.6 }, emwave: { t: 0.5, box: [-1.55, 1.55, -0.95, 0.95] },
   circuits: { p: { showTrace: false }, t: 0.6, box: [-3.2, 3.3, -2.5, 2.0] },
   refraction: { pre: 'Prisma: i colori', box: [-0.21, 0.31, -0.215, 0.13] }, lenses: { pre: 'Oggetto tra F', box: [-0.21, 0.35, -0.2, 0.15] }, mirrors: { box: [-0.35, 0.06, -0.19, 0.125] },

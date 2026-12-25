@@ -1,13 +1,14 @@
-// Modulo «Cicli termici e Carnot» (area Termodinamica):
-// 2D Manim (cilindro con pareti isolanti/sorgenti T_H e T_C + piano p-V con frecce di verso e area lavoro + schema flussi Sankey + barra rendimento/COP)
-// e Vista 3D opzionale (cilindro traslucido, molecole termiche, piastra calda/fredda, camicia isolante viola, card p-V + rendimento).
+// Modulo «Cicli termici e Carnot» (area Termodinamica): Carnot, Carnot inverso, ciclo rettangolare.
+// Modello pieno in 3D (cilindro di vetro, blocco caldo e blocco freddo che lo toccano a turno, manica isolante nelle adiabatiche) col piano p-V
+// e il bilancio delle energie; a vista 3D spenta, cilindro piatto + piano p-V + schema dei flussi.
 
 import { clamp, deg, tn, fmt, niceStep } from '../core/math.js';
 import { palette, mixHex, drawPlaneGrid, tex, arrowS, reducedMotion } from '../core/manim.js';
 import { Stage, C as Ccol, CT } from '../core/annot.js';
 import { camera3d, orbit3d } from '../core/view3d.js';
-import { space3d } from '../core/space3d.js';
-import * as m3 from '../core/manim3d.js';
+import { line as line3, arrow as arrow3, is3dActive } from '../core/manim3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { createGas, stepGas, countOf, gasScene, glassTube, speedLut, pistonSet, PIST, R as RCYL } from '../core/gas3d.js';
 import {
   R_GAS, KPA_PER_ATM, N_PARTICLES, CYCLE_DURATION, KIND_LABEL,
   gasProps, computeCycle, evalAtPhase, cycleBounds,
@@ -17,7 +18,7 @@ import {
 const stage = new Stage();
 let lastState = null;
 let lastParams = null;
-let lastV3 = null;
+let cam3 = false;   // il modello 3D è sul canvas sottostante
 
 // Geometria 2D fissa in coordinate mondo (m)
 const CYL = {
@@ -165,8 +166,11 @@ function cylinderPainter(P, yMaxPx) {
 function isMobileSheet() {
   return typeof document !== 'undefined'
     && document.body.classList.contains('insp-open')
-    && !document.body.classList.contains('lesson');
+    && !document.body.classList.contains('lesson')
+    && !document.body.classList.contains('guided');   // in lezione guidata il foglio è nascosto
 }
+
+const guided = () => typeof document !== 'undefined' && document.body.classList.contains('guided');
 
 function mobileTopClear(cam, fallback = 76) {
   let y = fallback;
@@ -924,7 +928,7 @@ function drawSankeyFlows2D(P, M, cyc, ev, compactRect = null, minTop = 0) {
 }
 
 // Ciclo rettangolare: rendimento accanto al limite di Carnot. Negli altri cicli η e COP sono già nelle formule chiave.
-function drawEfficiencyCard(P, M, cyc, rect) {
+function drawEfficiencyCard(P, M, cyc, rect, bare = false) {   // bare: sul modello in 3D niente riquadro
   const { ctx } = P;
   const { x0, y0, w, h } = rect;
   ctx.save();
@@ -933,7 +937,7 @@ function drawEfficiencyCard(P, M, cyc, rect) {
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, 12); else ctx.rect(x0, y0, w, h);
-  ctx.fill(); ctx.stroke();
+  if (!bare) { ctx.fill(); ctx.stroke(); }
 
   // Motore: confronto barra η vs limite teorico η_Carnot
   const pct = cyc.eta * 100;
@@ -971,176 +975,152 @@ function drawEfficiencyCard(P, M, cyc, rect) {
   ctx.restore();
 }
 
-/* ================= Vista 3D Manim (cache-safe) ================= */
+/* ================= Modello pieno in 3D ================= */
 
-function drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, snap) {
-  const cx = (!snap && P.cam.w > 680) ? -1.45 : 0;
-  const yBot = -1.45;
-  const rCyl = 1.02;
-  const hMax3 = 2.80;
-  const hCh = chamberH(ev.V, cyc, hMax3);
-  const yP = yBot + hCh;
-  const res = ev.branch.reservoir;
-  const isAdiab = ev.branch.kind === 'adiabatic';
-  const isIsoch = ev.branch.kind === 'isochoric';
-  const hot = res === 'hot';
-  const cold = res === 'cold';
+// Il cilindro sta fermo sulla staffa, col fondo che conduce. Le sorgenti sono due blocchi che scorrono a turno sotto il fondo e salgono a toccarlo:
+// il calore passa solo a contatto. Nelle adiabatiche nessun blocco tocca, il fondo si chiude con un disco isolante e una manica sale attorno al vetro.
+const CX = -2.6, YB = -1.25, HC = 2.70, BASE = 0.12;                    // asse, fondo della camera, altezza a V massimo, spessore del fondo
+const BLK = { w: 2.0, h: 0.68, d: 1.9 }, PARK = 2.42, DROP = 0.20;      // blocco, distanza a riposo, quanto scende prima di scorrere
+const FLOOR = YB - BASE - BLK.h - DROP, ROD = 0.74;
+const TUBE = { x: -1.84, y0: YB + 0.22, y1: YB + 1.92 };                // termometro
+const SWAP = 0.18;                                                      // ciclo rettangolare: mezza durata del cambio di blocco (in rami)
+const height3 = (V, cyc) => Math.max(0.10, V / cyc.vMax) * HC;          // proporzionale a V: il fondo scala è il volume massimo del ciclo
+const ease = (x, a, b) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * u * (u * (6 * u - 15) + 10); };
 
-  space3d(P, V, { origin: [cx, yBot, 0], up: 'y', step: 1, alpha: k3 });
+// Dove stanno i blocchi alla fase φ: off = 0 sotto il cilindro, 1 a riposo; low = 0 a contatto, 1 abbassato; wrap = quanto è salita la manica.
+// Carnot: i blocchi si muovono solo durante le adiabatiche, quindi nelle isoterme il contatto c'è dall'inizio alla fine.
+// Rettangolo: tra riscaldamento e raffreddamento non c'è un'adiabatica; il cambio, rapido, sta a cavallo dei vertici A e C.
+function contacts(cyc, ev, t) {
+  const c = { hot: { off: 1, low: 1 }, cold: { off: 1, low: 1 }, wrap: 0 }, res = ev.branch.reservoir;
+  if (cyc.scene !== 'rect') {
+    if (res !== 'none') { c[res] = { off: 0, low: 0 }; return c; }
+    const u = ev.u, before = cyc.branches[(ev.idx + 3) % 4].reservoir, after = cyc.branches[(ev.idx + 1) % 4].reservoir;
+    c[before] = { off: ease(u, 0.09, 0.47), low: ease(u, 0, 0.12) };
+    c[after] = { off: 1 - ease(u, 0.53, 0.91), low: 1 - ease(u, 0.88, 1) };
+    c.wrap = ease(u, 0.05, 0.28) * (1 - ease(u, 0.72, 0.95));
+    return c;
+  }
+  const near = ev.phase > 3 ? ev.phase - 4 : ev.phase < 1 ? ev.phase : ev.phase - 2, x = near / SWAP;   // distanza dal vertice del cambio
+  const [out, inn] = ev.phase >= 1 && ev.phase <= 3 ? ['hot', 'cold'] : ['cold', 'hot'], first = ev.phase < 1 && t < 1;   // alla partenza il blocco caldo è già a posto
+  const k = first ? 1 : ease(x, -0.7, 0.7);
+  c[out] = { off: k, low: first ? 1 : ease(x, -1, -0.6) }; c[inn] = { off: 1 - k, low: first ? 0 : 1 - ease(x, 0.6, 1) };
+  return c;
+}
 
-  // Piastra termica sotto la base (rossa calda / blu fredda / viola isolante)
-  const pulse = still ? 1 : (0.86 + 0.14 * Math.sin((st?.t ?? 0) * 5));
-  const plateCol = isAdiab
-    ? (M.dark ? '#282534' : '#c6bfd1')
-    : hot ? mixHex(M.dark ? '#472226' : '#dab0aa', M.pos, 0.72)
-      : mixHex(M.dark ? '#1c2f47' : '#aac6de', M.neg, 0.72);
-  const plateEdge = isAdiab ? M.vec.tension : hot ? M.pos : M.neg;
-  m3.rod([cx, yBot - 0.16, 0], [cx, yBot - 0.01, 0], rCyl * 1.15, {
-    color: plateCol, edge: plateEdge, alpha: k3 * 0.96,
+function drawModel3D(P, V, S, st, p, cyc, ev, M) {
+  const dark = M.dark, narrow = P.cam.w <= 680, h = height3(ev.V, cyc), yP = YB + h, rect = isRect(p), di = p.gasType === 'di', still = S.still || reducedMotion();
+  // L'asse del cilindro resta fermo sullo schermo anche girando la camera: si sposta lungo la destra di chi guarda.
+  const [fx] = V.focusPt(), dock = narrow ? null : topPanel('keyParams', P.cam), under = (y, x) => (dock && dock.bottom + 22 > P.S(0, y)[1] ? dock.right + 16 - P.S(CX + x, 0)[0] : 0);
+  const [push] = S.smooth('cycPush', [Math.max(0, under(TUBE.y1 + 0.4, TUBE.x - 0.4), under(YB + HC + PIST, -RCYL - 0.12), narrow ? 0 : 84 - P.S(CX + TUBE.x, 0)[0])], 0.15);   // libera dai cursori e, col pannello aperto, dal bordo
+  const off = CX + push / P.cam.scale - fx, C = [fx + off * V.r[0], 0, off * V.r[2]], at = (x, y, z = 0) => [C[0] + x, y, C[2] + z];
+  const R3 = V.r, F3 = [-V.sy, 0, V.cy];   // destra e verso chi guarda, in orizzontale
+  const seen = (r, a, y) => [C[0] + r * (F3[0] * Math.cos(a) + R3[0] * Math.sin(a)), y, C[2] + r * (F3[2] * Math.cos(a) + R3[2] * Math.sin(a))];
+  const lab = (q, dx, dy, s, o) => { const [a, b] = V.S(P, ...q); tex(P, a + dx, b + dy, s, { halo: M.bg, ...o }); };
+  const steel = dark ? '#8b93a6' : '#a89f8d', foam = dark ? '#6b6382' : '#c2b8d2', jack = dark ? '#3a3f4b' : '#8f8674', yR = yP + PIST, load = clamp(ev.p / cyc.pMax, 0, 1);
+
+  const k = contacts(cyc, ev, st.t), src = {};
+  for (const [name, side, color] of [['hot', -1, mixHex(M.pos, dark ? '#2c2123' : '#e0d2cc', 0.12)], ['cold', 1, mixHex(M.neg, dark ? '#1d2735' : '#cddbe6', 0.12)]]) {
+    const x = side * PARK * k[name].off, y = YB - BASE - DROP * k[name].low;   // y = faccia di sopra
+    src[name] = { x, y, box: { c: at(x, y - BLK.h / 2), s: [BLK.w, BLK.h, BLK.d], color, mat: 'metal' } };
+  }
+  // Il martinetto e il disco isolante escono dal blocco e dal fondo in cui stanno nascosti: le forme sono sempre le stesse e lo shader non si ricompila.
+  const boxes = ['hot', 'cold'].flatMap(n => [src[n].box, { c: at(src[n].x, FLOOR + 0.2), s: [BLK.w - 0.5, 0.4, BLK.d - 0.5], color: jack, cast: false }]);
+  const posts = [
+    { c: at(0, YB - BASE / 2), r: 1.24, h: BASE, color: dark ? '#b07a4c' : '#b98352', mat: 'metal' },
+    { c: at(0, YB - BASE / 2 - 0.10 * k.wrap), r: 1.225, h: BASE - 0.02, color: foam, cast: false },
+    ...pistonSet({ at, yP, top: YB + HC + PIST, load, M }),
+  ];
+  const T0 = cyc.tMin - 0.45 * (cyc.tMax - cyc.tMin), yT = T => TUBE.y0 + clamp((T - T0) / (1.55 * (cyc.tMax - cyc.tMin)), 0, 1) * (TUBE.y1 - TUBE.y0 - 0.12), tCol = tempColor(ev.T, M);
+  const bars = [
+    { a: at(-1.02, FLOOR, -1.32), b: at(-1.02, YB + HC + PIST + 0.03, -1.32), r: 0.055, color: steel },
+    { a: at(1.02, FLOOR, -1.32), b: at(1.02, YB + HC + PIST + 0.03, -1.32), r: 0.055, color: steel },
+    { a: at(0, yR), b: at(0, yR + ROD), r: 0.055, color: steel },
+    { a: at(-0.36, yR + ROD), b: at(0.36, yR + ROD), r: 0.07, color: steel },
+    ...[-1.02, 1.02].flatMap(x => [YB - BASE / 2, YB + HC + PIST + 0.03].map(y => ({ a: at(x, y, -1.32), b: at(x * 0.72, y, -0.80), r: 0.045, color: steel, cast: false }))),
+    { a: at(-1.15, YB - BASE / 2), b: at(TUBE.x, YB - BASE / 2), r: 0.035, color: steel, cast: false },
+    { a: at(TUBE.x, YB - BASE / 2), b: at(TUBE.x, TUBE.y0 - 0.1), r: 0.035, color: steel, cast: false },
+    { a: at(TUBE.x, TUBE.y0 - 0.1), b: at(TUBE.x, yT(ev.T)), r: 0.04, color: tCol, cast: false },
+  ];
+  solidScene({
+    boxes, posts, bars, floor: FLOOR, cx: C[0], cz: C[2], far: 6.4, bound: [C[0] - 3.5, C[0] + 3.5, C[2] - 1.4, C[2] + 1.3],
+    balls: [{ c: at(TUBE.x, TUBE.y0 - 0.08), r: 0.12, color: tCol, cast: false }],
+    jacket: { c: at(0, YB + (HC + PIST) / 2 - 0.01), r: 1.26, ri: RCYL + 0.05, h: HC + PIST - 0.02, yaw: V.yaw, color: foam, grow: k.wrap },
   });
+  gasScene({ g: st.gas, N: countOf(p.n), T: ev.T, h, di, c: at(0, YB), t: st.t, lut: speedLut(M, p.showSpeed), hit: null });
+  glassTube({ c: at(0, YB), r: RCYL + 0.02, h: HC + PIST });
+  glassTube({ c: at(TUBE.x, TUBE.y0 - 0.02), r: 0.075, h: TUBE.y1 - TUBE.y0 });
 
-  if (isAdiab) {
-    const ring = [];
-    for (let i = 0; i <= 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      ring.push([cx + Math.cos(a) * (rCyl * 1.18), yBot - 0.085, Math.sin(a) * (rCyl * 1.18)]);
-    }
-    m3.line(ring, { color: M.vec.tension, width: 3.0, alpha: k3 * 0.9 });
-  } else {
-    const glowCol = hot ? M.pos : M.neg;
-    m3.rod([cx, yBot - 0.23, 0], [cx, yBot - 0.165, 0], rCyl * 1.32, {
-      color: glowCol, edge: null, alpha: k3 * 0.26 * pulse,
+  // Tacche dei volumi estremi sul vetro e delle due temperature sul termometro, coi soli nomi: il valore sta sui blocchi.
+  const ink = dark ? '#dfe7ee' : '#3a372f', size = narrow ? 12.5 : 15;
+  for (const [T, name, col] of [[cyc.TH, rect ? 'T_{\\max}' : 'T_H', M.pos], [cyc.TC, rect ? 'T_{\\min}' : 'T_C', M.neg]]) {
+    const y = yT(T), a = at(TUBE.x, y), e = d => [a[0] - R3[0] * d, y, a[2] - R3[2] * d];
+    line3([e(0.09), e(0.19)], { color: col, width: 1.8, alpha: 0.9 }); lab(e(0.24), -2, 0, name, { size: size - 2, color: col, align: 'right' });
+  }
+  lab(at(TUBE.x, TUBE.y1), narrow ? 14 : 0, -16, `T = ${tn(ev.T, 0)}\\ \\mathrm{K}`, { size, color: tCol, align: narrow ? 'right' : 'center' });
+
+  // Calore: frecce che attraversano il fondo solo quando il blocco lo tocca, larghe in proporzione a |Q| del ramo.
+  const res = ev.branch.reservoir, touch = res === 'none' ? 0 : 1 - k[res].low, qMax = Math.max(...cyc.branches.map(b => Math.abs(b.Q)));
+  if (touch > 0.02) {
+    const col = res === 'hot' ? M.pos : M.neg, up = ev.branch.Q > 0 ? 1 : -1, s = still ? 0.5 : (st.t * 0.9) % 1, w = (narrow ? 2.4 : 3) + (narrow ? 3 : 4.5) * Math.abs(ev.branch.Q) / qMax, y0 = YB - BASE + (up > 0 ? 0.40 * s - 0.36 : 0.42 - 0.40 * s);
+    for (const a of [-0.55, 0, 0.55]) arrow3(seen(1.34, a, y0), seen(1.34, a, y0 + up * 0.42), { color: col, widthPx: w, tipPx: 7 + 1.7 * w, alpha: touch * Math.min(1, 3 * Math.sin(Math.PI * s)) });
+  }
+  // Nome e temperatura scritti sul blocco. Nel ciclo rettangolare la sorgente cambia temperatura insieme al gas: resta solo il suo compito.
+  const tiny = P.cam.scale < 46;   // foglio dei parametri aperto sullo schermo stretto
+  for (const n of ['hot', 'cold']) {
+    const hot = n === 'hot', s = rect ? (hot ? '\\text{riscalda}' : '\\text{raffredda}') : `${hot ? 'T_H' : 'T_C'}` + (tiny ? '' : ` = ${tn(hot ? cyc.TH : cyc.TC, 0)}\\ \\mathrm{K}`);
+    if (V.f[2] > 0.35 && !(rect && tiny)) lab(at(src[n].x, src[n].y - BLK.h * 0.76, BLK.d / 2), 0, 0, s, { size: narrow ? 12.5 : 16, color: dark ? '#ffffff' : '#fffdf6', halo: null });
+  }
+  // Volume accanto al pistone, pressione accanto alla zavorra che la equilibra.
+  const [vx, vy0] = V.S(P, ...seen(1.28, Math.PI / 2, yP + PIST / 2)), btn = guided() ? null : topPanel('teachRow', P.cam), vX = Math.max(vx, V.S(P, ...at(1.08, yP, -1.32))[0]) + 10;   // oltre la colonna della staffa
+  const vy = btn && vX + 100 > btn.left && vX < btn.right ? Math.max(vy0, btn.bottom + (narrow ? 32 : 40)) : vy0;   // mai sotto i pulsanti
+  tex(P, vX, vy, `V = ${tn(ev.V, 1)}\\ \\mathrm{L}`, { size, align: 'left', color: M.text, halo: M.bg });
+  tex(P, vX, vy - (narrow ? 19 : 24), `p = ${tn(ev.p, ev.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size, align: 'left', color: M.vec.weight, halo: M.bg });
+
+  // Ramo in corso e verso del calore, sotto il modello.
+  const br = ev.branch, foot = seen(1.5, 0, FLOOR), step = narrow ? 17 : 21;
+  lab(foot, 0, step * 0.8, `${br.from.name} \\to ${br.to.name}\\ \\cdot\\ \\text{${KIND_LABEL[br.kind]}}`, { size: size + 0.5, color: kindColor(br.kind, M) });
+  lab(foot, 0, step * 1.85, res === 'none' ? '\\text{isolato}\\quad Q = 0' : br.Q > 0 ? '\\text{entra calore}\\quad Q > 0' : '\\text{esce calore}\\quad Q < 0', { size, color: res === 'none' ? M.vec.tension : res === 'hot' ? M.pos : M.neg });
+  const edge = Math.max(...[-1, 1].map(s => V.S(P, ...at(PARK + BLK.w / 2, FLOOR, s * BLK.d / 2))[0]));   // spigolo destro del blocco freddo a riposo
+  return { read: vX + (narrow ? 84 : 112), blocks: Math.max(edge, P.S(CX + PARK + BLK.w / 2 + 0.2, 0)[0] + push) + 22, blockTop: V.S(P, ...at(PARK, YB - BASE - DROP, -BLK.d / 2))[1], foot: V.S(P, ...foot)[1] + step * 1.85 + 10 };
+}
+
+// Bilancio di un ciclo: due barre lunghe uguali, ciò che entra e ciò che esce. Ogni tratto è lungo quanto la sua energia; i calori si riempiono
+// mentre passano. I valori già scritti nelle formule chiave non si ripetono.
+function drawBalance(P, M, cyc, ev, { x, y, w }, narrow = false) {
+  const { ctx } = P, QH = Math.abs(cyc.QH), QC = Math.abs(cyc.QC), W = Math.abs(cyc.Wnet), engine = cyc.clockwise, rect = cyc.scene === 'rect';
+  const done = r => { let a = 0, b = 0; cyc.branches.forEach((q, i) => { if (q.reservoir !== r) return; b += Math.abs(q.Q); a += Math.abs(q.Q) * (i < ev.idx ? 1 : i === ev.idx ? ev.Qbr / q.Q : 0); }); return b ? clamp(a / b, 0, 1) : 0; };
+  const nH = rect ? 'Q_{\\text{ass}}' : 'Q_H', nC = rect ? 'Q_{\\text{ced}}' : 'Q_C', bars = v => (v ? `|${v}|` : v), head = narrow ? 44 : 52, total = Math.max(QH, 1e-6), bw = w - head, size = narrow ? 11.5 : 13;
+  const hot = { E: QH, name: engine ? nH : bars(nH), val: !rect, col: M.pos, k: done('hot') }, cold = { E: QC, name: engine ? bars(nC) : nC, val: true, col: M.neg, k: done('cold') }, work = { E: W, name: engine ? 'W' : '|W|', val: !engine, col: engine ? M.vec.normal : M.vec.friction, k: 1 };
+  const row = (yy, title, parts) => {
+    tex(P, x, yy + 6, `\\text{${title}}`, { size, align: 'left', color: M.muted, halo: M.bg });
+    let x0 = x + head;
+    parts.forEach((q, i) => {
+      const L = bw * q.E / total, last = parts.length > 1 && i === parts.length - 1;
+      for (const [a, len] of [[0.28, L], [1, L * q.k]]) { ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = q.col; ctx.fillRect(x0 + (i ? 1.5 : 0), yy, Math.max(0, len - (i ? 1.5 : 0)), 12); ctx.restore(); }
+      tex(P, last ? x + w : x0, yy - 11, q.name + (q.val ? ` = ${texJ(q.E, 0)}` : ''), { size, align: last ? 'right' : 'left', color: q.col, halo: M.bg });
+      x0 += L;
     });
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2 + Math.PI / 4;
-      const fx = cx + Math.cos(a) * (rCyl * 1.24);
-      const fz = Math.sin(a) * (rCyl * 1.24);
-      const y0f = hot ? yBot - 0.28 : yBot - 0.02;
-      const y1f = hot ? yBot - 0.02 : yBot - 0.28;
-      m3.arrow([fx, y0f, fz], [fx, y1f, fz], { color: glowCol, widthPx: 2.3, tipPx: 8.5, alpha: k3 * 0.85 * pulse });
-    }
+  };
+  row(y + 18, 'entra', engine ? [hot] : [cold, work]); row(y + (narrow ? 52 : 58), 'esce', engine ? [cold, work] : [hot]);
+}
+
+function drawScene3D(P, V, S, st, p, cyc, ev, M) {
+  const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 112, left: 24 }, { read, blocks, blockTop, foot } = drawModel3D(P, V, S, st, p, cyc, ev, M), rect = isRect(p), W = P.cam.w, bot = P.cam.h - pad.bottom - 6;
+  if (W <= 680) {
+    // Schermo stretto: sopra il modello, il piano p-V a sinistra e il bilancio a destra sotto le formule; senza formule (lezione) si dividono la fascia.
+    const sheet = isMobileSheet(), box = id => (sheet ? null : topPanel(id, P.cam)), kp = box('keyParams'), row = box('teachRow'), ins = box('inspector');
+    const top = Math.max(pad.top + 24, kp ? kp.bottom + 28 : 0), by = P.S(0, YB + HC + PIST + ROD + 0.1)[1] - 24, flows = p.showFlows && !sheet;
+    const beside = ins && ins.left > 240, xR = sheet ? W * 0.44 : beside ? ins.left : W * 0.6, yR = !beside ? top - 10 : guided() || !row ? ins.bottom + 1 : row.bottom + 8;
+    if (sheet || by - top >= 70) drawPVChart(P, M, cyc, ev, p, { lx: 52, rx: beside || flows || sheet ? xR - 20 : W - 22, ty: top, by: sheet ? bot - 26 : by }, { compact: true });
+    if (flows && by + 26 - yR >= 64) drawBalance(P, M, cyc, ev, { x: xR, y: yR, w: W - 16 - xR }, true);
+    return;
   }
-
-  // Parete cilindrica traslucida (m3.rod cache-safe)
-  const glassCol = isAdiab ? M.vec.tension : (M.dark ? '#7dd3fc' : '#64748b');
-  m3.rod([cx, yBot, 0], [cx, yBot + hMax3 + 0.12, 0], rCyl * (isAdiab ? 1.05 : 1.0), {
-    color: glassCol, edge: isAdiab ? M.vec.tension : M.solidEdge, alpha: k3 * (isAdiab ? 0.19 : 0.12),
-  });
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    const rr = rCyl * (isAdiab ? 1.055 : 1.0);
-    const x = cx + Math.cos(a) * rr, z = Math.sin(a) * rr;
-    m3.line([[x, yBot, z], [x, yBot + hMax3 + 0.12, z]], {
-      color: isAdiab ? M.vec.tension : M.solidEdge,
-      width: isAdiab ? 2.1 : 1.3,
-      alpha: k3 * (isAdiab ? 0.72 : 0.45),
-    });
-  }
-
-  // Camicia isolante viola durante le adiabatiche
-  if (isAdiab) {
-    const rBand = rCyl * 1.08;
-    for (let b = 0; b < 5; b++) {
-      const yb = yBot + (hMax3 * (b + 0.5)) / 5;
-      for (const dy of [-0.05, 0.05]) {
-        const pts = [];
-        for (let i = 0; i <= 32; i++) {
-          const a = (i / 32) * Math.PI * 2;
-          pts.push([cx + Math.cos(a) * rBand, yb + dy, Math.sin(a) * rBand]);
-        }
-        m3.line(pts, { color: M.vec.tension, width: 3.0, alpha: k3 * 0.88 });
-      }
-    }
-  }
-
-  // Particelle 3D piccole dentro il cilindro
-  const parts = st?.particles ?? [];
-  const rInner = rCyl * 0.88;
-  for (const q of parts) {
-    const px = cx + q.x * rInner;
-    const py = yBot + 0.07 + q.y * Math.max(0.10, hCh - 0.14);
-    const pz = q.z * rInner;
-    const col = thermalColor(particleSpeed(q, ev.T), M, p.showSpeed);
-    if (p.gasType === 'di') {
-      const dx = Math.cos(q.phi) * 0.030;
-      const dz = Math.sin(q.phi) * 0.030;
-      m3.sphere([px - dx, py, pz - dz], 0.031, { color: col, mesh: false, glow: false, alpha: k3 * 0.96 });
-      m3.sphere([px + dx, py, pz + dz], 0.031, { color: col, mesh: false, glow: false, alpha: k3 * 0.96 });
-    } else {
-      m3.sphere([px, py, pz], 0.040, { color: col, mesh: false, glow: false, alpha: k3 * 0.96 });
-    }
-  }
-
-  // Pistone 3D + asta + pomello
-  m3.rod([cx, yP, 0], [cx, yP + 0.16, 0], rCyl * 0.97, {
-    color: isIsoch ? M.pos : (M.dark ? '#475569' : '#b8b09e'), edge: M.solidEdge, alpha: k3 * 0.92,
-  });
-  m3.rod([cx, yP + 0.16, 0], [cx, yP + 0.74, 0], 0.062, { color: M.solidEdge, edge: M.solidEdge, alpha: k3 });
-  m3.sphere([cx, yP + 0.78, 0], 0.12, { color: isIsoch ? M.pos : M.sel, mesh: false, alpha: k3 });
-
-  if (isIsoch) {
-    m3.rod([cx - rCyl - 0.22, yP + 0.08, 0], [cx - rCyl + 0.08, yP + 0.08, 0], 0.052, { color: M.pos, alpha: k3 });
-    m3.rod([cx + rCyl - 0.08, yP + 0.08, 0], [cx + rCyl + 0.22, yP + 0.08, 0], 0.052, { color: M.pos, alpha: k3 });
-  }
-
-  // Freccia 3D di pressione p
-  const pLen = clamp(0.40 + (ev.p / Math.max(250, cyc.pMax)) * 0.65, 0.35, 1.10);
-  m3.arrow([cx, yP + 0.92, 0], [cx, yP + 0.92 + pLen, 0], {
-    color: M.vec.weight, widthPx: 2.8, tipPx: 11, alpha: k3 * 0.94,
-  });
-
-  if (!snap) {
-    const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 112, left: 24 };
-    const freeW = P.cam.w - pad.left - pad.right;
-    const freeH = P.cam.h - pad.top - pad.bottom;
-
-    const isMob3 = P.cam.w <= 680;
-    const syMin3 = isMob3 ? (mobileTopClear(P.cam, pad.top) + 18) : (pad.top + 22);
-    // Pill pressione + ramo attivo sopra la freccia 3D
-    const [sxLbl, syLblRaw] = V.S(P, cx, yP + 1.02 + pLen, 0);
-    const syLbl = clamp(syLblRaw - 12, syMin3, Math.max(syMin3, P.cam.h - pad.bottom - 52));
-    drawPillBadge(P.ctx, M, sxLbl, syLbl, 146, 26, k3);
-    tex(P, sxLbl, syLbl, `${ev.branch.from.name}\\to ${ev.branch.to.name}\\ \\cdot\\ \\text{${KIND_LABEL[ev.branch.kind]}}`, {
-      size: 11.8, color: kindColor(ev.branch.kind, M), alpha: k3,
-    });
-
-    // Pill temperatura + pressione sotto la base
-    const [sxT, syTRaw] = V.S(P, cx, yBot - 0.50, 0);
-    const syT = clamp(syTRaw, syMin3 + 24, Math.max(syMin3 + 24, P.cam.h - pad.bottom - 20));
-    drawPillBadge(P.ctx, M, sxT, syT, 182, 27, k3);
-    tex(P, sxT - 44, syT, `T=${tn(ev.T, 0)}\\ \\mathrm{K}`, { size: 12.0, color: tempColor(ev.T, M), alpha: k3 });
-    P.ctx.save();
-    P.ctx.globalAlpha = k3 * 0.25;
-    P.ctx.strokeStyle = M.muted;
-    P.ctx.lineWidth = 1;
-    P.ctx.beginPath(); P.ctx.moveTo(sxT + 2, syT - 8); P.ctx.lineTo(sxT + 2, syT + 8); P.ctx.stroke();
-    P.ctx.restore();
-    tex(P, sxT + 46, syT, `p=${tn(ev.p, ev.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size: 11.6, color: M.vec.weight, alpha: k3 });
-
-    // Card compatta piano p-V + rendimento a destra, evitando #keyParams e #inkDock
-    if (freeW >= 540) {
-      const cardW = clamp(freeW * 0.36, 210, 315);
-      const rx = P.cam.w - pad.right - 20;
-      const lx = rx - cardW;
-      let ty = pad.top + 48;
-      const kpEl = document.getElementById('keyParams');
-      if (kpEl) {
-        const kr = kpEl.getBoundingClientRect();
-        if (kr.width > 0 && kr.right + 12 > lx - 44) {
-          ty = Math.max(ty, kr.bottom + 36);
-        }
-      }
-      const tr = topPanel('teachRow', P.cam);
-      if (tr) ty = Math.max(ty, tr.bottom + 40);
-      const effH = isRect(p) ? 68 : 0;
-      const maxCardBot = P.cam.h - pad.bottom - effH - 54;
-      const cardH = clamp(Math.min(freeH * 0.46, maxCardBot - ty), 135, 220);
-      const by = ty + cardH;
-      drawPVChart(P, M, cyc, ev, p, { lx, rx, ty, by }, { card: true, compact: true });
-
-      if (isRect(p)) drawEfficiencyCard(P, M, cyc, safeBottomCardRect(P, by + 48, (lx + rx) * 0.5, Math.min(340, cardW + 46), effH));
-    }
-  }
+  const row = topPanel('teachRow', P.cam), rx = W - pad.right - 12, tight = rx - blocks - 32 < 230, lx = tight ? read + 46 : Math.max(read + 46, blocks + 32), x = blocks, w = rx - x;
+  const ty = Math.max(pad.top + 34, row && row.left < rx ? (guided() ? row.top : row.bottom) + 36 : 0);   // in lezione i due pulsanti non ci sono
+  let y = Math.min(bot, foot + 6);
+  if (rect && w > 170) { y -= 66; drawEfficiencyCard(P, M, cyc, { x0: x - 14, y0: y, w: w + 28, h: 66 }, true); y -= 4; }
+  if (p.showFlows && w > 170 && y - ty >= 76 + 4 + 36 + (rect ? 84 : 110)) { y -= 76; drawBalance(P, M, cyc, ev, { x, y, w }); y -= 4; }
+  drawPVChart(P, M, cyc, ev, p, { lx, rx, ty, by: tight ? Math.min(y - 36, blockTop - 40) : y - 36 }, { compact: rx - lx < 260 });   // col pannello aperto il piano sta sopra il blocco freddo
 }
 
 /* ================= Esperimento esportato ================= */
@@ -1168,8 +1148,8 @@ export default {
     { key: 'V2', showIf: isRect, label: 'Volume massimo V₂', short: 'V₂', unit: 'L', min: 6, max: 28, step: 0.5, value: 16, quick: true, tune: true },
     { key: 'p1', showIf: isRect, label: 'Pressione minima p₁', short: 'p₁', unit: 'kPa', min: 80, max: 450, step: 10, value: 200, quick: true, tune: true },
     { key: 'p2', showIf: isRect, label: 'Pressione massima p₂', short: 'p₂', unit: 'kPa', min: 160, max: 850, step: 10, value: 400, quick: true, tune: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: false, live: true, refit: true },
-    { key: 'showFlows', type: 'toggle', label: 'Schema flussi termici (Sankey)', short: 'Flussi Q / W', value: true, live: true, refit: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
+    { key: 'showFlows', type: 'toggle', label: 'Bilancio delle energie (Q e W)', short: 'Flussi Q / W', value: true, live: true, refit: true },
     { key: 'showCarnot', type: 'toggle', label: 'Isoterme di riferimento T_H e T_C', short: 'Isoterme', value: true, live: true },
     { key: 'showSpeed', type: 'toggle', label: 'Colore per velocità termica', short: 'Colore termico', value: true, live: true },
   ],
@@ -1185,12 +1165,11 @@ export default {
 
   view(p) {
     const mob = typeof window !== 'undefined' && window.innerWidth <= 680;
-    if (p.show3d) return {
-      xmin: mob ? -2.3 : -3.2,
-      xmax: mob ? 2.3 : 3.5,
-      ymin: -2.55,
-      ymax: 2.65,
-    };
+    if (p.show3d) {   // sullo schermo stretto il piano p-V sta sopra il modello e il bilancio sotto
+      const sheet = isMobileSheet();
+      if (mob) return { xmin: CX - 3.75, xmax: CX + 3.75, ymin: FLOOR - 0.62, ymax: YB + HC + PIST + ROD + 0.1, room: sheet ? { top: 8, left: 236, bottom: 14 } : { top: 222, bottom: 4 } };
+      return { xmin: -6.15, xmax: 4.95, ymin: -2.85, ymax: 2.55, room: { bottom: 30 } };
+    }
     return {
       xmin: -4.70,
       xmax: p.showFlows ? 5.95 : 3.05,
@@ -1201,7 +1180,7 @@ export default {
 
   drawBackground(ctx, cam, colors) {
     const M = palette(colors);
-    if (lastParams?.show3d || (lastV3 && (lastV3.k ?? 0) > 0.001)) {
+    if (ctx.canvas.isConnected && (cam3 || lastParams?.show3d)) {   // il modello sta sul canvas sottostante; le istantanee invece hanno il fondo pieno
       ctx.clearRect(0, 0, cam.w, cam.h);
       return;
     }
@@ -1218,11 +1197,11 @@ export default {
     const st = {
       t: 0,
       phase: 0,
-      particles: createParticles(N_PARTICLES),
+      particles: createParticles(N_PARTICLES),   // vista piatta
+      gas: createGas(),                          // modello in 3D
     };
     lastState = st;
     lastParams = p;
-    if (!p.show3d) lastV3 = null;
     return st;
   },
 
@@ -1232,6 +1211,7 @@ export default {
     const cyc = computeCycle(p);
     const ev = evalAtPhase(cyc, st.phase);
     stepParticles(st.particles, dt, ev.T, (ev.V / Math.max(1e-3, cyc.vMax)) * 28);
+    stepGas(st.gas, { dt, t: st.t, N: countOf(p.n), T: ev.T, h: height3(ev.V, cyc), di: p.gasType === 'di' });
   },
 
   retune(st, p) {
@@ -1278,17 +1258,19 @@ export default {
     const ev = evalAtPhase(cyc, st.phase);
     const still = S.still || reducedMotion();
 
-    const V = camera3d(S, 'cycles', !!p.show3d, 22 * deg, -28 * deg, { up: 'y' });
-    const k3 = V.k ?? 0;
-    lastV3 = k3 > 0.001 ? V : null;
-
-    if (k3 > 0.001) {
-      drawCycles3D(P, V, st, p, cyc, ev, M, k3, still, S.snap);
+    const V = S.snap ? null : camera3d(S, 'cycles', !!p.show3d, 9 * deg, -13 * deg, { up: 'y' }), on = V?.k > 0.001 && is3dActive();
+    if (!S.snap) cam3 = on;
+    if (on) {
+      drawScene3D(P, V, S, st, p, cyc, ev, M);
       return;
+    }
+    if (S.snap && p.show3d) {   // istantanea: tutta la scena piatta, a qualunque misura
+      const b = this.view({ ...p, show3d: false });
+      P = makeSubPainter(P, { x0: b.xmin, x1: b.xmax, y0: b.ymin, y1: b.ymax }, { x0: 6, x1: P.cam.w - 6, y0: 6, y1: P.cam.h - 6 });
     }
 
     // Layout compatto dedicato a smartphone (<= 680 px)
-    if (P.cam.w <= 680) {
+    if (!(S.snap && p.show3d) && P.cam.w <= 680) {
       const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 };
       const sheetOpen = isMobileSheet();
       const topY = sheetOpen ? Math.max(60, pad.top) : mobileTopClear(P.cam, pad.top);
@@ -1485,12 +1467,12 @@ export default {
   },
 
   lesson: {
-    base: { scene: 'carnot', gasType: 'mono', n: 1.0, TH: 600, TC: 300, rIso: 2.5, V1: 8, V2: 16, p1: 200, p2: 400, show3d: false, showFlows: true, showCarnot: true, showSpeed: true },
+    base: { scene: 'carnot', gasType: 'mono', n: 1.0, TH: 600, TC: 300, rIso: 2.5, V1: 8, V2: 16, p1: 200, p2: 400, show3d: true, showFlows: true, showCarnot: true, showSpeed: true },
     steps: [
       { title: 'Le 4 fasi del ciclo di Carnot', play: true,
-        say: 'Una macchina di Carnot alterna due isoterme (a $[weight T_H]$ e $[vel T_C]$) e due adiabatiche con pareti isolanti viola ($Q = 0$). Osserva il punto che percorre il ciclo in senso orario.' },
+        say: 'Una macchina di Carnot alterna due isoterme (a $[weight T_H]$ e $[vel T_C]$) e due adiabatiche, quando il cilindro è isolato ($Q = 0$). Il calore passa solo se una sorgente tocca il fondo del cilindro. Osserva il punto che percorre il ciclo in senso orario.' },
       { title: 'Il lavoro è l’area interna', play: true, derive: 'carnot_eta',
-        say: 'L’area verde racchiusa nel diagramma $p$-$V$ è il lavoro netto $[normal W] = Q_H - |Q_C|$. Nello schema a destra lo spessore delle frecce è proporzionale alle energie.' },
+        say: 'L’area verde racchiusa nel diagramma $p$-$V$ è il lavoro netto $[normal W] = Q_H - |Q_C|$. Nel bilancio ciò che entra è uguale a ciò che esce, e ogni tratto è proporzionale alla sua energia.' },
       { title: 'Raggiungi il 60% di rendimento', set: { scene: 'carnot', TH: 600, TC: 300 },
         say: 'Con $T_H = 600\\ \\mathrm{K}$ e $T_C = 300\\ \\mathrm{K}$ il rendimento è $50\\%$.',
         goal: { ask: 'Prova tu: porta il rendimento $\\eta_{\\text{Carnot}}$ almeno al $60\\%$ alzando $T_H$ (con $T_C = 300\\ \\mathrm{K}$).', only: ['TH'], test: p => (1 - p.TC / p.TH) >= 0.599,
