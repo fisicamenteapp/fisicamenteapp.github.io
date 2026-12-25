@@ -182,7 +182,7 @@ export default {
     { title: 'Velocità', series: BODIES.map(b => ({ key: 'v_' + b.id, label: `${b.name} (m/s)`, color: b.id === 'sphere' ? 'vel' : b.id === 'cyl' ? 'normal' : b.id === 'ring' ? 'weight' : 'acc' })) },
   ],
 
-  // I corpi da toccare: accanto compaiono solo i simboli, che accendono e spengono le frecce su tutti i corpi in gara.
+  // I corpi da toccare: accanto compaiono solo i simboli, che accendono e spengono le frecce.
   bodies(s, p, { scale }) {
     const a = p.alpha * deg, V = p.show3d ? CAM : null;
     return BODIES.filter(b => on(p, b)).map(b => {
@@ -256,7 +256,7 @@ export default {
     }
 
     // Una sola scala per tutte le forze accese, a parità di massa: le frecce si confrontano da una corsia all'altra.
-    const Pp = G * Math.sin(a), Pn = G * Math.cos(a), full = lit.has('P') || lit.has('Pperp') || lit.has('N'), kf = forceScale(S, [full ? G : Pp]).k / sc;
+    const Pp = G * Math.sin(a), Pn = G * Math.cos(a), full = ui.sel && (lit.has('P') || lit.has('Pperp') || lit.has('N')), kf = forceScale(S, [full ? G : Pp]).k / sc;
     const vEnd = Math.max(1e-6, ...act.map(b => Math.sqrt(2 * acc(p, b) * p.L)));
     for (const b of act) {
       const ss = Math.min(sOf(s, b), L), v = vOf(s, b), sel = ui.sel === b.id, home = sOf(s, b) >= p.L, moving = p.showPts && v > 1e-3 && !sel && !home, zf = b.lane + (b.id === 'sphere' ? 0 : b.id === 'block' ? HS : W / 2), up = b.k ? R : HS;
@@ -277,13 +277,16 @@ export default {
         ctx.save(); ctx.fillStyle = M.body[b.color]; ctx.strokeStyle = M.bg; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
         if (!sel) continue;
       }
-      if (lit.has('P')) arrow('P', C0, [C0[0], C0[1] - kf * G], b.lane, 'weight', near && '\\vec P');
-      if (lit.has('Pperp')) arrow('Pperp', C0, at(0, up - kf * Pn), b.lane, 'weight', near && '\\vec P_{\\perp}');
-      if (lit.has('N')) arrow('N', K0, at(0, kf * Pn), zf, 'normal', near && '\\vec N');
+      // Toccato un corpo parlano solo le sue frecce; altrimenti su tutti quelle lungo il piano, da confrontare fra le corsie.
+      if (ui.sel && !sel) continue;
+      if (sel && lit.has('P')) arrow('P', C0, [C0[0], C0[1] - kf * G], b.lane, 'weight', near && '\\vec P');
+      if (sel && lit.has('Pperp')) arrow('Pperp', C0, at(0, up - kf * Pn), b.lane, 'weight', near && '\\vec P_{\\perp}');
+      if (sel && lit.has('N')) arrow('N', K0, at(0, kf * Pn), zf, 'normal', near && '\\vec N');
       // Con le velocità dei punti accese, in moto il centro porta v: P∥ torna toccando il corpo.
       // Chi è arrivato sta fermo contro il fermo: niente attrito né velocità.
       if (lit.has('Ppar') && !moving && (!home || sel)) arrow('Ppar', C0, at(kf * Pp, up), b.lane, 'weight', near && '\\vec P_{\\parallel}');
-      if (lit.has('f') && b.k && !home) arrow('f', K0, at(-kf * Pp * b.k / (1 + b.k), 0), zf, 'friction', (ui.sel && ui.sel !== 'block' ? sel : b === act.findLast(q => q.k)) && (sel ? `f_s=${FRAC[b.id]}P_{\\parallel}` : '\\vec f_s'));
+      if (lit.has('f') && b.k && !home) arrow('f', K0, at(-kf * Pp * b.k / (1 + b.k), 0), zf, 'friction', !sel && b === act.findLast(q => q.k) && '\\vec f_s');
+      if (lit.has('f') && b.k && !home && sel) { const [x, y] = px(K0, zf); tex(P, x, y + 34, `f_s=${FRAC[b.id]}P_{\\parallel}`, { size: 16, color: M.vec.friction, halo: M.bg, align: 'right', alpha: rate01(S.grow('fv' + b.id)) }); }   // sotto il contatto: a monte c'è il vicino
       if (lit.has('sum') && !home) arrow('sum', at(0, 2 * up + 0.12), at(kf * Pp / (1 + b.k), 2 * up + 0.12), b.lane, 'acc', near && '\\Sigma\\vec F', { width: 4 });
       if (moving) {
         // Velocità dei punti: zero al contatto, v al centro, 2v in cima; il blocco ha la stessa v ovunque.
@@ -296,7 +299,7 @@ export default {
         ctx.save(); ctx.fillStyle = M.bg; ctx.strokeStyle = M.text; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
       }
     }
-    if (!sheet()) this.board(P, S, s, p, ui);
+    if (!sheet() && !(phone() && ui.sel)) this.board(P, S, s, p, ui);
     if (s.t === 0) {
       P.handle(...V.p(...spot(a, L, 0), z1), ui.active === 'alpha');
       P.handle(...V.p(...spot(a, L, L), z1), ui.active === 'L');
