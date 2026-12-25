@@ -20,64 +20,38 @@
   <link rel="stylesheet" href="css/landing.css">
   <script>
     try { const t = JSON.parse(localStorage.getItem('fs.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* resta scuro */ }
-    // La storia del cubo si vede intera solo alla prima visita: chi torna, o apre l'app installata, trova subito gli argomenti. Si decide qui, prima del primo disegno.
-    (() => {
-      const r = document.documentElement; let back = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-      try { back ||= !!(localStorage.getItem('fs.lastExp') || localStorage.getItem('fs.homeSeen')); } catch { /* senza memoria vale la prima visita */ }
-      if (back) { r.dataset.back = ''; if (location.hash !== '#cubo') r.dataset.home = 'breve'; }
-    })();
     document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0b0d' : '#f6f3ea';
   </script>
 </head>
-<body>
-  <header class="head" id="head">
-    <a class="mark" href="#top">Fisicamente</a>
-    <a class="to-index" href="#indice">Argomenti</a>
-    <a class="to-cube" href="#cubo">Il cubo</a>
+<body class="clean-capture guided">
+  <header class="head">
+    <h1 class="mark"><a href="#top">Fisicamente</a></h1>
+    <label class="find"><span class="sr">Cerca un argomento</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <input id="q" type="search" placeholder="Cerca un argomento" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="theme" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></button>
     <a class="enter" href="app.html">Apri l’app</a>
   </header>
 
   <main id="top">
-    <div class="film" id="film">
-      <div class="stage" id="stage">
-        <canvas id="stage3d" aria-hidden="true"></canvas>
-        <canvas id="ink" aria-hidden="true"></canvas>
-        <canvas id="veil" aria-hidden="true"></canvas>
-        <button class="grab ring" id="gAngle" type="button" role="slider" aria-label="Inclinazione del piano" aria-valuemin="8" aria-valuemax="32" hidden></button>
-        <button class="grab body" id="gPull" type="button" role="slider" aria-label="Allungamento della molla" aria-valuemin="-11" aria-valuemax="11" hidden></button>
-        <button class="grab body" id="gPush" type="button" role="slider" aria-label="Altezza del cubo nell’acqua" aria-valuemin="-8" aria-valuemax="7" hidden></button>
+    <section class="teca" aria-label="Mensola degli argomenti">
+      <p class="intro" id="intro">La fisica e la matematica del liceo e del primo anno di università.</p>
+      <p class="intro" id="again" hidden><a class="resume" id="resume" href="app.html">Riprendi da <b id="resumeTitle"></b></a></p>
+      <nav class="chapters" id="chapters" aria-label="Capitoli"></nav>
+      <div class="rail">
+        <ul class="shelf" id="shelf"></ul>
+        <button class="step prev" id="prev" type="button" aria-label="Oggetto precedente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button>
+        <button class="step next" id="next" type="button" aria-label="Oggetto successivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg></button>
       </div>
-      <section class="beat" id="b0" data-at="0">
-        <h1>Fisicamente</h1>
-        <p>La fisica e la matematica del liceo e del primo anno di università, con modelli che si muovono e si toccano.</p>
-        <a class="enter down" href="#indice">Vedi gli argomenti</a>
-      </section>
-      <section class="beat" id="b1" data-at="0.8">
-        <h2>Il piano inclinato</h2>
-        <p>Più il piano è ripido, più il peso tira lungo il piano.</p>
-        <div class="law"><div class="f" id="f1"></div><div class="n"><span>0,44 · 9,81 · sin&#8202;</span><b class="t-acc" id="n1a"></b><span> = </span><b class="t-weight" id="n1"></b></div></div>
-      </section>
-      <section class="beat" id="b2" data-at="1.6">
-        <h2>La molla</h2>
-        <p>Allungata tira, compressa spinge.</p>
-        <div class="law"><div class="f" id="f2"></div><div class="n"><span>−80 · </span><b class="t-vel" id="n2a"></b><span> = </span><b class="t-spring" id="n2"></b></div></div>
-      </section>
-      <section class="beat" id="b3" data-at="2.4">
-        <h2>Il galleggiamento</h2>
-        <p>Il cubo si ferma quando l’acqua spostata pesa quanto lui.</p>
-        <div class="law"><div class="f" id="f3"></div><div class="n"><span>1,00 · </span><b id="n3a"></b><span> · 9,81 = </span><b class="t-normal" id="n3"></b></div></div>
-      </section>
-    </div>
+      <div class="card">
+        <div class="who"><h2 id="name"></h2><p id="sub"></p></div>
+        <div class="formula" id="formula"></div>
+        <a class="enter open" id="open" href="app.html">Apri</a>
+      </div>
+    </section>
 
     <section class="index" id="indice" aria-labelledby="indexTitle">
-      <div class="top">
-        <h2 id="indexTitle">Tutti gli argomenti</h2>
-        <label class="find"><span class="sr">Cerca un argomento</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-          <input id="q" type="search" placeholder="Cerca un argomento" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
-      </div>
-      <a class="resume" id="resume" href="app.html" hidden><img id="resumePic" width="520" height="390" alt=""><span>Riprendi da <b id="resumeTitle"></b></span></a>
+      <h2 class="sr" id="indexTitle">Tutti gli argomenti</h2>
       <p class="sr" id="count" role="status"></p>
       <p class="none" id="none" hidden></p>
       <div id="shelves"></div>
@@ -91,8 +65,9 @@
 
   <footer class="foot">
     <a class="enter" href="app.html">Apri l’app</a>
-    <p>Funziona nel browser, anche senza rete, su iPad e su computer.<span class="story"> Il cubo in cima alla pagina ha lo spigolo di 9 cm, pesa 440 grammi ed è zavorrato in basso; il suo moto è rallentato di circa tre volte.</span></p>
+    <p>Funziona nel browser, anche senza rete, su iPad e su computer.</p>
   </footer>
+  <div id="live" hidden><canvas id="stage3d" aria-hidden="true"></canvas><canvas id="ink" aria-hidden="true"></canvas></div>
   <script type="module" src="js/landing.js"></script>
 </body>
 </html>
