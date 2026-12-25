@@ -178,7 +178,7 @@ const ARCHIMEDES = {
 
   presets: [
     { label: 'Legno in acqua (ρc = 600)', values: { rhoc: 600, rhof: 1000, L: 0.40, H0: 1.00, y0: 0.85, g: 9.81 } },
-    { label: 'Iceberg in mare (917 vs 1025)', values: { rhoc: 917, rhof: 1025, L: 0.45, H0: 1.15, y0: 0.80, g: 9.81 } },
+    { label: 'Iceberg in mare (917 e 1025 kg/m³)', values: { rhoc: 917, rhof: 1025, L: 0.45, H0: 1.15, y0: 0.80, g: 9.81 } },
     { label: 'Equilibrio indifferente (ρc = ρf)', values: { rhoc: 1000, rhof: 1000, L: 0.40, H0: 1.15, y0: 0.25, g: 9.81 } },
     { label: 'Ferro in acqua (affonda)', values: { rhoc: 7800, rhof: 1000, L: 0.35, H0: 1.10, y0: 0.90, g: 9.81 } },
     { label: 'Ferro nel mercurio (galleggia)', values: { rhoc: 7800, rhof: 13600, L: 0.35, H0: 1.00, y0: 0.85, g: 9.81 } },
@@ -679,7 +679,7 @@ const ARCHIMEDES = {
       { title: 'Far galleggiare il ferro', play: true, set: { rhoc: 7800, L: 0.35, H0: 1, y0: 0.3, tMax: 60 }, sym: 'rhof',
         say: 'Il cubo di ferro è sempre lo stesso. Questa volta si cambia il liquido.',
         goal: { ask: 'Prova tu: aumenta $\\rho_f$ finché il ferro torna a galla.', only: ['rhof'], test: p => p.rhof > p.rhoc,
-          ok: 'Serve un liquido più denso di 7800 kg/m³. Il mercurio, con 13600 kg/m³, lo tiene a galla immerso per il 57%.' } },
+          ok: 'Serve un liquido più denso di 7800 kg/m³. Il mercurio, con 13 600 kg/m³, lo tiene a galla immerso per il 57%.' } },
       { title: 'E sulla Luna?', play: true, set: { g: 1.62, tMax: 30 },
         say: 'Con una gravità sei volte più debole il legno pesa meno, ma pesa meno anche l’acqua spostata. Oscilla più lentamente e si ferma ancora con il 60% immerso.' },
     ],

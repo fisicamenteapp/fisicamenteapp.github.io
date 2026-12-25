@@ -1688,7 +1688,7 @@ export default {
     { label: 'Taylor: eˣ in x₀ = 0', values: { scene: 'taylor', exprF: 'e^x', x0: 0, x1: 1.6, n: 4 } },
     { label: 'Raggio di convergenza: ln(1+x) (R = 1)', values: { scene: 'taylor', exprF: 'ln(1+x)', x0: 0, x1: 1.35, n: 6 } },
     { label: 'Serie geometrica (q = 0,6)', values: { scene: 'geom', q: 0.6, N: 12 } },
-    { label: 'Armonica (p = 1) vs 1/n² (p = 2)', values: { scene: 'pseries', pExp: 1.0, N: 15 } },
+    { label: 'Armonica (p = 1) e 1/n² (p = 2)', values: { scene: 'pseries', pExp: 1.0, N: 15 } },
     { label: 'Leibniz: serie armonica alternata (→ ln 2)', values: { scene: 'leibniz', altType: 'ln2', N: 14 } },
   ],
 
@@ -1943,7 +1943,7 @@ export default {
     }
     if (p.scene === 'pseries') {
       return [
-        { title: 'Somma parziale Sₙ vs integrale', series: [
+        { title: 'Somma parziale Sₙ e integrale', series: [
           { key: 'v1', label: 'Sₙ', color: 'normal' },
           { key: 'v2', label: '∫ x⁻ᵖ dx', color: 'acc' },
         ] },
