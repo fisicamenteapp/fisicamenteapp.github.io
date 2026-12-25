@@ -401,7 +401,10 @@ const RIM = 1.13;
 const wheelGeo = (r, w, side) => keep(['w', r, w, side].join(), () => {
   const R = side ? r * RIM : r - 0.03, q = new THREE.Shape(), t = side ? w * 0.26 : w * 0.5; q.absarc(0, 0, R, 0, Math.PI * 2, false);
   for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4, h = new THREE.Path(); h.absarc(Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56, r * 0.2, 0, Math.PI * 2, true); q.holes.push(h); }
-  const b = side ? 0.012 : 0, g = new THREE.ExtrudeGeometry(q, { depth: t - 2 * b, bevelEnabled: side, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 40 }); g.translate(0, 0, -t / 2 + b); return g;
+  const b = side ? 0.012 : 0, g = new THREE.ExtrudeGeometry(q, { depth: t - 2 * b, bevelEnabled: side, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 40 }); g.translate(0, 0, -t / 2 + b);
+  const P = g.attributes.position, N = g.attributes.normal;   // facce piane: normale esatta anche per i triangoli sottilissimi fra i fori (se no restano graffi scuri)
+  for (let i = 0; i < P.count; i += 3) { const z = P.getZ(i); if (Math.abs(z) > t / 2 - 1e-5 && Math.abs(P.getZ(i + 1) - z) + Math.abs(P.getZ(i + 2) - z) < 1e-5) for (let j = 0; j < 3; j++) N.setXYZ(i + j, 0, 0, Math.sign(z)); }
+  return g;
 });
 // Cilindro pieno o cavo con gli spigoli smussati; sulle pareti curve le normali sono radiali, così non si vedono le facce.
 const cylGeo = (r, w, ri = 0) => keep('y' + [r, w, ri].map(v => v.toFixed(3)).join(), () => {

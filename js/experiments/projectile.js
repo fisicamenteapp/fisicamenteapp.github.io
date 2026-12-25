@@ -1,11 +1,12 @@
-import { deg, rk4, tn, clamp, niceStep } from '../core/math.js';
+import { deg, rk4, tn, clamp } from '../core/math.js';
 import { ball } from '../core/shapes.js';
 import { trail } from '../core/look.js';
-import { tex, texBox, arrowS, palette, isAxesShown } from '../core/manim.js';
+import { tex, texBox, arrowS, palette } from '../core/manim.js';
 import { symTeX, symText } from '../core/law.js';
-import { uq, un, unitView } from '../core/units.js';
+import { uq, un } from '../core/units.js';
 import { camera3d, background3d, orbit3d } from '../core/view3d.js';
 import { solidScene } from '../core/solid3d.js';
+import { launcher, ruler, FIELD } from '../core/launch3d.js';
 import { Stage, createPts, brace, angleMark, dropLines, rate01, C, arrowPx, arrowMag, symVal, CT } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 
@@ -14,7 +15,7 @@ const back = background3d('projectile', { default3d: true, labels: false });
 let view3 = null;   // ultima camera 3D, per toccare e trascinare a camera girata
 // In lezione la condizione sta in basso: serve posto sotto il terreno e la graffa di R; su schermo stretto le formule stanno sopra.
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680, guided = () => document.body.classList.contains('guided');
-const room = p => (p.show3d && guided() ? { top: phone() ? 96 : 0, bottom: phone() ? 104 : 96 } : null);
+const room = p => (p.show3d && (guided() || phone()) ? { top: guided() && phone() ? 96 : 0, bottom: guided() ? (phone() ? 104 : 96) : 0, left: phone() ? 26 : 0 } : null);
 const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
 
 const isWall = p => p.scene === 'wall';
@@ -136,27 +137,16 @@ function drawPast(P, M, past) {
 // La quota y è quella del CENTRO della palla: a y = 0 la palla tocca terra, quindi il suolo sta un raggio più in basso,
 // la torre arriva un raggio sotto h₀ e il muro, alto h_M dal suolo, ha la faccia un raggio oltre x_M. Così i contatti sono veri.
 // Palla e lanciatore non sono in scala: si ingrandiscono con l'inquadratura (R_PX px di raggio), altrimenti a 40 m non si vedrebbero.
-const R_PX = 14, FIELD = ['#4c6a50', '#93a67b'];
+const R_PX = 14;
 const lane2 = r => -5.6 * r;                         // corsia del secondo lancio (angoli complementari)
 // Raggio della palla: dalla scala con cui la scena entra nell'area libera, così non cambia durante il volo né zoomando.
 function ballR(P, s, p, view) {
   const { cam } = P, b = view(p, s), pad = cam.padFn?.() ?? { top: 70, right: 20, bottom: 20, left: 20 }, m = b.room ?? {};
-  const sc = Math.min((cam.w - pad.left - pad.right) / (b.xmax - b.xmin), (cam.h - pad.top - pad.bottom - (m.top ?? 0) - (m.bottom ?? 0)) / (b.ymax - b.ymin));
+  const sc = Math.min((cam.w - pad.left - pad.right - (m.left ?? 0)) / (b.xmax - b.xmin), (cam.h - pad.top - pad.bottom - (m.top ?? 0) - (m.bottom ?? 0)) / (b.ymax - b.ymin));
   return Math.max(0.12, R_PX / sc);
 }
 const slabH = r => 2 * r;                            // spessore del terreno: porta i numeri di x
 const front = r => 3.4 * r;                          // bordo davanti del terreno
-
-// Lanciatore: cassa dietro la palla, due bracci col perno all'altezza del centro della palla, due guide ai lati e uno spintore. La palla non tocca le guide.
-function launcher(out, r, y, th, z, dark) {
-  const color = dark ? '#59627a' : '#7d7a72', c = Math.cos(th), n = Math.sin(th), at = (u, w) => [u * c, y + u * n, z + w];
-  out.boxes.push({ c: [-3.1 * r, y + 0.1 * r, z], s: [3 * r, 2.2 * r, 3.9 * r], color });
-  for (const k of [-1, 1]) {
-    out.rods.push({ a: [-2 * r, y, z + k * 1.62 * r], b: [0.35 * r, y, z + k * 1.62 * r], r: 0.26 * r, color: 'steel' }, { a: [0, y, z + k * 1.5 * r], b: [0, y, z + k * 2 * r], r: 0.52 * r, color });
-    out.rods.push({ a: at(-1.1 * r, k * 1.22 * r), b: at(4.6 * r, k * 1.22 * r), r: 0.28 * r, color: dark ? '#a4adc2' : '#b3aea2' });
-  }
-  out.rods.push({ a: at(-1.32 * r, 0), b: at(-1.02 * r, 0), r: 0.75 * r, color: 'steel' });
-}
 
 function solids(P, S, s, p, r, W) {
   const dark = S.M.dark, fresh = s.t === 0, two = isComp(p), z1 = front(r), z0 = (two ? lane2(r) : 0) - z1, h = slabH(r), y0 = -r, xm = W.xmax / 2, w = W.xmax - W.xmin;
@@ -178,22 +168,6 @@ function solids(P, S, s, p, r, W) {
   put(...b, 0, 'red');
   if (s.b2) put(...(fresh ? [0, p.h0] : [s.b2.x, s.b2.y]), lane2(r), 'blue');
   return out;
-}
-
-// Righe di x sul terreno, con i numeri incisi sul bordo davanti del terreno.
-function ruler(P, M, V, r, zb, R) {
-  const { cam, ctx } = P;
-  if (!isAxesShown() || !cam.padFn || document.body.classList.contains('deriving')) return;
-  const pad = cam.padFn(), st = niceStep(80 / cam.scale), U = unitView('m'), { x0, x1 } = cam.bounds(), dec = Math.max(0, -Math.floor(Math.log10(st * U.f) + 1e-9)), z = front(r);
-  const across = (x, o) => P.line([zb, z].map(w => V.unproject(...V.p(x, -r, w), 0)), o);
-  for (let i = Math.max(0, Math.ceil(x0 / st) - 1); i * st <= x1 + st; i++) {
-    const a = P.flat(...V.p(i * st, -r, z)), b = P.flat(...V.p(i * st, -r - slabH(r), z)), at = k => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    across(i * st, { color: 'text', width: 1, alpha: 0.22 });   // la riga attraversa il terreno: si legge la x anche in prospettiva
-    if (a[0] < pad.left + 14 || a[0] > cam.w - pad.right - 14) continue;
-    ctx.save(); ctx.strokeStyle = M.text; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...at(0.22)); ctx.stroke(); ctx.restore();
-    tex(P, ...at(0.62), `${tn(i * st * U.f, dec)}${i === 0 ? `\\ \\mathrm{${U.name}}` : ''}`, { size: 13, color: M.text, alpha: 0.9 });
-  }
-  if (R) across(R, { color: 'text', width: 2, alpha: 0.7 });   // stessa gittata: una riga sola per le due corsie
 }
 
 const asking = (s, p) => !!p.ask && !s?.landed;   // primo passo della lezione: finché non cade, niente parabola né misure
@@ -417,7 +391,7 @@ export default {
     const b = s.t > 0 ? s.b : null, id = ideal(q, b);
     // r = 0 nel disegno piatto: lì il corpo è un punto e le quote partono dalla linea del suolo.
     const r = V ? ballR(P, s, q, (a, b) => this.view(a, b, ui.past)) : 0, z2 = V && isComp(p) ? lane2(r) : 0;
-    if (V) { RB = r; solidScene(solids(P, S, s, q, r, this.view(q, s, ui.past))); ruler(P, M, V, r, z2 - front(r), isComp(p) && p.showIdeal && !ask && h0 <= 0 && !(p.k > 0) ? id.R : 0); } else P.ground(0);
+    if (V) { RB = r; solidScene(solids(P, S, s, q, r, this.view(q, s, ui.past))); ruler(P, V, { y: -r, h: slabH(r), z: front(r), zb: z2 - front(r), from: 0, mark: isComp(p) && p.showIdeal && !ask && h0 <= 0 && !(p.k > 0) ? id.R : 0 }); } else P.ground(0);
     if (ui.past?.length) drawPast(P, M, ui.past);
     if (s.guess) {
       const x = s.guess.x, d = (V ? 9 : 6) / sc, o = { color: 'text', width: 2.2, alpha: ask ? 1 : 0.5 };
