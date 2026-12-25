@@ -73,9 +73,9 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 /* ---------------- Scena libera: scatole, ruote con la gola e una fune ---------------- */
 // solidScene({ boxes: [{ c, s, color, mu, cast }], wheels: [{ c, r, w, spin }], rope: { pts, r, from }, cx, far })
 //   boxes: centro e lati (metri); mu dà la grana alla faccia di sopra; cast: false = non fa ombra (staffe sottili).
-//   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro; mat: 'wood' | 'ice' | 'metal' = venature,
-//     ghiaccio velato, metallo spazzolato (senza mat la tinta è uniforme).
-//   balls: [{ c, r, color, spin, mark }] = sfere (al massimo 6 con ombra); mark disegna un meridiano che gira con spin
+//   boxes accetta anche ang: rotazione antioraria nel piano xy (radianti), attorno al centro; mat: 'wood' | 'ice' | 'metal' | 'brick' = venature,
+//     ghiaccio velato, metallo spazzolato, mattoni (senza mat la tinta è uniforme).
+//   balls: [{ c, r, color, spin, mark, cast }] = sfere (al massimo 6 con ombra; cast: false = senza); mark disegna un meridiano che gira con spin
 //     (o con q = [x, y, z, w], quaternione, se l'asse di rotazione è qualunque).
 //   up: 'z' = scena vista dall'alto (camera3d con up 'z'): si costruisce comunque con y in alto, il punto (x, y, z) dell'esperimento
 //     va dato come [x, z, −y]; cx, cz = centro del suolo illuminato.
@@ -114,6 +114,7 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo; light: direzione da cui viene la luce.
 //   posts: [{ c, r, h, ri, color, mat, cast }] = dischi, piastre e anelli con l'asse verticale: centro c, raggio r, altezza h, raggio interno ri
 //     (con plates al massimo 6 con ombra); draw: false = solo ombra (una pila di dischi ne fa una sola).
+//   spots: [{ c, r, color, alpha }] = chiazze morbide distese in c (per esempio l'ombra a piombo di un corpo, che ne segna la x sul suolo). Non entrano nelle ombre.
 //   jacket: { c, r, ri, h, yaw, color } = mezza camicia isolante attorno a un cilindro verticale, in spaccato: il lato aperto guarda verso yaw
 //     (angolo della camera). La faccia tagliata è tratteggiata; fa ombra solo sul suolo, come se fosse intera.
 //   pipe: { r1, r2, h1, h2, x } = condotto di vetro lungo x (da −x a x): qui solo l'ombra tenue, il resto lo disegna pipe3d.js.
@@ -264,6 +265,10 @@ const FRAG2 = `
       vec3 q = vW - uOb;
       if (uMat < 1.5) { float d = length(q.yz * vec2(1.0, 0.8) + vec2(1.1, 0.7)) + 0.10 * vn(q.xz * vec2(1.6, 2.0) + q.y) + 0.02 * vn(vec2(q.x * 3.0, q.y * 30.0)), a = d * 40.0, s = mix(sin(a) * 0.5 + 0.5, 0.5, smoothstep(1.5, 3.5, fwidth(a))); col *= 0.86 + 0.20 * s * s + 0.14 * vn(vec2(q.x * 5.0, (q.y + q.z) * 60.0)); spec = 0.05; gloss = 12.0; }
       else if (uMat < 2.5) { float c = vn(q.xy * 2.6 + q.z * 1.7) * 0.6 + vn(q.zy * 7.0 + q.x * 5.0) * 0.4; col = mix(col, vec3(0.95, 0.98, 1.0), 0.42 * smoothstep(0.35, 0.8, c) + 0.35 * pow(1.0 - max(dot(n, v), 0.0), 2.0)); gloss = 80.0; spec = 0.5; }
+      else if (uMat > 3.5) {   // mattoni a corsi sfalsati, contati dal basso della scatola
+        vec2 k = abs(n.y) > 0.7 ? q.xz : abs(n.x) > 0.7 ? q.zy : q.xy; k /= vec2(0.62, 0.27); k.x += 0.5 * mod(floor(k.y), 2.0); vec2 e = abs(fract(k) - 0.5), w = fwidth(k), i = floor(k);
+        float j = max(smoothstep(0.46 - w.x, 0.46 + w.x, e.x), smoothstep(0.42 - w.y, 0.42 + w.y, e.y)) * (1.0 - smoothstep(0.35, 0.8, max(w.x, w.y))); col *= mix(0.84 + 0.30 * h21(i + 3.0), 1.0, smoothstep(0.35, 0.8, max(w.x, w.y))); col = mix(col, uCol * 0.55, j); spec = 0.04; gloss = 10.0;
+      }
       else { vec3 e = reflect(-v, n); col *= 0.80 + 0.42 * smoothstep(-0.35, 0.75, e.y) + 0.07 * (vn(vec2(q.x * 4.0, (q.y + q.z) * 120.0)) - 0.5); gloss = 44.0; spec = 0.55; }
     }
 #ifdef F_J
@@ -468,10 +473,10 @@ const shapeGeo = (pts, d, b) => keep('s' + d.toFixed(3) + b.toFixed(3) + pts.fla
 });
 const LOOK = { sectors: 1, road: 2, holes: 3, wall: 4 }, YAW = new THREE.Matrix4();
 
-const MAT = { wood: 1, ice: 2, metal: 3 };
+const MAT = { wood: 1, ice: 2, metal: 3, brick: 4 };
 
 const LIGHT = [-0.42, 0.88, 0.62];
-export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, posts = [], jacket = null, rods = [], beams = [], turned = [], groups = [], near = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT, plates = [], shapes = [], yaw = 0 }) {
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, posts = [], jacket = null, spots = [], rods = [], beams = [], turned = [], groups = [], near = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT, plates = [], shapes = [], yaw = 0 }) {
   if (!st.active) return;
   const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.filter(w => w.cast !== false).slice(0, NW);
   SH.uLight.value.set(...light); SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...(up === 'z' ? [st.camPos[0], st.camPos[2], -st.camPos[1]] : st.camPos)).divideScalar(unit); up === 'z' ? SH.uM.value.makeRotationX(Math.PI / 2) : SH.uM.value.identity(); SH.uCz.value = cz / unit; SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
@@ -479,7 +484,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
   if (yaw) { SH.uM.value.multiply(YAW.makeRotationY(yaw)); for (const u of [SH.uLight, SH.uEye]) u.value.applyAxisAngle(UP, -yaw); }
   const vs = [...plates, ...posts].filter(c => c.cast !== false).slice(0, NV); SH.uNv.value = vs.length;
   vs.forEach((c, i) => { SH.uVa.value[i].set(c.c[0], c.c[1], c.c[2] ?? 0, c.r).divideScalar(unit); SH.uVb.value[i].set(c.h / 2, c.ri ?? 0).divideScalar(unit); });
-  const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR), qs = rods.filter(b => b.cast !== false).slice(0, NQ), zs = beams.filter(b => b.cast !== false).slice(0, NZ), ys = cyls.filter(c => c.cast !== false).slice(0, NY);
+  const os = balls.filter(b => b.cast !== false).slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR), qs = rods.filter(b => b.cast !== false).slice(0, NQ), zs = beams.filter(b => b.cast !== false).slice(0, NZ), ys = cyls.filter(c => c.cast !== false).slice(0, NY);
   SH.uPl.value.set(pipe ? pipe.x / unit : 0, 1 / unit); if (pipe) SH.uPi.value.set(pipe.r1, pipe.r2, pipe.h1, pipe.h2).divideScalar(unit);
   // Quota oltre la quale non c'è più niente: il raggio dell'ombra si ferma lì, e i punti in luce costano molto meno.
   SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ...vs.map(b => b.c[1] + b.h / 2), jacket ? jacket.c[1] + jacket.h / 2 : floor, ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire), ...qs.map(b => { const h = Math.abs(b.b[1] - b.a[1]), L = Math.hypot(b.b[0] - b.a[0], h, b.b[2] - b.a[2]) || 1; return Math.max(b.a[1], b.b[1]) + b.r * (b.round ? 1 : Math.sqrt(Math.max(0, 1 - h * h / L / L))); }), ...zs.map(b => b.c[1] + b.s[1] / 2)) / unit;
@@ -549,6 +554,12 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
   for (const b of turned) {
     const m = part(12, turnGeo(b.prof), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.spin ?? 0, 0); m.scale.set(b.sx ?? 1, 1, b.sz ?? 1);
     if (b.pleats) { m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); m.material.uniforms.uTt.value.set(2, b.spin ?? 0, Math.max(...b.prof.map(q => q[0])) / unit, b.pleats); }
+  }
+  for (const b of spots) {
+    const m = take('spot', () => new THREE.Mesh(cache.spot ??= new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uC: { value: new THREE.Vector3() }, uA: { value: 1 } },
+      vertexShader: 'varying vec2 vQ; void main() { vQ = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vQ; uniform vec3 uC; uniform float uA; void main() { gl_FragColor = vec4(uC, uA * (1.0 - smoothstep(0.55, 1.0, length(vQ)))); }' })));
+    m.position.set(...b.c); m.scale.set(b.r, 1, b.r); m.material.uniforms.uC.value.copy(rgb(b.color ?? '#000000')); m.material.uniforms.uA.value = b.alpha ?? 0.5; m.renderOrder = 2; m.frustumCulled = false;
   }
   for (const b of beams) { const m = part(13, boxGeo(b.s, unit), col(b.color)); m.position.set(...b.c); m.rotation.set(0, b.yaw ?? 0, 0); }
   for (const w of [...ws, ...wheels.filter(w => w.cast === false)]) {
