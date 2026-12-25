@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="it">
+<html lang="it" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Fisicamente — Atlante di fisica classica e analisi</title>
-  <meta name="description" content="Cinquantacinque tavole interattive di fisica classica, analisi 1 e analisi 2 per liceo e università, con formule sincronizzate al disegno. Offline su iPad con Apple Pencil e Mac.">
-  <meta property="og:title" content="Fisicamente — Simulazioni di fisica classica e analisi">
-  <meta property="og:description" content="Cinquantacinque tavole interattive per liceo e università, con formule sincronizzate al disegno.">
+  <title>Fisicamente</title>
+  <meta name="description" content="La fisica e la matematica del liceo e del primo anno di università, con modelli che si muovono e si toccano. Funziona anche senza rete, su iPad e su computer.">
+  <meta property="og:title" content="Fisicamente">
+  <meta property="og:description" content="La fisica e la matematica del liceo e del primo anno di università, con modelli che si muovono e si toccano.">
   <meta property="og:type" content="website">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -18,116 +18,72 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="css/landing.css">
-  <script defer src="vendor/katex/katex.min.js"></script>
   <script>
-    try {
-      const raw = localStorage.getItem('fs.theme');
-      const saved = raw ? JSON.parse(raw) : null;
-      document.documentElement.dataset.theme = (saved === 'dark' || saved === 'light') ? saved : 'dark';
-    } catch {
-      document.documentElement.dataset.theme = 'dark';
-    }
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    const bg = isDark ? '#0b0b0d' : '#f6f3ea';
-    document.documentElement.style.background = bg;
-    document.querySelector('meta[name=theme-color]').content = bg;
+    try { const t = JSON.parse(localStorage.getItem('fs.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* resta scuro */ }
+    document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0b0d' : '#f6f3ea';
   </script>
 </head>
-<body id="top">
-  <div class="page">
-    <header class="site-head">
-      <a class="wordmark" href="#top">Fisicamente</a>
-      <nav class="site-nav" aria-label="Navigazione principale">
-        <a href="#indice" data-jump-subj="fisica">Fisica</a>
-        <a href="#percorso" data-jump-subj="matematica">Matematica</a>
-        <a class="open-link" href="app.html?exp=charges&amp;view=3d">Apri laboratorio</a>
-        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambia tema" title="Passa tra carta calda e tema scuro">
-          <svg class="ic-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2.5v2M12 19.5v2M5.28 5.28l1.42 1.42M17.3 17.3l1.42 1.42M2.5 12h2M19.5 12h2M5.28 18.72l1.42-1.42M17.3 6.7l1.42-1.42"/>
-          </svg>
-          <svg class="ic-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20.5 13.1A8.5 8.5 0 1 1 10.9 3.5a6.6 6.6 0 0 0 9.6 9.6z"/>
-          </svg>
-        </button>
-      </nav>
-    </header>
+<body>
+  <header class="head" id="head">
+    <a class="mark" href="#top">Fisicamente</a>
+    <a href="#indice">Argomenti</a>
+    <button class="theme" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg></button>
+    <a class="enter" href="app.html">Apri l’app</a>
+  </header>
 
-    <main>
-      <section class="hero" aria-labelledby="heroTitle">
-        <div class="hero-copy">
-          <h1 id="heroTitle">Simulazioni di fisica classica e analisi.</h1>
-          <p class="hero-sub">Cinquantacinque tavole interattive per liceo e università, con formule sincronizzate al disegno.</p>
-          <a id="resumeLine" class="resume-line hidden" href="app.html">
-            <em>Riprendi l'ultima tavola:</em>
-            <strong id="resumeTitle"></strong>
-            <span class="arrow" aria-hidden="true">→</span>
-          </a>
-        </div>
-        <a class="hero-action" href="app.html?exp=charges&amp;view=3d">Apri il laboratorio →</a>
-      </section>
-
-      <section class="plate" aria-label="Tavola in evidenza">
-        <figure class="plate-fig">
-          <div class="plate-frame" id="plateFrame">
-            <video id="plateVideo" class="plate-video" autoplay muted loop playsinline preload="metadata" width="960" height="600" aria-label="Tavola I — Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche"></video>
-          </div>
-          <figcaption class="plate-cap">
-            <span class="cap-label" id="plateCaption">Tavola I — Cariche e campo elettrico in 3D, linee di forza di un sistema a tre cariche.</span>
-            <div class="cap-controls">
-              <div class="plate-nav" role="tablist" aria-label="Scegli una tavola">
-                <button type="button" class="plate-btn on" role="tab" aria-selected="true" data-plate="0" aria-label="Tavola I: Cariche e campo elettrico in 3D">I</button>
-                <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="1" aria-label="Tavola II: Interferenza a doppia fenditura">II</button>
-                <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="2" aria-label="Tavola III: Piano tangente a una superficie">III</button>
-                <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="3" aria-label="Tavola IV: Campo gravitazionale 3D, due masse">IV</button>
-                <span class="plate-sep" aria-hidden="true">·</span>
-                <button type="button" class="plate-btn" role="tab" aria-selected="false" data-plate="4" aria-label="Tavola V: Polinomi di Taylor di sin(x)">V</button>
-              </div>
-              <a class="cap-open" id="plateOpen" href="app.html?exp=charges&amp;view=3d">Apri la tavola →</a>
-            </div>
-          </figcaption>
-        </figure>
-      </section>
-
-      <nav class="path hidden" id="percorso" aria-labelledby="pathTitle">
-        <h2 id="pathTitle">Il percorso di matematica</h2>
-        <ol id="pathList"></ol>
-      </nav>
-
-      <section class="toc" id="indice" aria-labelledby="tocTitle">
-        <div class="toc-head">
-          <h2 id="tocTitle">Indice dei capitoli</h2>
-          <div class="toc-tools">
-            <div class="toc-filters" role="tablist" aria-label="Filtra per disciplina">
-              <button type="button" class="toc-filter on" role="tab" aria-selected="true" data-subj="all">Tutti</button>
-              <button type="button" class="toc-filter" role="tab" aria-selected="false" data-subj="fisica">Fisica</button>
-              <button type="button" class="toc-filter" role="tab" aria-selected="false" data-subj="matematica">Matematica</button>
-            </div>
-            <div class="toc-search-wrap">
-              <input type="search" id="tocSearch" class="toc-search" placeholder="Cerca un argomento…" aria-label="Cerca un argomento nell'indice" autocomplete="off" spellcheck="false">
-              <button type="button" id="tocSearchClear" class="toc-search-clear hidden" aria-label="Pulisci ricerca" title="Pulisci ricerca">×</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="toc-grid" id="tocGrid" aria-live="polite">
-          <p class="toc-loading">Caricamento dell'indice…</p>
-        </div>
-      </section>
-    </main>
-
-    <footer class="colophon">
-      <p>Fisicamente · Pensata per iPad con Apple Pencil e Mac · Funziona offline (Aggiungi a Home).</p>
-      <div class="colophon-links">
-        <a href="app.html?exp=charges&amp;view=3d">Apri il laboratorio</a>
-        <button type="button" id="footerThemeBtn" class="colophon-btn">Cambia tema</button>
+  <main id="top">
+    <div class="film" id="film">
+      <div class="stage" id="stage">
+        <canvas id="stage3d" aria-hidden="true"></canvas>
+        <canvas id="ink" aria-hidden="true"></canvas>
+        <button class="grab ring" id="gAngle" type="button" role="slider" aria-label="Inclinazione del piano" aria-valuemin="8" aria-valuemax="32" hidden></button>
+        <button class="grab body" id="gPull" type="button" role="slider" aria-label="Allungamento della molla" aria-valuemin="-10" aria-valuemax="10" hidden></button>
+        <button class="grab body" id="gPush" type="button" role="slider" aria-label="Altezza del cubo nell’acqua" aria-valuemin="-8" aria-valuemax="7" hidden></button>
       </div>
-    </footer>
-  </div>
+      <section class="beat" id="b0" data-at="0">
+        <h1>Fisicamente</h1>
+        <p>La fisica e la matematica del liceo e del primo anno di università, con modelli che si muovono e si toccano.</p>
+        <a class="resume" id="resume" href="app.html" hidden>Riprendi da <b id="resumeTitle"></b></a>
+      </section>
+      <section class="beat" id="b1" data-at="1">
+        <h2>Il piano inclinato</h2>
+        <p>Più il piano è ripido, più il peso tira lungo il piano.</p>
+        <div class="law"><div class="f" id="f1"></div><div class="n"><span>0,44 · 9,81 · sin&#8202;</span><b class="t-acc" id="n1a"></b><span> = </span><b class="t-weight" id="n1"></b></div></div>
+      </section>
+      <section class="beat" id="b2" data-at="2.3">
+        <h2>La molla</h2>
+        <p>Allungata tira, compressa spinge.</p>
+        <div class="law"><div class="f" id="f2"></div><div class="n"><span>−80 · </span><b class="t-vel" id="n2a"></b><span> = </span><b class="t-spring" id="n2"></b></div></div>
+      </section>
+      <section class="beat" id="b3" data-at="3.9">
+        <h2>Il galleggiamento</h2>
+        <p>Il cubo si ferma quando l’acqua spostata pesa quanto lui.</p>
+        <div class="law"><div class="f" id="f3"></div><div class="n"><span>1,00 · </span><b id="n3a"></b><span> · 9,81 = </span><b class="t-normal" id="n3"></b></div></div>
+      </section>
+    </div>
 
+    <section class="index" id="indice" aria-labelledby="indexTitle">
+      <div class="top">
+        <h2 id="indexTitle">Tutti gli argomenti</h2>
+        <label class="find"><span class="sr">Cerca un argomento</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          <input id="q" type="search" placeholder="Cerca un argomento" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+      </div>
+      <p class="sr" id="count" role="status"></p>
+      <p class="none" id="none" hidden></p>
+      <div id="shelves"></div>
+    </section>
+
+    <nav class="path" id="percorso" aria-labelledby="pathTitle">
+      <h2 id="pathTitle">Il percorso di matematica</h2>
+      <ol id="pathList"></ol>
+    </nav>
+  </main>
+
+  <footer class="foot">
+    <a class="enter" href="app.html">Apri l’app</a>
+    <p>Funziona nel browser, anche senza rete, su iPad e su computer. Il cubo in cima alla pagina ha lo spigolo di 9 cm e pesa 440 grammi; il suo moto è rallentato di circa tre volte.</p>
+  </footer>
   <script type="module" src="js/landing.js"></script>
 </body>
 </html>

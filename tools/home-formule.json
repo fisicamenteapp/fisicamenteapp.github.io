@@ -1,0 +1,5 @@
+{
+ "piano": "\\htmlClass{t-weight}{P_\\parallel}=mg\\sin\\htmlClass{t-acc}{\\alpha}",
+ "molla": "\\htmlClass{t-spring}{F}=-k\\,\\htmlClass{t-vel}{x}",
+ "acqua": "\\htmlClass{t-normal}{S_A}=\\rho\\,V_{\\text{imm}}\\,g"
+}
