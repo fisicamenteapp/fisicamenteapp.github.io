@@ -1,24 +1,33 @@
 import { tn, clamp } from '../core/math.js';
-import { tex, mixHex, flatFill, arrowS } from '../core/manim.js';
+import { tex, texBox, mixHex, flatFill, arrowS, palette } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { roundBody } from '../core/rigid.js';
 import { uq } from '../core/units.js';
-import { Stage, C, angleMark, symVal, degTeX, brace } from '../core/annot.js';
-import { camera3d, background3d, orbit3d, axes3d, prism, cylinder, sphere } from '../core/view3d.js';
-import { space3d } from '../core/space3d.js';
+import { Stage, C, angleMark, symVal, degTeX, brace, rate01 } from '../core/annot.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { forceScale } from '../core/forces.js';
 import { freeStrip } from '../core/strip.js';
 
-const stage = new Stage();
-let CAM = null;   // camera dell'ultima scena (per i corpi selezionabili)
+const stage = new Stage(), back = background3d('rolling', { default3d: true, labels: false });
+let CAM = null, ink = null;   // camera dell'ultima scena in 3D (null nel disegno piatto) e palette, per toccare e trascinare
 const G = 9.81, R = 0.25, W = 0.32;          // raggio e spessore dei corpi (m)
 const deg = Math.PI / 180;
+const PITCH = 23 * deg, YAW = -32 * deg;     // da valle e un po' dall'alto: si vedono le corsie e le facce dei corpi
+const WALL = 0.18 * R, HS = 0.19;            // spessore dell'anello e mezzo lato del blocco (m)
+const PRE = 0.42, POST = 0.4;                // il piano prosegue oltre la partenza e oltre l'arrivo (m)
+// Frecce accese all'inizio: quelle che decidono il moto. Le altre si accendono dai simboli accanto al corpo toccato.
+const lit = new Set(['Ppar', 'f']);
+const FRAC = { sphere: '\\tfrac27', cyl: '\\tfrac13', ring: '\\tfrac12' };   // f_s = k/(1+k) P∥
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
+const sheet = () => phone() && document.body.classList.contains('insp-open');   // il foglio dei parametri copre mezzo schermo: niente tabellone
 
 // I corpi in gara: I = k m R². Il blocco scivola senza attrito (nessuna rotazione): è il riferimento.
 const BODIES = [
-  { id: 'sphere', name: 'Sfera piena', k: 2 / 5, kTeX: '\\tfrac25', kIn: '2/5', color: 'blue', lane: -0.75 },
+  { id: 'sphere', name: 'Sfera piena', k: 2 / 5, kTeX: '\\tfrac25', kIn: '2/5', color: 'blue', lane: -0.95 },
   { id: 'cyl', name: 'Cilindro pieno', k: 1 / 2, kTeX: '\\tfrac12', kIn: '1/2', color: 'green', lane: 0 },
-  { id: 'ring', name: 'Anello', k: 1, kTeX: '1', kIn: '1', color: 'red', lane: 0.75 },
-  { id: 'block', name: 'Blocco che scivola', k: 0, kTeX: '0', kIn: '0', color: 'yellow', lane: 1.5 },
+  { id: 'ring', name: 'Anello', k: 1, kTeX: '1', kIn: '1', color: 'red', lane: 0.95 },
+  { id: 'block', name: 'Blocco che scivola', k: 0, kTeX: '0', kIn: '0', color: 'yellow', lane: 1.9 },
 ];
 const on = (p, b) => !!p['b_' + b.id];
 const M_COL = { blue: 'vel', green: 'normal', red: 'weight', yellow: 'acc' };   // colore della scia di ogni corpo
@@ -30,14 +39,56 @@ const tFinish = (s, p, b) => s['f_' + b.id] ?? s.t + uLeft(s, p, b);
 const endOf = (s, p) => Math.max(...BODIES.map(b => tFinish(s, p, b))) + 0.6;
 // Vista di lato: ogni corpo ha la sua rampa, una sopra l'altra; girando la camera si riuniscono in un solo piano largo.
 const rampGap = p => 0.32 + (2 * R + 0.06) / Math.max(0.4, Math.cos(p.alpha * deg));
-function laneY(p, b, tilt) {
+function laneY(p, b) {
   const act = BODIES.filter(q => on(p, q));
-  return (act.length - 1 - act.indexOf(b)) * rampGap(p) * (1 - tilt);
+  return (act.length - 1 - act.indexOf(b)) * rampGap(p);
 }
 const KIND = { sphere: 'ball', cyl: 'full', ring: 'ring' };
 function zBounds(p) {
   const zLanes = BODIES.filter(b => on(p, b)).map(b => b.lane);
   return [Math.min(-0.5, ...zLanes) - 0.4, Math.max(0.5, ...zLanes) + 0.4];
+}
+// Il piano nello spazio: ss = strada dalla linea di partenza, up = altezza sopra la superficie.
+const spot = (a, L, ss, up = 0) => [ss * Math.cos(a) + up * Math.sin(a), (L - ss) * Math.sin(a) + up * Math.cos(a)];
+
+// Inquadratura della vista 3D: il riquadro che contiene rampa e corpi visti dalla camera, con il perno al suo centro.
+function solidView(p) {
+  const a = p.alpha * deg, [z0, z1] = zBounds(p), low = -POST * Math.sin(a), T = spot(a, p.L, -PRE), B = spot(a, p.L, p.L + POST);
+  const cy = Math.cos(YAW), sy = Math.sin(YAW), cp = Math.cos(PITCH), sp = Math.sin(PITCH), X = [], Y = [];
+  for (const z of [z0, z1]) for (const [x, y] of [[T[0], low], T, [B[0] + 0.25, low], [T[0] + 0.3, T[1] + 2 * R]]) { X.push(x * cy + z * sy); Y.push(x * sy * sp + y * cp - z * cy * sp); }
+  const x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), cx = (x0 + x1) / 2 / cy, c = ((y0 + y1) / 2 - cx * sy * sp) / cp, hx = (x1 - x0) * 0.52, hy = (y1 - y0) * 0.51;
+  return { xmin: cx - hx, xmax: cx + hx, ymin: c - hy, ymax: c + hy };
+}
+// Disegno piatto: le rampe una sopra l'altra.
+function flatView(p) {
+  const a = p.alpha * deg, w = p.L * Math.cos(a), n = BODIES.filter(b => on(p, b)).length, H = p.L * Math.sin(a) + Math.max(0, n - 1) * rampGap(p);
+  return { xmin: -1.9, xmax: w + Math.max(2.2, 0.36 * w), ymin: -0.7, ymax: H + 0.9 };
+}
+// Modello pieno: rampa a corsie, fermo in fondo, corpi con la massa dove dice il loro momento d'inerzia.
+// La riga chiara di ogni corpo tocca il piano in partenza e poi a ogni giro: lì resta una tacca, ogni 2πR di strada.
+function solids(P, s, p, a, L, S) {
+  const [z0, z1] = zBounds(p), act = BODIES.filter(b => on(p, b)), out = { balls: [], discs: [], boxes: [] }, lanes = [], dz = z1 - z0, zc = (z0 + z1) / 2;
+  const unit = Math.max(0.5, 0.1 * L), T = spot(a, L, -PRE), B = spot(a, L, L + POST), W3 = P.cam.w / P.cam.scale;
+  for (const b of act) {
+    const ss = Math.min(sOf(s, b), L), k = Math.max(0.05, S.born('b:' + b.id)), c = [...spot(a, L, ss, R * k), b.lane], spin = Math.atan2(-Math.cos(a), -Math.sin(a)) - ss / R;
+    if (b.id === 'sphere') out.balls.push({ c, r: R * k, color: b.color, mark: 'radius', spin });
+    else if (b.id === 'block') out.boxes.push({ c: [...spot(a, L, ss, HS * k), b.lane], s: [2 * HS * k, 2 * HS * k, 2 * HS * k], ang: -a, color: b.color });
+    else out.discs.push({ c, r: R * k, w: W, ri: b.id === 'ring' ? (R - WALL) * k : 0, color: b.color, mark: true, spin });
+    lanes.push({ z: b.lane, w: W, s: ss, every: b.k ? 2 * Math.PI * R : 0, color: b.color });
+  }
+  out.boxes.push({ c: [...spot(a, L, L + 0.235, 0.05), zc], s: [0.07, 0.1, dz - 0.06], ang: -a, color: 'wood' });   // il fermo: chi arriva ci si appoggia proprio sul traguardo
+  // Oltre i 35° la luce passa verso valle, altrimenti il piano resterebbe in ombra propria.
+  const lx = -0.42 + 1.05 * rate.smooth(clamp((a / deg - 35) / 35, 0, 1));
+  return { ...out, unit, light: [lx, 0.88, 0.62], floor: B[1], ramp: { a: T, b: B, z0, z1, color: 'solid', mu: 0.35, slick: on(p, BODIES[3]) ? 1.425 : undefined, s0: PRE, L, lanes }, cx: (T[0] + B[0]) / 2, cz: zc, far: Math.max(12, 0.95 * W3 / unit) };
+}
+
+// Sezione del corpo nel tabellone: dove sta la massa (sfera ombreggiata, disco pieno, solo bordo, quadrato).
+function glyph(ctx, b, x, y, r, col) {
+  ctx.fillStyle = ctx.strokeStyle = col; ctx.beginPath();
+  if (b.id === 'block') { ctx.rect(x - r * 0.85, y - r * 0.85, 1.7 * r, 1.7 * r); ctx.fill(); return; }
+  if (b.id === 'ring') { ctx.lineWidth = 2.2; ctx.arc(x, y, r - 1.1, 0, 7); ctx.stroke(); return; }
+  ctx.arc(x, y, r, 0, 7); ctx.fill();
+  if (b.id === 'sphere') { ctx.globalAlpha *= 0.55; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.36, r * 0.3, 0, 7); ctx.fill(); }
 }
 
 export default {
@@ -53,7 +104,7 @@ export default {
     { key: 'b_cyl', type: 'toggle', label: 'Cilindro pieno', value: true, live: true },
     { key: 'b_ring', type: 'toggle', label: 'Anello', value: true, live: true },
     { key: 'b_block', type: 'toggle', label: 'Blocco che scivola (senza attrito)', value: false, live: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D: i corpi affiancati', value: false, live: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D: i corpi affiancati', value: true, live: true },
     { key: 'showPts', type: 'toggle', label: 'Velocità dei punti del corpo', value: true, live: true },
     { key: 'showEnergy', type: 'toggle', label: 'Energia: traslazione e rotazione', value: true, live: true },
   ],
@@ -66,10 +117,9 @@ export default {
   ],
 
   view(p) {
-    const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a);
-    if (p.show3d) return { xmin: -1.2, xmax: w + 2.2, ymin: -0.8, ymax: h + 1.6 };
-    const n = BODIES.filter(b => on(p, b)).length, H = h + Math.max(0, n - 1) * rampGap(p);
-    return { xmin: -1.9, xmax: w + Math.max(2.2, 0.36 * w), ymin: -0.7, ymax: H + 0.9 };
+    if (!p.show3d) return flatView(p);
+    // Schermo stretto: formule e tabellone stanno sopra la scena; altrimenti a destra, e un piano lungo lascia posto ai cursori. Sotto c'è il valore di α.
+    return { ...solidView(p), room: phone() && !sheet() ? { top: 150 + 30 * Math.max(0, BODIES.filter(b => on(p, b)).length - 3), bottom: 26 } : sheet() ? null : { top: 24, right: 90, bottom: 26, left: clamp((p.L - 6) * 40, 0, 150) } };
   },
 
   // Carrellata a scala costante lungo il piano inclinato seguendo il corpo in testa (anche in vista 3D).
@@ -78,14 +128,14 @@ export default {
     if (!active.length) return null;
     const lead = active.reduce((best, b) => (sOf(s, b) > sOf(s, best) ? b : best), active[0]);
     const sl = sOf(s, lead);
-    const lx = sl * Math.cos(a) + Math.sin(a) * R, ly = h - sl * Math.sin(a) + Math.cos(a) * R + laneY(p, lead, p.show3d ? 1 : 0);
+    const lx = sl * Math.cos(a) + Math.sin(a) * R, ly = h - sl * Math.sin(a) + Math.cos(a) * R + (p.show3d ? 0 : laneY(p, lead));
     if (p.show3d) {
       if (!CAM) return null;
-      return { mode: 'pan3d', point: [lx, ly, lead.lane * CAM.tilt()], V: CAM, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
+      return { mode: 'pan3d', point: [lx, ly, lead.lane], V: CAM, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
     }
     const pts = active.map(b => {
       const ss = sOf(s, b);
-      return [ss * Math.cos(a) + Math.sin(a) * R, h - ss * Math.sin(a) + Math.cos(a) * R + laneY(p, b, 0)];
+      return [ss * Math.cos(a) + Math.sin(a) * R, h - ss * Math.sin(a) + Math.cos(a) * R + laneY(p, b)];
     });
     return { mode: 'pan', pts, focus: [[lx, ly]], panOnMaxOut: true, padPx: 14, margin: p.L > 15 ? 0.04 : 0.09 };
   },
@@ -132,93 +182,132 @@ export default {
     { title: 'Velocità', series: BODIES.map(b => ({ key: 'v_' + b.id, label: `${b.name} (m/s)`, color: b.id === 'sphere' ? 'vel' : b.id === 'cyl' ? 'normal' : b.id === 'ring' ? 'weight' : 'acc' })) },
   ],
 
-  // I corpi in gara per il diagramma di corpo libero: peso, reazione del piano, attrito statico (che li fa ruotare).
+  // I corpi da toccare: accanto compaiono solo i simboli, che accendono e spengono le frecce su tutti i corpi in gara.
   bodies(s, p, { scale }) {
-    if (!CAM) return [];
-    const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a), tilt = CAM.tilt(), m = 1;
+    const a = p.alpha * deg, V = p.show3d ? CAM : null;
     return BODIES.filter(b => on(p, b)).map(b => {
-      const ss = sOf(s, b), cx = ss * Math.cos(a) + Math.sin(a) * R, cy = h - ss * Math.sin(a) + Math.cos(a) * R + laneY(p, b, tilt), z = b.lane * tilt;
-      const [X, Y] = CAM.p(cx, cy, z), N = m * G * Math.cos(a), f = m * G * Math.sin(a) * b.k / (1 + b.k), ac = ss < p.L ? acc(p, b) : 0;
-      const forces = [{ name: 'P', fx: 0, fy: -m * G, color: 'weight' }, { name: 'N', fx: N * Math.sin(a), fy: N * Math.cos(a), color: 'normal' }];
+      const ss = sOf(s, b), [cx, y0] = spot(a, p.L, ss, R), cy = y0 + (V ? 0 : laneY(p, b)), z = V ? b.lane : 0;
+      const [x, y] = V ? V.p(cx, cy, z) : [cx, cy], N = G * Math.cos(a), f = G * Math.sin(a) * b.k / (1 + b.k), ac = ss < p.L ? acc(p, b) : 0;
+      const forces = [{ name: 'P', fx: 0, fy: -G, color: 'weight' }, { name: 'N', fx: N * Math.sin(a), fy: N * Math.cos(a), color: 'normal' }];
       if (b.k > 0) forces.push({ name: 'f_s', fx: -f * Math.cos(a), fy: f * Math.sin(a), color: 'friction' });
-      return { key: b.id, title: `\\text{${b.name.toLowerCase()}}`, x: X, y: Y, wx: cx, wy: cy, z, proj: (x, y, zz) => CAM.p(x, y, zz),
-        rPx: R * scale, m, forces, a: [ac * Math.cos(a), -ac * Math.sin(a)], v: [vOf(s, b) * Math.cos(a), -vOf(s, b) * Math.sin(a)],
-        color: M_COL[b.color], noResize: true, note: b.k > 0 ? '\\text{massa di riferimento 1 kg: le accelerazioni non dipendono dalla massa}' : '\\text{il blocco scivola senza attrito}' };
+      const o = { key: b.id, title: `\\text{${b.name.toLowerCase()}}`, x, y, wx: cx, wy: cy, z, rPx: R * scale, m: 1, forces, a: [ac * Math.cos(a), -ac * Math.sin(a)], v: [vOf(s, b) * Math.cos(a), -vOf(s, b) * Math.sin(a)], color: M_COL[b.color], noResize: true };
+      if (!V) return { ...o, note: b.k > 0 ? '\\text{massa di riferimento 1 kg: le accelerazioni non dipendono dalla massa}' : '\\text{il blocco scivola senza attrito}' };
+      const pick = (id, t, c) => ({ id, tex: t, color: ink?.vec[c], on: lit.has(id), run: () => { lit.has(id) ? lit.delete(id) : lit.add(id); } });
+      return { ...o, proj: (u, v, w) => V.p(u, v, w), noRing: true, picks: [pick('P', 'P', 'weight'), pick('Ppar', 'P_{\\parallel}', 'weight'), pick('Pperp', 'P_{\\perp}', 'weight'), pick('N', 'N', 'normal'), ...(b.k ? [pick('f', 'f_s', 'friction')] : []), pick('sum', '\\Sigma F', 'acc')] };
     });
   },
 
   handles(s, p) {
-    if (!CAM || s.t > 0) return [];
-    const a = p.alpha * deg, w = p.L * Math.cos(a), h = p.L * Math.sin(a), z = zBounds(p)[1] * CAM.tilt();
-    const [ax, ay] = CAM.p(0, h, z), [lx, ly] = CAM.p(w, 0, z);
-    return [{ id: 'alpha', x: ax, y: ay }, { id: 'L', x: lx, y: ly }];
+    if (s.t > 0) return [];
+    const a = p.alpha * deg, V = p.show3d ? CAM : null, q = ss => { const c = spot(a, p.L, ss), [x, y] = V ? V.p(...c, zBounds(p)[1]) : c; return { x, y }; };
+    return [{ id: 'alpha', ...q(0) }, { id: 'L', ...q(p.L) }];
   },
 
   drag(id, sx, sy, p) {
-    const [, z1] = zBounds(p);
-    const [wx, wy] = CAM ? CAM.unproject(sx, sy, z1 * CAM.tilt()) : [sx, sy];
+    const [wx, wy] = p.show3d && CAM ? CAM.unproject(sx, sy, zBounds(p)[1]) : [sx, sy];
     if (id === 'alpha') p.alpha = clamp(Math.round(Math.asin(clamp(wy / p.L, 0, 1)) / deg), 1, 80);
     if (id === 'L') p.L = clamp(Math.round(wx / Math.cos(p.alpha * deg) * 2) / 2, 1, 100);
   },
 
   mount() { stage.reset(); },
-  drawBackground: background3d('rolling'),
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
   // In vista 3D un dito sullo spazio vuoto fa girare la camera invece di spostare la scena.
-  orbit(dx, dy, p) { return orbit3d('rolling', p.show3d, dx, dy); },
+  orbit(dx, dy, p) { return orbit3d('rolling', !!p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, ctx = P.ctx;
+    const S = stage.begin(P, ui), M = S.M;
+    if (S.snap) P.cam.fit(flatView(p), { top: 16, right: 16, bottom: 16, left: 16 });
     const [alpha, L] = S.smooth('geo', [p.alpha, p.L], 0.15, !!ui.active);
     const a = alpha * deg, w = L * Math.cos(a), h = L * Math.sin(a);
-    const V = camera3d(S, 'rolling', p.show3d, 18 * deg, -32 * deg, { up: 'y' }), tilt = V.tilt();
-    if (!ui.snapshot) CAM = V;
-    space3d(P, V, { origin: [-1, 0, 0], up: 'y', step: 1 });   // griglia a perdita d'occhio, fissa nel mondo
-    const [z0, z1] = zBounds(p);
-
-    if (tilt < 0.05) P.ground(0);   // in 3D la linea del suolo taglierebbe la rampa
-    if (tilt < 0.98) this.side(P, S, s, p, ui, a, L, h, tilt);
-    // Piano inclinato: un prisma (in vista frontale è il solito triangolo).
-    if (tilt > 0.02) prism(P, V, [[0, 0], [w, 0], [0, h]], z0, z1, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 * tilt });
-    if (tilt > 0.02) V.line(P, [[0, h, z1 * tilt], [w, 0, z1 * tilt]], { color: 'text', width: 2.2 });
-    if (tilt > 0.02) {
-      // Faccia superiore un po' più chiara e una corsia per ogni corpo: sollevate di 5 mm per evitare z-fighting.
-      const ox = Math.sin(a) * 0.005, oy = Math.cos(a) * 0.005;
-      V.poly(P, [[ox, h + oy, z0], [w + ox, oy, z0], [w + ox, oy, z1], [ox, h + oy, z1]], { fill: M.text, alpha: 0.08 * tilt });
-      for (const b of BODIES) if (on(p, b)) V.line(P, [[ox, h + oy, b.lane * tilt], [w + ox, oy, b.lane * tilt]], { color: M.body[b.color], width: 1.2, alpha: 0.65 * tilt, dash: [5, 5] });
+    const V3 = S.snap ? null : camera3d(S, 'rolling', !!p.show3d, PITCH, YAW, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) { CAM = V; ink = M; }
+    if (V) { this.solid(P, S, s, p, ui, V, a, L); return; }
+    P.ground(0);
+    this.side(P, S, s, p, ui, a, L, h);
+    angleMark(P, w, 0, 46, Math.PI, Math.PI - a, symVal(P, '\\alpha', degTeX(a)), { color: M.text });
+    const yT = laneY(p, BODIES.find(b => on(p, b)) ?? BODIES[0]);
+    brace(P, [0, h + yT], [w, yT], symVal(P, 'L', uq('m', L)), { side: 1, gap: 2 * R * P.cam.scale + 20, grow: S.grow('L', 0.7), color: M.text, alpha: 0.75 });
+    if (!ui.snapshot && s.t === 0) {
+      P.handle(0, h, ui.active === 'alpha');
+      P.handle(w, 0, ui.active === 'L');
     }
-    if (tilt < 0.5) {
-      angleMark(P, w, 0, 46, Math.PI, Math.PI - a, symVal(P, '\\alpha', degTeX(a)), { color: M.text, alpha: 1 - 2 * tilt });
-      const yT = laneY(p, BODIES.find(b => on(p, b)) ?? BODIES[0], tilt);
-      brace(P, [0, h + yT], [w, yT], symVal(P, 'L', uq('m', L)), { side: 1, gap: 2 * R * P.cam.scale + 20, grow: S.grow('L', 0.7), color: M.text, alpha: 0.75 * (1 - 2 * tilt) });
-    }
-    // Traguardo.
-    V.line(P, [[w, 0, z0 * Math.max(tilt, 0.3)], [w, 0, z1 * Math.max(tilt, 0.3)]], { color: 'text', width: 1, alpha: 0.4 * tilt });
+  },
 
-    // I corpi: in vista frontale sovrapposti e semitrasparenti (in dissolvenza l'uno sull'altro);
-    // girando la camera ognuno scivola sulla sua corsia.
-    const nrm = [Math.sin(a), Math.cos(a)];
-    const list = BODIES.filter(b => on(p, b)).map(b => {
-      const ss = Math.min(sOf(s, b), L), cx = ss * Math.cos(a) + nrm[0] * R, cy = h - ss * Math.sin(a) + nrm[1] * R + laneY(p, b, tilt);
-      return { b, ss, c: [cx, cy, b.lane * tilt], g: S.grow('body:' + b.id, 0.6) };
-    });
-    list.sort((u, v) => V.depth(...u.c) - V.depth(...v.c));
-    if (tilt > 0.02) for (const { b, ss, c, g } of list) {
-      const col = M.body[b.color], spin = -ss / R, al = 0.9 * g;
-      if (b.id === 'sphere') sphere(P, V, c, R, { color: col, alpha: al, spin, mesh: true });
-      else if (b.id === 'cyl') cylinder(P, V, c, R, W, { color: col, alpha: al, spin });
-      else if (b.id === 'ring') cylinder(P, V, c, R, W, { color: col, alpha: al, spin, hollow: true });
-      else {
-        // Il blocco scivola: un cubo appoggiato al piano (la sua base, non il suo centro, sta sulla superficie).
-        const hs = R * 0.9, bx = c[0] - nrm[0] * (R - hs), by = c[1] - nrm[1] * (R - hs), tx = Math.cos(a), ty = -Math.sin(a);
-        const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [bx + (u * tx + v * nrm[0]) * hs, by + (u * ty + v * nrm[1]) * hs]);
-        prism(P, V, pts, c[2] - hs, c[2] + hs, { fill: col, stroke: col, alpha: al });
+  // Modello pieno: la scena, poi le frecce proiettate corsia per corsia e il tabellone.
+  solid(P, S, s, p, ui, V, a, L) {
+    const M = S.M, { ctx } = P, sc = P.cam.scale, flat = P.S.bind(P), z1 = zBounds(p)[1], act = BODIES.filter(b => on(p, b));
+    solidScene(solids(P, s, p, a, L, S));
+    const px = (q, z) => flat(...V.p(q[0], q[1], z));
+
+    // Inclinazione, sulla faccia davanti della rampa; la lunghezza si misura solo mentre la si trascina.
+    const B = spot(a, L, L + POST), ra = Math.min(74 / sc, 0.34 * (L + POST)), g = S.grow('alpha', 0.7), dir = t => [B[0] + ra * Math.cos(t), B[1] + ra * Math.sin(t)];
+    ctx.save(); ctx.strokeStyle = M.vec.acc; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.beginPath();
+    for (let i = 0; i <= 24; i++) ctx.lineTo(...px(dir(Math.PI - a * g * i / 24), z1 + 0.01));
+    ctx.stroke(); ctx.restore();
+    const am = px([B[0] - ra * 0.5, B[1]], z1);
+    tex(P, am[0], am[1] + 24, `\\alpha=${degTeX(a)}`, { size: 17, color: M.vec.acc, halo: M.bg, alpha: g });
+    if (ui.active === 'L') {
+      P.S = (x, y) => px([x, y], z1);
+      brace(P, spot(a, L, 0), spot(a, L, L), symVal(P, 'L', uq('m', L)), { side: -1, gap: 10, color: M.text });
+      P.S = flat;
+    }
+
+    // Una sola scala per tutte le forze accese, a parità di massa: le frecce si confrontano da una corsia all'altra.
+    const Pp = G * Math.sin(a), Pn = G * Math.cos(a), full = lit.has('P') || lit.has('Pperp') || lit.has('N'), kf = forceScale(S, [full ? G : Pp]).k / sc;
+    const vEnd = Math.max(1e-6, ...act.map(b => Math.sqrt(2 * acc(p, b) * p.L)));
+    for (const b of act) {
+      const ss = Math.min(sOf(s, b), L), v = vOf(s, b), sel = ui.sel === b.id, home = sOf(s, b) >= p.L, moving = p.showPts && v > 1e-3 && !sel && !home, zf = b.lane + (b.id === 'sphere' ? 0 : b.id === 'block' ? HS : W / 2), up = b.k ? R : HS;
+      const at = (d, u) => spot(a, L, ss + d, u), near = ui.sel ? sel : b === act.at(-1);   // i nomi solo sul corpo più vicino e su quello toccato
+      const arrow = (id, q0, q1, z, color, src, o = {}) => {
+        P.S = (x, y) => px([x, y], z);
+        P.arrow(...q0, ...q1, { color, key: id + b.id, ...o });
+        P.S = flat;
+        if (!src) return;
+        const A = px(q0, z), E = px(q1, z), l = Math.hypot(E[0] - A[0], E[1] - A[1]);
+        if (l < 8) return;
+        const ux = (E[0] - A[0]) / l, uy = (E[1] - A[1]) / l, T = texBox(P, src, 16), hw = T.w / 2 + 2, hh = (T.bot - T.top) / 2, k = 7 + Math.min(hw / Math.max(1e-6, Math.abs(ux)), hh / Math.max(1e-6, Math.abs(uy)));
+        tex(P, E[0] + ux * k, E[1] + uy * k - (T.top + T.bot) / 2, src, { size: 16, color: M.vec[color] ?? M.text, halo: M.bg, alpha: rate01(S.grow('arr:' + id + b.id)) });
+      };
+      const C0 = at(0, up), K0 = at(0, 0);
+      if (R * sc < 5) {   // piano lunghissimo: il corpo è un puntino, si segue col suo colore
+        const [x, y] = px(C0, b.lane);
+        ctx.save(); ctx.fillStyle = M.body[b.color]; ctx.strokeStyle = M.bg; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+        if (!sel) continue;
+      }
+      if (lit.has('P')) arrow('P', C0, [C0[0], C0[1] - kf * G], b.lane, 'weight', near && '\\vec P');
+      if (lit.has('Pperp')) arrow('Pperp', C0, at(0, up - kf * Pn), b.lane, 'weight', near && '\\vec P_{\\perp}');
+      if (lit.has('N')) arrow('N', K0, at(0, kf * Pn), zf, 'normal', near && '\\vec N');
+      // Con le velocità dei punti accese, in moto il centro porta v: P∥ torna toccando il corpo.
+      // Chi è arrivato sta fermo contro il fermo: niente attrito né velocità.
+      if (lit.has('Ppar') && !moving && (!home || sel)) arrow('Ppar', C0, at(kf * Pp, up), b.lane, 'weight', near && '\\vec P_{\\parallel}');
+      if (lit.has('f') && b.k && !home) arrow('f', K0, at(-kf * Pp * b.k / (1 + b.k), 0), zf, 'friction', (ui.sel && ui.sel !== 'block' ? sel : b === act.findLast(q => q.k)) && (sel ? `f_s=${FRAC[b.id]}P_{\\parallel}` : '\\vec f_s'));
+      if (lit.has('sum') && !home) arrow('sum', at(0, 2 * up + 0.12), at(kf * Pp / (1 + b.k), 2 * up + 0.12), b.lane, 'acc', near && '\\Sigma\\vec F', { width: 4 });
+      if (moving) {
+        // Velocità dei punti: zero al contatto, v al centro, 2v in cima; il blocco ha la stessa v ovunque.
+        const len = 0.75 * v / vEnd, rows = b.k ? [[2 * R, 2], [R, 1]] : [[HS, 1]];
+        if (b.k) { const c = px(K0, b.lane), t = px(at(2 * len, 2 * R), b.lane); ctx.save(); ctx.globalAlpha = 0.6; ctx.strokeStyle = M.text; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(...c); ctx.lineTo(...t); ctx.stroke(); ctx.restore(); }
+        for (const [u, n] of rows) arrow('v' + n, at(0, u), at(len * n, u), b.lane, M.text, near && len * sc > 12 && (n === 2 ? '2v' : 'v'), { width: 2.4, head: 9 });
+      }
+      if (b.k && !home) {   // punto di contatto: fermo
+        const [x, y] = px(K0, zf);
+        ctx.save(); ctx.fillStyle = M.bg; ctx.strokeStyle = M.text; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
       }
     }
+    if (!sheet()) this.board(P, S, s, p, ui);
+    if (s.t === 0) {
+      P.handle(...V.p(...spot(a, L, 0), z1), ui.active === 'alpha');
+      P.handle(...V.p(...spot(a, L, L), z1), ui.active === 'L');
+    }
+  },
 
-    // Di lato tempi ed energia stanno in fondo a ogni rampa (side); in 3D serve il tabellone.
-    // Tabellone in alto a destra: corpo, momento d'inerzia, tempo all'arrivo; sotto, la divisione dell'energia.
+  // Tabellone in alto a destra: corpo, momento d'inerzia, tempo all'arrivo; sotto, la divisione dell'energia.
+  board(P, S, s, p, ui) {
+    const M = S.M, { ctx } = P;
     const pad = P.cam.padFn?.() ?? { top: 70, right: 20 }, x0 = P.cam.w - pad.right - 300, y0 = Math.max(pad.top + (x0 < 440 ? 78 : 26), freeStrip(P.cam, ui.snapshot).clear + 18);   // sotto le formule chiave
-    const gT = tilt > 0.5 ? S.grow('board', 0.7) : 0;
+    const gT = S.grow('board', 0.7);
     let row = 0;
     for (const b of BODIES) {
       if (!on(p, b) || !gT) continue;
@@ -227,7 +316,7 @@ export default {
       const finU = done && !ui.snapshot ? Math.min(1, Math.max(0, (s.t - tf) / 0.55)) : 1;
       const indW = finU < 1 ? rate.thereAndBack(finU) : 0;
       const tCol = done ? (indW > 0.02 ? mixHex(col, M.dark ? '#FFFF00' : '#b8860b', indW) : col) : M.muted;
-      ctx.save(); ctx.globalAlpha = gT; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0, y, 6 + 1.8 * indW, 0, 7); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.globalAlpha = gT; ctx.fillStyle = col; glyph(ctx, b, x0, y, 7 + 1.8 * indW, col); ctx.restore();
       tex(P, x0 + 14, y, b.k ? `I=${b.kIn}\\,mR^2` : '\\text{non ruota}', { size: 15, color: M.text, halo: M.bg, align: 'left', alpha: gT });
       tex(P, x0 + 128, y, done ? `t=${uq('s', tf)}` : `t=${uq('s', s.t)}`, { size: 15 + 2.2 * indW, color: tCol, halo: M.bg, align: 'left', alpha: gT });
       if (p.showEnergy) {
@@ -245,32 +334,27 @@ export default {
       tex(P, x0 + 292, y0 + row * 30 - 6, '\\text{traslazione}', { size: 12, color: M.muted, halo: M.bg, align: 'right', alpha: gT });
       tex(P, x0 + 292, y0 + row * 30 + 10, '\\text{rotazione (velata)}', { size: 12, color: M.muted, halo: M.bg, align: 'right', alpha: gT });
     }
-    axes3d(P, V, { origin: [-1, 0, 0], lx: 8, ly: 3.4, lz: 1.6 });
-    if (!ui.snapshot && s.t === 0) {
-      P.handle(...V.p(0, h, z1 * tilt), ui.active === 'alpha');
-      P.handle(...V.p(w, 0, z1 * tilt), ui.active === 'L');
-    }
   },
 
   // La gara di lato: rampe parallele, corpi che rotolano, cicloide del punto sul bordo e velocità dei tre punti notevoli
   // (contatto fermo, centro v, cima 2v). In fondo a ogni rampa nome, tempo e divisione dell'energia.
-  side(P, S, s, p, ui, a, L, h, tilt) {
-    const M = S.M, { ctx } = P, sc = P.cam.scale, al = 1 - tilt, ca = Math.cos(a), sa = Math.sin(a), w = L * ca, Rp = R * sc;
+  side(P, S, s, p, ui, a, L, h) {
+    const M = S.M, { ctx } = P, sc = P.cam.scale, ca = Math.cos(a), sa = Math.sin(a), w = L * ca, Rp = R * sc;
     const act = BODIES.filter(b => on(p, b));
     if (!act.length) return;
     const vEnd = Math.max(...act.map(b => Math.sqrt(2 * acc(p, b) * p.L))), lead = act.reduce((m, b) => (sOf(s, b) > sOf(s, m) ? b : m), act[0]);
-    const yTop = laneY(p, act[0], tilt), at = (ss, up, y) => P.S(ss * ca + sa * up, h - ss * sa + ca * up + y);
-    ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = 0.45 * al; ctx.strokeStyle = M.text; ctx.lineWidth = 1.4; ctx.setLineDash([3, 6]);
+    const yTop = laneY(p, act[0]), at = (ss, up, y) => P.S(ss * ca + sa * up, h - ss * sa + ca * up + y);
+    ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = 0.45; ctx.strokeStyle = M.text; ctx.lineWidth = 1.4; ctx.setLineDash([3, 6]);
     { const [x, y0] = P.S(w, 0), [, y1] = P.S(w, yTop + 2 * R + 0.25); ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); }
     ctx.restore();
     // Triangolo tenue sotto la rampa più bassa.
-    P.poly([[0, 0], [w, 0], [0, h]], { fill: M.text, alpha: 0.05 * al });
-    P.line([[0, 0], [0, h]], { color: 'muted', width: 1.2, alpha: 0.55 * al });
+    P.poly([[0, 0], [w, 0], [0, h]], { fill: M.text, alpha: 0.05 });
+    P.line([[0, 0], [0, h]], { color: 'muted', width: 1.2, alpha: 0.55 });
     act.forEach((b, i) => {
-      const col = M.body[b.color], y = laneY(p, b, tilt), g = S.grow('lane:' + b.id, 0.7, i * 0.08) * al, ss = Math.min(sOf(s, b), L), v = vOf(s, b), spin = -ss / R;
+      const col = M.body[b.color], y = laneY(p, b), g = S.grow('lane:' + b.id, 0.7, i * 0.08), ss = Math.min(sOf(s, b), L), v = vOf(s, b), spin = -ss / R;
       if (g <= 0.01) return;
       const [x0, y0] = at(0, 0, y), [x1, y1] = at(L * S.grow('ramp:' + b.id, 0.8), 0, y);
-      ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = al; ctx.strokeStyle = M.text; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = 1; ctx.strokeStyle = M.text; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       // Strada già fatta, nel colore del corpo.
       ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(...at(ss, 0, y)); if (ss > 0.01) ctx.stroke();
       // Cicloide: gli ultimi giri del punto segnato sul bordo.
@@ -279,13 +363,13 @@ export default {
         let q = null; ctx.lineWidth = 1.8;
         for (let j = 0; j <= n; j++) {
           const u = from + (ss - from) * j / n, f = -u / R, r = [u * ca + sa * R + R * Math.cos(f), h - u * sa + ca * R + y + R * Math.sin(f)], z = P.S(...r);
-          if (q) { ctx.globalAlpha = 0.75 * al * (j / n) ** 1.4; ctx.beginPath(); ctx.moveTo(...q); ctx.lineTo(...z); ctx.stroke(); }
+          if (q) { ctx.globalAlpha = 0.75 * (j / n) ** 1.4; ctx.beginPath(); ctx.moveTo(...q); ctx.lineTo(...z); ctx.stroke(); }
           q = z;
         }
       }
       ctx.restore();
       const [cx, cy] = at(ss, R, y);
-      if (KIND[b.id]) roundBody(P, M, cx, cy, Rp * Math.min(1, 0.3 + 0.7 * g / al), KIND[b.id], col, spin, g);
+      if (KIND[b.id]) roundBody(P, M, cx, cy, Rp * Math.min(1, 0.3 + 0.7 * g), KIND[b.id], col, spin, g);
       else {
         const e = R * 0.9, q = [at(ss - e, 0, y), at(ss + e, 0, y), at(ss + e, 2 * e, y), at(ss - e, 2 * e, y)];
         ctx.save(); ctx.globalAlpha = g; ctx.beginPath(); q.forEach((z, j) => (j ? ctx.lineTo(...z) : ctx.moveTo(...z))); ctx.closePath();
