@@ -14,7 +14,7 @@ import { solidKit } from '../js/core/solid3d.js';
 const mem = {}; store.get = (k, d) => mem[k] ?? d; store.set = (k, v) => { mem[k] = v; };
 const noop = () => {}, W = 480, H = 360, cam = new Camera();
 const api = new Proxy({ cam, ink: { strokes: [], draw: noop }, running: true, areas: [], isFresh: () => false, view: () => null, live: () => null, has: () => false }, { get: (o, k) => (k in o ? o[k] : noop) });
-solidKit.COL.ground = ['#101115', '#f0ebde'];   // pavimento quasi del colore della pagina: resta l'ombra, sparisce il riquadro
+solidKit.COL.ground = ['#0c0c0e', '#f2ede1'];   // pavimento quasi del colore della pagina: resta l'ombra, sparisce il riquadro
 // Parametri, istante e inquadratura (xmin, xmax, ymin, ymax) di ogni modello.
 const SCENE = {
   incline: { p: { alpha: 32 }, t: 0.8, box: [0.1, 8.5, -0.2, 5.9] }, circular: { t: 0.5, box: [-4.9, 4.9, -5.2, 4.6] },
@@ -41,6 +41,9 @@ window.posa = async (id, theme) => {
   for (let i = 0; i < 90; i++) { now += 1000 / 60; m3.begin3dFrame(); x.clearRect(0, 0, W, H); e.drawBackground?.(x, cam, colors); const P = new Painter(x, cam, colors); P.handle = P.sizeHandle = noop; e.draw(P, s, p, { active: null, api, size: () => 1, sel: null, past: [], sym: null, deriving: null }); if (i === 89 && !m3.is3dActive()) throw Error('non è in 3D: ' + id); m3.end3dFrame(); }
   const c = document.createElement('canvas'), z = set.zoom, gl = document.getElementById('stage3d'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
   z ? g.drawImage(gl, (z[0] - z[2] / 2) * gl.width, (z[1] - z[2] / 2) * gl.height, z[2] * gl.width, z[2] * gl.height, 0, 0, W, H) : g.drawImage(gl, 0, 0, W, H);
+  if (theme === 'dark') {   // in piccolo i modelli scuri si spengono: si schiarisce ciò che non è fondo
+    const d = g.getImageData(0, 0, W, H), a = d.data; for (let i = 0; i < a.length; i += 4) for (const [k, b] of [[0, 11], [1, 11], [2, 13]]) { const v = Math.max(0, a[i + k] - b - 5); a[i + k] = b + v * 1.35; } g.putImageData(d, 0, 0);
+  }
   e.unmount?.(api); return c.toDataURL('image/webp', 0.8);
 };
 const F = await (await fetch('./home-formule.json')).json(), html = t => katex.renderToString(t, { trust: true, strict: false, output: 'html' });
