@@ -16,6 +16,17 @@ let view3 = null;   // ultima camera 3D, per toccare e trascinare a camera girat
 // In lezione la condizione sta in basso: serve posto sotto il terreno e la graffa di R; su schermo stretto le formule stanno sopra.
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680, guided = () => document.body.classList.contains('guided');
 const room = p => (p.show3d && (guided() || phone()) ? { top: guided() && phone() ? 96 : 0, bottom: guided() ? (phone() ? 104 : 96) : 0, left: phone() ? 26 : 0 } : null);
+// Le formule chiave stanno in alto a destra (316 px): la scena si restringe quanto basta perché nessuna traiettoria ci passi sotto.
+function clearFormulas(b, p, curves) {
+  if (guided() || phone() || typeof innerWidth !== 'number') return b;
+  const W = innerWidth - 48, H = innerHeight - 236, X = W - 316, Y = isComp(p) ? 372 : isWall(p) ? 300 : 210;   // area della scena; bordo sinistro e fondo delle formule
+  for (let k = 1; k < 1.6; k += 0.03) {
+    const q = { ...b, xmax: b.xmin + (b.xmax - b.xmin) * k }, sc = Math.min(W / (q.xmax - q.xmin), H / (q.ymax - q.ymin)), x0 = (W - (q.xmax - q.xmin) * sc) / 2, y0 = (H + (q.ymax - q.ymin) * sc) / 2;
+    const x = q.xmin + (X - 14 - x0) / sc, y = q.ymin + (y0 - Y) / sc;   // angolo in basso a sinistra delle formule, in metri
+    if (curves.every(c => c.R <= x || c.y(x) <= y)) return q;
+  }
+  return b;
+}
 const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
 
 const isWall = p => p.scene === 'wall';
@@ -280,7 +291,8 @@ export default {
     const padX = Math.max(3, 0.07 * R), xr = Math.max(R, 10) + padX;
     const top = Math.max(hmax, p.h0, 5) + Math.max(3, 0.08 * hmax);
     if (p.showTrace) return { xmin: -padX, xmax: xr + 0.75 * (xr + padX), ymin: -Math.max(0.9 * (xr + padX), 1.2 * top), ymax: top };
-    if (p.show3d) { const k = Math.max(xr + padX, 1.5 * top); return { xmin: -Math.max(padX, 0.085 * k), xmax: xr, ymin: -Math.max(1, 0.085 * k), ymax: top, room: room(p) }; }   // posto per il lanciatore, il terreno e la graffa di R
+    if (p.show3d) { const k = Math.max(xr + padX, 1.5 * top); const arc = (R, th) => ({ R, y: x => p.h0 + x * Math.tan(th) - p.g * x * x / (2 * (p.v0 * Math.cos(th)) ** 2) }), a = p.theta * Math.PI / 180;
+      return clearFormulas({ xmin: -Math.max(padX, 0.085 * k), xmax: xr, ymin: -Math.max(1, 0.085 * k), ymax: top, room: room(p) }, p, [arc(id1.R, a), ...(id2 ? [arc(id2.R, Math.PI / 2 - a)] : [])]); }   // posto per il lanciatore, il terreno e la graffa di R
     return { xmin: -padX, xmax: xr, ymin: -2, ymax: top };
   },
 

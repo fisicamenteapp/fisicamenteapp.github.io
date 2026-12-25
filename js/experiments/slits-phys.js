@@ -229,7 +229,7 @@ export function makeSlits(n) {
           const e = Math.min(1, YF * 0.95 / y1), k = X / p.L;
           for (const q of [1, -1]) P.line([[0, 0], [p.L * e * k * gr, q * y1 * e * k * gr]], { color: cTh, width: 2, dash: [7, 6] });
           // L'angolo sta sul piano del banco: arco in prospettiva dall'asse alla direzione.
-          const th = Math.atan2(y1, p.L), rA = 3.4, arc = Array.from({ length: 25 }, (_, i) => [rA * Math.cos(th * i / 24 * gr), rA * Math.sin(th * i / 24 * gr)]);
+          const th = Math.atan2(y1, p.L), rA = Math.min(5.2, 0.45 * p.L), arc = Array.from({ length: 25 }, (_, i) => [rA * Math.cos(th * i / 24 * gr), rA * Math.sin(th * i / 24 * gr)]);
           P.line([[0, 0], [rA * 1.25, 0]], { color: cTh, width: 1.4, alpha: 0.8 * gr }); P.line(arc, { color: cTh, width: 1.8, alpha: gr });
           if (!paths) { const [a, b] = P.S((rA + 0.8) * Math.cos(th / 2), (rA + 0.8) * Math.sin(th / 2)); tex(P, a, b, '\\theta_1', { size: 18, color: cTh, halo: M.bg, alpha: gr }); }
         }

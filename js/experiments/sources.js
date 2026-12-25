@@ -319,12 +319,12 @@ export default {
     if (p.showTrace && wet) {
       const fAvg = p.on2 ? (p.f1 + p.f2) / 2 : p.f1, df = p.on2 ? Math.abs(p.f1 - p.f2) : 0;
       const win = Math.min(20, Math.max(3 / fAvg, df > 0.02 ? 1.5 / df : 0)), norm = p.on2 ? 1.6 : 1;
-      let b = qb, Wpx = 260, gap = 18;
-      if (V && cam.w <= 680) {   // schermo stretto: il segnale sta sopra la vasca, non sull'acqua
-        Wpx = 190; gap += Math.max(0, qa - 0.62 * cam.w); b = Math.min(...[-1, 1].map(k => P.flat(...V.p(k * T.hx, T.hy + T.rim, T.lip))[1])) - 40;
+      let b = qb, Wpx = 260, gap = 18, left = false;
+      if (V) {   // il segnale sta sopra la vasca, non sull'acqua
+        const slim = cam.w <= 680, end = slim ? 0.62 * cam.w : cam.w - 366; Wpx = slim ? 190 : 240; left = slim ? false : qa > end - Wpx - 18; if (slim || left) gap += Math.max(0, qa - end); b = Math.min(...[-1, 1].map(k => P.flat(...V.p(k * T.hx, T.hy + T.rim, T.lip))[1])) - 40;
         ctx.save(); ctx.strokeStyle = M.muted; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(qa, qb - 10); ctx.lineTo(qa, b); ctx.stroke(); ctx.restore();
       }
-      scopeTrace(P, qa, b, tt => field(p, p.px, p.py, tt) / norm, t, { win, Wpx, gap, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+      scopeTrace(P, qa, b, tt => field(p, p.px, p.py, tt) / norm, t, { win, Wpx, gap, left, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
     }
     if (!V) P.circle(p.px, p.py, 5, { fill: 'weight' });
     if (!V || !wet) P.handle(p.px, p.py, ui.active === 'probe');

@@ -342,10 +342,10 @@ export function energyBars(P, x, yBase, items, Emax, { h = 110, w = 14, gap = 12
 // Oscilloscopio accanto a un punto (a, b in px): il segnale fn(t) degli ultimi `win` secondi, con l'adesso sul
 // punto e il passato che scorre verso destra (o verso sinistra se a destra non c'è spazio). valPx converte il
 // valore in px verso l'alto. Un riquadro tenue del colore di fondo lo stacca dalla scena.
-export function scopeTrace(P, a, b, fn, tNow, { win, Wpx = 260, Hpx = 34, valPx, color, grow = 1, gap = 18 } = {}) {
+export function scopeTrace(P, a, b, fn, tNow, { win, Wpx = 260, Hpx = 34, valPx, color, grow = 1, gap = 18, left = false } = {}) {
   const M = P.M ?? palette(P.c), ctx = P.ctx, pad = free(P.cam);
   if (grow <= 0.01) return;
-  const right = a + gap + Wpx < P.cam.w - pad.right - 6, dir = right ? 1 : -1, x0 = a + dir * gap;
+  const right = !left && a + gap + Wpx < P.cam.w - pad.right - 6, dir = right ? 1 : -1, x0 = a + dir * gap;
   const xs = k => x0 + dir * Wpx * k;
   ctx.save();
   ctx.globalAlpha = 0.72 * grow; ctx.fillStyle = M.bg;

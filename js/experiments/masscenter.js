@@ -186,10 +186,13 @@ function drawFind(P, S, s, p, ui, V) {
   if (!V) P.line([p1, at(p1, p2, g)], { color: M.text, width: 1.6, alpha: 0.6 });
   if (!V && !two && (!go || q1 >= 1)) P.line([A, at(A, p3, g)], { color: M.text, width: 1.6, alpha: 0.6 });
   const now = !go ? [cx, cy] : q1 < 1 ? at(p1, A, ease(q1)) : two ? A : at(A, [cx, cy], ease(q2)), done = !go || (two ? q1 >= 1 : q2 >= 1);
+  // Masse molto diverse: C cade nella palla più grande. Sotto la palla, C sta da un lato del perno e la distanza corta dall'altro, senza graffa.
+  const big = p.m1 >= p.m2 ? 1 : 2, rB = rBall(Math.max(p.m1, p.m2)) * P.cam.scale, pB = big === 1 ? p1 : p2, near = V && two && done && Math.hypot(pB[0] - now[0], pB[1] - now[1]) * P.cam.scale < rB + 24, dirB = pB[0] > now[0] ? 1 : -1, cAt = near ? { dx: -15 * dirB, dy: rB + (dirB > 0 ? 36 : 14) } : null;
   if (two && done && Math.hypot(p.x2 - p.x1, p.y2 - p.y1) > 0.8) {
     const sd = p.x2 >= p.x1 ? -1 : 1, D = Math.hypot(p.x2 - p.x1, p.y2 - p.y1), v = (n, m) => (p.num ? symVal(P, `d_${n}`, uq('m', D * m / (p.m1 + p.m2))) : `d_${n}`);
-    brace(P, p1, now, v(1, p.m2), { side: sd, gap: 24, color: M.vec[K[1]], grow: S.grow('d1', 0.8) });
-    brace(P, now, p2, v(2, p.m1), { side: sd, gap: 24, color: M.vec[K[2]], grow: S.grow('d2', 0.8) });
+    if (near) lab(P, ...pB, v(big, Math.min(p.m1, p.m2)), M.vec[K[big]], 4 * dirB, rB + 16, { align: dirB > 0 ? 'left' : 'right' });
+    if (!near || big !== 1) brace(P, p1, now, v(1, p.m2), { side: sd, gap: 24, color: M.vec[K[1]], grow: S.grow('d1', 0.8) });
+    if (!near || big !== 2) brace(P, now, p2, v(2, p.m1), { side: sd, gap: 24, color: M.vec[K[2]], grow: S.grow('d2', 0.8) });
   }
   if (V) for (let y = 1; y <= 4; y++) { const [a, b] = P.S(0, y); P.line([P.cam.toWorld(a - 6, b), P.cam.toWorld(a + 6, b)].map(q => V.unproject(...q, 0)), { color: M.text, width: 1.4, alpha: 0.6 }); }   // tacche ogni metro
   if (p.showProj && done) {
@@ -203,7 +206,7 @@ function drawFind(P, S, s, p, ui, V) {
     if (!V) ballM(P, M, x, y, { r, color: BODY[i + 1], grow: S.born('m' + i), selected: ui.active === 'p' + (i + 1) });
     lab(P, x, y, p.num ? symVal(P, `m_${i + 1}`, uq('kg', m, 1)) : `m_${i + 1}`, M.vec[K[i + 1]], 0, up * (r * P.cam.scale + 17));
   });
-  cmMark(P, ...now, { label: done ? 'C' : null, dy: -21, dx: two ? -5 : 16, r: 9 });
+  cmMark(P, ...now, { label: done ? 'C' : null, ...(cAt ?? { dy: -21, dx: two ? -5 : 16 }), r: 9 });
 }
 
 function drawWalk(P, S, s, p, ui, V) {
@@ -439,7 +442,7 @@ export default {
   ],
 
   view(p) {
-    if (is(p, 'find')) return { xmin: -1.2, xmax: 7.4, ymin: -1.7, ymax: 4.9, room: roomOf(p) };
+    if (is(p, 'find')) return { xmin: -1.2, xmax: typeof innerWidth === 'number' && innerWidth > 680 && innerWidth < 1180 && !document.body.classList.contains('guided') ? 9.4 : 7.4, ymin: -1.7, ymax: 4.9, room: roomOf(p) };
     if (is(p, 'rel')) return { xmin: -6, xmax: 6, ymin: -1.85, ymax: 5.7, room: roomOf(p) };
     if (is(p, 'blast')) {
       const B = blast(p), x0 = Math.min(0, B.f[0].x, B.f[1].x), x1 = Math.max(B.R, B.f[0].x, B.f[1].x), h = Math.max(B.H, B.f[0].top, B.f[1].top);
