@@ -2,7 +2,7 @@
 """Rigenera i dati e le miniature della Home a partire dagli esperimenti veri.
 
 Va lanciato quando cambia il registro degli esperimenti o l'aspetto di un modello 3D:
-    python3 .claude/devserver.py 5184              (in un'altra finestra)
+    python3 .claude/devserver.py 5174              (in un'altra finestra)
     python3 tools/genera-home.py dati              indice, percorso, formule   -> js/landing-dati.js, js/landing-formule.js
     python3 tools/genera-home.py argomenti [id…]   le 55 miniature, dalle scene vere -> icons/argomenti/
 Serve Playwright per Python. Caso, istante e inquadratura di ogni miniatura stanno in js/landing-pose.js, che serve anche alla teca dal vivo;
@@ -15,7 +15,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-URL = 'http://localhost:5184/'
+URL = 'http://localhost:5174/'
 
 
 def salva(nome, dataurl):

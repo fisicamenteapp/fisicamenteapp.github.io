@@ -62,6 +62,6 @@ export class Teca {
     const P = new Painter(ctx, cam, colors); P.handleAlpha = () => 0; P.handle = P.sizeHandle = noop;
     e.draw(P, s, p, { active: null, api: this.api, size: () => 1, sel: null, past: [], sym: null, deriving: null });
     const solid = m3.is3dActive(); m3.end3dFrame();
-    this.box.classList.toggle('solid', solid); this.ink.style.visibility = solid ? 'hidden' : '';   // sul modello pieno niente quote: qui si guarda l'oggetto
+    this.box.classList.toggle('solid', solid); this.ink.style.visibility = solid && !this.set.ink ? 'hidden' : '';   // sul modello pieno niente quote: qui si guarda l'oggetto
   }
 }

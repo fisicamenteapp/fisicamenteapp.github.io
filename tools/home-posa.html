@@ -26,14 +26,14 @@ function mano() {
   T('inkBlue', Array.from({ length: 41 }, (_, i) => { const u = i / 40; return [-5.4 + 10.4 * u, -4 + 27 * u * (1 - u)]; })); T('inkRed', seg([-0.2, 2.7], [-0.2, 0.2])); T('inkRed', [[-0.6, 0.8], [-0.2, 0.1], [0.2, 0.8]]);
   return pen;
 }
-const OUT = [520, 390];
+const OUT = [900, 675];
 window.posa = async (id, theme) => {
   document.documentElement.dataset.theme = theme;
-  const { default: e } = await import(`../js/experiments/${id}.js`), set = SCENE[id] ?? {}, W = set.vis ?? 340, H = Math.round(W * 0.75), D = 1120 / W;
+  const { default: e } = await import(`../js/experiments/${id}.js`), set = SCENE[id] ?? {}, W = set.vis ?? 340, H = Math.round(W * 0.75), z0 = set.taglio?.[2] ?? 1, D = Math.max(1120, OUT[0] * 1.1 / z0) / W;
   setAxesShown(!!set.assi); setGrid2d(!!set.griglia); cam.setViewport(W, H); m3.resize3d(W, H, D); Object.defineProperty(window, 'devicePixelRatio', { value: D, configurable: true });
   const p = Object.fromEntries((e.params ?? []).map(q => [q.key, q.value])), pre = set.pre && (e.presets ?? []).find(q => q.label.startsWith(set.pre)); if (set.pre && !pre) throw Error('caso assente: ' + set.pre);
   if ('show3d' in p) p.show3d = true; Object.assign(p, pre?.values, set.p); if (e.flatKey && p.show3d) p[e.flatKey] = false; for (const k in { ...pre?.values, ...set.p }) e.coerce?.(p, k);
-  const colors = readColors(), ink = document.createElement('canvas'); ink.width = W * D; ink.height = H * D; const x = ink.getContext('2d');
+  const colors = readColors(), ink = document.createElement('canvas'); ink.width = W * D; ink.height = H * D; const x = ink.getContext('2d'); if (set.ink) { ink.style.display = 'none'; document.body.append(ink); }   // staccata dalla pagina la scena si crede un'istantanea e riempie il fondo
   e.mount?.(api); if (pre?.apply) pre.apply(api); set.dopo?.(mem);
   const s = e.init(p), h = e.dt ?? 1 / 240, T = (set.t ?? 0) * (e.timeScale?.(s, p) ?? 1); for (let t = 0; t < T && !e.done?.(s, p); t += h) e.step(s, h, p);
   const pad = { top: 8, right: 8, bottom: 8, left: 8 }; cam.padFn = () => pad;
@@ -48,7 +48,7 @@ window.posa = async (id, theme) => {
   if (theme === 'dark' && solid) {   // in piccolo i modelli scuri si spengono: si schiarisce ciò che non è fondo
     const d = g.getImageData(0, 0, ...OUT), a = d.data; for (let i = 0; i < a.length; i += 4) for (const [k, b] of [[0, 11], [1, 11], [2, 13]]) { const v = Math.max(0, a[i + k] - b - 5); a[i + k] = b + v * 1.35; } g.putImageData(d, 0, 0);
   }
-  e.unmount?.(api); return c.toDataURL('image/webp', 0.74);
+  e.unmount?.(api); return c.toDataURL('image/webp', 0.72);
 };
 window.PIENI = Object.keys(SCENE);
 const F = await (await fetch('./home-formule.json')).json(), html = t => (t ? katex.renderToString('\\displaystyle ' + t, { trust: true, strict: false, output: 'html' }) : '');

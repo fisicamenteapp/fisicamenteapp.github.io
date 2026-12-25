@@ -2,7 +2,7 @@
 // La scena dal vivo sta in landing-teca.js e si carica a parte: se manca il 3D restano le figure ferme e tutto il resto funziona lo stesso.
 // Le miniature sono fotogrammi delle scene vere dell'app. Dati e miniature si rigenerano con tools/genera-home.py quando cambia il registro degli esperimenti.
 import './core/pwa.js';
-import { AREE, PERCORSO } from './landing-dati.js';
+import { AREE as TUTTE, PERCORSO } from './landing-dati.js';
 
 const $ = id => document.getElementById(id), root = document.documentElement;
 const url = id => `app.html?exp=${encodeURIComponent(id)}`;
@@ -15,6 +15,7 @@ const nice = t => t.replace('z = f(x, y)', '<i>z</i> = <i>f</i>(<i>x</i>, <i>y</
 // Parole che si cercano e che nei titoli non ci sono.
 const ALIAS = { board: 'disegno appunti penna', builder: 'sandbox', incline: 'attrito forze blocco rampa', projectile: 'proiettile gittata caduta lancio', uniform: 'mru mrua velocita accelerazione cinematica', circular: 'centripeta giostra', relative: 'galilei barca treno', spring: 'hooke elastica armonico', pendulum: 'oscillazione periodo', orbits: 'pianeti satelliti gravita', gfield: 'gravita spazio', cannon: 'fuga satellite gravita', threebody: 'gravita caos',
   archimedes: 'galleggia acqua densita', stevin: 'pressione acqua', bernoulli: 'venturi portata tubo', gas: 'temperatura pressione volume isoterma adiabatica', cycles: 'entropia motore frigorifero rendimento', charges: 'coulomb elettrico', potential: 'tensione volt condensatore', bfield: 'magnete calamita solenoide ampere', lorentz: 'magnetico ciclotrone', emwave: 'luce maxwell', circuits: 'ohm resistenza kirchhoff corrente', refraction: 'snell luce prisma', lenses: 'immagine occhiali', mirrors: 'immagine', slit1: 'diffrazione luce onde', slit2: 'young interferenza luce onde', sources: 'doppler suono onde', string: 'stazionarie suono', collision1d: 'quantita di moto', collision2d: 'biliardo quantita di moto', pulleys: 'atwood', lever: 'equilibrio torcente', stars: 'sole supernova buco nero', trig: 'seno coseno trigonometria', explog: 'esponenziale logaritmo', odemeth: 'ode', odes: 'differenziali ode', odes2: 'differenziali ode', functions: 'parabola retta grafico', surfaces: 'gradiente due variabili' };
+const AREE = [...TUTTE.filter(a => a.id !== 'lab'), ...TUTTE.filter(a => a.id === 'lab')];   // lavagna e costruttore in fondo: si comincia dalla fisica
 const items = AREE.flatMap(a => a.items.map(e => ({ ...e, area: a, key: norm(` ${e.title} ${a.title} ${e.sub} ${ALIAS[e.id] ?? ''} ${a.subject}`).replace(/[^a-z0-9 ]+/g, ' ') })));
 const pic = id => `icons/argomenti/${id}-${root.dataset.theme}.webp`;
 $('shelves').innerHTML = AREE.map((a, k) => `<section class="row"><h3>${a.title}</h3>${a.id === 'analisi1' ? '<a class="go" href="#percorso">In che ordine studiarli</a>' : ''}<ul>${a.items.map(e =>
