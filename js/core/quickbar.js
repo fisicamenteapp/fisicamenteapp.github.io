@@ -13,6 +13,7 @@ const ARROW = (x1, y1, x2, y2) => {
 };
 
 const ICONS = {
+  hits: SVG('<path d="M16 3v14M4 4.5l8.5 5L6 13"/><circle cx="4.6" cy="14.4" r="1.9"/>'),
   cube: SVG('<path d="M4 7l6-3 6 3v7l-6 3-6-3z"/><path d="M4 7l6 3 6-3M10 10v7"/>'),
   axesProj: SVG('<path d="M3 17h14M3 17V3"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><path d="M12 8v9M12 8H3" stroke-dasharray="1.5 2"/>'),
   dots: SVG('<circle cx="4" cy="14" r="1.4" fill="currentColor"/><circle cx="8" cy="9" r="1.4" fill="currentColor"/><circle cx="12" cy="6.5" r="1.4" fill="currentColor"/><circle cx="16" cy="6" r="1.4" fill="currentColor"/>'),
@@ -102,6 +103,7 @@ const BY_KEY = {
   showPV: ['Piano p-V', 'pv'], showIsotherms: ['Isoterme', 'isotherms'], showSpeed: ['Colore termico', 'thermo'],
   showFlows: ['Flussi Q / W', 'flows'], showCarnot: ['Isoterme', 'isotherms'],
   showBand: ['Banda ε', 'epsBand'],
+  showHits: ['Urti', 'hits'],
 };
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }
