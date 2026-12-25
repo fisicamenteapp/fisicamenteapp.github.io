@@ -1,16 +1,20 @@
 import { tn, clamp } from '../core/math.js';
-import { tex, flatFill, shadedDisc } from '../core/manim.js';
+import { tex, texBox, flatFill, shadedDisc, palette } from '../core/manim.js';
 import { uq } from '../core/units.js';
-import { Stage, C, arrowPx, brace, symVal } from '../core/annot.js';
-import { camera3d, background3d, orbit3d, axes3d, prism, cylinder, sphere } from '../core/view3d.js';
-import { space3d } from '../core/space3d.js';
+import { Stage, C, arrowPx, brace, symVal, rate01 } from '../core/annot.js';
+import { forceScale, scaleBar } from '../core/forces.js';
+import { camera3d, background3d, orbit3d, axes3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('inertia', { default3d: true, labels: false });
 const G = 9.81, H0 = 2.6, H = H0;                 // altezza dell'asse
 const RW = 0.6, MW = 1, RH = 0.12;       // ruota: raggio, massa (disco sottile), raggio del mozzo su cui si avvolge la fune
 const Y0 = 1.9;                          // quota iniziale della base del peso appeso
-const deg = Math.PI / 180;
-let V = null;
+const deg = Math.PI / 180, PI = Math.PI;
+let view3 = null, ink = null;            // camera 3D e palette dell'ultima scena, per toccare e trascinare
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
+const tiny = () => narrow() && document.body.classList.contains('insp-open');   // foglio dei parametri aperto su schermo stretto: restano solo gli oggetti e le barre
+const lessonOn = () => ['guided', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c));
 
 const Iof = p => 0.5 * MW * RW * RW + 4 * p.mm * p.r * p.r;
 const accOf = p => p.mh * G / (p.mh + Iof(p) / (RH * RH));
@@ -31,7 +35,7 @@ function kinYo(p, t) {
   const a = accYo(p), td = tDown(p), V = a * td, n = Math.floor(t / td), u = t - n * td, down = n % 2 === 0;
   const d = down ? 0.5 * a * u * u : DYO - (V * u - 0.5 * a * u * u), v = down ? -a * u : V - a * u;
   const sPath = n * DYO + (down ? 0.5 * a * u * u : V * u - 0.5 * a * u * u);
-  return { y: YC0 - d, v, th: -sPath / RH, w: -Math.abs(v) / RH, side: down ? -1 : 1, taut: true, down };
+  return { y: YC0 - d, v, th: -sPath / RH, w: -Math.abs(v) / RH, side: down ? -1 : 1, taut: true, down, n };
 }
 
 // Ruota con il peso: lo stato tiene y, th, w e taut. Finché il peso scende la ruota accelera; quando tocca terra
@@ -49,30 +53,66 @@ function stepWheel(s, dt, p) {
 }
 const notYo = (s, p) => !isYo(p);   // lo yo-yo a metà corsa riparte: la sua fune è già in parte srotolata
 
-// Forze, verso di rotazione e vettori dello yo-yo: peso al centro, tensione sul lato della fune.
-function drawYoForces(P, W, S, s, p, ui, k, sc, tilt) {
-  const M = S.M, Mt = Myo(p), a = accYo(p), T = Mt * (G - a), Pw = Mt * G, x = k.side * RH;
-  if (p.showForce && ui.sel !== 'yo') {
-    const L = f => arrowPx(f, Pw, { min: 30, max: 90 }) / sc;
-    W.arrow(P, [0, k.y, 0.1], [0, k.y - L(Pw), 0.1], { color: 'weight', key: 'P', width: 3, label: 'P' });
-    W.arrow(P, [x, k.y, 0.1], [x, k.y + L(T), 0.1], { color: 'tension', key: 'T', width: 3, label: 'T' });
-  }
-  const gArc = S.grow('wArc', 0.7), aStart = k.th + Math.PI * 0.62;
-  W.arcArrow(P, [0, k.y, 0.08], RW + 0.14, aStart, aStart - 0.82 * gArc, { axis: 'z', color: 'vel', width: 2.3, tip: 10.5, alpha: 0.85 });
-  if (tilt > 0.02) {
-    const wmax = a * tDown(p) / RH, Lw = arrowPx(k.w, wmax, { min: 24, max: 110 }) / sc * tilt;
-    if (Math.abs(k.w) > 1e-6) {
-      W.arrow(P, [0, k.y, -0.26], [0, k.y, -0.26 - Lw], { color: 'vel', key: 'wz', width: 3.2 });
-      const [la, lb] = W.S(P, 0, k.y, -0.26 - Lw);
-      tex(P, la + 18, lb - 12, '\\vec\\omega', { size: 17, color: M.vec.vel, halo: M.bg, alpha: tilt });
-    }
-    // Momento della tensione rispetto al centro: concorde con ω in discesa (accelera), opposto in salita (frena).
-    const Lt = 70 / sc * tilt, z0 = k.side < 0 ? -0.26 : 0.14, z1 = z0 + k.side * Lt;
-    W.arrow(P, [0.12, k.y + 0.12, z0], [0.12, k.y + 0.12, z1], { color: 'tension', key: 'tz', width: 2.4, dash: [5, 4] });
-    const [la, lb] = W.S(P, 0.12, k.y + 0.12, z1);
-    tex(P, la + 16, lb, '\\vec\\tau', { size: 17, color: M.vec.tension, halo: M.bg, alpha: tilt });
-  }
+// La fune dello yo-yo pende dritta dal soffitto: è il centro della ruota a stare di fianco, a un raggio del mozzo. In fondo passa dall'altra parte.
+const at3 = (...q) => (view3 ? view3.p(...q) : [q[0], q[1]]);
+function yoX(p, k) {
+  const d = YC0 - k.y, near = k.n > 0 ? Math.min(d, DYO - d) : DYO - d, u = clamp(near / 0.07, 0, 1);
+  return -k.side * RH * u * u * (3 - 2 * u);
 }
+
+/* ---------------- Frecce accese e spente ---------------- */
+
+// All'inizio solo peso e tensione sul corpo che scende: la loro differenza decide il moto. Il resto si accende dai simboli.
+const flip = new Set(), START = ['P', 'T', 'w', 'r'];
+const lit = id => START.includes(id) !== flip.has(id);
+
+/* ---------------- Modello pieno ---------------- */
+
+// La fune sta nel piano z = 0, davanti a tutto: dietro vengono le masse, il disco e la colonna, tutti sullo stesso asse.
+const BAND = 0.1, DW = 0.05, ROPE = 0.014;   // fasce da 10 cm sul disco: la distanza dall'asse si legge contandole
+const massR = p => 0.07 * Math.cbrt(p.mm / 0.5);
+function depths(p) {
+  const tm = Math.max(0.05, massR(p) * 1.2), gap = Math.max(0.13, isYo(p) ? 0 : sizeH(p) / 2 + 0.03), front = -gap - Math.max(0.09, tm);
+  return { tm, gap, front, disc: front - DW / 2, mass: front + tm / 2, face: front + tm, col: front - DW - 0.15 };
+}
+// La fune in tensione fa un giro sul tamburo e scende; l'ascissa si conta dal peso, così la treccia si muove con lui.
+const ropeOf = (pts, end) => ({ pts, r: ROPE, from: end - pts.slice(1).reduce((L, q, i) => L + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0) });
+const turn = (cx, cy, a0, a1, n = 40) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + RH * Math.cos(a), cy + RH * Math.sin(a)]; });
+const tautRope = (x, y) => ropeOf([...turn(x - RH, H0, 2 * PI, 0), [x, y]], 10);
+// Peso a terra: la fune, tutta srotolata, si sfila dal tamburo e cade ripiegandosi accanto al peso (la lunghezza resta la stessa).
+function slackRope(x, y, hs, tau) {
+  const R = (hs / 2 + 0.05) / 2, top = Math.max(y + 0.015, H0 - R - G * tau * tau / 2), f = ROPE, xe = x + 2 * R, pts = [[x, y], [x, top]];
+  for (let i = 1; i <= 12; i++) { const a = PI - PI * i / 12; pts.push([x + R + R * Math.cos(a), top + R * Math.sin(a)]); }
+  pts.push([xe, 0.05]); for (let i = 1; i <= 6; i++) { const a = PI + PI / 2 * i / 6; pts.push([xe + 0.036 + 0.036 * Math.cos(a), 0.05 + 0.036 * Math.sin(a)]); }
+  for (let k = 0, yy = f; k < 6; k++, yy += 2 * f) {
+    const a = k % 2 ? xe + 0.5 : xe + 0.12, b = k % 2 ? xe + 0.12 : xe + 0.5; pts.push([a, yy], [b, yy], [b + (b > a ? f : -f), yy + f]);
+  }
+  let left = H0 - y; const out = [pts[0]];   // si taglia alla lunghezza vera
+  for (let i = 1; i < pts.length && left > 0; i++) { const [a, b] = [out.at(-1), pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]), q = Math.min(1, left / (d || 1)); out.push([a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]); left -= d; }
+  return ropeOf(out.reverse(), 10);
+}
+// Una ruota completa: disco a fasce, raggi, masse, tamburo con la fune avvolta, asse che sporge davanti, e il suo sostegno.
+function solids(p, k, cx, id, tau, M) {
+  const yo = isYo(p), H = yo ? k.y : H0, z = depths(p), th = k.th, col = id === 'B' ? 'red' : 'blue', at = zz => [cx, H, zz], hs = sizeH(p), end = 0.11;
+  const cyls = [{ c: at(z.disc), r: RW, w: DW, spin: th, color: M.dark ? '#949db2' : '#eadfc8', bands: BAND }], bars = [], boxes = [], ropes = [];
+  for (let i = 0; i < 4; i++) { const a = th + PI / 4 + i * PI / 2; bars.push({ a: at(z.front + 0.008), b: [cx + (RW - 0.03) * Math.cos(a), H + (RW - 0.03) * Math.sin(a), z.front + 0.008], r: 0.014, color: M.dark ? '#4a4f5c' : '#8d846f', cast: false }); }
+  if (p.mm > 0) cyls.push({ c: at(z.mass), r: massR(p), w: z.tm, around: p.r, spin: th, color: col });
+  // Tamburo: la fune avvolta si accorcia man mano che si srotola.
+  const z0 = -z.gap + 0.005, left = Math.max(0, (yo ? DYO - (YC0 - k.y) : k.taut ? k.y - Y1 : 0) / (2 * PI * RH));
+  cyls.push({ c: at((z0 + 0.03) / 2), r: RH - ROPE, w: 0.03 - z0, spin: th, color: 'wood' });
+  for (let i = 0; i < Math.ceil(left) && i < 4; i++) cyls.push({ c: at(-0.03 * (i + 1)), r: RH + ROPE, w: Math.max(0.006, 0.005 * Math.round(5 * Math.min(1, left - i))), color: 'rope', cast: false });
+  bars.push({ a: at(yo ? z.disc - 0.12 : z.col - 0.1), b: at(end), r: 0.032, color: 'steel', cast: false });
+  if (yo) {
+    boxes.push({ c: [0, YTOP + 0.05, z.front / 2], s: [1.5, 0.1, 0.55], color: 'solid' });
+    ropes.push({ pts: [[0, YTOP], [0, H], ...(Math.abs(Math.abs(cx) - RH) < 1e-3 ? turn(cx, H, cx < 0 ? 0 : PI, cx < 0 ? -2 * PI : 3 * PI) : [])], r: ROPE });
+  } else {
+    boxes.push({ c: [cx, (H + 0.09) / 2, z.col], s: [0.17, H + 0.09, 0.13], color: 'solid' }, { c: [cx, 0.035, z.col], s: [0.78, 0.07, 0.5], color: 'solid', cast: false });
+    boxes.push({ c: [cx + RH, k.y + hs / 2, 0], s: [hs, hs, hs], color: 'yellow' });
+    ropes.push(k.taut ? tautRope(cx + RH, k.y + hs) : slackRope(cx + RH, k.y + hs, hs, tau));
+  }
+  return { cyls, bars, boxes, ropes };
+}
+const merge = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, [...a[k], ...b[k]]]));
 
 export default {
   id: 'inertia',
@@ -86,7 +126,8 @@ export default {
     { key: 'mm', label: 'Masse sui raggi (ognuna)', unit: 'kg', min: 0, max: 10, step: 0.05, value: 0.5, tune: notYo },
     { key: 'r', label: 'Distanza delle masse dall\'asse r', unit: 'm', min: 0.1, max: 0.55, step: 0.01, value: 0.5, tune: notYo },
     { key: 'r2', showIf: isPair, label: 'Distanza delle masse sulla ruota B  r₂', short: 'r₂', unit: 'm', min: 0.1, max: 0.55, step: 0.01, value: 0.15, tune: true },
-    { key: 'show3d', type: 'toggle', label: 'Vista 3D: ω e τ come vettori', value: false, live: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
+    { key: 'showVec', type: 'toggle', label: 'ω e τ come vettori', short: 'Vettori ω, τ', icon: 'axesProj', value: false, live: true, showIf: p => p.show3d },
     { key: 'showForce', type: 'toggle', label: 'Forze e momento', value: true, live: true },
   ],
 
@@ -103,7 +144,12 @@ export default {
     { label: 'Yo-yo con masse vicine', values: { scene: 'yoyo', mm: 0.5, r: 0.12 } },
   ],
 
-  view(p) { return isPair(p) ? { xmin: -2.7, xmax: 3.3, ymin: -1.05, ymax: 3.85 } : { xmin: -2.4, xmax: 2.4, ymin: -0.4, ymax: 3.5 }; },
+  view(p) {
+    const pair = isPair(p), y = { ymin: -0.2, ymax: isYo(p) ? 3.45 : 3.4 };
+    if (narrow()) return { xmin: pair ? -2.1 : -1.6, xmax: pair ? 1.95 : 1.4, ...y, room: document.body.classList.contains('insp-open') ? null : { top: pair ? 235 : 185 } };
+    if (pair && innerWidth < 1180) return { xmin: -3.6, xmax: 4.4, ymin: -0.2, ymax: 4.1 };   // iPad: le ruote stanno fra cursori e formule
+    return pair ? { xmin: -2.35, xmax: 2.6, ...y } : { xmin: -2.1, xmax: 2, ...y };
+  },
 
   dragTune: true,   // le masse si trascinano lungo i raggi anche mentre la ruota gira
   init(p) {
@@ -159,164 +205,192 @@ export default {
     ];
   },
 
-  // Le masse sui raggi si trascinano lungo il raggio (cambia r).
+  // Le masse sui raggi si trascinano lungo il raggio (cambia r): si può prendere una qualunque delle quattro.
   handles(s, p) {
-    if (!V || p.mm <= 0) return [];
-    if (isPair(p)) return [['r', p.r, s.th, -CX], ['r2', p.r2, s.th2, CX]].map(([id, r, th, cx]) => {
-      const [x, y] = V.p(cx + r * Math.cos(th + Math.PI / 4), H + r * Math.sin(th + Math.PI / 4), 0.06);
-      return { id, x, y };
-    });
-    const k = isYo(p) ? kinYo(p, s.t) : s, th = k.th + Math.PI / 4, yc = isYo(p) ? k.y : H;
-    const [x, y] = V.p(p.r * Math.cos(th), yc + p.r * Math.sin(th), 0.06);
-    return [{ id: 'r', x, y }];
+    if (p.mm <= 0) return [];
+    return this.wheels(s, p).flatMap(({ k, q, cx, id }) => [0, 1, 2, 3].map(i => {
+      const a = k.th + PI / 4 + i * PI / 2, [x, y] = at3(cx + q.r * Math.cos(a), (isYo(p) ? k.y : H0) + q.r * Math.sin(a), depths(p).face);
+      return { id: id === 'B' ? 'r2' : 'r', x, y };
+    }));
   },
   drag(id, sx, sy, p) {
-    // Dal punto sullo schermo al piano della ruota, anche a camera girata.
-    const [wx, wy] = V ? V.unproject(sx, sy, 0.06) : [sx, sy];
-    if (isPair(p)) { p[id] = clamp(Math.round(Math.hypot(wx - (id === 'r2' ? CX : -CX), wy - H) * 100) / 100, 0.1, 0.55); return; }
-    if (id === 'r') p.r = clamp(Math.round(Math.hypot(wx, wy - (isYo(p) ? YC0 : H)) * 100) / 100, 0.1, 0.55);
+    // Dal punto sullo schermo al piano delle masse, anche a camera girata.
+    const [wx, wy] = view3 ? view3.unproject(sx, sy, depths(p).face) : [sx, sy], cx = isPair(p) ? (id === 'r2' ? CX : -CX) : isYo(p) ? RH : 0;
+    p[id] = clamp(Math.round(Math.hypot(wx - cx, wy - (isYo(p) ? YC0 : H0)) * 100) / 100, 0.1, 0.55);
+  },
+  // Le ruote della scena: stato, parametri, centro, nome, istante in cui il peso ha toccato terra.
+  wheels(s, p) {
+    if (isPair(p)) return [{ k: s, q: p, cx: -CX, id: 'A', f: s.f1 }, { k: sB(s), q: pB(p), cx: CX, id: 'B', f: s.f2 }];
+    const k = isYo(p) ? kinYo(p, s.t) : s;
+    return [{ k, q: p, cx: isYo(p) ? yoX(p, k) : 0, id: '', f: s.f1 }];
   },
 
-  // Il peso appeso per il diagramma di corpo libero: peso e tensione (minore del peso finché la ruota accelera).
+  // Corpi da toccare: accanto compaiono solo i simboli, che accendono e spengono le frecce.
   bodies(s, p, { scale }) {
-    if (!V) return [];
-    if (isYo(p)) {   // lo yo-yo intero: peso al centro, tensione sul mozzo (minore del peso)
-      const k = kinYo(p, s.t), a = accYo(p), M = Myo(p), T = M * (G - a), [X, Y] = V.p(0, k.y, 0);
-      return [{ key: 'yo', title: '\\text{lo yo-yo}', x: X, y: Y, wx: 0, wy: k.y, z: 0, proj: (x, y, z) => V.p(x, y, z),
-        rPx: RW * scale, m: M, color: 'blue', noResize: true, a: [0, -a], v: [0, k.v],
-        forces: [{ name: 'P', fx: 0, fy: -M * G, color: 'weight' }, { name: 'T', fx: 0, fy: T, color: 'tension' }],
-        note: '\\text{l\'accelerazione è sempre verso il basso, anche mentre risale}' }];
+    const out = [], o = { noResize: true }, pos = (...q) => { const [x, y] = at3(...q); return { x, y }; };
+    const pick = (id, tex, c) => ({ id, tex, color: ink?.vec[c], on: lit(id), run: () => { flip.has(id) ? flip.delete(id) : flip.add(id); } });
+    for (const { k, q, cx, id } of this.wheels(s, p)) {
+      const z = depths(p), sd = id === 'A' ? -1 : 1, wcol = id === 'B' ? 'weight' : 'vel';
+      if (isYo(p)) {   // lo yo-yo intero: peso al centro, tensione sul mozzo (minore del peso)
+        const a = accYo(p), Mt = Myo(p);
+        out.push({ ...o, key: 'yo', title: '\\text{lo yo-yo}', ...pos(cx, k.y, z.face), rPx: RW * scale, m: Mt, color: wcol, a: [0, -a], v: [0, k.v], pickAt: narrow() ? [0, RW * scale + 40] : [RW * scale + 110, 0],
+          picks: [pick('P', 'P', 'weight'), pick('T', 'T', 'tension'), pick('r', 'r', wcol), pick('w', '\\omega', wcol)],
+          forces: [{ name: 'P', fx: 0, fy: -Mt * G, color: 'weight' }, { name: 'T', fx: 0, fy: Mt * (G - a), color: 'tension' }] });
+        continue;
+      }
+      const a = k.taut ? accOf(q) : 0, T = p.mh * (G - a), hs = sizeH(p);
+      out.push({ ...o, key: 'mh' + id, title: `\\text{il peso appeso${id && ' ad ' + id}}`, ...pos(cx + RH, k.y + hs / 2, 0), rPx: Math.max(22, hs * scale * 0.75), m: p.mh, color: 'weight', params: ['mh'], a: [0, -a], v: [0, k.taut ? k.w * RH : 0],
+        pickAt: narrow() ? [0, hs * scale / 2 + 96] : [hs * scale / 2 + 84, 0], picks: [pick('P', 'P', 'weight'), pick('T', k.taut ? 'T' : 'N', k.taut ? 'tension' : 'normal')],
+        forces: [{ name: 'P', fx: 0, fy: -p.mh * G, color: 'weight' }, { name: k.taut ? 'T' : 'N', fx: 0, fy: T, color: k.taut ? 'tension' : 'normal' }] });
+      out.push({ ...o, key: 'wheel' + id, title: `\\text{la ruota${id && ' ' + id}}`, ...pos(cx, H0, z.face), rPx: RW * scale, m: Myo(p), color: wcol, params: ['mm', id === 'B' ? 'r2' : 'r'], a: [0, 0], v: [0, 0],
+        pickAt: [narrow() ? 0 : sd * (RW * scale + 84), narrow() ? RW * scale + 150 : 0], picks: [...(k.taut ? [pick('Th', 'T', 'tension'), pick('rh', 'r_h', 'tension')] : []), pick('r', id === 'B' ? 'r_2' : 'r', wcol), pick('w', '\\omega', wcol)], forces: [] });
     }
-    if (isPair(p)) return [this.weight(s, p, scale, -CX, 'A'), this.weight(sB(s), pB(p), scale, CX, 'B')];
-    return [this.weight(s, p, scale, 0, '')];
-  },
-  weight(k, p, scale, cx, id) {
-    const a = k.taut ? accOf(p) : 0, T = k.taut ? p.mh * (G - a) : 0, hs = sizeH(p), cy = k.y + hs / 2, s = k;
-    const [X, Y] = V.p(cx + RH, cy, 0.04), v = k.taut ? s.w * RH : 0;
-    const forces = [{ name: 'P', fx: 0, fy: -p.mh * G, color: 'weight' }];
-    if (T > 0) forces.push({ name: 'T', fx: 0, fy: T, color: 'tension' });
-    else forces.push({ name: 'N', fx: 0, fy: p.mh * G, color: 'normal' });
-    return { key: 'mh' + id, title: `\\text{il peso appeso${id && ' ad ' + id}}`, x: X, y: Y, wx: cx + RH, wy: cy, z: 0.04, proj: (x, y, z) => V.p(x, y, z),
-      rPx: hs * scale * 0.75, m: p.mh, forces, a: [0, -a], v: [0, v], color: 'weight', noResize: true };
+    return out;
   },
 
   mount() { stage.reset(); },
-  drawBackground: background3d('inertia'),
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
   // In vista 3D un dito sullo spazio vuoto fa girare la camera invece di spostare la scena.
-  orbit(dx, dy, p) { return orbit3d('inertia', p.show3d, dx, dy); },
+  orbit(dx, dy, p) { return orbit3d('inertia', !!p.show3d, dx, dy); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale, ctx = P.ctx;
-    const W = camera3d(S, 'inertia', p.show3d, 18 * deg, -38 * deg, { up: 'y' }), tilt = W.tilt();
-    space3d(P, W, { origin: [-2, 0, 0], up: 'y', step: 1 });   // griglia a perdita d'occhio, fissa nel mondo
-    if (!ui.snapshot) V = W;
-    if (W.tilt() < 0.05) P.ground(0);   // in 3D il suolo è un piano perpendicolare: la linea piatta taglierebbe la scena
-    if (isPair(p)) {
-      this.wheel(P, W, S, s, p, ui, -CX, 'A', M.body.blue); this.wheel(P, W, S, sB(s), pB(p), ui, CX, 'B', M.body.red);
-      this.compare(P, W, S, s, p, tilt);
-    } else this.wheel(P, W, S, s, p, ui, 0, '', M.body.blue);
+    const S = stage.begin(P, ui), M = S.M, S0 = P.S, vec = p.showVec, z = depths(p), ws = this.wheels(s, p);
+    // Quasi di fronte, perché le distanze dall'asse si devono leggere; di sbieco solo quando ω e τ sono vettori lungo l'asse.
+    const V3 = S.snap ? null : camera3d(S, 'inertia', !!p.show3d, (vec ? 16 : 8) * deg, (vec ? -52 : -11) * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    ink = M; P.flat = S0.bind(P);
+    let face = 0;   // piano z in cui si disegna: 0 per fune e peso, la faccia delle masse per le distanze
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, face));
+    const on = (zz, fn) => { face = zz; fn(); face = 0; };
+    if (V) {
+      const xs = ws.map(w => w.cx), R = Math.max(RW, massR(p) + Math.max(p.r, p.r2)), back = isYo(p) ? z.disc - 0.2 : z.col - 0.07;
+      solidScene({ ...ws.map(w => solids(w.q, w.k, w.cx, w.id, Math.max(0, s.t - (w.f ?? s.t)), M)).reduce(merge), unit: 0.6, far: 9,
+        bound: [Math.min(...xs, isYo(p) ? -0.15 : 9) - R, Math.max(...xs, isYo(p) ? 0.15 : -9) + Math.max(R, RH + sizeH(p) / 2), back, isYo(p) ? 0.3 : sizeH(p) / 2] });
+    }
+    else { P.ground(0); for (const w of ws) this.flat(P, S, p, w, s); }
 
-    if (s.t === 0) for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === h.id);
-    axes3d(P, W, { origin: [-2, 0, 0], lx: 4.2, ly: 3.4, lz: 2 });
+    // Forze, tutte nella stessa scala. Le frecce restano corte: fra il peso e il mozzo all'inizio c'è mezzo metro.
+    const shrink = clamp(P.cam.scale / 130, 0.45, 1);   // scena piccola: frecce più corte, tutte nello stesso rapporto (anche la tacca)
+    const F = ws.map(({ k, q }) => { const Mt = isYo(p) ? Myo(p) : p.mh, a = isYo(p) ? accYo(p) : k.taut ? accOf(q) : 0; return { P: Mt * G, T: Mt * (G - a) }; });
+    const fs = forceScale(S, F.flatMap(f => [f.P, f.T]), { ticks: 1.25 }), kf = fs.k * shrink / P.cam.scale;
+    ws.forEach((w, i) => {
+      if (vec && V) this.vectors(P, S, p, w, F[i], V, z);
+      else {
+        if (lit('r')) on(z.face, () => this.radius(P, S, w, V));
+        if (lit('w')) this.spin(P, S, w, F[i], V, z);
+      }
+      if (p.showForce) this.forces(P, S, p, ui, w, F[i], kf, V);
+      this.panel(P, S, p, w, s);
+    });
+    if (p.showForce && !S.snap && !lessonOn() && (lit('P') || lit('T') || lit('Th'))) scaleBar(P, { k: fs.k * shrink, u: fs.u }, { alpha: 0.9 });
+    if (s.t === 0 && !V) this.handles(s, p).forEach((h, i) => { if (i % 4 === 0) P.handle(h.x, h.y, ui.active === h.id); });
+    P.S = S0;
+    if (V && vec) axes3d(P, V, { origin: [-2, 0, 0], lx: 4.2, ly: 3.4, lz: 2 });
   },
 
-  // Una ruota con il suo peso (o lo yo-yo), con il centro a x = cx; id distingue le frecce di A e B, col è il colore delle masse.
-  wheel(P, W, S, s, p, ui, cx, id, col) {
-    const M = S.M, sc = P.cam.scale, ctx = P.ctx, tilt = W.tilt(), flat = tilt < 0.05;
-    const yo = isYo(p), k = yo ? kinYo(p, s.t) : s, th = k.th, H = yo ? k.y : H0;
-    if (yo) {
-      // Soffitto: una sbarra da cui pende la fune; la fune scende tangente al mozzo, dal lato in cui è avvolta.
-      prism(P, W, [[-0.7, YTOP], [0.7, YTOP], [0.7, YTOP + 0.08], [-0.7, YTOP + 0.08]], -0.2, 0.2, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 });
-      W.line(P, [[k.side * RH, YTOP, 0.04], [k.side * RH, H, 0.04]], { color: 'text', width: 1.6, alpha: 0.9 });
-    } else {
-      // Supporto: colonna dietro la ruota.
-      prism(P, W, [[cx - 0.08, 0], [cx + 0.08, 0], [cx + 0.08, H], [cx - 0.08, H]], -0.32, -0.16, { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 });
-      W.line(P, [[cx, H, -0.24], [cx, H, 0.12]], { color: 'text', width: 2.5 });
-    }
+  // Disegno piatto: vista 3D spenta e istantanee.
+  flat(P, S, p, { k, q, cx, id, f }, s) {
+    const M = S.M, ctx = P.ctx, sc = P.cam.scale, yo = isYo(p), H = yo ? k.y : H0, col = M.body[id === 'B' ? 'red' : 'blue'], [x, y] = P.S(cx, H), o = { fill: M.solid, stroke: M.solidEdge, alpha: 0.95 };
+    if (yo) { P.poly([[-0.75, YTOP], [0.75, YTOP], [0.75, YTOP + 0.1], [-0.75, YTOP + 0.1]], o); }
+    else P.poly([[cx - 0.08, 0], [cx + 0.08, 0], [cx + 0.08, H], [cx - 0.08, H]], o);
+    const disc = (r, fill, alpha, stroke) => { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r * sc, 0, 7); ctx.globalAlpha = alpha; ctx.fillStyle = fill; ctx.fill(); if (stroke) { ctx.globalAlpha = 0.9; ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); } ctx.restore(); };
+    disc(RW, M.bg, 0.8); disc(RW, M.muted, 0.14, M.text);
+    for (let i = 0; i < 4; i++) { const a = k.th + PI / 4 + i * PI / 2; P.line([[cx, H], [cx + RW * Math.cos(a), H + RW * Math.sin(a)]], { color: 'text', width: 1.4, alpha: 0.7 }); }
+    disc(RH, M.solid, 0.95, M.text);
+    if (q.mm > 0) for (let i = 0; i < 4; i++) { const a = k.th + PI / 4 + i * PI / 2, [u, v] = P.S(cx + q.r * Math.cos(a), H + q.r * Math.sin(a)); shadedDisc(ctx, u, v, massR(p) * sc, col, M.dark); ctx.globalAlpha = 1; }
+    P.circle(cx, H, 3, { fill: M.text });
+    if (yo) { P.line([[0, YTOP], [0, H]], { color: 'text', width: 1.6, alpha: 0.9 }); return; }
+    const hs = sizeH(p), xw = cx + RH, y1 = k.y + hs;
+    P.line(k.taut ? [[xw, H], [xw, y1]] : slackRope(xw, y1, hs, Math.max(0, s.t - (f ?? s.t))).pts, { color: 'text', width: 1.4, alpha: 0.9 });
+    P.poly([[xw - hs / 2, k.y], [xw + hs / 2, k.y], [xw + hs / 2, y1], [xw - hs / 2, y1]], { fill: flatFill(M.body.yellow, M.dark), stroke: M.body.yellow, alpha: 1 });
+  },
 
-    // Ruota: disco sottile velato, raggi e masse che girano con lei; mozzo su cui si avvolge la fune.
-    cylinder(P, W, [cx, H, 0], RW, 0.05, { color: M.muted, edge: M.text, alpha: flat ? 0.12 : 0.35, spin: th, mark: false });
-    for (let i = 0; i < 4; i++) {
-      const a = th + Math.PI / 4 + i * Math.PI / 2;
-      W.line(P, [[cx, H, 0.03], [cx + RW * Math.cos(a), H + RW * Math.sin(a), 0.03]], { color: 'text', width: 1.4, alpha: 0.7 });
-    }
-    cylinder(P, W, [cx, H, 0.04], RH, 0.08, { color: M.solid, edge: M.text, alpha: 0.95, spin: th });
-    // La circonferenza percorsa dalle masse: è la loro distanza dall'asse che conta, al quadrato.
-    if (flat && p.mm > 0) { const [x, y] = P.S(cx, H); ctx.save(); ctx.strokeStyle = col; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, p.r * sc, 0, 7); ctx.stroke(); ctx.restore(); }
-    if (p.mm > 0) for (let i = 0; i < 4; i++) {
-      const a = th + Math.PI / 4 + i * Math.PI / 2, rr = 0.07 * Math.cbrt(p.mm / 0.5);
-      if (flat) { const [x, y] = P.S(cx + p.r * Math.cos(a), H + p.r * Math.sin(a)); shadedDisc(ctx, x, y, rr * sc, col, M.dark); ctx.globalAlpha = 1; }
-      else sphere(P, W, [cx + p.r * Math.cos(a), H + p.r * Math.sin(a), 0.06], rr, { color: col, alpha: 1, spin: th });
-    }
+  // Distanza delle masse dall'asse: la circonferenza che percorrono e il suo raggio, fermo mentre la ruota gira.
+  radius(P, S, { k, q, cx, id }) {
+    if (!(q.mm > 0)) return;
+    const M = S.M, H = isYo(q) ? k.y : H0, col = M.vec[id === 'B' ? 'weight' : 'vel'], g = S.grow('rad' + id, 0.7), a = PI * 0.75;
+    P.line(Array.from({ length: 65 }, (_, i) => [cx + q.r * Math.cos(i * PI / 32), H + q.r * Math.sin(i * PI / 32)]), { color: col, width: 1.8, dash: [5, 6], alpha: 0.9 * g });
+    P.line([[cx, H], [cx + q.r * g * Math.cos(a), H + q.r * g * Math.sin(a)]], { color: col, width: 3 });
+    if (tiny()) return;   // il valore è già sul cursore
+    // La misura sta fuori dal disco, collegata alla circonferenza: sulla ruota la coprirebbero le masse.
+    const out = RW + 0.1, [x0, y0] = P.S(cx + q.r * Math.cos(a), H + q.r * Math.sin(a)), [x1, y1] = P.S(cx + out * Math.cos(a), H + out * Math.sin(a));
+    P.line([[cx + q.r * Math.cos(a), H + q.r * Math.sin(a)], [cx + out * Math.cos(a), H + out * Math.sin(a)]], { color: col, width: 1.2, dash: [2, 4], alpha: 0.8 * g });
+    P.circle(cx + q.r * Math.cos(a), H + q.r * Math.sin(a), 3.5, { fill: col });
+    tex(P, x1 + 4, y1 - 5, `${id === 'B' ? 'r_2' : 'r'}=${id && narrow() ? tn(q.r, 2) : uq('m', q.r)}`, { size: 17, color: col, halo: M.bg, align: 'right', alpha: g });
+  },
 
-    if (yo) { drawYoForces(P, W, S, s, p, ui, k, sc, tilt); return; }
-    // Fune e peso appeso.
-    const hs = sizeH(p), yTop = k.y + hs;
-    W.line(P, [[cx + RH, H, 0.04], [cx + RH, yTop, 0.04]], { color: 'text', width: 1.4, alpha: k.taut ? 0.9 : 0.4, dash: k.taut ? null : [3, 4] });
-    prism(P, W, [[cx + RH - hs / 2, k.y], [cx + RH + hs / 2, k.y], [cx + RH + hs / 2, yTop], [cx + RH - hs / 2, yTop]], 0.04 - hs / 2, 0.04 + hs / 2,
-      { fill: id ? M.solid : flat ? flatFill(M.body.red, M.dark) : M.body.red, stroke: id ? M.text : M.body.red, alpha: 1 });
-
-    // Forze: peso e tensione sul blocco, tensione sul mozzo; braccio r_h e verso di rotazione.
-    const a = k.taut ? accOf(p) : 0, T = k.taut ? p.mh * (G - a) : 0, Pw = p.mh * G;
-    if (p.showForce && ui.sel !== 'mh' + id) {   // con il peso selezionato parla il diagramma di corpo libero
-      const ref = Math.max(Pw, 1), L = f => arrowPx(f, ref, id ? { min: 24, max: 56 } : { min: 30, max: 90 }) / sc;
-      W.arrow(P, [cx + RH, k.y, 0.04], [cx + RH, k.y - L(Pw), 0.04], { color: 'weight', key: 'P' + id, width: 3, label: 'P' });
-      if (T > 0) {
-        W.arrow(P, [cx + RH, yTop, 0.04], [cx + RH, yTop + L(T), 0.04], { color: 'tension', key: 'T' + id, width: 3, label: 'T' });
-        if (!id) W.arrow(P, [cx + RH, H, 0.04], [cx + RH, H - L(T), 0.04], { color: 'tension', key: 'Th' + id, width: 3 });
-        if (tilt < 0.1 && !id) brace(P, [cx, H], [cx + RH, H], symVal(P, 'r_h', uq('m', RH)), { side: 1, gap: 4, size: 13, grow: S.grow('rh', 0.6), color: M.text, alpha: 0.8 });
-      }
-    }
-
-    // Verso di rotazione della ruota (arco curvo 3D attorno al bordo esterno, concorde con ω).
-    if (Math.abs(k.w) > 1e-4 || T > 0) {
-      const sg = Math.sign(k.w || -1), gArc = S.grow('wArc' + id, 0.7);
-      // L'arco è tanto più lungo quanto più la ruota va veloce.
-      const aStart = th + Math.PI * 0.62, span = id ? 0.3 + 1.7 * Math.min(1, Math.abs(k.w) / 14) : 0.82;
-      W.arcArrow(P, [cx, H, 0.08], RW + 0.14, aStart, aStart + sg * span * gArc, {
-        axis: 'z', color: id === 'B' ? 'weight' : 'vel', width: 2.3, tip: 10.5, alpha: 0.85,
-      });
-    }
-
-    // Vista 3D: velocità angolare e momento come vettori lungo l'asse (regola della mano destra: orario = verso −z).
-    if (tilt > 0.02) {
-      const wmax = Math.max(accOf(p) / RH * tLand(p), Math.abs(k.w), 1e-6), Lw = arrowPx(k.w, wmax, { min: 24, max: 110 }) / sc * tilt;
-      if (Math.abs(k.w) > 1e-6) {
-        const z0 = k.w < 0 ? -0.26 : 0.14, z1 = z0 + Math.sign(k.w) * Lw;
-        W.arrow(P, [cx, H, z0], [cx, H, z1], { color: 'vel', key: 'wz' + id, width: 3.2 });
-        const [la, lb] = W.S(P, cx, H, z1);
-        tex(P, la + (k.w < 0 ? 18 : -20), lb - 12, '\\vec\\omega', { size: 17, color: M.vec.vel, halo: M.bg, alpha: tilt });
-      }
-      if (T > 0) {
-        const Lt = 70 / sc * tilt;
-        W.arrow(P, [cx + 0.12, H + 0.12, 0.14], [cx + 0.12, H + 0.12, 0.14 - Lt], { color: 'tension', key: 'tz' + id, width: 2.4, dash: [5, 4] });
-        const [la, lb] = W.S(P, cx + 0.12, H + 0.12, 0.14 - Lt);
-        tex(P, la + 16, lb, '\\vec\\tau', { size: 17, color: M.vec.tension, halo: M.bg, alpha: tilt });
-      }
+  // Verso di rotazione: l'arco parte sempre dallo stesso punto ed è tanto più lungo quanto più la ruota va veloce.
+  spin(P, S, { k, q, cx, id }, F, V, z) {
+    const yo = isYo(q), H = yo ? k.y : H0;
+    if (!(Math.abs(k.w) > 1e-4 || (k.taut && F.T > 0))) return;
+    const top = yo ? accYo(q) * tDown(q) / RH : 14, sg = Math.sign(k.w || -1), a0 = PI * 0.3, span = 0.35 + 1.5 * Math.min(1, Math.abs(k.w) / top), c = [cx, H, V ? z.front : 0];
+    (V ?? { arcArrow: () => 0 }).arcArrow(P, c, RW + 0.11, a0, a0 + sg * span * S.grow('wArc' + id, 0.7), { axis: 'z', color: id === 'B' ? 'weight' : 'vel', width: 3, tip: 12, alpha: 0.95 });
+    if (!V) {
+      const pts = Array.from({ length: 25 }, (_, i) => { const a = a0 + sg * span * i / 24; return [cx + (RW + 0.11) * Math.cos(a), H + (RW + 0.11) * Math.sin(a)]; }), col = S.M.vec[id === 'B' ? 'weight' : 'vel'];
+      P.line(pts, { color: col, width: 2.4 }); P.arrow(...pts.at(-3), ...pts.at(-1), { color: col, width: 2.4 });
     }
   },
 
-  // Confronto: di quanto sono scesi i due pesi, I e ω di ogni ruota, e chi è arrivato prima.
-  compare(P, W, S, s, p, tilt) {
-    const M = S.M, g = S.grow('cmp', 0.7), al = g * (1 - tilt), hs = sizeH(p);
-    for (const [id, cx, k, q, col, f] of [['A', -CX, s, p, 'vel', s.f1], ['B', CX, sB(s), pB(p), 'weight', s.f2]]) {
-      const [x, y] = W.S(P, cx, H + RW + 0.5, 0), c = M.vec[col];
-      tex(P, x, y, `${id}:\\ I=${uq('kg·m²', Iof(q), 2)}`, { size: 17, color: c, halo: M.bg, alpha: g });
-      const [x2, y2] = W.S(P, cx + 0.3, 0.2, 0);
-      tex(P, x, y + 24, `\\omega=${uq('rad/s', Math.abs(k.w), 1)}`, { size: 17, color: c, halo: M.bg, alpha: g });
-      if (f != null) tex(P, x2, y2, `\\text{a terra: }${uq('s', f)}`, { size: 15, color: c, halo: M.bg, align: 'left', alpha: g });
-      if (al <= 0.02) continue;
-      // Riga di partenza e strada percorsa dal peso.
-      const xr = cx + RH + hs / 2 + 0.16;
-      P.line([[cx - 0.12, Y0], [xr + 0.1, Y0]], { color: 'muted', width: 1.2, dash: [4, 5], alpha: 0.7 * al });
-      if (Y0 - k.y > 0.02) P.line([[xr, Y0], [xr, k.y]], { color: c, width: 3.5, alpha: 0.85 * al });
+  forces(P, S, p, ui, { k, q, cx, id }, F, kf, V) {
+    const M = S.M, yo = isYo(p), hs = sizeH(p), x = yo ? 0 : cx + RH;
+    const arrow = (key, x0, y0, L, color, sym, val, sd) => {
+      if (Math.abs(L) * P.cam.scale < 3) return;
+      P.arrow(x0, y0, x0, y0 + L, { color, key: key + id, width: 3.6 });
+      if (S.snap) return;
+      const lb = ui.sel && ui.sel === (yo ? 'yo' : (key === 'Th' ? 'wheel' : 'mh') + id) ? `${sym}=${uq('N', val, 1)}` : `\\vec ${sym}`, B = texBox(P, lb, 16), [a, b] = P.S(x0, y0 + L);
+      tex(P, a + sd * (B.w / 2 + 11), b + (L < 0 ? 6 : -4), lb, { size: 16, color: M.vec[color], halo: M.bg, alpha: rate01(S.grow('arr:' + key + id)) });
+    };
+    const low = yo ? k.y : k.y - (V ? hs / 2 * Math.sin(V.pitch) : 0);
+    if (lit('P')) arrow('P', yo ? cx : x, low, -F.P * kf, 'weight', 'P', F.P, yo ? Math.sign(cx || 1) : 1);
+    if (yo) { if (lit('T')) arrow('T', x, k.y, F.T * kf, 'tension', 'T', F.T, -Math.sign(cx || 1)); return; }
+    if (lit('T')) k.taut ? arrow('T', x, k.y + hs, F.T * kf, 'tension', 'T', F.T, -1) : arrow('N', x, k.y + hs, F.P * kf, 'normal', 'N', F.P, -1);
+    if (!k.taut) return;
+    if (lit('Th')) arrow('Th', x, H0, -F.T * kf, 'tension', 'T', F.T, 1);
+    if (lit('rh')) brace(P, [cx, H0], [x, H0], symVal(P, 'r_h', uq('m', RH)), { side: -1, gap: 6, size: 16, grow: S.grow('rh' + id, 0.6), color: M.vec.tension });
+  },
+
+  // A sinistra del sostegno: il momento d'inerzia come barra (grigio il disco, a colori le quattro masse) e la velocità angolare.
+  // La scala è quella delle masse in fondo ai raggi: spostandole cambia solo la barra, e a metà distanza la parte colorata è un quarto.
+  panel(P, S, p, { k, q, cx, id, f }, s) {
+    const M = S.M, ctx = P.ctx, g = S.grow('cmp' + id, 0.7), c = M.vec[id === 'B' ? 'weight' : 'vel'], small = narrow(), mini = tiny(), pair = isPair(p), hs = sizeH(p);
+    const sc = P.cam.scale, W = pair ? Math.min(190, (2 * CX - 0.95) * sc) : small ? 130 : 210, Id = 0.5 * MW * RW * RW, Im = Iof(q) - Id, kI = W / Math.max(Iof({ ...q, r: 0.55 }), Id * 1.6);
+    const [xr0, yc] = P.S(isYo(p) ? -0.85 : cx - 0.22, 1.25), x0 = xr0 - W, h = mini ? 10 : 13, size = mini || small ? 15 : 17;
+    ctx.save(); ctx.globalAlpha = 0.92 * g;
+    ctx.fillStyle = M.muted; ctx.beginPath(); ctx.roundRect(x0, yc - h / 2, Id * kI - 1, h, 3); ctx.fill();
+    if (Im > 0) { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x0 + Id * kI, yc - h / 2, Math.max(1, Im * kI * g), h, 3); ctx.fill(); }
+    ctx.restore();
+    tex(P, x0, yc - (mini ? 15 : 21), mini ? `I${id && '_' + id}` : `I${id && '_' + id}=${pair && small ? tn(Iof(q), 3) : uq('kg·m²', Iof(q), 3)}`, { size, color: M.text, halo: M.bg, align: 'left', alpha: g });
+    if (!mini) tex(P, x0, yc + 26, `\\omega${id && '_' + id}=${uq('rad/s', Math.abs(k.w), 1)}`, { size, color: c, halo: M.bg, align: 'left', alpha: g });
+    if (!pair) return;
+    // Riga di partenza, strada percorsa dal peso e istante d'arrivo.
+    const xr = cx + RH + hs / 2 + 0.1;
+    if (Y0 - k.y > 0.02) { P.line([[cx + RH - hs / 2, Y0], [xr + 0.06, Y0]], { color: 'muted', width: 1.3, dash: [4, 5], alpha: 0.8 * g }); P.line([[xr, Y0], [xr, k.y]], { color: c, width: 3.5, alpha: 0.85 * g }); }
+    if (f != null) { const [x, y] = P.S(xr, 0.62); tex(P, x + 10, y, uq('s', f), { size: 17, color: c, halo: M.bg, align: 'left', alpha: g }); }
+  },
+
+  // ω e τ lungo l'asse (regola della mano destra: verso orario = verso −z), dietro la ruota perché il disco non li copra.
+  vectors(P, S, p, { k, q, cx, id }, F, W, z) {
+    const M = S.M, sc = P.cam.scale, tilt = W.tilt(), yo = isYo(p), H = yo ? k.y : H0, back = yo ? z.disc - 0.13 : z.col - 0.11;
+    const wmax = yo ? accYo(p) * tDown(p) / RH : Math.max(accOf(q) / RH * tLand(q), Math.abs(k.w), 1e-6), Lw = arrowPx(k.w, wmax, { min: 24, max: 130 }) / sc * tilt;
+    if (Math.abs(k.w) > 1e-6) {
+      const z1 = back + Math.sign(k.w) * Lw; W.arrow(P, [cx, H, back], [cx, H, z1], { color: 'vel', key: 'wz' + id, width: 3.6 });
+      const [a, b] = W.p(cx, H, z1), [x, y] = P.flat(a, b); tex(P, x + 16, y + 4, '\\vec\\omega', { size: 18, color: M.vec.vel, halo: M.bg, alpha: tilt });
     }
+    // Momento della tensione rispetto al centro: concorde con ω se la fa crescere, opposto quando lo yo-yo risale.
+    if (!k.taut || !(F.T > 0)) return;
+    const up = yo && k.side > 0, z0 = up ? 0.14 : back, z1 = z0 + (up ? 1 : -1) * 80 / sc * tilt, y0 = H + (up ? 0 : 0.16);
+    W.arrow(P, [cx, y0, z0], [cx, y0, z1], { color: 'tension', key: 'tz' + id, width: 3 });
+    const [x, y] = P.flat(...W.p(cx, y0, z1)); tex(P, x + (up ? -16 : 16), y - 6, '\\vec\\tau', { size: 18, color: M.vec.tension, halo: M.bg, alpha: tilt });
   },
 
   regime(s, p) {
     if (!isPair(p)) return null;
     const a = Iof(p), b = Iof(pB(p)), k = Math.max(a, b) / Math.min(a, b);
-    return { key: 'pair' + (a > b), color: a > b ? 'weight' : 'vel', title: Math.abs(a - b) < 1e-6 ? '\\text{Ruote identiche}' : `\\text{${a > b ? 'B' : 'A'} parte più in fretta}`,
+    if (narrow() && document.body.classList.contains('insp-open')) return null;
+    return { ...(narrow() ? { top: 170 } : {}), key: 'pair' + (a > b), color: a > b ? 'weight' : 'vel', title: Math.abs(a - b) < 1e-6 ? '\\text{Ruote identiche}' : `\\text{${a > b ? 'B' : 'A'} parte più in fretta}`,
       why: `\\text{stesso peso, stesse masse: }\\dfrac{I_{${a > b ? 'A' : 'B'}}}{I_{${a > b ? 'B' : 'A'}}}=${tn(k, 1)}` };
   },
 
@@ -385,7 +459,7 @@ $$a = \\frac{m g}{m + I / r_h^2}$$
 <p>La tensione è sempre minore del peso: se fosse uguale, il peso non accelererebbe.</p>
 
 <h3>Il momento e la velocità angolare sono vettori</h3>
-<p>Accendi «Vista 3D». La velocità angolare $\\vec\\omega$ e il momento $\\vec\\tau$ stanno sull'asse di rotazione, con il verso dato dalla regola della mano destra. Il momento della tensione è concorde con $\\vec\\omega$: per questo la fa crescere. Quando il peso tocca terra la fune si allenta, $\\vec\\tau$ sparisce e $\\vec\\omega$ resta costante.</p>
+<p>Accendi «ω e τ come vettori». La velocità angolare $\\vec\\omega$ e il momento $\\vec\\tau$ stanno sull'asse di rotazione, con il verso dato dalla regola della mano destra. Il momento della tensione è concorde con $\\vec\\omega$: per questo la fa crescere. Quando il peso tocca terra la fune si allenta, $\\vec\\tau$ sparisce e $\\vec\\omega$ resta costante.</p>
 
 <h3>Lo yo-yo (ruota di Maxwell)</h3>
 <p>Ora la ruota non è imperniata: è lei a scendere, srotolando la fune fissata al soffitto. Le equazioni sono due, una per la traslazione e una per la rotazione attorno al centro:</p>
