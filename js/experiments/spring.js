@@ -116,6 +116,7 @@ function forces(P, S, s, p, ui, x, v, kz) {
 export default {
   id: 'spring',
   title: 'Massa e molla',
+  flatKey: 'showPhasor',   // acceso, spegne la vista 3D: ha bisogno del disegno piatto
   subtitle: 'Oscillatore armonico, verticale, serie/parallelo, smorzato e forzato',
   drawBackground(ctx, cam, colors) {
     if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }

@@ -137,6 +137,7 @@ function forces(P, S, p, ui, th, om, bx, by, r) {
 export default {
   id: 'pendulum',
   title: 'Pendolo semplice',
+  flatKey: 'showPhasor',   // acceso, spegne la vista 3D: ha bisogno del disegno piatto
   subtitle: 'Piccole e grandi oscillazioni, lancio dal basso e piolo di Galileo',
   drawBackground(ctx, cam, colors) {
     if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }

@@ -647,9 +647,14 @@ function setParam(def, value) {
   if (def.type === 'select') { traces.clear(); insp.el.classList.remove('no-key'); }   // una situazione nuova riparte pulita
   if (!def.live && (def.tune || def.key === 'tMax')) commitView();
   app.params[def.key] = value;
+  // Vista piena in 3D e disegno piatto (exp.flatKey: grafici sulla scena, cerchio di riferimento) si escludono: vince l'ultimo acceso.
+  const fk = app.exp.flatKey, p = app.params;
+  let swap = false;
+  if (fk && def.key === 'show3d' && value && p[fk]) { p[fk] = false; swap = true; }
+  if (fk && def.key === fk) { if (value) { app.was3d = p.show3d; p.show3d = false; } else if (app.was3d) { p.show3d = true; app.was3d = false; } }
   app.exp.coerce?.(app.params, def.key);   // vincoli tra parametri (es. μd ≤ μs)
   guide.hold(app.params);
-  const refit = def.refit || def.type === 'select';
+  const refit = swap || def.refit || def.type === 'select';
   if (!def.live) { if (canTune(def, app.params, old)) tuneSim(old); else resetSim({ autoFit: !refit }); }
   // Le scelte (select) e i parametri marcati "refit" cambiano la scena: va reinquadrata.
   if (refit) fitView();
@@ -657,7 +662,7 @@ function setParam(def, value) {
   if (typeof app.exp.graphs === 'function') buildGraphTabs();
   keyFormulas.indicate(def.key);
   app.formulasDirty = true;
-  if (def.key === 'scene') syncUrl();
+  if (def.key === 'scene' || def.key === fk) syncUrl();
   tour.notify('param');
 }
 
@@ -955,6 +960,8 @@ function loadExperiment(id) {
   app.params = { ...defaults(exp), ...store.get('params.' + exp.id, {}) };
   // Una scelta salvata che nel frattempo è passata a un altro modulo torna al valore iniziale.
   for (const d of exp.params ?? []) if (d.type === 'select' && d.options && !d.options.some(o => o.value === app.params[d.key])) app.params[d.key] = d.value;
+  if (exp.flatKey && app.params.show3d) app.params[exp.flatKey] = false;   // si riapre sul modello pieno, non su un 3D acceso ma piatto
+  app.was3d = false;
   app.sizes = store.get('sizes.' + exp.id, {});
   app.sizeSel = null; app.bodyVel = new Set(); app.bodyTrail = new Set();
   app.graphIdx = 0;

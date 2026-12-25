@@ -121,6 +121,7 @@ function dynamics(v, p, g) {
 const INCLINE = {
   id: 'incline',
   title: 'Piano inclinato',
+  flatKey: 'showTrace',   // acceso, spegne la vista 3D: ha bisogno del disegno piatto
   subtitle: 'Forze, attrito, forza esterna e carrucola con contrappeso',
   drawBackground(ctx, cam, colors) {
     if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
