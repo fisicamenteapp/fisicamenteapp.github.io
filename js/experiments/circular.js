@@ -309,8 +309,8 @@ export default {
     const m = p.R * 1.45;
     // Con le proiezioni accese c'è spazio a destra per y = R sin θ e sotto per x = R cos θ.
     // Su iPad (circa 1024 px) il modello si stringe e si sposta: non passa sotto le formule.
-    const mid = innerWidth > 680 && innerWidth < 1180 && !p.showProj && !['insp-open', 'lesson', 'deriving'].some(c => document.body.classList.contains(c));
-    const room = mid ? (upright(p) && p.show3d ? { right: 304, top: 40, bottom: 50 } : { right: 140, top: 82, bottom: 34 }) : !phone() || sheet() ? null : { top: guided() ? 118 : 165, bottom: p.showProj ? 0 : 60 };
+    const mid = innerWidth > 680 && innerWidth < 1180 && !p.showProj && !['lesson', 'deriving', guided() ? 'deriving' : 'insp-open'].some(c => document.body.classList.contains(c));   // in lezione il pannello è nascosto anche se resta «aperto»
+    const room = mid ? (upright(p) && p.show3d ? { right: 304, top: 40, bottom: 50 } : guided() ? { right: 140, top: 60 } : { right: 140, top: 82, bottom: 34 }) : !phone() || sheet() ? null : { top: guided() ? 118 : 165, bottom: p.showProj ? 0 : 60 };
     if (p.showProj) return { xmin: -m, xmax: GX * p.R + GW * p.R + 0.2 * p.R, ymin: -GX * p.R - GW * p.R - 0.2 * p.R, ymax: m, room };
     if (p.show3d) return upright(p) ? { xmin: -1.5 * p.R, xmax: 1.5 * p.R, ymin: -1.5 * p.R, ymax: 1.4 * p.R, room } : { xmin: -(phone() ? 1.5 : 1.4) * p.R, xmax: (phone() ? 1.5 : 1.4) * p.R, ymin: -1.12 * p.R, ymax: 0.98 * p.R, room };
     return { xmin: -m, xmax: m, ymin: -m, ymax: m, room };

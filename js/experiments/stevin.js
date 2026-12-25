@@ -149,7 +149,7 @@ export default {
     const h0 = clamp(p.h, 0.05, Math.max(0.05, p.H - 0.05));
     const xG = p.openHole ? 2 * Math.sqrt(h0 * (p.H - h0)) : 0;
     if (p.show3d) {
-      const side = p.showProfile ? (narrow() ? 2.15 : innerWidth < 1200 ? 2.85 : 2.5) : 1.1, room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : !narrow() && innerWidth < 1180 && !['insp-open', 'lesson', 'deriving', 'guided'].some(c => document.body.classList.contains(c)) ? { right: p.openHole ? 90 : 150 } : null;   // iPad: la vasca si scosta dalle formule
+      const side = p.showProfile ? (narrow() ? 2.15 : innerWidth < 1200 ? 2.85 : 2.5) : 1.1, room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : !narrow() && innerWidth < 1180 && !['lesson', 'deriving', guided() ? 'deriving' : 'insp-open'].some(c => document.body.classList.contains(c)) ? { right: p.openHole ? (guided() ? 60 : 90) : 150 } : null;   // iPad: la vasca si scosta dalle formule
       return { xmin: -TANK_W - side, xmax: p.openHole ? Math.max(p.H, xG, 1.5) + 0.45 : p.showProfile ? 1.5 : 0.75, ymin: narrow() ? -0.8 : -0.95 * Math.max(1, p.H / 2.6), ymax: Math.max(p.H + 0.6, 1.8), room };
     }
     const xmin = -TANK_W - (p.showProfile ? 2.85 : 1.55);

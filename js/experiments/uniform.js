@@ -198,7 +198,7 @@ export default {
     { label: 'Partenza da fermo (MRUA)', values: { scene: 'single', x0: 0, v: 0, a: 2, tMax: 6 } },
     { label: 'Frenata e inversione', values: { scene: 'single', x0: -8, v: 8, a: -2, tMax: 8 } },
     { label: 'Incontro frontale (MRU)', values: { scene: 'pair', x0: -10, v: 4, a: 0, x0b: 14, vb: -2, ab: 0, tMax: 6 } },
-    { label: 'Inseguimento: auto vs camion', values: { scene: 'pair', x0: -10, v: 0, a: 2, x0b: -10, vb: 6, ab: 0, tMax: 8 } },
+    { label: 'Inseguimento: auto e furgone', values: { scene: 'pair', x0: -10, v: 0, a: 2, x0b: -10, vb: 6, ab: 0, tMax: 8 } },
     { label: 'Sorpasso con vantaggio', values: { scene: 'pair', x0: -12, v: 6, a: 0, x0b: -4, vb: 4, ab: 0, tMax: 6 } },
   ],
 
@@ -551,7 +551,7 @@ $$v(t) = v_0 + a\\,t \\qquad x(t) = x_0 + v_0\\,t + \\tfrac12 a\\,t^2 \\qquad v^
 <ol>
   <li>Scegli «Partenza da fermo (MRUA)» con «Posizioni ogni secondo»: verifica che le distanze tra i pallini crescono come $1 : 3 : 5\\dots$</li>
   <li>Con «Frenata e inversione» confronta il punto segnato $v = 0$ con $s_{\\text{fren}} = v_0^2/(2|a|)$.</li>
-  <li>Prova «Incontro frontale» e «Inseguimento: auto vs camion»: guarda dove si incrociano le due curve nel grafico $x(t)$.</li>
+  <li>Prova «Incontro frontale» e «Inseguimento: auto e furgone»: guarda dove si incrociano le due curve nel grafico $x(t)$.</li>
 </ol>
 
 <h3>Esercizi</h3>

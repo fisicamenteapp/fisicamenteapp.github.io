@@ -157,7 +157,10 @@ function layout(s, p, path) {
   const F = sheet(p), river = p.scene === 'river', ext = (a, b) => [...a, ...b].reduce((r, [x]) => [Math.min(r[0], x), Math.max(r[1], x)], [0, 0]);
   const ys = [...s.trailS, ...path.S].map(q => q[1]);
   let a = ext(s.trailS, path.S), b = ext(s.trailP, path.Sp), y;
-  if (river) { const m = p.L * 0.16; a = [a[0] - m, a[1] + m * 1.3]; b = [b[0] - m * 1.3, b[1] + m * 1.3]; y = [-p.L * 0.15 + (p.show3d ? Math.min(0, ...ys) : 0), p.L * 1.17]; }
+  if (river) { const m = p.L * 0.16; a = [a[0] - m, a[1] + m * 1.3]; b = [b[0] - m * 1.3, b[1] + m * 1.3];
+    // Traversata dritta: la riva resta larga quanto basta per il titolo e per i vettori.
+    const wide = q => { const e = Math.max(0, 0.8 * p.L - q[1] + q[0]) / 2; return [q[0] - e, q[1] + e]; }; a = wide(a); b = wide(b);
+    y = [-p.L * 0.15 + (p.show3d ? Math.min(0, ...ys) : 0), p.L * 1.17]; }
   else { const m = p.show3d ? CAR + 0.7 : 3; a = [Math.min(a[0], path.X, p.show3d ? s.X : 0) - m, Math.max(a[1], path.X, p.show3d ? s.X : -1e9) + Math.max(m, 3.4)]; b = [Math.min(b[0], -CAR) - 0.8, Math.max(b[1], CAR) + 0.8]; y = [p.show3d ? -1.7 : -1.1, Math.max(3.9, ...ys) + 1.1]; }
   const wa = a[1] - a[0], wb = b[1] - b[0], h = y[1] - y[0], both = p.view === 'both', W = F.x1 - F.x0, H = F.y1 - F.y0;
   // Modello pieno: i due punti di vista stanno affiancati o uno sopra l'altro, come vengono più grandi (treno col pannello aperto: impilati).

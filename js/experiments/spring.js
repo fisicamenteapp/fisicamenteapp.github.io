@@ -535,7 +535,7 @@ export default {
       { title: 'Sempre verso il centro', play: true,
         say: 'Tesa o compressa, la molla spinge sempre verso O. Più il blocco è lontano, più la forza è grande: $[spring F_{el}] = -kx$. Il segno meno dice proprio questo, forza e spostamento sono opposti.' },
       { title: 'In O non si ferma', play: true, stop: s => s.x <= 0, set: { x0: 0.4 },
-        say: 'In O la forza è zero, ma qui il blocco ha la $[vel velocità]$ più grande. Per questo passa oltre e comprime la molla: oscilla.' },
+        say: 'In O la forza è zero, ma qui il blocco ha la $[vel \\text{velocità}]$ più grande. Per questo passa oltre e comprime la molla: oscilla.' },
       { title: 'L’energia cambia forma', play: true, set: { x0: 0.4, showEnergy: true },
         say: 'Agli estremi l’energia è tutta nella molla, $[spring U] = \\frac{1}{2}kx^2$; in O è tutta nel moto, $[vel K] = \\frac{1}{2}mv^2$. La somma non cambia mai.' },
       { title: 'L’ombra di un giro', play: true, set: { showPhasor: true },

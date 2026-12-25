@@ -461,7 +461,7 @@ export default {
     // In 3D si inquadra il banco, con l'arco del laser; sullo schermo stretto le formule stanno sopra.
     const slim = typeof innerWidth === 'number' && innerWidth <= 680, room = slim ? { top: 135 } : null;
     const b = { interface: slim ? { xmin: -0.215, xmax: 0.215, ymin: -0.165, ymax: 0.205 } : { xmin: -0.29, xmax: 0.32, ymin: -0.17, ymax: 0.235 }, slab: slim ? { xmin: -0.24, xmax: 0.27, ymin: -0.27, ymax: 0.19 } : { xmin: -0.3, xmax: 0.36, ymin: -0.275, ymax: 0.2 },
-      prism: slim ? { xmin: -0.25, xmax: 0.33, ymin: -0.21, ymax: 0.15 } : v, depth: slim ? { xmin: -1.25, xmax: 2.05, ymin: -2, ymax: 1.2 } : v }[p.scene];
+      prism: slim ? { xmin: -0.25, xmax: 0.33, ymin: -0.21, ymax: 0.15 } : v, depth: slim ? { xmin: -1.25, xmax: 2.05, ymin: -2, ymax: 1.2 } : typeof innerWidth === 'number' && innerWidth < 1200 ? { ...v, xmax: 3.05, ymax: 1.6 } : v }[p.scene];
     return { ...b, room };
   },
 
