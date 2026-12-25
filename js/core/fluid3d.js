@@ -24,7 +24,7 @@ export function liquid(rho, M) {
   const dark = M.dark, metal = ramp(rho, 1600, 5200), oil = 1 - ramp(rho, 870, 970), sea = ramp(rho, 1005, 1030) * (1 - metal);
   let color = mixHex(dark ? '#29ABCA' : '#238bb5', dark ? '#1fa3a0' : '#1c8f92', 0.6 * sea);
   color = mixHex(mixHex(color, dark ? '#d3a032' : '#c08a1c', oil), dark ? '#98a3b3' : '#a3abb7', metal);
-  return { color, top: mixHex(color, dark ? '#ffffff' : metal > 0.5 ? '#5f6875' : '#113a4f', dark ? 0.38 : 0.22), murk: 0.55 + 0.25 * oil + 1.6 * metal, metal };
+  return { color, top: mixHex(color, dark ? '#ffffff' : metal > 0.5 ? '#5f6875' : '#113a4f', dark ? 0.38 : 0.22), murk: 0.32 + 0.38 * oil + 1.83 * metal, metal };
 }
 
 const NOISE = `
@@ -37,36 +37,46 @@ const ENV = `
     float u = r.x / max(-r.z, 0.05), w = smoothstep(-0.515, -0.500, u) * (1.0 - smoothstep(-0.455, -0.440, u)) + smoothstep(-0.430, -0.415, u) * (1.0 - smoothstep(-0.370, -0.355, u));
     return 0.10 + 0.25 * smoothstep(0.0, 0.7, r.y) + 0.95 * w * (1.0 - smoothstep(0.35, 0.6, r.y)) * step(r.z, 0.0);
   }`;
+// Reticolo di luce sul fondo: due strati di celle che scorrono, chiari dove i bordi coincidono.
+const CAUSTIC = `
+  float cell(vec2 x, float t) { vec2 i = floor(x), f = fract(x); float m = 1.0;
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 g = vec2(float(a), float(b)), o = vec2(h21(i + g), h21(i + g + 17.3)); vec2 q = g + 0.5 + 0.42 * sin(t + 6.283 * o) - f; m = min(m, dot(q, q)); }
+    return sqrt(m); }
+  float caustic(vec2 x, float t) { x += 0.22 * vec2(vn(x * 1.6 + t * 0.3), vn(x.yx * 1.6 + 7.0 - t * 0.25)); float k = min(cell(x, t), cell(x.yx * 1.27 + 5.1, t * 0.8 + 2.0) + 0.12); return smoothstep(0.33, 0.90, k); }`;
 const WATER = `
   uniform vec3 uEye, uA, uB, uC, uH, uCol, uTopC; uniform vec4 uSrc; uniform float uR, uRest, uMurk, uDark, uMetal, uAmp, uT, uS; varying vec3 vW, vN;
-  ${NOISE} ${ENV}
+  ${NOISE} ${ENV} ${CAUSTIC}
   vec2 hit(vec3 o, vec3 d, vec3 a, vec3 b) { vec3 p = (a - o) / d, q = (b - o) / d, m = min(p, q), M = max(p, q); return vec2(max(m.x, max(m.y, m.z)), min(M.x, min(M.y, M.z))); }
   vec2 ball(vec3 o, vec3 d, vec3 c, float r) { vec3 q = o - c; float b = dot(q, d), k = b * b - dot(q, q) + r * r; return k < 0.0 ? vec2(1.0, -1.0) : vec2(-b - sqrt(k), -b + sqrt(k)); }
   void main() {
     vec3 d = normalize(vW - uEye) + vec3(1e-5); float t0 = length(vW - uEye), t1 = hit(uEye, d, uA, uB).y;
     vec2 c = uR > 0.0 ? ball(uEye, d, uC, uR) : hit(uEye, d, uC - uH, uC + uH);
     float body = c.x < c.y && c.x < t1 && c.y > t0 ? 1.0 : 0.0; if (body > 0.5) t1 = max(c.x, t0);
-    float len = max(t1 - t0, 0.0) / uS, a = max(1.0 - exp(-uMurk * len), 0.24 * body); vec3 e = uEye + d * t1;
+    float len = max(t1 - t0, 0.0) / uS, a = max(1.0 - exp(-uMurk * len), mix(0.10, 0.24, uMetal) * body); vec3 e = uEye + d * t1;
     float deep = clamp((uB.y - e.y) / max(uB.y - uA.y, 1e-3), 0.0, 1.0);
-    vec3 col = mix(uCol * 1.12, uCol * mix(0.74, 0.42, uDark), 0.62 * deep + 0.38 * (1.0 - exp(-0.9 * len)));   // più acqua attraversata, più scura
-    if (body < 0.5 && e.y < uA.y + 1e-3) {   // luce raccolta dalle onde sul fondo
-      vec2 g = e.xz / uS * 3.4; g += 0.7 * vec2(vn(g * 1.3 + uT * 0.35), vn(g.yx * 1.3 + 7.0 - uT * 0.3)); float k = 1.0 - abs(2.0 * vn(g + uT * 0.2) - 1.0), m = 1.0 - abs(2.0 * vn(g.yx * 1.7 + 3.0 - uT * 0.25) - 1.0);
-      col += (0.30 * pow(k, 7.0) + 0.22 * pow(m, 7.0)) * (1.0 - uMetal) * mix(0.6, 1.0, uDark) * uTopC;
+    vec3 sun = mix(vec3(1.0), uTopC, uDark), col = mix(mix(mix(uCol, sun, 0.38), uCol * 1.12, uMetal), uCol * mix(0.74, mix(0.62, 0.42, uMetal), uDark), mix(0.45, 1.0, uMetal) * (0.62 * deep + 0.38 * (1.0 - exp(-0.9 * len)))); float lit = 0.0;   // più acqua attraversata, più scura
+    bool floorHit = body < 0.5 && e.y < uA.y + 1e-3;
+    if (floorHit || body > 0.5) {   // luce raccolta dalle onde: sul fondo e sul corpo immerso
+      lit = caustic((e.xz + 0.4 * e.y) / uS * 4.6, uT * 0.9); lit *= (0.34 + 0.30 * lit) * (1.0 - uMetal) * (floorHit ? 1.0 : 0.45);
     }
+    // Fasci di luce che scendono dal pelo libero, letti a metà del tratto d'acqua attraversato
+    vec3 h = uEye + d * 0.5 * (t0 + t1); float up = 1.0 - clamp((uB.y - h.y) / max(uB.y - uA.y, 1e-3), 0.0, 1.0), ray = smoothstep(0.42, 0.85, vn((h.xz + h.y * vec2(0.48, -0.70)) / uS * 4.0 + uT * 0.12));
+    float haze = (0.13 + 0.10 * ray) * up * up * min(len, 1.0) * (1.0 - uMetal) * (1.0 - body) * mix(0.7, 1.0, uDark); a = 1.0 - (1.0 - a) * (1.0 - haze); col = mix(col, sun, haze / max(a, 1e-3));
     if (vN.y > 0.5) {
       vec2 p = vW.xz - uSrc.xy, q = abs(p) - uSrc.zw, o = max(q, 0.0); float s = length(o) / uS; vec2 dir = s > 1e-4 ? normalize(o) * sign(p) : vec2(0.0), x = vW.xz / uS;
       vec2 g = 0.010 * (vec2(vn(x * 2.6), vn(x.yx * 2.6 + 9.0)) - 0.5);   // anche ferma, l'acqua non è uno specchio perfetto
       g += uAmp * (dir * 0.10 * cos(s * 34.0 - uT * 9.0) * exp(-2.4 * s) + 0.022 * vec2(cos(x.x * 23.0 + x.y * 6.0 + uT * 7.0), cos(x.y * 21.0 - x.x * 8.0 - uT * 6.0)));
       vec3 n = normalize(vec3(-g.x, 1.0, -g.y)), r = reflect(normalize(d), n); float f = mix(0.03 + 0.85 * pow(1.0 - max(dot(-normalize(d), n), 0.0), 4.0), 0.72, uMetal), w = f * env(r);
-      float t = mix(0.16, 0.45, uMetal); if (uR <= 0.0 && abs(uC.y - vW.y) < uH.y) { vec2 y = abs(vW.xz - uC.xz) - uH.xz; t *= 0.5 + 0.5 * smoothstep(0.0, 0.09, length(max(y, 0.0)) / uS); }
-      vec2 z = min(vW.xz - uA.xz, uB.xz - vW.xz); t += 0.30 * (1.0 - smoothstep(0.0, 0.022 * uS, min(z.x, z.y)));   // l'acqua sale appena contro il vetro
+      float t = mix(0.06, 0.45, uMetal); if (uR <= 0.0 && abs(uC.y - vW.y) < uH.y) { vec2 y = abs(vW.xz - uC.xz) - uH.xz; t *= 0.5 + 0.5 * smoothstep(0.0, 0.09, length(max(y, 0.0)) / uS); }
+      vec2 z = min(vW.xz - uA.xz, uB.xz - vW.xz); t += mix(0.16, 0.30, uMetal) * (1.0 - smoothstep(0.0, 0.016 * uS, min(z.x, z.y)));   // l'acqua sale appena contro il vetro
       vec3 k = mix(uTopC, uCol, 0.35 * uMetal); float b = 1.0 - (1.0 - a) * (1.0 - t); col = mix(col, k, t / max(b, 1e-3)); a = b;
       w *= mix(0.7, 1.0, uDark) * (1.0 - 0.5 * body); b = 1.0 - (1.0 - a) * (1.0 - w); col = mix(col, mix(vec3(1.0), uTopC, 0.25), w / max(b, 1e-3)); a = b;
     } else {
-      if (vW.y > uRest) { col = mix(col, uTopC, 0.5); a = 1.0 - (1.0 - a) * 0.64; }   // liquido salito sopra il livello a riposo
-      float m = (uB.y - vW.y) / uS; m = exp(-m * 70.0); col = mix(col, uTopC, 0.65 * m); a = 1.0 - (1.0 - a) * (1.0 - 0.45 * m);
+      if (vW.y > uRest) { col = mix(col, uTopC, 0.5); a = 1.0 - (1.0 - a) * 0.72; }   // liquido salito sopra il livello a riposo
+      float m = (uB.y - vW.y) / uS; m = exp(-m * 110.0); col = mix(col, uTopC, 0.65 * m); a = 1.0 - (1.0 - a) * (1.0 - 0.32 * m);
       float u = abs(vN.z) > 0.5 ? (vW.x - uA.x) / (uB.x - uA.x) : 0.5; col *= 1.0 + uMetal * (0.34 * exp(-pow((u - 0.24) * 7.0, 2.0)) - 0.16 * exp(-pow((u - 0.72) * 5.0, 2.0)));   // il metallo riflette, non lascia passare
     }
+    if (lit > 0.0) { float b = 1.0 - (1.0 - a) * (1.0 - lit); col = mix(col, mix(sun, vec3(1.0), 0.45), lit / max(b, 1e-3)); a = b; }
     if (body > 0.5) a = min(a, 0.74);   // il corpo si legge sempre, anche nel mercurio
     gl_FragColor = vec4(col, a);
   }`;

@@ -551,8 +551,8 @@ const ARCHIMEDES = {
     fluidTank({ w: WT, d: WT, h: hT, level: fs.yLiq, rest: p.showDisplaced ? p.H0 : fs.yLiq, liq: lq, body, wave: { amp, t: s.t, src: [0, 0, h * kz, h * kz] }, ground: FLOOR });
     const loop = (a, b, yy, o) => line3([[-a, yy, b], [a, yy, b], [a, yy, -b], [-a, yy, -b], [-a, yy, b]], o);
     loop(W + 0.014, W + 0.014, hT, { color: M.dark ? '#cfe6ee' : '#4f6f7c', width: 2, alpha: 0.75 });   // bordo del vetro: visto quasi di taglio, da solo si spezzetta
-    loop(W, W, fs.yLiq, { color: fc.surface, width: 2, alpha: 0.9 });
-    if (cuts) loop(h * kz + 0.003, h * kz + 0.003, fs.yLiq, { color: fc.surface, width: 2.2, alpha: 0.95 });   // dove il pelo libero taglia il cubo
+    loop(W, W, fs.yLiq, { color: fc.surface, width: 1.5, alpha: 0.6 });
+    if (cuts) loop(h * kz + 0.003, h * kz + 0.003, fs.yLiq, { color: fc.surface, width: 1.8, alpha: 0.8 });   // dove il pelo libero taglia il cubo
     const front = z => { P.S = (a, b) => P.flat(...V.p(a, b, z)); };
     if (p.showDisplaced) {
       const g = S.grow('h0', 0.6);

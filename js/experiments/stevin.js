@@ -513,7 +513,7 @@ export default {
     fluidTank({ x: -W / 2, w: W, d: TD, h: hTop, t: TG, level: curH, liq, body: probe, wave: { amp, t: s.t, src: [0, 0, 0, 0.1] }, ground: 0 });
     const ring = (y, o) => line3([[-W, y, TD / 2], [0, y, TD / 2], [0, y, -TD / 2], [-W, y, -TD / 2], [-W, y, TD / 2]], o), e = TG / 2;
     line3([[-W - e, hTop, ZF - e], [e, hTop, ZF - e], [e, hTop, e - ZF], [-W - e, hTop, e - ZF], [-W - e, hTop, ZF - e]], { color: M.dark ? '#cfe6ee' : '#4f6f7c', width: 2, alpha: 0.75 });
-    if (curH > 1e-3) ring(curH, { color: liq.top, width: 2, alpha: 0.9 });
+    if (curH > 1e-3) ring(curH, { color: liq.top, width: 1.5, alpha: 0.6 });
 
     // Il getto cresce dal foro alla prima apertura; dove cade lascia un velo d'acqua con i cerchi che si allargano.
     const gJet = S.grow('jet', 0.85);
