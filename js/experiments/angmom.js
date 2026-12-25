@@ -48,10 +48,14 @@ function massPts(s, p) {
 // Chiudendo le braccia le mani vengono davanti al petto: la distanza dall'asse è sempre r, cambia solo la direzione.
 const fold = r => 1.2 * (1 - ease((r - RMIN) / 0.5));
 
-// Moto di una massa lungo la guida: r', accelerazione radiale e laterale. La guida deve fornire proprio m·a.
-function kin(s, p) {
-  const r = s.t === 0 ? p.r : s.r, w = s.t === 0 ? p.w0 : s.w, gr = sc_(p) === 'groove', k = Math.PI / 3, A = !gr && p.auto ? (p.r - RMIN) / 2 : 0;
-  const vr = gr ? s.vr : -A * k * Math.sin(k * s.t), rdd = gr ? (s.hit < 0 ? w * w * r : 0) : -A * k * k * Math.cos(k * s.t);
+// Moto di una massa (B: sulla piattaforma B): r', accelerazione radiale e laterale. La guida, o il braccio, deve fornire proprio m·a.
+function kin(s, p, B = false) {
+  const scn = sc_(p);
+  if (scn === 'torque') { const r = B ? p.r2 : p.r, w = B ? s.w2 : s.w; return { r, w, vr: 0, ar: -w * w * r, at: p.tau / Iof(p, r) * r }; }
+  const r = s.t === 0 ? p.r : s.r, w = s.t === 0 ? p.w0 : s.w, gr = scn === 'groove';
+  let vr = gr ? s.vr : 0, rdd = gr && s.hit < 0 ? w * w * r : 0;
+  const f = scn === 'ballet' ? t => rBallet(p, t) : scn === 'arms' && p.auto ? t => rAuto(p.r, t) : null;
+  if (f) { const h = 1e-3, t = Math.max(h, s.t), a = f(t - h), b = f(t), c = f(t + h); vr = (c - a) / (2 * h); rdd = (a - 2 * b + c) / (h * h); }
   const wd = -w * (gr ? 2 : 4) * p.m * r * vr / Iof(p, r);
   return { r, w, vr, ar: rdd - w * w * r, at: 2 * vr * w + r * wd };
 }
@@ -61,7 +65,8 @@ function kin(s, p) {
 const TH = 0.14;                                 // spessore dei piatti (m)
 const floorZ = p => (sc_(p) === 'ballet' ? -0.32 : -0.5), arrowTop = p => ({ ballet: 0.95, torque: phone() ? 1.25 : 0.9 }[sc_(p)] ?? 1.25);   // quota del pavimento, freccia più lunga (m)
 const B3 = (x, y, z) => [x, z, -y];              // solidScene costruisce con y in alto
-const lit = new Set();                           // frecce accese dai simboli: F (guida) e v
+// Frecce accese all'apertura: L e ω, che si confrontano, e la coppia dei motori. Le altre si accendono dai simboli.
+const START = ['L', 'w', 'tau'], flip = new Set(), lit = id => START.includes(id) !== flip.has(id);
 const baseZ = p => { const c = sc_(p); return c === 'ballet' ? 1.66 : c === 'groove' ? 2 * rOf(p) + 0.06 : railZ(p) + 0.1; };   // da dove partono le frecce sull'asse
 
 // Piatto girevole su colonna e base; con motor la colonna è il motore.
@@ -157,7 +162,7 @@ export default {
   view(p) {
     if (p.show3d) {
       // Il perno della camera sta sull'asse, a metà altezza della scena: girando con il dito il modello resta al suo posto.
-      const scn = sc_(p), tq = scn === 'torque', wide = !phone(), hw = tq ? (wide ? 4.05 : 3.5) : scn === 'ballet' ? (wide ? 1.5 : 1.2) : innerWidth >= 1180 ? 1.95 : wide ? 2.85 : 1.9, hh = scn === 'ballet' ? (wide ? 1.55 : 1.65) : 1.4, cz = scn === 'ballet' ? (wide ? 1.2 : 1.32) : tq ? (wide ? 0.72 : 0.42) : wide || sheet() ? 0.42 : scn === 'groove' ? 0.85 : 0.66;
+      const scn = sc_(p), tq = scn === 'torque', wide = !phone(), big = innerWidth >= 1180, hw = tq ? (big ? 4.3 : wide ? 4.05 : 3.5) : scn === 'ballet' ? (wide ? 1.5 : 1.2) : big ? 1.95 : wide ? 2.85 : 1.9, hh = scn === 'ballet' ? (wide ? 1.55 : 1.65) : big && !tq ? 1.56 : 1.4, cz = scn === 'ballet' ? (wide ? 1.2 : 1.32) : tq ? (big ? 0.52 : wide ? 0.72 : 0.42) : big ? 0.35 : wide || sheet() ? 0.42 : 0.66;
       return { xmin: -hw, xmax: hw, ymin: -hh, ymax: hh, cz };
     }
     // A destra resta il posto per le barre.
@@ -246,16 +251,30 @@ export default {
     return isTq(p) ? undefined : 'live';
   },
 
-  // Toccando una massa compaiono i simboli che accendono la forza della guida e la velocità (il peso è retto dal piatto).
+  // Toccando una massa o un piatto (la ballerina), a moto fermo, compaiono i simboli che accendono e spengono le frecce.
   bodies(s, p, { scale }) {
-    const scn = sc_(p);
-    if (!V || scn === 'ballet' || scn === 'torque') return [];
-    const k = kin(s, p), pick = (id, tx, c) => ({ id, tex: tx, color: ink?.vec[c], on: lit.has(id), run: () => { lit.has(id) ? lit.delete(id) : lit.add(id); } });
-    return massPts(s, p).map((q, i) => {
-      const [x, y] = V.p(q.x, q.y, q.z), c = Math.cos(q.a), sn = Math.sin(q.a), xy = (u, v) => [u * c - v * sn, u * sn + v * c], [fx, fy] = xy(p.m * k.ar, p.m * k.at);
-      return { key: 'm' + (i + 1), title: `\\text{la massa ${i + 1}}`, x, y, rPx: Math.max(22, (scn === 'groove' ? rOf(p) : discR(p)) * scale + 4), m: p.m, color: 'vel', noResize: true,
-        forces: [{ name: 'F', fx, fy, color: 'normal' }], a: xy(k.ar, k.at), v: xy(k.vr, k.w * q.r), picks: [pick('F', 'F', 'normal'), pick('v', 'v', 'vel')] };
+    if (!V) return [];
+    const scn = sc_(p), tq = scn === 'torque', solid = V.tilt() > 0.001, cam = V.cam;
+    const pick = (id, tx, c) => ({ id, tex: tx, color: ink?.vec[c], on: lit(id), run: () => { flip.has(id) ? flip.delete(id) : flip.add(id); } });
+    const row = B => { const col = B ? 'weight' : 'vel', q = tq ? (B ? '_B' : '_A') : ''; return [...(solid ? [pick('L', 'L' + q, 'friction')] : []), pick('w', '\\omega' + q, col), ...(tq && solid ? [pick('tau', '\\tau', 'tension')] : []), pick('r', B ? 'r_2' : 'r', col), pick('v', 'v', col), pick('F', 'F', 'normal')]; };
+    // La riga sta sempre nello stesso posto: sotto il piatto e le sue scritte (su schermo stretto a sinistra della tacca delle forze), o di fianco alle gambe della ballerina.
+    const at = (cx, x, y) => {
+      const S = (...q) => cam.toScreen(...V.p(...q)), [bx, by] = cam.toScreen(x, y); let X, T;
+      if (scn === 'ballet' && solid) { const [a, b] = S(0, 0, 0.42); X = a - Math.max(170, 0.45 * scale + 125); T = b - 22; }
+      else { const [a, b] = solid ? S(cx - V.u[0] / Math.hypot(V.u[0], V.u[1]) * (RP + 0.2), -V.u[1] / Math.hypot(V.u[0], V.u[1]) * (RP + 0.2), -TH / 2) : S(cx, scn === 'ballet' ? -1.15 : -RP - 0.1, 0); X = phone() && !tq ? 126 : a; T = b + (tq ? (solid && phone() ? 68 : 40) : 10); }
+      return [X - bx, T + 54 - by];
+    };
+    const pts = massPts(s, p), size = scn === 'groove' || scn === 'ballet' ? rOf(p) : discR(p);
+    const out = pts.map((q, i) => {
+      const k = kin(s, p, q.B), [x, y] = V.p(q.x, q.y, q.z), c = Math.cos(q.a), sn = Math.sin(q.a), xy = (u, v) => [u * c - v * sn, u * sn + v * c], [fx, fy] = xy(p.m * k.ar, p.m * k.at);
+      return { key: 'm' + (i + 1), title: `\\text{la massa ${i + 1}}`, x, y, rPx: Math.max(22, size * scale + 4), m: p.m, color: q.B ? 'weight' : 'vel', noResize: true,
+        forces: [{ name: 'F', fx, fy, color: 'normal' }], a: xy(k.ar, k.at), v: xy(k.vr, k.w * q.r), picks: row(q.B), pickAt: at(q.cx, x, y) };
     });
+    for (const q of this.plats(s, p)) {
+      const bal = scn === 'ballet', [x, y] = V.p(q.cx, 0, bal && solid ? 0.8 : 0);
+      out.push({ key: 'plat' + q.id, title: bal ? '\\text{la ballerina}' : `\\text{la piattaforma${q.id && ' ' + q.id}}`, x, y, rPx: (bal ? 0.45 : RP * 0.8) * scale, m: p.Mp, color: q.col, noResize: true, noRing: true, forces: [], a: [0, 0], v: [0, 0], picks: row(q.id === 'B'), pickAt: at(q.cx, x, y) });
+    }
+    return out;
   },
 
   mount() { stage.reset(); },
@@ -284,17 +303,25 @@ export default {
   },
 
   solid(P, S, s, p, ui, W) {
-    const M = S.M, scn = sc_(p), tq = scn === 'torque', pts = massPts(s, p), sc = P.cam.scale, few = sheet() || (P.cam.w < 1180 && (scn === 'ballet' || (scn === 'groove' && !phone()))), ARROW = arrowTop(p), k = W.tilt(0.8), z0 = baseZ(p), rr = rOf(p);
+    const M = S.M, scn = sc_(p), tq = scn === 'torque', pts = massPts(s, p), sc = P.cam.scale, few = sheet() || (P.cam.w < 1180 && (scn === 'ballet' || scn === 'groove')), ARROW = arrowTop(p), k = W.tilt(0.8), z0 = baseZ(p), rr = rOf(p);
     solidScene(solids(s, p, pts, M));   // few: dove le formule sono vicine i valori si leggono lì, accanto alle frecce restano i simboli
 
-    // Circonferenza percorsa dalle masse (raggio r) e, nella scanalatura, la traccia vista da fuori.
+    // Nella scanalatura la traccia vista da fuori; a richiesta la distanza r dall'asse.
     if (scn === 'groove') { if (s.trail.length > 1) W.line(P, s.trail.map(([x, y]) => [x, y, 0.012]), { color: 'vel', width: 2.4, alpha: 0.95 }); }
-    else if (scn !== 'ballet') for (const q of tq ? [pts[0], pts[2]] : [pts[0]]) W.line(P, W.ring([q.cx, 0, 0.012], q.r, 'z', 72), { color: q.B ? 'weight' : 'vel', width: 2, dash: [5, 5], alpha: 0.75 * k });
+    if (lit('r')) for (const q of tq ? [pts[0], pts[2]] : [pts[0]]) {
+      // Circonferenza e raggio, fermo sullo schermo mentre il piatto gira; la misura sta fuori dal modello (per B a destra).
+      const z = scn === 'ballet' ? HZ : 0.012, sd = q.B ? 1 : -1, ux = sd * W.r[0], uy = sd * W.r[1], out = scn === 'ballet' ? q.r + rr + 0.12 : RP + 0.1, col = q.B ? 'weight' : 'vel', g = S.grow('r3' + q.B, 0.6);
+      W.line(P, W.ring([q.cx, 0, z], q.r, 'z', 72), { color: col, width: 2, dash: [5, 5], alpha: 0.75 * k });
+      W.line(P, [[q.cx, 0, z], [q.cx + ux * q.r * g, uy * q.r * g, z]], { color: col, width: 3, alpha: k });
+      W.line(P, [[q.cx + ux * q.r, uy * q.r, z], [q.cx + ux * out, uy * out, z]], { color: col, width: 1.4, dash: [3, 4], alpha: 0.8 * k * g });
+      const [a, b] = W.S(P, q.cx + ux * out, uy * out, z), n = q.B ? 'r_2' : 'r';
+      tex(P, a + sd * 5, b, phone() ? n : `${n}=${uq('m', q.r)}`, { size: 17, color: M.vec[col], halo: M.bg, align: sd < 0 ? 'right' : 'left', alpha: k * g });
+    }
 
     // L e ω lungo l'asse, ognuna in scala proporzionale con sé stessa: se I si dimezza, ω raddoppia e L resta lunga uguale.
     const pl = this.plats(s, p), Lm = p.tau * p.tMax, wm = tq ? Lm / Iof(p, Math.min(p.r, p.r2)) : s.L / Iof(p, Math.min(RMIN, p.r)), gap = 0.17;
     const tips = pl.map(q => {
-      const lL = (tq ? q.L / Lm * ARROW : 0.64 * ARROW) * S.grow('L3' + q.id, 0.7) * k, lw = q.w / wm * ARROW * S.grow('w3' + q.id, 0.7) * k, x1 = q.cx + gap * W.r[0], y1 = gap * W.r[1], sub = q.id && '_' + q.id;
+      const lL = lit('L') ? (tq ? q.L / Lm * ARROW : 0.64 * ARROW) * S.grow('L3' + q.id, 0.7) * k : 0, lw = lit('w') ? q.w / wm * ARROW * S.grow('w3' + q.id, 0.7) * k : 0, x1 = q.cx + gap * W.r[0], y1 = gap * W.r[1], sub = q.id && '_' + q.id;
       if (lL * sc > 4) W.arrow(P, [q.cx, 0, z0], [q.cx, 0, z0 + lL], { color: 'friction', width: 4 });
       if (lw * sc > 4) W.arrow(P, [x1, y1, z0], [x1, y1, z0 + lw], { color: q.col, width: 3.4 });
       const [a, b] = W.S(P, q.cx, 0, z0 + lL), [c, d] = W.S(P, x1, y1, z0 + lw);
@@ -304,6 +331,7 @@ export default {
       if (lw * sc > 14) tex(P, c + 14, Math.min(d + 19, rim), tq || few ? `\\omega${sub}` : `\\omega=${!phone() && P.cam.w < 1180 ? tn(q.w, 2) : uq('rad/s', q.w, 2)}`, { size: 18, color: M.vec[q.col], halo: M.bg, align: 'left', alpha: k });
       // Tacca al valore di partenza: ω se ne allontana, L no.
       if (!tq && s.t > 0) for (const [x, y, h, sd] of [[0, 0, 0.64 * ARROW, -1], [x1, y1, Iof(p, Math.min(RMIN, p.r)) / Iof(p, p.r) * ARROW, 1]]) {
+        if (!lit(sd < 0 ? 'L' : 'w')) continue;
         const [u, v] = W.S(P, x, y, z0 + h * k); P.ctx.save(); P.ctx.globalAlpha = 0.75 * k * S.grow('tick', 0.5, 0.7); P.ctx.strokeStyle = M.text; P.ctx.lineWidth = 1.5; P.ctx.setLineDash([3, 3]);
         P.ctx.beginPath(); P.ctx.moveTo(u + sd * 4, v); P.ctx.lineTo(u + sd * 24, v); if (sd > 0 && v < d - 6) { P.ctx.moveTo(c, d - 4); P.ctx.lineTo(u, v); P.ctx.lineTo(u + 4, v); } P.ctx.stroke(); P.ctx.restore();
       }
@@ -315,30 +343,35 @@ export default {
 
     // Verso di rotazione attorno al piatto; con il motore è la coppia τ, uguale per A e per B.
     for (const q of pl) {
-      const R = scn === 'ballet' ? 0.72 : RP + 0.2, a0 = tq ? -2.35 : -1.95, span = (tq ? 0.8 : clamp(0.35 + 1.1 * q.w / wm, 0.6, 1.45)) * S.grow('arc3', 0.7);
-      W.arcArrow(P, [q.cx, 0, -TH / 2], R, a0, a0 + span, { axis: 'z', color: tq ? 'tension' : 'vel', width: 3, tip: 12, alpha: 0.95 * k });
+      const R = scn === 'ballet' ? 0.72 : RP + 0.2, a0 = tq ? -2.35 : -1.95, span = (tq ? 0.8 : clamp(0.35 + 1.1 * q.w / wm, 0.6, 1.45)) * (lit(tq ? 'tau' : 'w') ? S.grow('arc3', 0.7) : 0);
+      if (lit(tq ? 'tau' : 'w')) W.arcArrow(P, [q.cx, 0, -TH / 2], R, a0, a0 + span, { axis: 'z', color: tq ? 'tension' : 'vel', width: 3, tip: 12, alpha: 0.95 * k });
       if (!tq) continue;
       const [a, b] = W.S(P, q.cx + (R + 0.04) * Math.cos(a0 + 0.3), (R + 0.04) * Math.sin(a0 + 0.3), -TH / 2), [c, d] = W.S(P, q.cx, -R, -TH / 2), I = Iof(p, q.r);
-      tex(P, a - 10, b + 14, '\\tau', { size: 19, color: M.vec.tension, halo: M.bg, alpha: k });
+      if (lit('tau')) tex(P, a - 10, b + 14, '\\tau', { size: 19, color: M.vec.tension, halo: M.bg, alpha: k });
       tex(P, c, d + 30, phone() ? `I_${q.id}=${tn(I, 1)}` : `I_${q.id}=${uq('kg·m²', I, 1)}\\quad ${C(q.col, `\\omega_${q.id}`)}=${uq('rad/s', q.w, 1)}`, { size: 17, color: M.text, halo: M.bg, alpha: k });
       if (phone()) tex(P, c, d + 54, `\\omega_${q.id}=${uq('rad/s', q.w, 1)}`, { size: 17, color: M.vec[q.col], halo: M.bg, alpha: k });
     }
 
-    // Forza della guida e velocità, a richiesta.
-    if ((scn === 'arms' || scn === 'groove') && lit.size) {
-      const q = kin(s, p), F = p.m * Math.hypot(q.ar, q.at), fs = forceScale(S, [F], { ticks: 1.25 }), kf = p.m * fs.k / sc, kv = 1.6 * Math.sqrt(I0(p) * (scn === 'groove' ? 1 : 2) * p.m) / s.L;
-      pts.forEach((m, i) => {
-        const c = Math.cos(m.a), sn = Math.sin(m.a), go = (id, u, v, color, sym) => {
-          if (!lit.has(id) || Math.hypot(u, v) * sc < 5) return;
-          const e = [m.x + u * c - v * sn, m.y + u * sn + v * c, m.z], [a, b] = W.S(P, ...e), [a0, b0] = W.S(P, m.x, m.y, m.z), l = Math.hypot(a - a0, b - b0) || 1;
-          P.arrow(...W.p(m.x, m.y, m.z), ...W.p(...e), { color, key: id + i, width: 3.4 });
-          tex(P, a + (a - a0) / l * 18, b + (b - b0) / l * 18, `\\vec ${sym}`, { size: 17, color: M.vec[color], halo: M.bg });
-        };
-        go('F', q.ar * kf, q.at * kf, 'normal', 'F'); go('v', q.vr * kv, q.w * m.r * kv, 'vel', 'v');
-      });
-      if (lit.has('F')) scaleBar(P, fs, { alpha: 0.9 });
-    }
+    this.vectors(P, S, s, p, pts, W);
     if (scn === 'groove') this.bump(P, S, s, pts[0], W, rr);
+  },
+
+  // Velocità delle masse e forza della guida (o del braccio), a richiesta: in 3D e nel disegno piatto.
+  vectors(P, S, s, p, pts, W) {
+    if (S.snap || !(lit('F') || lit('v'))) return;
+    const M = S.M, sc = P.cam.scale, scn = sc_(p), tq = scn === 'torque', ks = pts.map(m => kin(s, p, m.B)), fs = forceScale(S, ks.map(q => p.m * Math.hypot(q.ar, q.at)), { ticks: 1.25 }), kf = p.m * fs.k / sc;
+    // La velocità più alta possibile è lunga 80 cm: ω r = L r/I è massima quando le masse valgono quanto la piattaforma.
+    const kv = tq ? 0.8 / (p.tau * p.tMax * Math.max(p.r / Iof(p, p.r), p.r2 / Iof(p, p.r2))) : 1.6 * Math.sqrt(I0(p) * (scn === 'groove' ? 1 : 2) * p.m) / s.L;
+    pts.forEach((m, i) => {
+      const q = ks[i], c = Math.cos(m.a), sn = Math.sin(m.a), go = (id, u, v, color) => {
+        if (!lit(id) || Math.hypot(u, v) * sc < 5) return;
+        const e = [m.x + u * c - v * sn, m.y + u * sn + v * c, m.z], [a, b] = W.S(P, ...e), [a0, b0] = W.S(P, m.x, m.y, m.z), l = Math.hypot(a - a0, b - b0) || 1;
+        P.arrow(...W.p(m.x, m.y, m.z), ...W.p(...e), { color, key: id + i, width: 3.4 });
+        tex(P, a + (a - a0) / l * 18, b + (b - b0) / l * 18, `\\vec ${id}`, { size: 17, color: M.vec[color], halo: M.bg });
+      };
+      go('F', q.ar * kf, q.at * kf, 'normal'); go('v', q.vr * kv, q.w * m.r * kv, m.B ? 'weight' : 'vel');
+    });
+    if (lit('F')) scaleBar(P, fs, { alpha: 0.9 });
   },
 
   // Urto contro il fermo: un anello che si allarga e svanisce.
@@ -388,15 +421,16 @@ export default {
     const order = pts.slice().sort((u, v) => W.depth(u.x, u.y, u.z) - W.depth(v.x, v.y, v.z));
     for (const q of order) sphere(P, W, [q.x, q.y, q.z], rr, { color: q.B ? M.body.red : M.body.blue, alpha: 1, spin: q.B ? s.th2 : s.th });
     for (const q of tq ? [pts[0], pts[2]] : [pts[0]]) {
-      if (q.r * sc <= 30) continue;
+      if (!(S.snap || lit('r')) || q.r * sc <= 30) continue;
       brace(P, [q.cx, 0], [q.x, q.y], symVal(P, q.B ? 'r_2' : 'r', uq('m', q.r)), { side: 1, gap: rr * sc + 4, size: 15, grow: S.grow(q.B ? 'r2' : 'r', 0.6), color: M.text, alpha: 0.8 });
     }
+    this.vectors(P, S, s, p, pts, W);
     if (scn === 'groove') this.bump(P, S, s, pts[0], W, rr);
 
     for (const pl of plats) {
       const { cx, th } = pl, col = pl.B ? 'weight' : 'vel';
       // Verso di rotazione: un arco che gira con il piatto.
-      if (Math.abs(pl.w) > 1e-6 || !tq) {
+      if ((S.snap || lit('w')) && (Math.abs(pl.w) > 1e-6 || !tq)) {
         const [a, b] = W.S(P, cx, 0, 0), rad = (ballet ? 1.1 : RP + 0.2) * sc, a0 = th + 0.2, a1 = th + 0.9;
         ctx.save(); ctx.globalAlpha = 0.8; ctx.strokeStyle = ctx.fillStyle = M.vec[col]; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.arc(a, b, rad, -a0, -a1, true); ctx.stroke();
