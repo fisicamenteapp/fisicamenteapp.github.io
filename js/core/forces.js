@@ -26,5 +26,6 @@ export function scaleBar(P, { k, u }, { right = 28, y = null, alpha = 1 } = {}) 
   ctx.beginPath(); ctx.moveTo(x0, b); ctx.lineTo(x1, b);
   for (const x of [x0, x1]) { ctx.moveTo(x, b - 5); ctx.lineTo(x, b + 5); }
   ctx.stroke(); ctx.restore();
-  tex(P, x0 - 10, b + 5, `\\text{scala delle forze}\\quad ${uq('N', u, u < 1 ? 1 : 0)}`, { size: 14, color: M.muted, align: 'right', halo: M.bg, alpha });
+  const room = x0 - 10 > 165;   // a sinistra non c'è posto per la scritta intera: resta il valore
+  tex(P, x0 - 10, b + 5, `${room ? '\\text{scala delle forze}\\quad ' : ''}${uq('N', u, u < 1 ? 1 : 0)}`, { size: 14, color: M.muted, align: 'right', halo: M.bg, alpha });
 }

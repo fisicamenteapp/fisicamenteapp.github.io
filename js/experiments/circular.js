@@ -1,17 +1,32 @@
 import { deg, tn, clamp } from '../core/math.js';
 import { ball, palette } from '../core/shapes.js';
-import { tex, texBox, isAxesShown } from '../core/manim.js';
+import { tex, texBox, isAxesShown, palette as paletteM } from '../core/manim.js';
 import { uq, un, ut, uf, utn } from '../core/units.js';
 import { Stage, brace, angleMark, rate01, C, CT, symVal, degTeX } from '../core/annot.js';
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { forceScale, scaleBar } from '../core/forces.js';
 
 const stage = new Stage();   // regia: frecce che crescono, ambientazione che nasce dal centro, graffa del raggio
-const num = (v, d = 2) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ',');
+const back = background3d('circular', { default3d: true, labels: false });
+let view3 = null, ink = null;   // ultima camera 3D e palette, per toccare e trascinare a camera girata
+let appCam = null;              // camera dello schermo, per mettere la riga dei simboli
+let turned = 0;                 // rotazione della camera scelta col dito (px), da annullare quando servono i grafici
 
 const TWO_PI = 2 * Math.PI;
 const guided = () => document.body.classList.contains('guided');
 const T_REF = 8;      // istante di riferimento per la scala delle frecce
 const GX = 1.6, GW = 2.6;   // grafici di seno e coseno: distanza dal centro e lunghezza dell'asse dei tempi (in raggi)
+
+// Schermo stretto: formule sopra la scena, non di fianco; con il foglio dei parametri aperto restano solo gli oggetti.
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
+const sheet = () => phone() && !guided() && document.body.classList.contains('insp-open');
+const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
+// Frecce accese e spente dai simboli accanto al corpo. All'apertura solo le due che spiegano il moto: velocità e accelerazione
+// verso il centro. In lezione tutte le accelerazioni, perché il testo ne parla, e nessuna forza.
+const on = new Set(['v', 'ac']);
+const lit = id => (guided() ? ['v', 'ac', 'at', 'a'].includes(id) : on.has(id));
 
 // Leggi orarie esatte del moto circolare uniformemente accelerato.
 // Se la velocità e l'accelerazione tangenziale hanno segno opposto, il corpo frena e si ferma a tStop.
@@ -42,7 +57,7 @@ function scales(p, k) {
 function bodyLook(p, k) {
   const R = p.R;
   if (p.scene === 'road') return { len: 4.2 * k, minPx: 30 * k, size: 4.2 * k };
-  const [f, color, minPx] = p.scene === 'carousel' ? [0.07, 'blue', 12] : p.scene === 'wheel' ? [0.06, 'yellow', 9] : [0.05, 'red', 11];
+  const [f, color, minPx] = p.scene === 'drum' ? [0.09, 'blue', 12] : p.scene === 'carousel' ? [0.07, 'blue', 12] : p.scene === 'wheel' ? [0.06, 'yellow', 9] : [0.05, 'red', 11];
   return { r: R * f * k, color, minPx: minPx * k, size: 2 * R * f * k };
 }
 
@@ -99,6 +114,89 @@ function carFlat(P, x, y, angle, lenPx) {
   ctx.restore();
 }
 
+/* ---------------- Modello pieno ---------------- */
+
+// Il centro del corpo sta sempre a quota zero: frecce, maniglie e trascinamenti vivono in quel piano.
+// Giostra, strada, filo e cestello sono orizzontali, visti dall'alto; la ruota è verticale, vista di fronte.
+const upright = p => p.scene === 'wheel';
+const carLen = (p, k) => clamp(4.2, 0.33 * p.R, 0.5 * p.R) * k;   // un'auto vera su una curva di 50 m sarebbe un puntino
+const halfRoad = (p, k) => 0.42 * carLen(p, k);
+// Raggio del modello, quota del piano su cui è disegnata la traiettoria e raggio a schermo del corpo (in metri).
+function shape(p, k) {
+  const R = p.R;
+  if (p.scene === 'road') return { out: R + 1.5 * halfRoad(p, k), z: -0.16 * carLen(p, k), body: 0.36 * carLen(p, k) };
+  if (p.scene === 'carousel') return { out: 1.18 * R, z: -0.15 * R * k, body: 0.12 * R * k };
+  if (p.scene === 'drum') return { out: (1.05 + 0.09 * k) * R, z: -0.09 * R * k, body: 0.09 * R * k };
+  if (p.scene === 'wheel') return { out: 1.16 * R, z: 0, body: 0.065 * R * k };
+  return { out: 1.24 * R, z: -0.07 * R * k, body: 0.07 * R * k };
+}
+
+// Scena vista dall'alto, costruita nel sistema che gira col corpo: lì il corpo sta fermo nel punto (0, quota, −R), la tangente
+// antioraria è −x e il centro è verso +z. La fa girare yaw.
+function solidsFlat(p, s, k0, k) {
+  const R = p.R, { out, z } = shape(p, k), dark = ink.dark, on = guided() ? 1 : p.showProj ? 0 : 1;
+  const path = { R, th0: k0.th0, sweep: s.th - k0.th0, th: s.th, color: ink.vec.vel, ref: on, ray: p.scene === 'point' ? 0 : 1, w: 0.0075 * R };
+  const scene = { up: 'z', yaw: s.th - Math.PI / 2, unit: 0.25 * R, far: 13, bound: [-1.02 * out, 1.02 * out, -1.02 * out, 1.02 * out], plates: [], boxes: [], balls: [], bars: [], cyls: [], shapes: [] }, { plates, boxes, balls, bars, cyls, shapes } = scene;
+  const disc = (r, y1, h, o) => plates.push({ c: [0, y1 - h / 2, 0], r, h, ...o });   // y1 = quota della faccia di sopra
+  if (p.scene === 'carousel') {
+    disc(out, z, 0.06 * R, { color: dark ? '#596070' : '#d8cdb4', col2: dark ? '#4b515f' : '#e9e0cb', look: 'sectors', path });
+    disc(0.8 * R, z - 0.06 * R, 0.05 * R, { color: 'steel', cast: false });
+    disc(0.13 * R, z + 0.1 * R, 0.1 * R, { color: 'yellow', bevel: 0.03 * R });
+    // Quattro seggiolini: lo schienale sta fuori, ed è lui che spinge il bambino verso il centro.
+    const w = 0.17 * R * k, h = 0.07 * R * k, t = 0.028 * R * k, H = 0.19 * R * k;
+    for (const [a, b] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      const q = R + 0.052 * R * k + t / 2;
+      boxes.push({ c: [a * R, z + h / 2, b * R], s: [w, h, w], color: 'wood', cast: false }, { c: [a * (q + 0.03 * R * k), z + H / 2, b * (q + 0.03 * R * k)], s: a ? [t, H, w] : [w, H, t], color: 'wood' });
+    }
+    plates.push({ c: [0, z + h + 0.08 * R * k, -R], r: 0.062 * R * k, h: 0.16 * R * k, bevel: 0.045 * R * k, color: 'blue' });
+    balls.push({ c: [0, z + h + 0.215 * R * k, -R], r: 0.062 * R * k, color: dark ? '#e0b48c' : '#d6a279' });
+    scene.floor = z - 0.11 * R;
+  } else if (p.scene === 'road') {
+    const L = carLen(p, k), f = -Math.sign(s.v || p.v0 || p.at || 1), hr = halfRoad(p, k);   // f: da che parte sta il muso lungo x
+    disc(out, z, 0.02 * R, { color: dark ? '#4a4e59' : '#8e8a82', col2: dark ? '#2c3a30' : '#cfd8b8', look: 'road', half: hr, bevel: 0.004 * R, path: { ...path, w: 0.009 * R } });
+    disc(0.018 * R, z + 0.09 * R, 0.09 * R, { color: 'yellow', bevel: 0.004 * R });   // paletto al centro della curva
+    const prof = q => q.map(([x, y]) => [x * f * L, y * L]), at = [0, z, -R];
+    shapes.push({ c: at, d: 0.43 * L, color: 'red', bevel: 0.022 * L, pts: prof([[-0.5, 0.06], [0.5, 0.06], [0.5, 0.15], [0.44, 0.185], [0.2, 0.215], [-0.45, 0.225], [-0.5, 0.2]]) });
+    shapes.push({ c: at, d: 0.36 * L, color: dark ? '#20242d' : '#3a3f49', gloss: 0.9, bevel: 0.012 * L, pts: prof([[-0.4, 0.21], [0.24, 0.21], [0.08, 0.325], [-0.26, 0.325]]) });
+    shapes.push({ c: at, d: 0.35 * L, color: 'red', bevel: 0.01 * L, pts: prof([[-0.27, 0.315], [0.085, 0.315], [0.06, 0.345], [-0.24, 0.345]]) });
+    for (const a of [-0.3, 0.31]) for (const b of [-0.19, 0.19]) cyls.push({ c: [a * f * L, z + 0.085 * L, -R + b * L], r: 0.085 * L, w: 0.08 * L, color: dark ? '#17181c' : '#2b2c30', cast: false });
+    for (const b of [-0.14, 0.14]) boxes.push({ c: [0.497 * f * L, z + 0.135 * L, -R + b * L], s: [0.02 * L, 0.04 * L, 0.09 * L], color: '#fff3c4', cast: false }, { c: [-0.497 * f * L, z + 0.165 * L, -R + b * L], s: [0.02 * L, 0.035 * L, 0.09 * L], color: '#7d1f1a', cast: false });
+    boxes.push({ c: [0, z + 0.12 * L, -R], s: [L, 0.2 * L, 0.43 * L], draw: false }, { c: [-0.08 * f * L, z + 0.27 * L, -R], s: [0.44 * L, 0.13 * L, 0.35 * L], draw: false });
+    scene.floor = z - 0.02 * R;
+  } else if (p.scene === 'drum') {
+    const rb = 0.09 * R * k, ri = R + rb, steel = dark ? '#9aa3b5' : '#c3c1bb';
+    disc(ri, z, 0.03 * R, { color: steel, look: 'holes', gloss: 0.4, bevel: 0.002 * R, path });
+    plates.push({ c: [0, z + 0.06 * R, 0], r: ri + 0.05 * R, ri, h: 0.2 * R, color: steel, look: 'wall', gloss: 0.5, bevel: 0.014 * R });
+    disc(0.1 * R, z + 0.1 * R, 0.1 * R, { color: 'steel', bevel: 0.03 * R, gloss: 0.5 });
+    balls.push({ c: [0, 0, -R], r: rb, color: 'blue' });
+    scene.floor = z - 0.05 * R;
+  } else {
+    const rb = 0.07 * R * k, rod = Math.abs(p.at) > 1e-9;   // un filo tira soltanto: per spingere lungo la tangente serve un'asta
+    disc(out, z, 0.06 * R, { color: dark ? '#565d6d' : '#ddd3bd', gloss: 0.4, path });
+    disc(0.035 * R, 0.035 * R, 0.035 * R - z, { color: 'steel', bevel: 0.008 * R, gloss: 0.5 });
+    bars.push({ a: [0, 0, 0], b: [0, 0, -R + rb * 0.9], r: (rod ? 0.014 : 0.0075) * R, color: rod ? 'steel' : 'rope' });
+    balls.push({ c: [0, 0, -R], r: rb, color: 'red' });
+    scene.floor = z - 0.06 * R;
+  }
+  return scene;
+}
+
+// Ruota verticale: cerchione, copertone e raggi girano insieme al catarifrangente giallo, il punto che si segue.
+function solidsWheel(p, th, k) {
+  const R = p.R, dark = ink.dark, zc = -0.09 * R, at = [0, 0, zc], bars = [], y0 = -1.32 * R;
+  for (let i = 0; i < 12; i++) {
+    const a = th + (i + 0.5) * TWO_PI / 12, q = zc + (i % 2 ? 0.035 : -0.035) * R;   // raggi alternati, dai due lati del mozzo
+    bars.push({ a: [0.07 * R * Math.cos(a), 0.07 * R * Math.sin(a), q], b: [0.94 * R * Math.cos(a), 0.94 * R * Math.sin(a), zc], r: 0.0075 * R, color: 'steel', cast: false });
+  }
+  bars.push({ a: [0, 0, -0.42 * R], b: [0, 0, 0.0], r: 0.03 * R, color: 'steel', cast: false });
+  const alone = p.showProj;   // sotto la ruota scorre il grafico di x: niente cavalletto, e il suolo sta più in basso della camera
+  return { unit: 0.4 * R, floor: alone ? -7 * R : y0 - 0.07 * R, far: 9, bars, bound: [-1.17 * R, 1.17 * R, -0.62 * R, 0.12 * R],
+    discs: [{ c: at, r: 1.16 * R, ri: 1.045 * R, w: 0.12 * R, color: dark ? '#3b3e48' : '#4a4a4c' }],
+    cyls: [{ c: at, r: 1.05 * R, in: 0.93 * R, w: 0.09 * R, color: 'steel' }, { c: at, r: 0.085 * R, w: 0.12 * R, color: 'steel' },
+      { c: [R * Math.cos(th), R * Math.sin(th), -0.025 * R], r: 0.065 * R * k, w: 0.05 * R, color: 'yellow' }],
+    boxes: alone ? [] : [{ c: [0, y0 / 2 + 0.05 * R, -0.36 * R], s: [0.13 * R, -y0 + 0.1 * R, 0.12 * R], color: 'solid' }, { c: [0, y0 - 0.035 * R, -0.25 * R], s: [0.95 * R, 0.07 * R, 0.7 * R], color: 'solid' }] };
+}
+
 // Etichette dei vettori, tutte alla stessa distanza dalla punta (dal bordo della maniglia, se la freccia ne ha una)
 // e mai sovrapposte: se una scritta tocca una già posata, o un ostacolo (maniglie, corpo), scivola di lato,
 // perpendicolare alla sua freccia. Arriva sfumando alla fine della crescita della freccia, come in Stage.
@@ -106,17 +204,18 @@ const LABEL_GAP = 8;
 function labeler(S, P) {
   const placed = [];
   const hits = (x, y, hw, hh) => placed.some(r => Math.abs(r.x - x) < r.hw + hw && Math.abs(r.y - y) < r.hh + hh);
-  const put = (x0, y0, x1, y1, src, color, key, { clear = 0, delay = 0, alpha = 1 } = {}) => {
+  const put = (x0, y0, x1, y1, src, color, key, { clear = 0, delay = 0, alpha = 1, side = 0 } = {}) => {
     if (S.snap) return;
     const la = alpha * rate01(S.grow('arr:' + key, 0.6, delay));
     const [a, b] = P.S(x0, y0), [c, d] = P.S(x1, y1), L = Math.hypot(c - a, d - b);
     if (la <= 0.01 || L <= 18) return;
     const ux = (c - a) / L, uy = (d - b) / L, B = texBox(P, src, 17), hw = B.w / 2 + 2, hh = (B.bot - B.top) / 2 + 1;
     const dd = clear + LABEL_GAP + Math.abs(ux) * hw + Math.abs(uy) * hh;
-    let x = c + ux * dd, y = d + uy * dd;
+    const sd = side * (Math.abs(uy) * hw + Math.abs(ux) * hh + 5), sb = side ? dd * 0.7 : 0;
+    let x = c + ux * (dd - sb) - uy * sd, y = d + uy * (dd - sb) + ux * sd;
     search: if (hits(x, y, hw, hh)) {
       // Primo posto libero più vicino: di lato alla freccia (da una parte o dall'altra) o un po' oltre la punta.
-      for (let k = 1; k <= 5; k++) for (const [px, py] of [[-uy, ux], [uy, -ux], [ux, uy]]) {
+      for (let k = 1; k <= 9; k++) for (const [px, py] of [[-uy, ux], [uy, -ux], [ux, uy]]) {
         const qx = x + px * k * 9, qy = y + py * k * 9;
         if (!hits(qx, qy, hw, hh)) { x = qx; y = qy; break search; }
       }
@@ -129,6 +228,24 @@ function labeler(S, P) {
   put.block = (wx, wy, r) => { const [a, b] = P.S(wx, wy); put.blockS(a, b, r); };
   return put;
 }
+
+// Forze sul corpo, situazione per situazione, con le componenti nello spazio: la massa è di riferimento (1 kg) se p.m manca.
+// Verso il centro tira il filo (T), oppure spingono schienale o parete (F_c) o l'attrito della strada (f_c). Peso e reazione del piano
+// sono verticali: si vedono solo in 3D di sbieco. Nella ruota il peso sta nel piano del moto: F è la spinta del cerchione, ma − P.
+const G = 9.81;
+function forcesOf(p, s, R = p.R) {
+  const m = p.m ?? 1, ac = m * s.v * s.v / R, at = s.stopped ? 0 : m * p.at, ux = Math.cos(s.th), uy = Math.sin(s.th), W = m * G;
+  const [c, t] = { road: ['f_c', 'f_t'], point: ['T', 'F_t'] }[p.scene] ?? ['F_c', 'F_t'], push = Math.abs(p.at) > 1e-9, sum = [-ux * ac - uy * at, -uy * ac + ux * at, 0];
+  return [
+    { id: 'Fc', name: c, F: [-ux * ac, -uy * ac, 0], color: p.scene === 'point' ? 'tension' : 'applied', plane: true },
+    push && { id: 'Ft', name: t, F: [-uy * at, ux * at, 0], color: 'applied', plane: true },
+    upright(p) ? { id: 'P', name: 'P', F: [0, -W, 0], color: 'weight' } : p.show3d && !p.showProj && { id: 'P', name: 'P', F: [0, 0, -W], color: 'weight' },
+    upright(p) ? { id: 'N', name: 'F', F: [sum[0], sum[1] + W, 0], color: 'normal' } : p.show3d && !p.showProj && { id: 'N', name: 'N', F: [0, 0, W], color: 'normal' },
+    push && { id: 'sum', name: '\\Sigma F', F: sum, color: 'acc' },
+  ].filter(Boolean);
+}
+// Trascinamento (px) che riporta l'elevazione dal limite a quella voluta (0,0052 rad per px, vedi view3d.js).
+const pitchBack = (wheel, pitch) => (wheel ? pitch : pitch + 5) * deg / 0.0052;
 
 function arrowTo(P, x, y, dx, dy, cap, opts) {
   const L = Math.hypot(dx, dy);
@@ -167,12 +284,13 @@ export default {
 
   params: [
     { key: 'scene', type: 'select', label: 'Ambientazione', value: 'carousel', live: true,
-      options: [{ label: 'Giostra', value: 'carousel' }, { label: 'Strada', value: 'road' }, { label: 'Ruota', value: 'wheel' }, { label: 'Punto', value: 'point' }] },
+      options: [{ label: 'Giostra', value: 'carousel' }, { label: 'Strada', value: 'road' }, { label: 'Ruota', value: 'wheel' }, { label: 'Cestello', value: 'drum' }, { label: 'Pallina col filo', value: 'point' }] },
     { key: 'R', label: 'Raggio R', unit: 'm', min: 0.1, max: 200, step: 0.05, value: 4, tune: true },
     { key: 'v0', label: 'Velocità iniziale v₀', unit: 'm/s', min: -100, max: 100, step: 0.1, value: 3 },
     { key: 'at', label: 'Accelerazione tangenziale aₜ', short: 'aₜ', unit: 'm/s²', min: -20, max: 20, step: 0.05, value: 0, tune: true },
     { key: 'th0', label: 'Angolo iniziale θ₀', unit: '°', min: 0, max: 360, step: 1, value: 0 },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 30 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showAcc', type: 'toggle', label: 'Vettori accelerazione', value: true, live: true },
     { key: 'showProj', type: 'toggle', label: 'Proiezioni e grafici x(t), y(t) sulla scena', value: false, live: true, refit: true },
     { key: 'strobe', type: 'toggle', label: 'Posizioni ogni 0,25 s', value: false, live: true },
@@ -180,7 +298,8 @@ export default {
 
   presets: [
     { label: 'Giostra', values: { scene: 'carousel', R: 4, v0: 3, at: 0, th0: 0, strobe: false } },
-    { label: 'Centrifuga che parte', values: { scene: 'wheel', R: 0.3, v0: 0, at: 0.3, th0: 0, tMax: 15, strobe: false } },
+    { label: 'Pallina legata a un filo', values: { scene: 'point', R: 0.8, v0: 1.6, at: 0, th0: 0, strobe: false } },
+    { label: 'Centrifuga che parte', values: { scene: 'drum', R: 0.3, v0: 0, at: 0.3, th0: 0, tMax: 15, strobe: false } },
     { label: 'Auto in curva che accelera', values: { scene: 'road', R: 50, v0: 10, at: 1, th0: 270, tMax: 20, strobe: false } },
     // Un giro e mezzo in 8 s: le posizioni ogni 0,25 s si avvicinano, la frenata si vede.
     { label: 'Ruota che frena', values: { scene: 'wheel', R: 0.35, v0: 0.8, at: -0.1, th0: 90, strobe: true } },
@@ -189,8 +308,10 @@ export default {
   view(p) {
     const m = p.R * 1.45;
     // Con le proiezioni accese c'è spazio a destra per y = R sin θ e sotto per x = R cos θ.
-    if (p.showProj) return { xmin: -m, xmax: GX * p.R + GW * p.R + 0.2 * p.R, ymin: -GX * p.R - GW * p.R - 0.2 * p.R, ymax: m };
-    return { xmin: -m, xmax: m, ymin: -m, ymax: m };
+    const room = !phone() || sheet() ? null : { top: guided() ? 118 : 165, bottom: p.showProj ? 0 : 60 };
+    if (p.showProj) return { xmin: -m, xmax: GX * p.R + GW * p.R + 0.2 * p.R, ymin: -GX * p.R - GW * p.R - 0.2 * p.R, ymax: m, room };
+    if (p.show3d) return upright(p) ? { xmin: -1.5 * p.R, xmax: 1.5 * p.R, ymin: -1.5 * p.R, ymax: 1.4 * p.R, room } : { xmin: -(phone() ? 1.5 : 1.4) * p.R, xmax: (phone() ? 1.5 : 1.4) * p.R, ymin: -1.12 * p.R, ymax: 0.98 * p.R, room };
+    return { xmin: -m, xmax: m, ymin: -m, ymax: m, room };
   },
 
   init(p) {
@@ -235,12 +356,16 @@ export default {
     const b = bodyLook(p, size('body')), m = p.m ?? 1;
     const ux = Math.cos(s.th), uy = Math.sin(s.th), tx = -uy, ty = ux;
     const ac = s.v * s.v / p.R, aT = s.stopped ? 0 : p.at;
-    const forces = [{ name: 'F_c', fx: -m * ac * ux, fy: -m * ac * uy, color: 'normal' }];
-    if (Math.abs(aT) > 1e-9) forces.push({ name: 'F_t', fx: m * aT * tx, fy: m * aT * ty, color: 'friction' });
+    const all = forcesOf(p, s), forces = all.filter(f => f.plane).map(f => ({ name: f.name, fx: f.F[0], fy: f.F[1], color: f.color }));
+    // Accanto al corpo solo i simboli che accendono e spengono le frecce, fermi sotto il modello.
+    const [x, y] = at3(p, p.R * ux, p.R * uy), [px, py] = at3(p, 0, -(upright(p) ? 1.4 : 1.3) * p.R);
+    const row = phone() && appCam ? appCam.toWorld(appCam.w / 2, appCam.h - (appCam.padFn?.().bottom ?? 128) + 32) : null;   // schermo stretto: riga fissa fra le scritte e gli interruttori
+    const pick = (id, tex, c) => ({ id: id + tex, tex, color: ink?.vec[c], on: lit(id), run: () => { on.has(id) ? on.delete(id) : on.add(id); } });
+    const picks = [pick('v', 'v', 'vel'), ...(p.showAcc ? [pick('ac', 'a_c', 'acc'), ...(Math.abs(p.at) > 1e-9 ? [pick('at', 'a_t', 'friction'), pick('a', 'a', 'weight')] : [])] : []), ...all.map(f => pick(f.id, f.name, f.color))];
     return [{
       key: 'body', title: 'il corpo',
-      x: p.R * ux, y: p.R * uy,
-      rPx: Math.max(b.size * scale, b.minPx) / 2,
+      x, y, picks, pickAt: row ? [(row[0] - x) * scale, (y - row[1]) * scale] : [(px - x) * scale, (y - py) * scale + 58],
+      rPx: p.show3d ? Math.max(shape(p, size('body')).body * scale, 11) : Math.max(b.size * scale, b.minPx) / 2,
       m, color: 'vel',
       v: [s.v * tx, s.v * ty],
       a: [-ac * ux + aT * tx, -ac * uy + aT * ty],
@@ -254,12 +379,13 @@ export default {
     const c = Math.cos(k.th0), sn = Math.sin(k.th0);
     const bx = p.R * c, by = p.R * sn;
     return [
-      { id: 'pos', x: bx, y: by },
-      { id: 'v0', x: bx - sn * KV * p.v0, y: by + c * KV * p.v0 },
-    ];
+      ['pos', bx, by],
+      ['v0', bx - sn * KV * p.v0, by + c * KV * p.v0],
+    ].map(([id, X, Y]) => { const [x, y] = at3(p, X, Y); return { id, x, y }; });
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     if (id === 'pos') {
       p.R = clamp(Math.round(Math.hypot(wx, wy) * 20) / 20, 0.1, 200);
       p.th0 = (Math.round(Math.atan2(wy, wx) / deg) + 360) % 360;
@@ -274,9 +400,31 @@ export default {
   },
 
   mount() { stage.reset(); },
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = paletteM(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  // Con i grafici accesi la camera sta a piombo e il dito sposta la scena: altrimenti le ombre non sarebbero più alla stessa altezza.
+  orbit(dx, dy, p) { const ok = orbit3d('circular', !!p.show3d && !p.showProj, dx, dy); if (ok) turned += dx; return ok; },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M;
+    const S = stage.begin(P, ui), S0 = P.S, wheel = upright(p), up = wheel ? 'y' : 'z';
+    const [pitch, yaw] = p.showProj ? [wheel ? 0 : -5, 0] : wheel ? [7, -16] : [-44, 0];
+    const V3 = S.snap ? null : camera3d(S, 'circular', !!p.show3d, pitch * deg, yaw * deg, { up }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) {
+      view3 = V; appCam = P.cam;
+      // Cambiando situazione o accendendo i grafici la rotazione fatta col dito si annulla.
+      const key = up + !!p.showProj;
+      if (key !== this.camKey) { if (this.camKey && turned) { orbit3d('circular', !!p.show3d, -turned, 0); orbit3d('circular', !!p.show3d, 0, wheel ? -1e5 : 1e5); if (!p.showProj) orbit3d('circular', !!p.show3d, 0, pitchBack(wheel, pitch)); } turned = 0; this.camKey = key; }
+    }
+    ink = S.M; P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M;
     // Il raggio mostrato insegue quello vero quando cambia da fermo; in corsa o trascinando segue subito.
     const [R] = S.smooth('R', [p.R], 0.12, !!ui.active || !!ui.api?.running);
     const q = { ...p, R }, k = kin(q), { KV, KA, cap } = scales(q, k);
@@ -289,7 +437,10 @@ export default {
     const sc = P.cam.scale, Rpx = R * sc;
     const b = bodyLook(q, ui.size('body') * S.born('body'));
     const gs = S.grow('scene:' + p.scene, 0.7);
-    if (gs > 0.01) {
+    const kz = ui.size('body'), sh = shape(q, kz);
+    if (V) solidScene(upright(p) ? solidsWheel(q, s.th, kz) : solidsFlat(q, s, k, kz));
+    else if (gs > 0.01) {
+      if (p.scene === 'drum') { ring(P, Rpx * 1.09 * gs, { width: 1.5, alpha: 0.6, fill: 'text', fillAlpha: 0.035 }); ring(P, Rpx * 1.14 * gs, { width: 1, alpha: 0.4 }); }
       if (p.scene === 'carousel') carouselFlat(P, Rpx * 1.12 * gs);
       if (p.scene === 'road') roadFlat(P, Rpx * gs, Math.max(b.len * sc, b.minPx) * 0.43 * gs);
       if (p.scene === 'wheel') wheelFlat(P, Rpx / 0.94 * gs, s.th);
@@ -297,7 +448,7 @@ export default {
 
     // Assi per il centro (tenui) e traiettoria.
     const ext = R * 1.3;
-    if (isAxesShown()) {   // menu «Vista» → «Assi e numeri»
+    if (isAxesShown() && (!V || p.showProj)) {   // menu «Vista» → «Assi e numeri»
       P.line([[-ext, 0], [ext, 0]], { color: 'axis', width: 1, alpha: 0.35 });
       P.line([[0, -ext], [0, ext]], { color: 'axis', width: 1, alpha: 0.35 });
       if (!p.showProj) P.text(ext, 0, 'x', { color: 'muted', dx: 10 });   // con le proiezioni lì comincia il grafico del seno
@@ -306,28 +457,40 @@ export default {
 
     const circle = [];
     for (let i = 0; i <= 160; i++) circle.push([R * Math.cos(TWO_PI * i / 160), R * Math.sin(TWO_PI * i / 160)]);
-    P.line(circle, { color: 'ideal', width: 1.2, dash: [5, 6], alpha: 0.6 });
+    const flat = !V || upright(p);   // sul piano orizzontale traiettoria, raggio e angolo sono dipinti sul modello: il corpo li copre
+    if (flat) P.line(circle, { color: 'ideal', width: 1.2, dash: [5, 6], alpha: 0.6 });
 
     // Arco già percorso (al più un giro intero).
     const swept = s.th - k.th0;
-    if (Math.abs(swept) >= TWO_PI) P.line(circle, { color: 'vel', width: 2.5, alpha: 0.5 });
+    if (!flat) { /* arco dipinto */ } else if (Math.abs(swept) >= TWO_PI) P.line(circle, { color: 'vel', width: V ? 4 : 2.5, alpha: V ? 0.95 : 0.5 });
     else if (Math.abs(swept) > 1e-4) {
       const n = Math.max(2, Math.ceil(Math.abs(swept) / 0.03)), pts = [];
       for (let i = 0; i <= n; i++) { const a = k.th0 + swept * i / n; pts.push([R * Math.cos(a), R * Math.sin(a)]); }
-      P.line(pts, { color: 'vel', width: 2.5, alpha: 0.5 });
+      P.line(pts, { color: 'vel', width: V ? 4 : 2.5, alpha: V ? 0.95 : 0.5 });
     }
 
-    if (p.strobe) for (const a of s.strobe.slice(-48)) P.circle(R * Math.cos(a), R * Math.sin(a), 4, { fill: 'muted', alpha: 0.45 });
+    if (p.strobe) for (const a of s.strobe.slice(-48)) {
+      const X = R * Math.cos(a), Y = R * Math.sin(a);
+      if (!V) { P.circle(X, Y, 4, { fill: 'muted', alpha: 0.45 }); continue; }
+      if (Math.hypot(X - x, Y - y) < sh.body * 1.5) continue;   // il corpo copre i segni che ha sotto
+      const [a1, b1] = P.flat(...V.p(X, Y, sh.z)), ctx = P.ctx;
+      ctx.save(); ctx.globalAlpha = 0.8; ctx.fillStyle = M.text; ctx.beginPath(); ctx.arc(a1, b1, 3.4, 0, 7); ctx.fill(); ctx.restore();
+    }
 
     // Raggio vettore e angolo θ (ridotto all'intervallo [0, 2π)): quote tenui.
-    P.line([[0, 0], [x, y]], { color: 'muted', width: 1.2, alpha: 0.8 });
     const thm = ((s.th % TWO_PI) + TWO_PI) % TWO_PI;
+    if (V && flat) {   // ruota di fronte: asse di riferimento, raggio e arco dell'angolo sul piano del moto
+      P.line([[0, 0], [sh.out, 0]], { color: M.text, width: 1.2, alpha: 0.6 });
+      P.line(Array.from({ length: 49 }, (_, i) => [0.27 * R * Math.cos(thm * i / 48), 0.27 * R * Math.sin(thm * i / 48)]), { color: M.text, width: 2, alpha: 0.9 });
+    }
+    if (flat) P.line([[0, 0], [x, y]], { color: V ? M.text : 'muted', width: V ? 2.6 : 1.2, alpha: 0.8 });
+    const lab = labeler(S, P);
+    if (V) this.quotes(P, S, q, sh, thm, lab, V, p.showProj);
+    else {
     if (thm > 0.02) angleMark(P, 0, 0, 28, 0, thm, symVal(P, '\\theta', degTeX(thm)), { color: M.text, alpha: 0.9 });
     // Graffa del raggio sotto l'asse x.
     brace(P, [0, 0], [R, 0], symVal(P, 'R', uq('m', R)), { side: -1, gap: 9, grow: S.grow('braceR', 0.8), color: M.text, alpha: 0.85 });
     P.circle(0, 0, 3, { fill: 'muted' });
-
-    const lab = labeler(S, P);
     // Le scritte fisse (θ e la misura della graffa) fanno da ostacolo alle etichette dei vettori.
     {
       const [o0, o1] = P.S(0, 0), len = Rpx, w = Math.min(11, Math.max(5, len * 0.12));
@@ -339,6 +502,7 @@ export default {
         lab.blockS(o0 + Math.cos(m) * Rt, o1 - Math.sin(m) * Rt, Bt.w / 2 + 2, ht + 1);
       }
     }
+    }
     // Proiezioni: il loro moto è armonico.
     if (p.showProj) {
       P.line([[x, y], [x, 0]], { color: 'vel', width: 1, dash: [3, 4], alpha: 0.7 });
@@ -347,8 +511,10 @@ export default {
       P.circle(0, y, 5, { fill: 'weight' });
       // Nomi delle proiezioni, salvo quando il corpo coprirebbe la scritta (proiezione ovvia, scritta d'ingombro).
       const [px, py] = P.S(x, y), [qx, qy] = P.S(x, 0), [rx, ry] = P.S(0, y);
+      if (V) { /* in 3D i nomi li portano gli assi dei grafici, fuori dal modello */ } else {
       if (Math.hypot(px - qx, py - qy - 17) > 30) { P.text(x, 0, 'x(t)', { color: 'vel', size: 12.5, align: 'center', dy: 17 }); lab.blockS(qx, qy + 17, 16, 10); }
       if (Math.hypot(px - rx + 26, py - ry) > 34) { P.text(0, y, 'y(t)', { color: 'weight', size: 12.5, align: 'right', dx: -12 }); lab.blockS(rx - 28, ry, 16, 10); }
+      }
       sineCosine(P, S, q, k, s.t, x, y, M);
     }
 
@@ -357,33 +523,70 @@ export default {
       const c = Math.cos(k.th0), sn = Math.sin(k.th0), bx = R * c, by = R * sn;
       const hx = bx - sn * KV * p.v0, hy = by + c * KV * p.v0;
       lab.block(bx, by, 13); lab.block(hx, hy, 13);
-      if (Math.abs(p.v0) > 1e-9) {
+      if (Math.abs(p.v0) > 1e-9 && lit('v')) {
         P.arrow(bx, by, hx, hy, { color: 'vel', key: 'v0', width: 4 });
         lab(bx, by, hx, hy, '\\vec v_0', 'vel', 'v0', { clear: 13 });
       }
-      P.handle(hx, hy, ui.active === 'v0');
+      if (!V) P.handle(hx, hy, ui.active === 'v0');
     }
 
     // Corpo e vettori istantanei.
-    if (p.scene === 'road') {
+    if (V) { /* il corpo è pieno */ } else if (p.scene === 'road') {
       const dir = Math.sign(s.v || p.v0 || p.at || 1);
       carFlat(P, x, y, s.th + dir * Math.PI / 2, Math.max(b.len * sc, b.minPx));
     } else ball(P, x, y, { r: b.r, color: b.color, minPx: b.minPx });
-    if (s.t === 0) P.handle(x, y, ui.active === 'pos');
+    if (s.t === 0 && !V) P.handle(x, y, ui.active === 'pos');
     // Sulla scena solo i nomi dei vettori: i valori e le formule sono nel pannello.
     // Le etichette si posano dopo tutte le frecce, dalla più importante: v, poi a_c e a_t, infine a.
     const tips = [];
-    if (s.t > 0 && Math.abs(s.v) > 1e-9) tips.push(['\\vec v', 'vel', 'v', arrowTo(P, x, y, tx * KV * s.v, ty * KV * s.v, cap, { color: 'vel', key: 'v', width: 4 })]);
-    if (p.showAcc) {
-      const ac = s.v * s.v / R, aT = s.stopped ? 0 : p.at;
-      if (ac > 1e-9) tips.push(['\\vec a_c', 'acc', 'ac', arrowTo(P, x, y, -ux * KA * ac, -uy * KA * ac, cap, { color: 'acc', key: 'ac', width: 3.5 })]);
+    if (s.t > 0 && lit('v') && Math.abs(s.v) > 1e-9) tips.push(['\\vec v', 'vel', 'v', arrowTo(P, x, y, tx * KV * s.v, ty * KV * s.v, cap, { color: 'vel', key: 'v', width: 4 })]);
+    const ac = s.v * s.v / R, aT = s.stopped ? 0 : p.at;
+    if (p.showAcc) {   // le accelerazioni non scavalcano il centro: oltre quella lunghezza sono tratteggiate
+      if (lit('ac') && ac > 1e-9) tips.push(['\\vec a_c', 'acc', 'ac', arrowTo(P, x, y, -ux * KA * ac, -uy * KA * ac, 0.94 * R, { color: 'acc', key: 'ac', width: 3.5 })]);
       if (Math.abs(aT) > 1e-9) {
-        tips.push(['\\vec a_t', 'friction', 'at', arrowTo(P, x, y, tx * KA * aT, ty * KA * aT, cap, { color: 'friction', key: 'at', width: 3.5 })]);
-        tips.push(['\\vec a', 'weight', 'a', arrowTo(P, x, y, (-ux * ac + tx * aT) * KA, (-uy * ac + ty * aT) * KA, cap, { color: 'weight', key: 'a', width: 2.5, dash: [5, 4], alpha: 0.85 })]);
+        if (lit('at')) tips.push(['\\vec a_t', 'friction', 'at', arrowTo(P, x, y, tx * KA * aT, ty * KA * aT, 0.94 * R, { color: 'friction', key: 'at', width: 3.5 })]);
+        if (lit('a')) tips.push(['\\vec a', 'weight', 'a', arrowTo(P, x, y, (-ux * ac + tx * aT) * KA, (-uy * ac + ty * aT) * KA, 0.94 * R, { color: 'weight', key: 'a', width: 2.5, dash: [5, 4], alpha: 0.85 })]);
       }
     }
-    if (s.t > 0) lab.block(x, y, Math.max(b.size * sc, b.minPx) / 2 + 2);
-    for (const [src, col, key, [ex, ey]] of tips) lab(x, y, ex, ey, src, col, key);
+    // Forze, tutte nella stessa scala (la tacca la dichiara). Quelle nel piano del moto stanno di fianco alle accelerazioni, che hanno le stesse direzioni.
+    const act = S.snap ? [] : forcesOf(q, s, R).filter(f => lit(f.id)), ftips = [];
+    if (act.length) {
+      const fs = forceScale(S, act.map(f => Math.hypot(...f.F)), { ticks: phone() ? 1.6 : 2.2 }), kf = fs.k / sc;
+      const [mv] = S.smooth('aside', [p.showAcc && (lit('ac') || lit('a')) ? 1 : 0], 0.12), d = -(Math.sign(s.v) || 1) * 16 / sc * mv, inPlane = P.S;
+      if (V) P.S = P.flat;
+      for (const f of act) {
+        if (Math.hypot(...f.F) * fs.k < 3) continue;
+        const o = f.plane || f.id === 'sum' ? d : 0, a = [x + tx * o, y + ty * o, 0], e = a.map((c, i) => c + f.F[i] * kf), [A, B] = V ? [V.p(...a), V.p(...e)] : [a, e];
+        P.arrow(A[0], A[1], B[0], B[1], { color: f.color, key: f.id, width: f.id === 'sum' ? 5.5 : 4 });
+        ftips.push([f.id === 'sum' ? '\\Sigma\\vec F' : `\\vec ${f.name}`, f.color, f.id, B, A]);
+      }
+      P.S = inPlane;
+      const bar = phone() ? { right: P.cam.w - 236, y: (P.cam.padFn?.().top ?? 126) + 62 } : {};   // schermo stretto: sotto il pulsante dei cursori
+      if (!sheet() && !document.body.classList.contains('deriving')) scaleBar(P, fs, { alpha: 0.9, ...bar });
+    }
+    if (s.t > 0) lab.block(x, y, V ? sh.body * sc + 2 : Math.max(b.size * sc, b.minPx) / 2 + 2);
+    // Con la tangenziale accesa a_c e a sono vicine: i nomi stanno da parti opposte (a sta dalla parte di a_t).
+    const tw = Math.abs(aT) > 1e-9 && ac > 1e-9 && lit('a') ? Math.sign(aT) : 0;
+    for (const [src, col, key, [ex, ey], [X, Y] = [x, y]] of tips) lab(X, Y, ex, ey, src, col, key, { side: V ? { ac: -tw, a: tw, at: Math.sign(aT) }[key] ?? 0 : 0 });
+    if (V) P.S = P.flat;   // le punte delle forze sono già proiettate
+    for (const [src, col, key, B, A] of ftips) lab(A[0], A[1], B[0], B[1], src, col, key);
+  },
+
+  // Raggio e angolo in 3D: i segni stanno sul modello, i valori fuori, in fondo all'asse da cui si misura θ.
+  quotes(P, S, q, sh, thm, lab, V, proj) {
+    if (proj || sheet() || document.body.classList.contains('deriving')) return;
+    const M = S.M, R = q.R, g = S.grow('quotes', 0.8), corner = phone() && Math.abs(turned) < 40;   // schermo stretto: nell'angolo in basso a destra, che il disco lascia libero
+    const at = (x, y) => P.flat(...V.p(x, y, sh.z)), [cx, cy] = at(0, 0), [x0, y0] = at(sh.out, 0), src = [symVal(P, '\\theta', degTeX(thm)), symVal(P, 'R', uq('m', R))], B = src.map(t => texBox(P, t, 17)), w = Math.max(B[0].w, B[1].w);
+    let x1, y1, x, y;
+    if (corner) { [x1, y1] = at((upright(q) ? 1.32 : 1.22) * R, -(upright(q) ? 1.36 : 1.12) * R); x = x1 - w / 2; y = y1 + 29; }
+    else {   // girando la camera i valori restano in fondo all'asse, sempre dalla parte di fuori
+      [x1, y1] = at(1.5 * R, 0);
+      const l = Math.hypot(x1 - cx, y1 - cy) || 1, ux = (x1 - cx) / l, uy = (y1 - cy) / l;
+      x = clamp(x1 + ux * (w / 2 + 10), w / 2 + 12, P.cam.w - w / 2 - 12); y = y1 + uy * 40;
+    }
+    const ctx = P.ctx; ctx.save(); ctx.strokeStyle = M.text; ctx.globalAlpha = 0.5 * g; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.restore();
+    src.forEach((t, i) => tex(P, x - w / 2, y + (i ? 14 : -14), t, { size: 17, color: M.text, halo: M.bg, align: 'left', alpha: g }));
+    lab.blockS(x, y, w / 2 + 6, 28);
   },
 
   // Condizione mostrata sulla scena: come varia il modulo della velocità, e dove punta di conseguenza l'accelerazione.
@@ -436,7 +639,7 @@ export default {
   derivation(p) {
     const v = CT('vel', 'v'), dv = CT('vel', '\\Delta v'), ac = CT('acc', 'a_c');
     return {
-      id: 'ac', title: 'Accelerazione centripeta', anchor: [-1.55 * p.R, 0.75 * p.R], side: 'left', rows: 4,
+      id: 'ac', title: 'Accelerazione centripeta', ...(phone() ? { anchor: [0, -(p.show3d && !upright(p) ? 1.05 : 1.5) * p.R], side: 'below', rows: 3 } : { anchor: [-1.55 * p.R, 0.75 * p.R], side: 'left', rows: 4 }),   // schermo stretto: di lato ci sono le formule
       steps: [
         { tex: dv + ' \\approx ' + v + '\\,\\Delta\\theta', note: 'In un tempo breve la velocità ruota di Δθ, come il raggio' },
         { tex: ac + ' = \\frac{' + dv + '}{\\Delta t} \\approx ' + v + '\\,\\frac{\\Delta\\theta}{\\Delta t}', note: 'L’accelerazione è la variazione di velocità nel tempo' },
@@ -510,7 +713,7 @@ $$\\frac{m v^2}{R} \\le \\mu_s\\, m g \\quad\\Longrightarrow\\quad v_{\\max} = \
 <ol>
   <li>Nella «Giostra», raddoppia $v_0$: come cambiano $T$ e $a_c$? E se invece raddoppi $R$ lasciando uguale $v_0$?</li>
   <li>Trascina la freccia $v_0$ dalla parte opposta: cosa cambia nel grafico <i>Angolo</i>?</li>
-  <li>Con «Centrifuga che parte» osserva come ruota il vettore $\\vec a$ totale: all'inizio è tangente, poi punta quasi verso il centro. Perché?</li>
+  <li>Con «Centrifuga che parte» tocca il corpo, accendi $a$ e osserva come ruota l'accelerazione totale: all'inizio è tangente, poi punta quasi verso il centro. Perché?</li>
   <li>Con «Ruota che frena» prevedi quanti giri compie prima di fermarsi, poi verifica.</li>
   <li>Con accelerazione nulla, il grafico <i>Angolo</i> è una retta. Che forma ha quando $a_t \\neq 0$?</li>
 </ol>
