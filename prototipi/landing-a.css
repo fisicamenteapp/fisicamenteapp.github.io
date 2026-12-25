@@ -1,0 +1,51 @@
+/* Bozza A, «Il cubo»: una scena sola, fissa dietro, e il testo che scorre davanti. */
+.film { position: relative; height: calc(4.9 * var(--vh, 100vh)); }
+.stage { position: sticky; top: 0; height: var(--vh, 100vh); overflow: hidden; background: var(--bg) center / cover no-repeat; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#stage3d { display: none; }
+#ink { pointer-events: none; }
+.still #stage3d, .still .grab { display: none !important; }
+.beat { position: absolute; left: var(--edge); width: min(25rem, 36vw); height: var(--vh, 100vh); top: calc(var(--at) * var(--vh, 100vh)); display: flex; flex-direction: column; justify-content: center; pointer-events: none; }
+.beat h2 { font-size: clamp(34px, 3.7vw, 50px); line-height: 1.08; letter-spacing: -.01em; }
+.beat p { margin-top: 16px; font-size: 18px; color: var(--soft); max-width: 24em; text-wrap: pretty; }
+#b0 { width: min(46rem, 62vw); justify-content: flex-start; padding-top: calc(16 * var(--vh, 100vh) / 100); }
+#b0 h1 { font-size: clamp(54px, 9.2vw, 128px); line-height: 1; letter-spacing: -.03em; margin-left: -.04em; }
+#b0 p { font-size: clamp(18px, 1.75vw, 22px); line-height: 1.45; color: var(--text); margin-top: 22px; max-width: 22em; }
+.law { margin-top: 34px; font-family: var(--cm); white-space: nowrap; }
+.law .f .katex { font-size: 34px; }
+.law .n { margin-top: 12px; font-size: 23px; font-variant-numeric: tabular-nums; }
+.law b { font-weight: 400; display: inline-block; text-align: center; }
+#n2a { min-width: 3.1em; } #n3a { min-width: 1.8em; }
+#b3 { left: auto; right: var(--edge); }
+
+.grab { position: absolute; left: 0; top: 0; touch-action: none; cursor: grab; border-radius: 50%; }
+.grab:active { cursor: grabbing; }
+.grab.ring { width: 56px; height: 56px; margin: -28px; }
+.grab.ring::before, .grab.body::before { content: ""; position: absolute; inset: 17px; border-radius: 50%; border: 2.5px solid var(--acc); background: color-mix(in srgb, var(--acc) 45%, var(--bg)); transition: inset .18s; }
+.grab.body::before { inset: 37px; border-color: var(--text); background: color-mix(in srgb, var(--text) 30%, transparent); }
+#gPush::before { transform: translate(38px, 20px); }
+.grab.ring:hover::before, .grab.ring:active::before { inset: 14px; }
+.grab.body { width: 96px; height: 96px; margin: -48px; border-radius: 16px; }
+.grab[hidden] { display: none; }
+
+.index { position: relative; background: var(--bg); padding: 14vh var(--edge) 8vh; }
+.index > h2 { font-size: clamp(36px, 4.6vw, 60px); line-height: 1.05; letter-spacing: -.015em; margin-bottom: 7vh; }
+.area { display: grid; grid-template-columns: minmax(11rem, 1fr) 3fr; gap: 4px 40px; padding: 18px 0; }
+.area h3 { font-size: 23px; line-height: 44px; }
+.area ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0 30px; }
+.area li a { display: block; min-width: 44px; line-height: 44px; font-size: 17px; color: var(--soft); }
+.foot { display: grid; grid-template-columns: minmax(11rem, 1fr) 3fr; gap: 24px 40px; align-items: center; padding: 6vh var(--edge) calc(9vh + env(safe-area-inset-bottom)); }
+.foot .enter { justify-self: start; min-height: 52px; line-height: 52px; padding: 0 28px; border-radius: 26px; font-size: 18px; }
+.foot p { max-width: 36em; color: var(--soft); font-size: 16px; }
+@media (hover: hover) { .area li a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; } }
+
+@media (max-width: 760px) {
+  #b3 { left: var(--edge); }
+  .beat, #b0 { width: auto; right: var(--edge); justify-content: flex-start; padding-top: calc(82px + env(safe-area-inset-top)); }
+  #b0 h1 { font-size: 17vw; }
+  .beat p { font-size: 17px; margin-top: 10px; }
+  .law { margin-top: 18px; } .law .f .katex { font-size: 28px; } .law .n { font-size: 20px; margin-top: 6px; }
+  .area, .foot { grid-template-columns: 1fr; }
+  .area ul { gap: 0 24px; }
+}
+@media (max-height: 520px) { .beat, #b0 { justify-content: flex-start; padding-top: 70px; } .law { margin-top: 14px; } }

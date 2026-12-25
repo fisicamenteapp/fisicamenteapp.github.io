@@ -1,0 +1,17 @@
+<!doctype html><html lang="it" data-theme="dark"><head><meta charset="utf-8"><title>Banco di posa della teca</title>
+<!-- Posa gli esperimenti veri e ne fa le figure ferme della bozza B. Lo pilota landing-genera.py. -->
+<link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../vendor/katex/katex.min.css"></head>
+<body class="clean-capture guided"><div style="position:relative;width:560px;height:420px"><canvas id="stage3d" style="position:absolute;inset:0;width:100%;height:100%"></canvas><canvas id="ink" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+<script type="module">
+import { Vivo } from './landing-b-vivo.js';
+let now = 1000; performance.now = () => now;
+const W = 560, H = 420, K = 1.5, gl = document.getElementById('stage3d'), ink = document.getElementById('ink'), v = new Vivo(gl, ink); v.size(W, H, 2);
+await Promise.all(['20px KaTeX_Main', 'italic 20px KaTeX_Math', '20px KaTeX_Size2', '20px KaTeX_AMS'].map(f => document.fonts.load(f)));
+window.prova = async (id, theme = 'dark', type = 'image/webp') => {
+  document.documentElement.dataset.theme = theme; v.open(await v.load(id));
+  for (let i = 0; i < 90; i++) { now += 1000 / 60; v.frame(0); }
+  const c = document.createElement('canvas'); c.width = W * K; c.height = H * K; const x = c.getContext('2d'); x.fillStyle = v.colors.bg; x.fillRect(0, 0, c.width, c.height);
+  if (v.solid) x.drawImage(gl, 0, 0, c.width, c.height); x.drawImage(ink, 0, 0, c.width, c.height);
+  return [v.solid, '', c.toDataURL(type, .84)];
+};
+</script></body></html>

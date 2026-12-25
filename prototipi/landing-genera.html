@@ -1,0 +1,29 @@
+<!doctype html><html lang="it" data-theme="dark"><head><meta charset="utf-8"><title>Generatore dei dati delle bozze</title>
+<link rel="stylesheet" href="../vendor/katex/katex.min.css"><script src="../vendor/katex/katex.min.js"></script></head>
+<body><script type="module">
+// Prepara landing-dati.js: indice preso dal registro dell'app e formule già composte da KaTeX, così le bozze non scaricano né l'uno né l'altro.
+// Lo pilota landing-genera.py.
+import { AREAS } from '../js/experiments/registry.js';
+const c = (k, t) => `\\htmlClass{t-${k}}{${t}}`, V = t => c('vel', t), W = t => c('weight', t), S = t => c('spring', t), N = t => c('normal', t), A = t => c('acc', t), E = t => c('friction', t), B = t => c('tension', t);
+const F = {
+  board: '', builder: `\\Sigma\\vec F=m\\,${A('\\vec a')}`,
+  uniform: `x=x_0+${V('v_0')}t+\\tfrac12 ${A('a')}t^2`, projectile: `y=x\\tan\\theta-\\frac{g\\,x^2}{2${V('v_0')}^2\\cos^2\\theta}`, incline: `${W('P_\\parallel')}=mg\\sin${A('\\alpha')}`,
+  circular: `${A('a_c')}=\\omega^2 r`, relative: `${V('\\vec v')}=${V('\\vec u')}+\\vec v_O`,
+  collision1d: `m_1${V('v_1')}+m_2${V('v_2')}=\\text{cost}`, collision2d: `\\vec p_1+\\vec p_2=\\text{cost}`, masscenter: `x_{CM}=\\frac{m_1x_1+m_2x_2}{m_1+m_2}`, pulleys: `${A('a')}=\\frac{m_1-m_2}{m_1+m_2}\\,g`,
+  lever: `${W('F_1')}b_1=${N('F_2')}b_2`, rolling: `${A('a')}=\\frac{g\\sin\\alpha}{1+I/mr^2}`, inertia: `I=\\sum m\\,r^2`, angmom: `${B('L')}=I\\,\\omega`,
+  spring: `${S('F')}=-k\\,${V('x')}`, pendulum: `T=2\\pi\\sqrt{\\frac{L}{g}}`, string: `${V('v')}=\\sqrt{\\frac{${B('T')}}{\\mu}}`, sources: `\\Delta r=n\\lambda`, slit1: `a\\sin\\theta=m\\lambda`, slit2: `d\\sin\\theta=m\\lambda`,
+  orbits: `T^2=\\frac{4\\pi^2}{GM}a^3`, cannon: `${V('v_1')}=\\sqrt{\\frac{GM}{R}}`, gfield: `${A('g')}=\\frac{GM}{r^2}`, threebody: `${W('F')}=\\frac{G\\,m_1m_2}{r^2}`, stars: `L=4\\pi R^2\\sigma T^4`,
+  stevin: `p=p_0+\\rho gh`, archimedes: `${N('S_A')}=\\rho\\,V_{\\text{imm}}\\,g`, bernoulli: `p+\\tfrac12\\rho ${V('v')}^2+\\rho gh=\\text{cost}`,
+  gas: `pV=nRT`, cycles: `\\eta=1-\\frac{T_C}{T_H}`,
+  charges: `${E('E')}=\\frac{kq}{r^2}`, potential: `V=\\frac{kq}{r}`, bfield: `${B('B')}=\\frac{\\mu_0 I}{2\\pi r}`, lorentz: `\\vec F=q\\bigl(${E('\\vec E')}+${V('\\vec v')}\\times${B('\\vec B')}\\bigr)`, emwave: `${E('E')}=c\\,${B('B')}`, circuits: `V=RI`,
+  refraction: `n_1\\sin\\theta_1=n_2\\sin\\theta_2`, lenses: `\\frac1p+\\frac1q=\\frac1f`, mirrors: `f=\\frac R2`,
+  numbers: `\\mathbb N\\subset\\mathbb Z\\subset\\mathbb Q\\subset\\mathbb R`, functions: `y=f(x)`, explog: `e^{\\ln x}=x`, trig: `\\sin^2x+\\cos^2x=1`, sequences: `a_n\\to\\ell`, limits: `\\lim_{x\\to x_0}f(x)=\\ell`,
+  derivatives: `f'(x)=\\lim_{h\\to0}\\frac{f(x+h)-f(x)}{h}`, expderiv: `(e^x)'=e^x`, integrals: `\\int_a^b f'(x)\\,dx=f(b)-f(a)`, odemeth: `y'=g(x)\\,h(y)`, odes: `y'=f(x,y)`, odes2: `${A("x''")}+\\omega^2x=0`,
+  taylor: `f(x)\\approx\\sum_{k=0}^{n}\\frac{f^{(k)}(0)}{k!}x^k`, complex: `e^{i\\theta}=\\cos\\theta+i\\sin\\theta`, surfaces: `z=f(x,y)`,
+};
+const html = t => { if (!t) return ''; try { return katex.renderToString(t, { trust: true, strict: false, output: 'html' }); } catch (e) { console.error(t, e.message); return ''; } };
+const areas = AREAS.map(a => ({ id: a.id, title: a.title, subject: a.subject ?? 'fisica', items: a.experiments.map(e => { if (!(e.id in F)) throw Error('manca ' + e.id); return { id: e.id, title: e.title, sub: e.subtitle, f: html(F[e.id] && '\\displaystyle ' + F[e.id]) }; }) }));
+const big = { plane: `${W('P_\\parallel')}=mg\\sin${A('\\alpha')}`, spring: `${S('F')}=-k\\,${V('x')}`, water: `${N('S_A')}=\\rho\\,V_{\\text{imm}}\\,g` };
+window.OUT = `// Generato da landing-genera.py: non modificare a mano.\nexport const AREAS = ${JSON.stringify(areas, null, 1)};\n`;
+window.OUT_A = `// Generato da landing-genera.py: non modificare a mano.\nexport const FORMULE = ${JSON.stringify(Object.fromEntries(Object.entries(big).map(([k, t]) => [k, html(t)])), null, 1)};\nexport const INDICE = ${JSON.stringify(areas.map(a => ({ title: a.title, subject: a.subject, items: a.items.map(e => [e.id, e.title]) })), null, 1)};\n`;
+</script></body></html>
