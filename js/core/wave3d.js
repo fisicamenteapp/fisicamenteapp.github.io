@@ -1,0 +1,96 @@
+// Superfici d'onda in 3D, sullo stesso motore di manim3d.js. Si chiamano dopo solidScene, a vista 3D attiva. Piano xy, quota lungo z.
+//   rippleTank({ hx, hy, v, t, src, hz, fronts, step, dots, M })
+//     vasca d'acqua 2hx × 2hy; src = [{ x, y, ux, uy, f, ph }] (al massimo 2: posizione a t = 0, velocità, frequenza, fase);
+//     hz = metri di quota per unità di campo (ampliata, si dichiara sulla scena); fronts = linee di cresta nel colore di ogni sorgente;
+//     step = passo dei quadretti sul fondo (0 = niente); dots = [[x, y, z, r]] galleggianti e punte che fanno ombra sull'acqua (al massimo 3).
+//   lightField({ x0, x1, yf, map, lam, w, T, V, hz, color })
+//     onda di regime da una mappa di fasori (vedi phasorMap): z = attacco · (C sin ωT − S cos ωT), a sinistra della parete l'onda piana.
+//   phasorMap(key, { W, H, i0, Cs, Ss, R, A })  mappa in una texture, rifatta solo se cambia la chiave
+//   bandScreen({ x, y0, y1, z0, z1, I, lit, color })   schermo verticale con le frange: I = intensità lungo y (0…1)
+//   softRibbon({ pts, w, y })                  ombra morbida di una corda sul piano d'appoggio (scene con y in alto)
+// Il campo si calcola nello shader a ogni pixel, con la formula dell'esperimento: in JavaScript non passa nessun vertice. Le normali
+// vengono dalle differenze dello stesso campo, quindi dove l'onda si annulla l'acqua è davvero piatta. Le onde più fitte di due pixel
+// sfumano nella quota media invece di creare disegni falsi.
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { kit3d } from './manim3d.js';
+
+const { st, take } = kit3d;
+const rgb = h => new THREE.Vector3(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
+const V4 = () => new THREE.Vector4(), cache = {};
+const NX = 280, NY = 200;                       // maglia della superficie: serve solo alla sagoma, il dettaglio lo dà il pixel
+const grid = () => cache.grid ??= new THREE.PlaneGeometry(2, 2, NX, NY);
+const quad = () => cache.quad ??= new THREE.PlaneGeometry(1, 1);
+
+function layer(key, geo, vert, frag, order, U, opt = {}) {
+  const m = take('wave' + key, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, ...opt,
+    uniforms: Object.fromEntries(Object.entries(U).map(([k, v]) => [k, { value: Array.isArray(v) ? v.map(q => q.clone()) : v?.clone?.() ?? v }])) })));
+  m.geometry = geo; m.frustumCulled = false; m.renderOrder = order;
+  for (const k in U) { const u = m.material.uniforms[k], v = U[k]; if (Array.isArray(v)) v.forEach((q, i) => u.value[i].copy(q)); else if (v?.copy && !v.isTexture) u.value.copy(v); else u.value = v; }
+  return m;
+}
+
+/* ---------------- Vasca ondulatoria ---------------- */
+
+// Contributo di una sorgente, come wave() dell'esperimento. a = (x, y, ux, uy) con la posizione ADESSO; b = (f, giri fatti a t, fase in giri, accesa).
+// Il ritardo s = t − τ risolve |q + u s| = v s, con q dal punto di oggi della sorgente: è la stessa radice, ma senza differenze fra
+// numeri enormi, che in singola precisione darebbero creste tremolanti. Restituisce (quota, giri di fase, istante di emissione, distanza).
+const FIELD = `
+  uniform vec4 uA[2], uB[2]; uniform float uV, uT;
+  vec4 wave(int i, vec2 p) {
+    vec4 a = i == 0 ? uA[0] : uA[1], b = i == 0 ? uB[0] : uB[1]; vec2 q = p - a.xy; float k = uV * uV - dot(a.zw, a.zw), m = dot(q, a.zw);
+    float s = (m + sqrt(m * m + k * dot(q, q))) / k, tau = uT - s, r = uV * s, lam = uV / b.x, turns = b.y - b.x * s + b.z;
+    float on = b.w * step(0.0, tau) * min(1.0, tau * b.x * 2.0);
+    return vec4(on * sqrt(lam / (r + lam)) * sin(6.2831853 * fract(turns)), turns, tau, r);
+  }`;
+const TANK_V = `precision highp float; ${FIELD} uniform vec4 uBox; uniform vec2 uZ; varying vec3 vW;
+  void main() {
+    vec2 p = uBox.xy + position.xy * uBox.zw; vec3 w = vec3(p, uZ.x * uZ.y * (wave(0, p).x + wave(1, p).x));
+    vW = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  }`;
+const LOOK = `
+  float room(vec3 r) { return 0.35 * smoothstep(-0.1, 0.9, r.y) + 0.9 * smoothstep(0.30, 0.36, r.x + 0.25 * r.y) * (1.0 - smoothstep(0.50, 0.58, r.x + 0.25 * r.y)) * step(0.0, r.z); }`;
+const TANK_F = `precision highp float; ${FIELD} ${LOOK}
+  uniform vec4 uBox, uDot[3]; uniform vec3 uEye, uLow, uMid, uTop, uC1, uC2; uniform vec2 uZ; uniform float uNorm, uFronts, uStep, uDark, uRim; varying vec3 vW;
+  float calm(float turns) { return 1.0 - smoothstep(0.22, 0.5, fwidth(turns)); }
+  void main() {
+    vec2 p = vW.xy; vec4 a = wave(0, p), b = wave(1, p); float ka = calm(a.y), kb = calm(b.y), z = ka * a.x + kb * b.x;
+    float e = max(length(fwidth(p)) * 0.7, uZ.x * 0.12);
+    vec2 g = vec2(ka * (wave(0, p + vec2(e, 0)).x - wave(0, p - vec2(e, 0)).x) + kb * (wave(1, p + vec2(e, 0)).x - wave(1, p - vec2(e, 0)).x),
+                  ka * (wave(0, p + vec2(0, e)).x - wave(0, p - vec2(0, e)).x) + kb * (wave(1, p + vec2(0, e)).x - wave(1, p - vec2(0, e)).x)) * uZ.x / (2.0 * e);
+    g /= 1.0 + 0.45 * length(g);   // davanti a una sorgente veloce il pendio sarebbe verticale
+    vec3 n = normalize(vec3(-g, 1.0)), v = normalize(uEye - vW), l = normalize(vec3(-0.62, 0.42, 0.70)), h = normalize(l + v);
+    float q = clamp(z / uNorm, -1.0, 1.0) * (1.0 - 0.55 * uFronts);   // con i fronti accesi la tinta si calma e comandano le linee
+    vec3 col = q > 0.0 ? mix(uMid, uTop, pow(q, 0.8)) : mix(uMid, uLow, pow(-q, 0.8));
+    // Quadretti sul fondo, visti attraverso l'acqua: dritti dove è ferma, piegati dove c'è pendenza.
+    if (uStep > 0.0) { vec2 c = (p - g * uRim * 0.9) / uStep, w = fwidth(c) * 0.9, d = abs(fract(c - 0.5) - 0.5); vec2 s = 1.0 - smoothstep(w * 0.4, w * 1.5, d); col = mix(col, mix(uLow * 0.75, uTop, uDark), 0.17 * max(s.x, s.y) * (1.0 - smoothstep(0.1, 0.35, max(w.x, w.y)))); }
+    float dif = dot(n, l) / l.z; col *= 1.0 + 0.55 * (dif - 1.0);
+    // Ombre di punte e galleggiante, e contatto con l'acqua.
+    for (int i = 0; i < 3; i++) if (uDot[i].w > 0.0) {
+      vec4 d = uDot[i]; float H = max(d.z - vW.z, 0.0), r = length(p - d.xy) / d.w, s = length(p - (d.xy - l.xy / l.z * (H + 0.6 * d.w))) / d.w;
+      col *= (1.0 - 0.42 * (1.0 - smoothstep(0.5, 1.5, s))) * (1.0 - 0.30 * (1.0 - smoothstep(0.85, 1.7, r)));
+    }
+    float fr = 0.03 + 0.55 * pow(1.0 - max(dot(n, v), 0.0), 4.0); vec3 r = reflect(-v, n);
+    col = mix(col, mix(uTop, vec3(1.0), 0.6), clamp(fr * room(vec3(r.x, r.z, r.y)) + 0.42 * pow(max(dot(n, h), 0.0), 90.0), 0.0, 0.8));
+    // Fronti d'onda: dove la fase della sorgente è quella di una cresta (un quarto di giro).
+    if (uFronts > 0.0) for (int i = 0; i < 2; i++) {
+      vec4 q4 = i == 0 ? a : b; float on = i == 0 ? uB[0].w : uB[1].w, w = fwidth(q4.y), c = abs(fract(q4.y - 0.25 + 0.5) - 0.5);
+      col = mix(col, i == 0 ? uC1 : uC2, uFronts * on * step(0.0, q4.z) * (i == 0 ? ka : kb) * (1.0 - smoothstep(w * 0.9, w * 1.9, c)) * max(0.25, 1.0 - q4.w / (2.6 * uBox.z)));
+    }
+    vec2 k = uBox.zw - abs(p - uBox.xy); col *= mix(0.62, 1.0, smoothstep(0.0, uRim * 1.1, min(k.x, k.y)));   // contatto con il bordo
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+
+export function rippleTank({ hx, hy, v, t, src, hz, norm = 1, fronts = 0, step = 0, dots = [], rim = 0.2 }) {
+  if (!st.active) return;
+  const A = [V4(), V4()], B = [V4(), V4()], D = [V4(), V4(), V4()];
+  for (let i = 0; i < 2; i++) {
+    const s = src[i]; if (!s) { A[i].set(0, 0, 0, 0); B[i].set(1, 0, 0, 0); continue; }
+    const tt = Math.max(0, t); A[i].set(s.x + s.ux * tt, s.y + s.uy * tt, s.ux, s.uy); B[i].set(s.f, (s.f * t) % 1, s.ph / (2 * Math.PI), 1);
+  }
+  dots.slice(0, 3).forEach((d, i) => D[i].set(...d));
+  const dark = st.dark, c = (d, l) => rgb(dark ? d : l);
+  const lam = Math.min(...src.filter(Boolean).map(s => (v - Math.hypot(s.ux, s.uy)) / s.f)), cell = Math.max(hx / NX, hy / NY) * 2;
+  const U = { uA: A, uB: B, uDot: D, uV: v, uT: t, uBox: new THREE.Vector4(0, 0, hx, hy), uZ: new THREE.Vector2(hz, Math.min(1, Math.max(0, (lam / cell - 2.5) / 3))), uEye: new THREE.Vector3(...st.camPos), uNorm: norm, uFronts: fronts, uStep: step, uDark: dark ? 1 : 0, uRim: rim,
+    uLow: c('#062638', '#2f7f9c'), uMid: c('#1c6f8a', '#86c0cd'), uTop: c('#a6ecf6', '#f6fdfc'), uC1: rgb(st.M.vec.vel).lerp(c('#ffffff', '#0d3f55'), 0.55), uC2: rgb(st.M.vec.friction) };
+  layer('tank', grid(), TANK_V, TANK_F, 0, U);
+}
