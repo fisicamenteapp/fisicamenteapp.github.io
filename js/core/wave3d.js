@@ -15,7 +15,7 @@ import { kit3d } from './manim3d.js';
 
 const { st, take } = kit3d;
 const rgb = h => new THREE.Vector3(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
-const V4 = () => new THREE.Vector4(), cache = {};
+const V4 = () => new THREE.Vector4(0, 0, 0, 0), cache = {};
 const NX = 280, NY = 200;                       // maglia della superficie: serve solo alla sagoma, il dettaglio lo dà il pixel
 const grid = () => cache.grid ??= new THREE.PlaneGeometry(2, 2, NX, NY);
 const quad = () => cache.quad ??= new THREE.PlaneGeometry(1, 1);
