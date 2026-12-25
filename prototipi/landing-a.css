@@ -3,7 +3,8 @@
 .stage { position: sticky; top: 0; height: var(--vh, 100vh); overflow: hidden; background: var(--bg) center / cover no-repeat; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #stage3d { display: none; }
-#ink { pointer-events: none; }
+#ink, #veil { pointer-events: none; }
+#veil { opacity: 0; }
 .still #stage3d, .still .grab { display: none !important; }
 .beat { position: absolute; left: var(--edge); width: min(25rem, 36vw); height: var(--vh, 100vh); top: calc(var(--at) * var(--vh, 100vh)); display: flex; flex-direction: column; justify-content: center; pointer-events: none; }
 .beat h2 { font-size: clamp(34px, 3.7vw, 50px); line-height: 1.08; letter-spacing: -.01em; }
@@ -14,6 +15,7 @@
 .law { margin-top: 34px; font-family: var(--cm); white-space: nowrap; }
 .law .f .katex { font-size: 34px; }
 .law .n { margin-top: 12px; font-size: 23px; font-variant-numeric: tabular-nums; }
+.law .n { transition: opacity .3s; } .law .n.off { opacity: 0; }
 .law b { font-weight: 400; display: inline-block; text-align: center; }
 #n2a { min-width: 3.1em; } #n3a { min-width: 1.8em; }
 #b3 { left: auto; right: var(--edge); }
