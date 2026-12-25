@@ -14,7 +14,8 @@ export const FOV_DEG = 38;
 const TAN_HALF_FOV = Math.tan(FOV_DEG * DEG / 2);
 
 export class View3D {
-  constructor() { this.up = 'y'; this.k = null; this.fov = FOV_DEG * DEG; this.cam = null; this.set(0, 0); }
+  constructor() { this.up = 'y'; this.k = null; this.lens = 1; this.cam = null; this.set(0, 0); }
+  get fov() { return 2 * Math.atan(TAN_HALF_FOV / this.lens); }   // lens > 1: teleobiettivo, stessa inquadratura da più lontano e prospettiva più debole
 
   bindCam(cam) { this.cam = cam ?? null; return this; }
 
@@ -22,7 +23,7 @@ export class View3D {
   dist0() {
     const cam = this.cam;
     if (!cam || !cam.h || !cam.scale) return 100;
-    return cam.h / (2 * cam.scale * TAN_HALF_FOV);
+    return this.lens * cam.h / (2 * cam.scale * TAN_HALF_FOV);
   }
 
   // Centro ottico sull'area libera (escludendo barra, ispettore e moviola): evita distorsioni prospettiche laterali.
@@ -188,13 +189,13 @@ const orbitOf = key => (orbits[key] ??= { dp: 0, dy: 0, user: false, pitch: 0, u
 //     tenendo subito k = 1 così il canvas WebGL è già attivo senza stacchi 2D→3D;
 //   - accendendo/spegnendo "Vista 3D", transita con rate.smooth in 0,76 s;
 //   - appena l'utente ruota col dito o mouse (orbit3d), cede subito il passo a una risposta diretta (tau = 0,055 s).
-export function camera3d(S, key, on, pitch, yaw, { tau = 0.32, run = 0.76, up = 'y' } = {}) {
+export function camera3d(S, key, on, pitch, yaw, { tau = 0.32, run = 0.76, up = 'y', lens = 1 } = {}) {
   const o = orbitOf(key);
   if (!on) Object.assign(o, { dp: 0, dy: 0, user: false });
   o.pitch = pitch; o.up = up;
   const tp = on ? clampPitch(pitch + o.dp, up) : 0, ty = on ? yaw + o.dy : 0, tk = on ? 1 : 0;
   // Istantanee: la vista di arrivo, senza toccare lo stato della camera sullo schermo.
-  if (S.snap) { const V = new View3D().set(tp, ty, up).bindCam(S.P?.cam); V.k = tk; return V; }
+  if (S.snap) { const V = new View3D().set(tp, ty, up).bindCam(S.P?.cam); V.k = tk; V.lens = lens; return V; }
 
   const now = S.R?.now ?? (performance.now() / 1000);
   const freshMount = (S.R?.frame ?? 99) <= 2;
@@ -241,7 +242,7 @@ export function camera3d(S, key, on, pitch, yaw, { tau = 0.32, run = 0.76, up = 
   }
 
   const V = new View3D().set(c.p, c.y, up).bindCam(S.P?.cam);
-  V.k = c.k; tilts[key] = c.k;
+  V.k = c.k; V.lens = lens; tilts[key] = c.k;
   if (c.k > 0.001 && S.P) m3.sync3d(S.P, V);
   return V;
 }

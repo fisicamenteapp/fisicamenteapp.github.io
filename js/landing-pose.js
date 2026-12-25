@@ -6,8 +6,8 @@
 //   risultano spessi; taglio = [centro x, centro y, larghezza] in frazioni della tela; ink = anche lo strato 2D sopra un modello 3D.
 export const SCENE = {
   board: { mano: true, griglia: true }, builder: { pre: 'Piano inclinato', t: 0.35, box: [-0.4, 6.3, -0.5, 4.2] },
-  uniform: { pre: 'Frenata', t: 1.2, box: [-9.5, 6, -4.5, 5] }, projectile: { pre: 'Superare un muro', t: 1.9, vis: 560, ink: true, p: { v0: 16, theta: 62, xw: 11, hw: 6, showComp: false }, box: [-3.5, 24, -5, 13.5] },
-  incline: { p: { alpha: 32 }, t: 0.8, box: [0.1, 8.5, -0.2, 5.9] }, circular: { t: 0.5, box: [-4.9, 4.9, -5.2, 4.6] }, relative: { pre: 'Fiume: traversata', p: { view: 'S' }, t: 4, vis: 900, taglio: [0.31, 0.6, 0.38] },
+  uniform: { pre: 'Incontro', p: { showTrace: false }, t: 2.5, box: [-3.2, 12.4, -5.2, 6.5] }, projectile: { pre: 'Superare un muro', t: 1.9, vis: 560, ink: true, p: { v0: 16, theta: 62, xw: 11, hw: 6, showComp: false }, box: [-3.5, 24, -5, 13.5] },
+  incline: { p: { alpha: 32 }, t: 0.8, box: [0.1, 8.5, -0.2, 5.9] }, circular: { t: 0.5, box: [-4.9, 4.9, -5.2, 4.6] }, relative: { pre: 'Fiume: traversata', p: { view: 'S' }, t: 4, vis: 900, taglio: [0.31, 0.6, 0.38], ink: true },
   collision1d: { p: { x1: -1.5, x2: 0.9 }, box: [-2.4, 2.1, -1.1, 1.7] }, collision2d: { t: 0.9, box: [-2.5, 0.9, -1.35, 1.35] }, masscenter: { p: { showProj: false }, box: [0, 6.2, -0.9, 3.4] }, pulleys: { t: 0.35, box: [-2.1, 2.1, 0.6, 5.7] },
   lever: { box: [-1.9, 2.3, -0.3, 2.4] }, rolling: { t: 1.0, box: [-0.4, 5.6, -0.8, 2.9] }, inertia: { t: 0.8, box: [-2.0, 2.0, 0.2, 3.5] }, angmom: { t: 0.5, box: [-1.75, 1.75, -1.35, 1.4] },
   spring: { p: { showTrace: false }, box: [-1.4, 1.0, -0.5, 1.1] }, pendulum: { t: 0.2, box: [-0.85, 0.85, -1.85, 0.12] },

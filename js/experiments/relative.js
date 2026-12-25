@@ -1,10 +1,17 @@
 import { deg, tn, clamp, niceStep } from '../core/math.js';
 import { ball, palette as shapePal } from '../core/shapes.js';
-import { tex, texBox, flatFill, FLAT_W } from '../core/manim.js';
+import { tex, texBox, flatFill, FLAT_W, palette } from '../core/manim.js';
 import { uq, un } from '../core/units.js';
 import { Stage, angleMark, brace, createPts, rate01, C, degTeX } from '../core/annot.js';
 import { chartTrace } from '../core/osc.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { FIELD } from '../core/launch3d.js';
+import { addBoat, drawBoat, tree, addWagon, drawWagon, person } from '../core/vehicles3d.js';
+import { riverSkin, WATER } from '../core/river3d.js';
 
+const back = background3d('relative', { default3d: true, labels: false });
+let view3 = null, view3on = true;   // ultima camera 3D, per toccare e trascinare; il fondo del fotogramma lo mette il WebGL
 const stage = new Stage();   // regia: frecce che crescono, passaggio morbido tra i punti di vista, corpi che nascono
 
 const Y_HAND = 2;     // treno: quota del punto di lancio (m)
@@ -131,7 +138,7 @@ function sheet(p) {
   // A destra (fiume) o in alto (treno) restano le formule chiave; in alto a sinistra la condizione.
   const right = river && !open && !phone ? Math.min(330, W * 0.36) : 0, top = phone ? (open ? 8 : 170) : river || open ? 82 : p.A ? 276 : 258;
   // I grafici stanno sotto i riquadri; col treno c'è posto in alto, accanto alle formule.
-  const over = p.showTrace && !river && !open && !phone, bottom = p.showTrace && !over ? 190 : phone ? 62 : 0;   // sul telefono la condizione sta in basso
+  const over = p.showTrace && !river && !open && !phone, bottom = p.showTrace && !over ? 190 : phone ? (p.show3d ? (river ? 108 : 92) : 62) : 0;   // sul telefono la condizione sta in basso
   return { W, H, phone, over, x0: 0, x1: W - right, y0: bottom, y1: H - top };
 }
 
@@ -150,10 +157,12 @@ function layout(s, p, path) {
   const F = sheet(p), river = p.scene === 'river', ext = (a, b) => [...a, ...b].reduce((r, [x]) => [Math.min(r[0], x), Math.max(r[1], x)], [0, 0]);
   const ys = [...s.trailS, ...path.S].map(q => q[1]);
   let a = ext(s.trailS, path.S), b = ext(s.trailP, path.Sp), y;
-  if (river) { const m = p.L * 0.16; a = [a[0] - m, a[1] + m * 1.3]; b = [b[0] - m * 1.3, b[1] + m * 1.3]; y = [-p.L * 0.15, p.L * 1.17]; }
-  else { a = [Math.min(a[0], path.X) - 3, Math.max(a[1], path.X) + 3.4]; b = [Math.min(b[0], -CAR) - 0.8, Math.max(b[1], CAR) + 0.8]; y = [-1.1, Math.max(3.9, ...ys) + 1.1]; }
+  if (river) { const m = p.L * 0.16; a = [a[0] - m, a[1] + m * 1.3]; b = [b[0] - m * 1.3, b[1] + m * 1.3]; y = [-p.L * 0.15 + (p.show3d ? Math.min(0, ...ys) : 0), p.L * 1.17]; }
+  else { const m = p.show3d ? CAR + 0.7 : 3; a = [Math.min(a[0], path.X, p.show3d ? s.X : 0) - m, Math.max(a[1], path.X, p.show3d ? s.X : -1e9) + Math.max(m, 3.4)]; b = [Math.min(b[0], -CAR) - 0.8, Math.max(b[1], CAR) + 0.8]; y = [p.show3d ? -1.7 : -1.1, Math.max(3.9, ...ys) + 1.1]; }
   const wa = a[1] - a[0], wb = b[1] - b[0], h = y[1] - y[0], both = p.view === 'both', W = F.x1 - F.x0, H = F.y1 - F.y0;
-  const stack = both && F.phone, Hp = stack ? (H - GAP) / 2 : H;
+  // Modello pieno: i due punti di vista stanno affiancati o uno sopra l'altro, come vengono più grandi (treno col pannello aperto: impilati).
+  const tall = both && p.show3d && (!p.showTrace || F.phone) && Math.min(W / Math.max(wa, wb), ((H - GAP) / 2 - HEAD) / h) > (river ? 1.15 : 0.9) * Math.min((W - GAP) / (wa + wb), (H - HEAD) / h);
+  const stack = both && (p.show3d ? tall : F.phone), Hp = stack ? (H - GAP) / 2 : H;
   const k = both && !stack ? Math.min((W - GAP) / (wa + wb), (Hp - HEAD) / h) : Math.min(W / (both ? Math.max(wa, wb) : p.view === 'Sp' ? wb : wa), (Hp - HEAD) / h);
   const slack = (W - GAP - (wa + wb) * k) / 2, cut = !both ? (p.view === 'Sp' ? F.x0 - GAP : F.x1) : stack ? F.x1 : F.x0 + wa * k + slack;
   const mid = (l, r, q) => (l + r - (q[0] + q[1]) * k) / 2, base = yb => yb + (Hp - HEAD - h * k) / 2 - y[0] * k;
@@ -259,24 +268,94 @@ function xChart(P, S, s, p, sp, a0, a1, path) {
   chartTrace(P, sp ? s.trXp : s.trX, s.t, { left: l, right: r, vy: v => bot - (v - lo) / (hi - lo) * (bot - top), vmin: lo, vmax: hi, tSpan: Math.max(s.tEnd, 0.2), color: sp ? M.vec.applied : M.vec.vel, grow: S.grow('trace' + sp, 0.9), nowV: sp ? s.xp : s.x, name: sp ? "x'" : 'x' });
 }
 
+/* ---------------- Modello pieno: ogni riquadro è un plastico ---------------- */
+// Il foglio in px di `layout` è il mondo 3D: i due plastici stanno sullo stesso piano, uno accanto all'altro, sotto la stessa camera.
+// Fiume: visto dall'alto (up 'z'), pelo dell'acqua a z = 0. Treno: visto di fianco (up 'y'), rotaie a y = 0, pallina nel piano z = 0.
+// La posizione è quella del CENTRO del corpo: le sponde stanno mezza barca oltre y = 0 e y = L, il pianale un raggio sotto quota 1 m. Così i contatti sono veri.
+const TILT = { river: -34 * deg, train: 9 * deg }, LENS = 5;       // teleobiettivo: le direzioni sul piano restano quelle vere
+const upOf = p => (p.scene === 'river' ? 'z' : 'y');
+const boat3 = (p, k) => Math.max(0.088 * p.L, 56 / k);             // lunghezza della barca (m)
+const ball3 = k => clamp(8.5 / k, 0.13, 0.4);                       // raggio della pallina (m)
+const EDGE = 10;                                                    // px fra il plastico e il bordo del riquadro
+const rnd = i => { const v = Math.sin(i * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+// Oggetti fermi in S a passo st, dentro [a, b] (coordinate del riquadro); vicino ai bordi si rimpiccioliscono invece di sparire di colpo.
+function along(a, b, off, st, f) { for (let i = Math.ceil((a - off) / st); i * st + off <= b; i++) { const x = i * st + off, g = clamp(Math.min(x - a, b - x) / (0.35 * st), 0, 1); if (g > 0.02) f(x, g, i); } }
+
+function riverSolids(out, after, c, s, p, sp, M) {
+  const { k, ox, oy, box } = c, L = p.L, u = L / 20, dark = M.dark, len = boat3(p, k), m = 0.55 * len, off = sp ? -s.X : 0, cx = sp ? 0 : s.X;
+  const x0 = box[0] + EDGE, x1 = box[1] - EDGE, xm = (x0 + x1) / 2, w = x1 - x0, h = 1.5 * u * k, up = 0.34 * u * k, Y = y => oy + y * k;
+  const low = Math.min(0, s.yp, s.yp + s.vpy * (s.tEnd - s.t));                       // prua verso di noi (v′_y < 0): la sponda vicina si scosta, così la barca resta in acqua
+  const y0 = low - 0.15 * L - 0.4 * u, y1 = 1.17 * L + 0.6 * u, a = low - m, b = L + m;   // bordi del plastico e sponde
+  const slab = (ya, yb, top, color, o = {}) => out.boxes.push({ c: [xm, top - (h + top) / 2, -Y((ya + yb) / 2)], s: [w, h + top, (yb - ya) * k], color, ...o });
+  slab(a, b, 0, WATER[dark ? 0 : 1], { mu: -1 });
+  slab(Math.min(y0, a - 1.6 * u), a, up, FIELD[dark ? 0 : 1], { mu: 0.35 }); slab(b, Math.max(y1, b + 2 * u), up, FIELD[dark ? 0 : 1], { mu: 0.35 });
+  const stone = dark ? '#8d8f94' : '#b9b3a4', sand = 0.24 * u;
+  for (const y of [a - sand / 2, b + sand / 2]) out.boxes.push({ c: [xm, up * 0.55, -Y(y)], s: [w, up * 1.25, sand * k], color: stone, cast: false });
+  const A = (x0 - ox) / k, B = (x1 - ox) / k, st = niceStep(70 / k);
+  // Fermi in S: paletti a ogni tacca dei metri, il molo di partenza, la bandiera di fronte, gli alberi.
+  along(A, B, off, st, (x, g, i) => { for (const y of [a - 0.62 * u, b + 0.62 * u]) out.posts.push({ c: [ox + x * k, up + 0.16 * u * k * g, -Y(y)], r: 0.11 * u * k * g, h: 0.34 * u * k * g, color: i ? stone : M.dark ? '#f2ede0' : '#5a564c', cast: false }); });
+  if (off > A + 0.5 * u && off < B - 0.5 * u) {
+    const X = ox + off * k, z = -Y(b + 0.62 * u), hf = 2.1 * u * k;
+    out.rods.push({ a: [X, up, z], b: [X, up + hf, z], r: 0.05 * u * k, color: 'steel', cast: false }); out.boxes.push({ c: [X + 0.6 * u * k, up + hf - 0.42 * u * k, z], s: [1.15 * u * k, 0.8 * u * k, 0.06 * u * k], color: 'yellow', cast: false });
+  }
+  const trees = []; along(A + 0.5 * u, B - 0.5 * u, off, 2.9 * u, (x, g, i) => { if (rnd(i) > 0.28 && Math.abs(i) > 0) trees.push([ox + (x + (rnd(i + 40) - 0.5) * u) * k, -Y(Math.max(y1, b + 2 * u) - (0.45 + 0.35 * rnd(i + 9)) * u), (1.5 + 0.7 * rnd(i + 20)) * u * k * g, i & 1]); });
+  for (const [x, z, t] of trees) out.spots.push({ c: [x, up + 0.4, z], r: 0.34 * t, alpha: dark ? 0.45 : 0.25 });
+  const [bx, by] = sp ? [s.xp, s.yp] : [s.x, s.y], th = Math.atan2(s.vpy, s.vpx), B0 = { c: [ox + bx * k, 0, -Y(by)], len: len * k, th, color: 'red' };
+  addBoat(out, { ...B0, c: [B0.c[0], 0.045 * len * k, B0.c[2]] });
+  after.push(() => {
+    for (const [x, z, t, d] of trees) tree({ c: [x, up, z], h: t, k: d });
+    drawBoat(B0);
+    riverSkin({ box: [x0, x1, Y(a), Y(b)], z: 0.02 * u * k, o: [ox, oy], u: u * k, X: cx / u, t: s.t,
+      boat: { p: [s.xp / u, s.yp / u], th, len: len / u, run: s.t >= s.tEnd ? 0.01 : Math.hypot(s.xp, s.yp) / u, v: Math.hypot(s.vpx, s.vpy) > 0.05 && s.t > 0 && s.t < s.tEnd ? 1 : 0 } });
+  });
+  return { up, near: a - 1.15 * u };
+}
+
+function trainSolids(out, after, c, s, p, sp, M) {
+  const { k, ox, oy, box } = c, dark = M.dark, off = sp ? -s.X : 0, cx = sp ? 0 : s.X, R = ball3(k), top = Y_DECK - R;
+  const at = (x, y, z) => [ox + x * k, oy + y * k, z * k]; at.k = k;
+  const x0 = (box[0] + EDGE - ox) / k, x1 = (box[1] - EDGE - ox) / k, xm = (x0 + x1) / 2, w = x1 - x0, V = v => v.map(q => q * k);
+  // Rotaie, traversine e massicciata; dietro, un palo a ogni tacca dei metri. Tutto fermo in S.
+  for (const z of [0.72, -0.72]) out.boxes.push({ c: at(xm, -0.06, z), s: V([w, 0.12, 0.1]), color: 'steel', cast: false });
+  along(x0 + 0.2, x1 - 0.2, off, 0.8, (x, g) => out.boxes.push({ c: at(x, -0.16, 0), s: V([0.24 * g + 0.01, 0.12, 2.3]), color: 'wood', cast: false }));
+  const st = niceStep(70 / k); along(x0 + 0.3, x1 - 0.3, off, st, (x, g, i) => {
+    out.rods.push({ a: at(x, -0.2, -2.0), b: at(x, -0.2 + 3.6 * g, -2.0), r: 0.05 * k, color: i ? (dark ? '#6f655a' : '#a08b72') : (dark ? '#d9d2c0' : '#5a564c'), cast: false });
+    out.boxes.push({ c: at(x, -0.2 + 3.3 * g, -2.0), s: V([0.7 * g + 0.01, 0.07, 0.07]), color: dark ? '#6f655a' : '#a08b72', cast: false });
+  });
+  addWagon(out, { at, cx, half: CAR, top });
+  // Chi lancia sta dietro la palla: la mano la regge finché non parte, poi si abbassa.
+  const g = clamp(s.t / Math.max(0.2 * s.tEnd, 1e-6), 0, 1), q = g * g * (3 - 2 * g);
+  person(out, at, cx - 0.5, top, -0.5, [cx - 0.24 * q, Y_HAND - R - 0.04 - 0.62 * q, -0.32 * q]);
+  const [bx, by] = sp ? [s.xp, s.yp] : [s.x, s.y];
+  out.balls.push({ c: at(bx, by, 0), r: R * k, color: 'red' });
+  out.boxes.push({ c: at(xm, -0.62, 0), s: V([w, 0.84, 5]), color: dark ? '#4a4d55' : '#b3ada0', mu: 0.8, cast: false });
+  (out.groups ??= []).push({ c: [ox + cx * k, 0], r: (CAR + 0.25) * k, n: 3 });   // lontano dal carro niente ombre da cercare
+  after.push(() => drawWagon({ at, cx, half: CAR, run: s.X, top, bogie: 0.7 * CAR }));
+  return { R, front: 2.5 };
+}
+
 /* ---------------- Una scena, un osservatore ---------------- */
 
-function drawView(Q, S, s, p, ui, sp, path) {
+// so = plastico già disegnato in 3D: { up, near } (fiume) o { R, front } (treno); qui restano assi, traiettorie, frecce e numeri.
+function drawView(Q, S, s, p, ui, sp, path, so = null) {
   const M = S.M, river = p.scene === 'river', off = sp ? -s.X : 0, cx = sp ? 0 : s.X, kv = kvOf(p), px = 1 / Q.cam.scale, b = Q.cam.bounds();
   const frame = sp ? 'applied' : 'text', other = sp ? 'text' : 'applied', key = sp ? 'P' : 'S', ax = river ? p.L * 0.11 : 1.3, oy = river ? 0 : Y_DECK;
-  if (river) riverFlat(Q, p.L, off, cx);
+  if (so) solidMarks(Q, S, p, off, so);
+  else if (river) riverFlat(Q, p.L, off, cx);
   else {
     marks(Q, off, 0, { up: 3.4, dy: 19 });
     Q.line([[b.x0, 0], [b.x1, 0]], { color: 'muted', width: 2 });
     flatcarFlat(Q, cx, -s.X / 0.32); personFlat(Q, cx - 0.45, Y_DECK, [cx, Y_HAND]);
   }
 
-  const lab = labeler(S, Q);
+  // Sull'acqua l'alone delle scritte è acqua scura, non il nero del fondo.
+  const lab = labeler(so && river ? Object.assign(Object.create(S), { M: { ...M, bg: M.dark ? '#0d2f41' : '#d5ebf2' } }) : S, Q);
   // Assi del riferimento di chi guarda e, appena si staccano, quelli dell'altro.
   const axes = (x, y, col, name, al) => {
+    if (so) al *= clamp(Math.min(x - b.x0, b.x1 - ax - x) / px / 16 - 1, 0, 1);   // fuori dal plastico niente assi
     if (al < 0.03) return;
     Q.arrow(x, y, x + ax, y, { color: col, key: 'ax' + name + key, width: 1.8, head: 8, alpha: al }); Q.arrow(x, y, x, y + ax, { color: col, key: 'ay' + name + key, width: 1.8, head: 8, alpha: al });
-    const u = Q.S(x + ax, y)[0] + 6, v = Q.S(x, y)[1] + (river || y > 0 ? -13 : 15);   // il nome sta sulla punta dell'asse orizzontale: lì non passa nessuno
+    const u = Q.S(x + ax, y)[0] + 6, v = Q.S(x, y)[1] + (so && !river && !(y > 0) ? 0 : river || y > 0 ? -13 : 15);   // il nome sta sulla punta dell'asse orizzontale: lì non passa nessuno
     if (!S.snap) tex(Q, u, v, name, { size: 17, color: Q.col(col), halo: M.bg, alpha: al });
     lab.blockS(u, v, 11, 10);
   };
@@ -291,10 +370,13 @@ function drawView(Q, S, s, p, ui, sp, path) {
     Q.line(createPts(next, S.grow('previsto' + key, 0.9)), { color: col, width: 1.6, alpha: 0.65, dash: [5, 6] });
     if (!river || s.vpy > 1e-9) Q.circle(ex, ey, 4, { fill: M.bg, stroke: col, width: 1.8, alpha: 0.9 });
   }
-  Q.line([...done, [bx, by]], { color: col, width: 3 });
-
   let R;
-  if (river) { const len = boatLen(p, Q.cam.scale) * ui.size('body') * S.born('boat'); boatFlat(Q, bx, by, Math.atan2(s.vpy, s.vpx), len); R = len * 0.32; }
+  if (so) R = river ? boat3(p, Q.cam.k) * 0.4 / px : so.R / px;
+  // Nel modello pieno la traccia si ferma al bordo del corpo: non gli passa sopra.
+  const stop = so ? trimEnd([...done, [bx, by]], (R + 2) * px) : [...done, [bx, by]];
+  if (stop.length > 1) Q.line(stop, { color: col, width: 3 });
+
+  if (so) { /* la barca o la pallina sono solide */ } else if (river) { const len = boatLen(p, Q.cam.scale) * ui.size('body') * S.born('boat'); boatFlat(Q, bx, by, Math.atan2(s.vpy, s.vpx), len); R = len * 0.32; }
   else { const k = ui.size('body') * S.born('ball'); ball(Q, bx, by, { r: 0.13 * k, color: 'red', minPx: 9 * k, spin: s.t * 6 }); R = Math.max(0.13 / px, 9) * k; }
   lab.block(bx, by, R + 2);
 
@@ -302,17 +384,19 @@ function drawView(Q, S, s, p, ui, sp, path) {
   if (Math.abs(s.VX) > 1e-9 && (sp || !river || !p.showTri)) {   // nel fiume visto dalla riva V è già nel triangolo
     const sg = sp ? -1 : 1, dx = sg * kv * s.VX, name = sp ? '-\\vec V' : '\\vec V';
     if (river) {
-      const x = dx > 0 ? b.x0 + 26 * px : b.x0 + 58 * px - dx, y = sp ? p.L + 17 * px : p.L * 0.5;
+      const right = so && s.vpx <= 0, x = right ? b.x1 - 62 * px - Math.max(0, dx) : dx > 0 ? b.x0 + 26 * px : b.x0 + 58 * px - dx,   // dalla parte dove la barca non arriva
+         y = sp ? p.L + 17 * px : p.L * 0.5;
       Q.arrow(x, y, x + dx, y, { color: 'friction', key: 'V' + key, width: 3.5 }); lab(x, y, x + dx, y, name, 'friction', 'V' + key);
     } else {
       // Da terra sotto il carro, nome e freccia centrati nello spazio tra le ruote; dal treno in alto, dove scorre il paesaggio. Il nome sta dietro la coda.
       const nm = 26 * px, tail = Math.min(-6 * px, nm - Math.min((Math.abs(dx) + nm) / 2, WHEEL_IN - 0.1));
-      const u = Math.sign(dx), x = sp ? (u < 0 ? b.x1 - 48 * px : b.x1 - 20 * px - dx) : cx + u * tail, y = sp ? 4.35 : 0.32, [a, c] = Q.S(x, y);
+      const u = Math.sign(dx), x = sp ? (u < 0 ? b.x1 - 48 * px : b.x1 - 20 * px - dx) : cx + u * tail, y = sp ? (so ? 4.85 : 4.35) : 0.32, [a, c] = Q.S(x, y);
       Q.arrow(x, y, x + dx, y, { color: 'friction', key: 'V' + key, width: 3.5 });
       if (!S.snap) tex(Q, a - u * (sp ? 20 : 13), sp ? c : c + 2, name, { size: sp ? 17 : 15, color: M.vec.friction, halo: M.bg, alpha: rate01(S.grow('arr:V' + key)) });
     }
   }
 
+  if (so) R = Math.min(R, 26);
   // Velocità del corpo: da S la somma v = v′ + V, da S′ soltanto v′.
   const vp = [kv * s.vpx, kv * s.vpy], v = [kv * s.vx, kv * s.vy], A = (q, w, name, c, k, o = {}) => {
     Q.arrow(q[0], q[1], q[0] + w[0], q[1] + w[1], { color: c, key: k, width: 4, ...o });
@@ -336,7 +420,27 @@ function drawView(Q, S, s, p, ui, sp, path) {
   }
   if (landed && !S.snap) {
     const u = S.grow('arrivo' + key, 0.6), x = bx, y = river ? p.L : 0, val = river ? `${sp ? "x'" : 'd'}=${uq('m', x)}` : `${sp ? "x'" : 'x'}=${uq('m', x)}`;
-    if (Math.abs(x) / px > 24) brace(Q, [Math.min(0, x), y], [Math.max(0, x), y], val, { side: river ? 1 : -1, gap: river ? 12 : 30, color: M.vec[col], grow: u });
+    if (Math.abs(x) / px > 24) brace(Q, [Math.min(0, x), y], [Math.max(0, x), y], val, { side: river && !so ? 1 : -1, gap: river ? 12 : so ? 1.45 / px + 4 : 30, color: M.vec[col], grow: u });
+  }
+}
+
+// Accorcia una spezzata di d (m) dalla fine.
+function trimEnd(pts, d) {
+  const out = pts.slice();
+  while (out.length > 1) {
+    const [ax, ay] = out[out.length - 2], [bx, by] = out[out.length - 1], l = Math.hypot(bx - ax, by - ay);
+    if (l > d) { const u = 1 - d / l; out[out.length - 1] = [ax + (bx - ax) * u, ay + (by - ay) * u]; return out; }
+    d -= l; out.pop();
+  }
+  return out;
+}
+// Numeri dei metri sul plastico: sulla sponda vicina, o sulla faccia davanti della massicciata. Nel fiume anche la linea «di fronte» alla partenza.
+function solidMarks(Q, S, p, off, so) {
+  const river = p.scene === 'river', { k, ox, box } = Q.cam, M = S.M, st = niceStep(70 / k), A = (box[0] + EDGE - ox) / k, B = (box[1] - EDGE - ox) / k;
+  if (river) Q.line([[off, 0], [off, p.L]], { color: 'text', width: 1.2, alpha: 0.38, dash: [3, 6] });
+  for (let i = Math.ceil((A - off) / st); i * st + off <= B; i++) {
+    const x = i * st + off, al = clamp(Math.min(x - A, B - x) * k / 16, 0, 1), [a, b] = river ? Q.at(x, so.near, so.up) : Q.at(x, -0.62, so.front);
+    if (al > 0.05) tex(Q, a, b + 5, `${tn(i * st, 0)}${i === 0 ? '\\ \\mathrm{m}' : ''}`, { size: 13.5, color: M.text, halo: M.bg, alpha: 0.9 * al });
   }
 }
 
@@ -357,6 +461,7 @@ export default {
     { key: 'L', label: 'Larghezza del fiume L', unit: 'm', min: 5, max: 500, step: 1, value: 20, tune: river },
     { key: 'tMax', label: 'Durata se non attraversa', unit: 's', min: 5, max: 300, step: 5, value: 30 },
     { key: 'g', label: 'Gravità g (treno)', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showTri', type: 'toggle', label: 'Triangolo delle velocità', value: true, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Grafici x(t) e x′(t) sulla scena', value: false, live: true, refit: true },
   ],
@@ -371,7 +476,11 @@ export default {
 
   // Il foglio in px dell'area libera: i riquadri lo riempiono da soli (layout).
   view(p) { const F = sheet(p); fitted = `${F.W}|${F.H}`; return { xmin: 0, xmax: F.W, ymin: 0, ymax: F.H }; },
-  drawBackground(ctx, cam, colors) { ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, cam.w, cam.h); },
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected && view3on) { ctx.clearRect(0, 0, cam.w, cam.h); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);
+  },
+  orbit(dx, dy, p) { return orbit3d('relative', !!p.show3d, dx, dy); },
 
   init(p) {
     const m = model(p), c = stateAt(p, m, 0);
@@ -443,9 +552,11 @@ export default {
       forces = [{ name: 'P', fx: 0, fy: -p.g, color: 'weight' }];
       note = '\\text{massa di riferimento } 1\\ \\mathrm{kg}: \\text{in volo agisce solo il peso}';
     }
+    const V = p.show3d && view3, at = [C0.ox + (sp ? s.xp : s.x) * C0.k, C0.oy + s.y * C0.k];
+    const pos = V ? { ...(([x, y]) => ({ x, y }))(V.p(...at, 0)), wx: at[0], wy: at[1], z: 0, proj: (...w) => V.p(...w), noResize: true } : { x: at[0], y: at[1] };
     return [{
       key: 'body', title: p.scene === 'river' ? 'la barca' : 'la pallina',
-      x: C0.ox + (sp ? s.xp : s.x) * C0.k, y: C0.oy + s.y * C0.k, rPx,
+      ...pos, rPx: V ? (p.scene === 'river' ? boat3(p, C0.k) * scale * 0.36 : ball3(C0.k) * scale * 1.3) : rPx,
       m: 1, color: 'red', v, a, forces, note,
     }];
   },
@@ -455,17 +566,19 @@ export default {
   handles(s, p) {
     if (!lay || (p.scene === 'train' && s.t > 0) || (s.t >= s.tEnd && s.t > 0)) return [];
     const c = p.view === 'S' ? lay.S : lay.P, kv = kvOf(p), x = p.view === 'S' ? s.x : s.xp;
-    return [{ id: 'vp', x: c.ox + (x + kv * s.vpx) * c.k, y: c.oy + (s.y + kv * s.vpy) * c.k }];
+    const q = [c.ox + (x + kv * s.vpx) * c.k, c.oy + (s.y + kv * s.vpy) * c.k], [X, Y] = p.show3d && view3 ? view3.p(...q, 0) : q;
+    return [{ id: 'vp', x: X, y: Y }];
   },
 
   drag(id, wx, wy, p) {
     if (id !== 'vp' || !lay || !lastS) return;
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     const c = p.view === 'S' ? lay.S : lay.P, kv = kvOf(p), dx = (wx - c.ox) / c.k - (p.view === 'S' ? lastS.x : lastS.xp), dy = (wy - c.oy) / c.k - lastS.y;
     p.vp = clamp(Math.round(Math.hypot(dx, dy) / kv * 2) / 2, 0, 20);
     if (p.vp > 0) p.phi = clamp(Math.round(Math.atan2(dy, dx) / deg), -180, 180);
   },
 
-  mount(api) { stage.reset(); appCam = api?.cam ?? null; lay = null; },
+  mount(api) { stage.reset(); appCam = api?.cam ?? null; lay = null; view3 = null; view3on = true; },
 
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui), M = S.M, { ctx, cam } = P, path = ahead(s, p);
@@ -478,15 +591,22 @@ export default {
     if (!S.snap && fitted !== `${F.W}|${F.H}`) { fitted = `${F.W}|${F.H}`; setTimeout(() => ui.api?.fit?.()); }
     if (!S.snap) { lay = { S: cS, P: cP, goal: L }; lastS = s; }
     const river = p.scene === 'river', vS = p.view !== 'Sp', vP = p.view !== 'S';
+    const V3 = S.snap ? null : camera3d(S, 'relative', !!p.show3d, TILT[p.scene], 0, { up: upOf(p), lens: LENS }), V = V3?.tilt() > 0.001 ? V3 : null, S0 = P.S;
+    if (!S.snap) { view3 = V; view3on = !!V; }
+    P.flat = S0.bind(P);
+    const so = V ? this.solid(S, s, p, [[cS, false], [cP, true]]) : {};
     for (const [c, sp, on, name] of [[cS, false, vS, river ? '\\text{Visto dalla riva, }S' : '\\text{Visto da terra, }S'], [cP, true, vP, river ? "\\text{Visto dall’acqua, }S'" : "\\text{Visto dal treno, }S'"]]) {
       const [l, r, b, t] = c.box;
       if (r - l < 40) continue;
       const [a0, b0] = cam.toScreen(l, t), [a1, b1] = cam.toScreen(r, b), al = clamp((r - l) / 200, 0, 1), Q = panePainter(P, S, c);
+      if (V) { Q.at = (x, y, z) => P.flat(...V.p(c.ox + x * c.k, c.oy + y * c.k, z * (river ? 1 : c.k))); Q.S = (x, y) => Q.at(x, y, 0); }
+      const pl = so[sp]; if (V && !pl) continue;
       ctx.save();
-      ctx.beginPath(); ctx.rect(a0, b0 + (S.snap ? 0 : HEAD * 0.9), a1 - a0, b1 - b0); ctx.clip();
-      drawView(Q, S, s, p, ui, sp, path);
+      ctx.beginPath(); ctx.rect(a0, b0 + (S.snap ? 0 : HEAD * 0.9), a1 - a0, b1 - b0 + (V ? 60 : 0)); if (!V || Math.abs(V.yaw) < 0.02) ctx.clip();   // a camera girata il riquadro non è più un rettangolo
+      drawView(Q, S, s, p, ui, sp, path, pl);
       ctx.restore();
-      if (!S.snap && on) tex(P, a0 + 4, b0 + 12, name, { size: F.phone ? 14 : 18, color: sp ? M.vec.applied : M.text, halo: M.bg, align: 'left', alpha: al * S.grow('nome' + name, 0.5) });
+      const z0 = F.phone ? 14 : 18, z = Math.max(11, Math.min(z0, z0 * (a1 - a0 + GAP * 0.4) / texBox(P, name, z0).w));   // riquadro stretto: il titolo ci sta dentro
+      if (!S.snap && on) tex(P, a0 + 4, b0 + 12, name, { size: z, color: sp ? M.vec.applied : M.text, halo: M.bg, align: 'left', alpha: al * S.grow('nome' + name, 0.5) });
       if (p.showTrace && !S.snap) xChart(P, S, s, p, sp, a0, a1, path);
     }
     if (p.view === 'both' && !L.stack) {
@@ -494,6 +614,17 @@ export default {
       ctx.save(); ctx.globalAlpha = 0.4; ctx.strokeStyle = M.muted; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a, b0); ctx.lineTo(a, b1); ctx.stroke(); ctx.restore();
     }
     for (const h of this.handles(s, p)) P.handle(h.x, h.y, ui.active === 'vp');
+  },
+
+  // I plastici dei riquadri visibili, in una scena sola.
+  solid(S, s, p, panes) {
+    const river = p.scene === 'river', F = sheet(p), k = panes[0][0].k, after = [], so = {}, U = river ? p.L / 20 * k : k;
+    const out = { boxes: [], rods: [], balls: [], beams: [], posts: [], spots: [], unit: U, up: upOf(p), cx: (F.x0 + F.x1) / 2, far: clamp(0.85 * F.W / U, 14, 96) };
+    for (const [c, sp] of panes) if (c.box[1] - c.box[0] > 90 && c.box[3] - c.box[2] > 60) so[sp] = (river ? riverSolids : trainSolids)(out, after, c, s, p, sp, S.M);
+    const ys = panes.filter(([, sp]) => so[sp]).map(([c]) => c.oy);
+    if (river) { out.floor = -1.5 * U; out.cz = -(Math.min(...ys) + p.L * k / 2); out.light = [-0.45, 0.80, 0.45]; } else { out.floor = Math.min(...ys) - 1.04 * k; out.light = [-0.35, 0.88, 0.55]; }
+    solidScene(out); for (const f of after) f();
+    return so;
   },
 
   // Condizione mostrata sulla scena: dove arriva la barca, o dove ricade la pallina.

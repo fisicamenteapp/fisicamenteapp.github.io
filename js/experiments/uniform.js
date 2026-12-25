@@ -1,9 +1,13 @@
-import { tn, clamp } from '../core/math.js';
+import { tn, clamp, niceStep } from '../core/math.js';
 import { ball } from '../core/shapes.js';
-import { tex, glowStroke } from '../core/manim.js';
+import { tex, glowStroke, palette } from '../core/manim.js';
 import { uq, un, uname } from '../core/units.js';
 import { Stage, brace, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { chartBelow } from '../core/osc.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { ruler, FIELD } from '../core/launch3d.js';
+import { LEN, addCar, addVan, drawCar, drawVan, dashes } from '../core/vehicles3d.js';
 
 const stage = new Stage();   // regia: frecce che crescono, graffe che si aprono, traccia x(t) che si scrive
 const RB = 0.5, MINPX = 12;  // raggio del corpo (m) e raggio minimo in px
@@ -11,6 +15,8 @@ const VREF = 10, VA = { min: 40, max: 140 };
 const AREF = 5, AA = { min: 28, max: 95 };
 let SC = 30;                 // px per metro dell'ultima scena disegnata (serve alle maniglie)
 let last = null;             // parametri dell'ultima scena (per pinInfo)
+const back = background3d('uniform', { default3d: true, labels: false });
+let view3 = null;            // ultima camera 3D, per toccare e trascinare
 
 const isPair = p => p.scene === 'pair';
 const hasAcc = p => Math.abs(p.a) > 1e-6 || (isPair(p) && Math.abs(p.ab) > 1e-6);
@@ -59,12 +65,115 @@ function lawTeX(name, x0, v0, a) {
   return out;
 }
 
+/* ---------------- Modello pieno: strada graduata, automobile (A) e furgone (B) ---------------- */
+// x è il CENTRO del mezzo. I mezzi non sono in scala con i metri: sono lunghi una frazione fissa dell'inquadratura, così si leggono a 12 m come a 1 km.
+const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
+const wide = p => { const b = baseView(p); return b.xmax - b.xmin; };
+const unitOf = p => wide(p) * (phone() ? 0.17 : 0.135) / LEN;       // metri di scena per unità del mezzo
+const laneOf = (p, b) => (isPair(p) ? (b ? -1.3 : 1.3) * unitOf(p) : 0);   // A davanti, B nella corsia dietro
+const halfOf = p => (isPair(p) ? 2.75 : 1.75) * unitOf(p);          // mezza larghezza della strada
+const slabOf = p => 1.5 * unitOf(p);                                 // spessore: porta i numeri di x
+const TOPA = 1.46, TOPB = 1.9, MID = 0.7;                            // altezza dei due mezzi e quota della freccia di v (unità del mezzo)
+const faces = (v, a) => (Math.abs(v) > 1e-9 ? Math.sign(v) : Math.sign(a) || 1);
+const nose = p => LEN / 2 * unitOf(p);
+// La freccia di v parte dal muso (o dalla coda, se il mezzo va all'indietro): la maniglia sta sulla punta.
+const tipX = (p, x, v) => x + (p.show3d ? nose(p) * (v < 0 ? -1 : 1) : 0) + vLen(v);
+
+function solids(P, s, p, S, meets) {
+  const q = unitOf(p), dark = S.M.dark, half = halfOf(p), h = slabOf(p), pair = isPair(p), w = wide(p), { cam } = P, view = cam.w / cam.scale, [cx] = cam.toWorld(cam.w / 2, 0);
+  const len = 3 * Math.max(w, view), grass = 3.2 * q, fresh = s.t === 0;
+  const out = { boxes: [], rods: [], posts: [], spots: [], unit: 1.3 * q, floor: -h, cx, cz: 0, far: Math.max(14, 0.95 * view / (1.3 * q)), light: [-0.30, 0.88, 0.50] };
+  const A = { x: fresh ? p.x0 : s.x, z: laneOf(p), q, dir: s.dirA ?? faces(p.v, p.a), color: 'red' }, B = pair && { x: fresh ? p.x0b : s.xb, z: laneOf(p, true), q, dir: s.dirB ?? faces(p.vb, p.ab), color: 'blue', box: dark ? '#7fb7cb' : '#8fbccd' };
+  A.run = A.x; addCar(out, A); if (B) { B.run = B.x; addVan(out, B); }
+  const paint = dark ? '#d8d6cc' : '#fbf8ee', thin = 0.02 * q, line = (x, z0, z1, wd, color) => out.boxes.push({ c: [x, thin / 2, (z0 + z1) / 2], s: [wd, thin, z1 - z0], color, cast: false });
+  // Righe di x attraverso la strada, più marcate nell'origine.
+  const st = niceStep(80 / cam.scale), x0 = cx - view * 0.7, x1 = cx + view * 0.7, tone = dark ? '#7d8390' : '#cfcbc0';
+  for (let i = Math.ceil(x0 / st); i * st <= x1; i++) line(i * st, -half * 0.93, half * 0.93, (i ? 0.045 : 0.11) * q, i ? tone : paint);
+  for (const z of [-half * 0.95, half * 0.95]) out.boxes.push({ c: [cx, thin / 2, z], s: [len, thin, 0.07 * q], color: paint, cast: false });
+  // Dove è partito ogni mezzo; dove si ferma; dove si incontrano.
+  const lane = (x, z, wd, color) => line(x, z - 1.05 * q, z + 1.05 * q, wd, color);
+  if (!fresh) { lane(p.x0, A.z, 0.1 * q, S.M.body.red); if (B) lane(p.x0b, B.z, 0.1 * q, S.M.body.blue); }
+  const flag = (x, color) => { line(x, -half * 0.93, half * 0.93, 0.13 * q, color); out.rods.push({ a: [x, 0, -half - 0.35 * q], b: [x, 3.3 * q, -half - 0.35 * q], r: 0.05 * q, color, cast: false }); };
+  for (const f of flags(s, p, meets)) flag(f.x, S.M.vec[f.color]);
+  // Posizioni a ogni secondo: dischetti sull'asfalto, al centro della corsia.
+  if (p.strobe && !fresh) for (const [list, z, color] of [[s.strobe, A.z, S.M.body.red], ...(B ? [[s.strobeB, B.z, S.M.body.blue]] : [])]) for (const x of list) out.posts.push({ c: [x, 0.02 * q, z], r: 0.27 * q, h: 0.05 * q, color, cast: false });
+  out.boxes.push({ c: [cx, -h / 2, 0], s: [len, h, 2 * half], color: dark ? '#40444f' : '#a9a69d', mu: 0.3 });
+  out.boxes.push({ c: [cx, -h / 2 - 0.06 * q, -half - grass / 2], s: [len, h, grass], color: FIELD[dark ? 0 : 1], mu: 0.3, cast: false });
+  return { out, A, B, q, half, h, after: () => { drawCar(A); if (B) { drawVan(B); dashes({ x: Math.round(cx / (1.6 * q)) * 1.6 * q, y: 0.02 * q, z: 0, e: 1.6 * q, n: 90, w: 0.08 * q, color: paint }); } } };
+}
+// Punti notevoli da segnare sulla strada: arresto (un corpo) o incontri (due corpi).
+function flags(s, p, meets) {
+  if (s.tuned) return [];
+  if (isPair(p)) return meets.map(m => ({ x: m.x, t: m.t, color: 'normal', tex: `t^*=${tn(m.t, 1)}\\,\\mathrm{s}` }));
+  const t = p.v * p.a < -1e-6 ? -p.v / p.a : 0;
+  return t > 0 && t <= p.tMax ? [{ x: posAt(p.x0, p.v, p.a, t), t, color: 'acc', tex: 'v=0' }] : [];
+}
+
+// Grafico x(t) sotto la scena, con x allineata al corpo: retta nel MRU, parabola nel MRUA; con due corpi le due curve e il loro incontro.
+//   gy = bordo basso della strada (px); solid = righello già sulla strada: le sue righe scendono nel grafico e i numeri non si ripetono.
+function xtChart(P, S, s, p, { gy, gap = 44, meets, solid = false }) {
+  const M = S.M, pair = isPair(p), fresh = s.t === 0, ctx = P.ctx, top = gy + gap;
+  let [vmin, vmax] = spanOf(p.x0, p.v, p.a, p.tMax);
+  vmin = Math.min(0, vmin); vmax = Math.max(0, vmax);
+  if (pair) { const [b1, b2] = spanOf(p.x0b, p.vb, p.ab, p.tMax); vmin = Math.min(vmin, b1); vmax = Math.max(vmax, b2); }
+  if (solid && vmin > -30 / P.cam.scale) vmin = -30 / P.cam.scale;   // posto per i secondi a sinistra dell'asse t, che sta sotto lo zero
+  const grow = S.grow('trace', 0.9), pad = P.cam.padFn?.() ?? { top: 70, bottom: 20, left: 20, right: 20 }, avail = P.cam.h - pad.bottom - 30 - top - 28;
+  if (avail < 50 || !(p.tMax > 0)) return;
+  const sp = avail / p.tMax, ty = t => top + t * sp, vx = v => P.S(v, 0)[0];
+  if (solid) {
+    const st = niceStep(80 / P.cam.scale);
+    ctx.save(); ctx.strokeStyle = M.muted; ctx.lineWidth = 1; ctx.globalAlpha = 0.2 * grow; ctx.beginPath();
+    for (let i = Math.ceil(vmin / st - 1e-9); i * st <= vmax + 1e-9; i++) { const x = vx(i * st); if (x > pad.left + 8 && x < P.cam.w - pad.right - 60) { ctx.moveTo(x, top); ctx.lineTo(x, ty(p.tMax)); } }
+    ctx.stroke(); ctx.restore();
+  }
+  chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, { top, vmin, vmax, tSpan: p.tMax, color: pair ? M.vec.weight : M.vec.vel, grow, nowV: fresh ? p.x0 : s.x, link: gy + 3, nums: !solid });
+  if (grow <= 0.05) return;
+  const dot = (x, t, r, col, o = {}) => { ctx.globalAlpha = o.alpha ?? 1; ctx.fillStyle = o.fill ?? col; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(vx(x), ty(t), r, 0, Math.PI * 2); ctx.fill(); if (o.fill) ctx.stroke(); };
+  ctx.save();
+  if (pair) {
+    const pts = (fresh ? [] : s.traceB).map(([t, v]) => [vx(v), ty(t)]), xb = fresh ? p.x0b : s.xb, tb = fresh ? 0 : s.t;
+    if (pts.length > 1) glowStroke(ctx, pts, M.vec.vel, { width: 2.6, alpha: grow, dark: M.dark });
+    if (solid) { ctx.save(); ctx.globalAlpha = 0.4 * grow; ctx.strokeStyle = M.vec.vel; ctx.setLineDash([2, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(vx(xb), gy + 3); ctx.lineTo(vx(xb), ty(tb) - 5); ctx.stroke(); ctx.restore(); }
+    dot(xb, tb, 4, M.vec.vel);
+  }
+  if (p.strobe && solid && !fresh) {   // gli stessi istanti dei dischetti sulla strada
+    s.strobe.forEach((x, t) => dot(x, t, 3, pair ? M.vec.weight : M.vec.vel, { alpha: 0.8 }));
+    if (pair) s.strobeB.forEach((x, t) => dot(x, t, 3, M.vec.vel, { alpha: 0.8 }));
+  }
+  for (const m of meets) dot(m.x, m.t, 5, M.vec.normal, { fill: M.bg });
+  ctx.restore();
+}
+
+// Posto (px) per le frecce di chi arriva o parte vicino al bordo dell'inquadratura dalla parte di dir, così la scena non deve scorrere.
+function reach(p, b, dir) {
+  let need = 0; const edge = dir > 0 ? b.xmax : b.xmin, w = b.xmax - b.xmin;
+  for (const [x0, v0, a] of [[p.x0, p.v, p.a], ...(isPair(p) ? [[p.x0b, p.vb, p.ab]] : [])]) for (const t of [0, p.tMax]) {
+    const v = v0 + a * t; if (Math.abs(edge - posAt(x0, v0, a, t)) > 0.22 * w) continue;
+    if (v * dir > 1e-6) need = Math.max(need, arrowPx(Math.abs(v), VREF, VA) + 34);
+    if (a * dir > 1e-6) need = Math.max(need, arrowPx(Math.abs(a), AREF, AA) + (isPair(p) ? 34 : 0));
+  }
+  return Math.min(need * 0.8, phone() ? 84 : 130);
+}
+
+function baseView(p) {
+  let [a, b] = spanOf(p.x0, p.v, p.a, p.tMax);
+  a = Math.min(0, a); b = Math.max(0, b);
+  if (isPair(p)) { const [b1, b2] = spanOf(p.x0b, p.vb, p.ab, p.tMax); a = Math.min(a, b1); b = Math.max(b, b2); }
+  const m = Math.max(2, 0.12 * (b - a)), w = Math.max(b - a + 2 * m, 12), c = (a + b) / 2;
+  return { xmin: c - w / 2, xmax: c + w / 2, ymin: p.showTrace ? -0.36 * w : -0.15 * w, ymax: p.showTrace ? 0.41 * w : 0.22 * w };   // il suolo sta sotto i cursori e le formule
+}
+
 export default {
   id: 'uniform',
   sceneVec: ['v'],   // la velocità è già sulla scena: niente simbolo doppio
   title: 'Moto rettilineo',
   subtitle: 'MRU, moto uniformemente accelerato (MRUA), incontro e sorpasso',
   gridLabels: p => !p.showTrace,   // con il grafico x(t) acceso i numeri li porta il suo asse x, allineato alla scena
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors, this.gridLabels); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('uniform', !!p.show3d, dx, dy); },
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'single', refit: true, options: [
@@ -78,6 +187,7 @@ export default {
     { key: 'vb', showIf: isPair, label: 'Velocità iniziale B, v₀B', unit: 'm/s', min: -20, max: 20, step: 0.1, value: -2, tune: true },
     { key: 'ab', showIf: isPair, label: 'Accelerazione B, aB', unit: 'm/s²', min: -10, max: 10, step: 0.1, value: 0, tune: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 2, max: 60, step: 1, value: 8 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showTrace', type: 'toggle', label: 'Grafico x(t) sulla scena', value: true, live: true, refit: true },
     { key: 'strobe', type: 'toggle', label: 'Posizioni ogni secondo', value: true, live: true },
   ],
@@ -92,21 +202,11 @@ export default {
     { label: 'Sorpasso con vantaggio', values: { scene: 'pair', x0: -12, v: 6, a: 0, x0b: -4, vb: 4, ab: 0, tMax: 6 } },
   ],
 
-  view(p) {
-    let [a, b] = spanOf(p.x0, p.v, p.a, p.tMax);
-    a = Math.min(0, a); b = Math.max(0, b);
-    if (isPair(p)) {
-      const [ab1, ab2] = spanOf(p.x0b, p.vb, p.ab, p.tMax);
-      a = Math.min(a, ab1); b = Math.max(b, ab2);
-    }
-    const m = Math.max(2, 0.12 * (b - a)), w = Math.max(b - a + 2 * m, 12);
-    const c = (a + b) / 2;
-    return { xmin: c - w / 2, xmax: c + w / 2, ymin: p.showTrace ? -0.36 * w : -0.15 * w, ymax: p.showTrace ? 0.41 * w : 0.22 * w };   // il suolo sta sotto i cursori e le formule
-  },
+  view(p) { const b = baseView(p); return p.show3d ? { ...b, room: { left: reach(p, b, -1), right: reach(p, b, 1) } } : b; },
 
   follow(s, p) {
     const vCur = s.t === 0 ? p.v : s.v;
-    const aPx = Math.abs(vCur) > 1e-6 ? arrowPx(Math.abs(vCur), VREF, VA) + 28 : 0;
+    const aPx = p.show3d ? nose(p) * SC + 10 : Math.abs(vCur) > 1e-6 ? arrowPx(Math.abs(vCur), VREF, VA) + 28 : 0;   // in 3D il posto per la freccia lo dà già view
     if (isPair(p)) {
       return { mode: 'pan', pts: [[s.x, RB], [s.xb, RB]], padPx: { left: 48, right: 48, top: 32, bottom: 28 } };
     }
@@ -125,7 +225,7 @@ export default {
   init(p) {
     return {
       t: 0, x: p.x0, v: p.v, xb: p.x0b, vb: p.vb,
-      tuned: false, tEnd: p.tMax,
+      tuned: false, tEnd: p.tMax, dirA: faces(p.v, p.a), dirB: faces(p.vb, p.ab),   // il muso guarda dove si parte: dopo l'inversione si va in retromarcia
       trace: [[0, p.x0]], traceB: [[0, p.x0b]],
       strobe: [p.x0], strobeB: [p.x0b],
     };
@@ -181,11 +281,13 @@ export default {
   },
 
   bodies(s, p, { scale, size }) {
-    const fresh = s.t === 0, rPx = Math.max(RB * scale, MINPX);
+    const fresh = s.t === 0, V = p.show3d && view3, q = unitOf(p), rPx = V ? 1.15 * q * scale : Math.max(RB * scale, MINPX);
+    // Nel modello pieno le forze partono dal centro del mezzo, nella sua corsia.
+    const place = (x, b) => { if (!V) return { x, y: RB }; const z = laneOf(p, b), y = MID * q, [X, Y] = V.p(x, y, z); return { x: X, y: Y, wx: x, wy: y, z, proj: (...w) => V.p(...w), noResize: true }; };
     const bodyA = {
       key: 'ball', title: isPair(p) ? '\\text{corpo A}' : 'il corpo',
-      x: fresh ? p.x0 : s.x, y: RB,
-      rPx: rPx * size('ball'), m: 1, color: 'red',
+      ...place(fresh ? p.x0 : s.x),
+      rPx: rPx * (V ? 1 : size('ball')), m: 1, color: 'red',
       v: [fresh ? p.v : s.v, 0], a: [p.a, 0],
       forces: [
         { name: 'P', fx: 0, fy: -9.81, color: 'weight' },
@@ -199,8 +301,8 @@ export default {
     if (!isPair(p)) return [bodyA];
     return [bodyA, {
       key: 'ballB', title: '\\text{corpo B}',
-      x: fresh ? p.x0b : s.xb, y: RB,
-      rPx: rPx * size('ballB'), m: 1, color: 'blue',
+      ...place(fresh ? p.x0b : s.xb, true),
+      rPx: rPx * (V ? 1 : size('ballB')), m: 1, color: 'blue',
       v: [fresh ? p.vb : s.vb, 0], a: [p.ab, 0],
       forces: [
         { name: 'P', fx: 0, fy: -9.81, color: 'weight' },
@@ -211,6 +313,10 @@ export default {
   },
 
   handles(s, p) {
+    if (p.show3d && view3) {
+      const y = MID * unitOf(p), at = (id, x, b) => { const [X, Y] = view3.p(x, y, laneOf(p, b)); return { id, x: X, y: Y }; };
+      return [at('v', tipX(p, p.x0, p.v)), at('x0', p.x0), ...(isPair(p) ? [at('vb', tipX(p, p.x0b, p.vb), true), at('x0b', p.x0b, true)] : [])];
+    }
     const h = [{ id: 'x0', x: p.x0, y: RB }, { id: 'v', x: p.x0 + vLen(p.v), y: RB }];
     if (isPair(p)) {
       const yB = RB * 2.5;
@@ -220,6 +326,10 @@ export default {
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) {
+      const b = id.endsWith('b'); [wx] = view3.unproject(wx, wy, laneOf(p, b));
+      if (id[0] === 'v') { const c = b ? p.x0b : p.x0, d = wx - c; wx = c + Math.sign(d) * Math.max(0, Math.abs(d) - nose(p)); }   // la freccia parte dal muso
+    }
     if (id === 'x0') p.x0 = clamp(Math.round(wx * 2) / 2, -30, 30);
     if (id === 'x0b') p.x0b = clamp(Math.round(wx * 2) / 2, -30, 30);
     if (id === 'v') {
@@ -237,7 +347,45 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
+    const S = stage.begin(P, ui), S0 = P.S;
+    // Camera senza rotazione: l'asse x resta orizzontale e il grafico x(t) sta esattamente sotto il mezzo.
+    const V3 = S.snap ? null : camera3d(S, 'uniform', !!p.show3d, 19 * Math.PI / 180, 0, { up: 'y', lens: 2.4 }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    if (!V) { this.flat(P, S, s, p, ui); return; }
+    P.flat = S0.bind(P);
+    this.solid(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  solid(P, S, s, p, ui, V) {
+    const M = S.M, sc = P.cam.scale, fresh = s.t === 0, pair = isPair(p); SC = sc; last = p;
+    const meets = pair && !s.tuned ? meetTimes(p).filter(m => m.t <= p.tMax + 1e-6) : [], { out, A, B, q, half, h, after } = solids(P, s, p, S, meets);
+    solidScene(out); after();
+    const on = (z, y = 0) => { P.S = (a, b) => P.flat(...V.p(a, b + y, z)); };
+    on(0); ruler(P, V, { y: 0, h, z: half, zb: -half, lines: false });
+    // Bandierine: arresto o incontro, sopra il palo dietro la strada.
+    on(-half - 0.35 * q);
+    for (const f of flags(s, p, meets)) { const [a, b] = P.S(f.x, 3.3 * q); tex(P, a, b - 9, f.tex, { size: 15, color: M.vec[f.color], halo: M.bg, alpha: S.grow('flag' + f.color + f.t.toFixed(2), 0.7) }); }
+    const body = (C, b, v, a, x0, n) => {
+      on(C.z);
+      const top = (b ? TOPB : TOPA) * q, x = C.x, y = MID * q, col = b || !pair ? 'vel' : 'weight', tip = tipX(p, x, v);
+      if (pair) { on(C.z + 0.88 * q); const [u, w] = P.S(x - C.dir * (b ? 0.7 : 0.35) * q, (b ? 1.2 : 0.74) * q); on(C.z); tex(P, u, w + 5, b ? 'B' : 'A', { size: 16, color: '#ffffff', halo: b ? '#2b6f88' : '#8d342b' }); }
+      if (Math.abs(v) > 1e-6) P.arrow(x + nose(p) * Math.sign(v), y, tip, y, { color: col, key: b ? 'vb' : 'v', width: 3.5, label: pair ? (b ? 'v_B' : 'v_A') : 'v' });
+      // a sta sul tetto; per A, che ha dietro il furgone, parte dal paraurti sul lato davanti.
+      if (Math.abs(a) > 1e-6) { const low = pair && !b, ya = low ? 0.16 * q : top + 13 / sc, xa = low ? x + nose(p) * Math.sign(a) : x; if (low) on(C.z + 0.9 * q); P.arrow(xa, ya, xa + arrowPx(Math.abs(a), AREF, AA) / sc * Math.sign(a), ya, { color: 'acc', key: b ? 'aB' : 'aA', width: 2.8, label: pair ? (b ? 'a_B' : 'a_A') : 'a' }); on(C.z); }
+      if (!pair) {   // graffe: x₀ da fermo, Δx in moto
+        const yb = top + (Math.abs(a) > 1e-6 ? 30 : 8) / sc, up = (u, w, lab, key) => brace(P, [Math.min(u, w), yb], [Math.max(u, w), yb], lab, { side: 1, grow: S.grow(key, 0.7), color: M.text, alpha: 0.9 });
+        if (fresh) { if (Math.abs(x0) * sc > 16) up(0, x0, symVal(P, 'x_0', uq('m', x0)), 'braceX0'); } else if (Math.abs(x - x0) * sc > 16) up(x0, x, symVal(P, '\\Delta x', uq('m', x - x0)), 'braceDx');
+      }
+      if (fresh) { P.handle(tip, y, ui.active === (b ? 'vb' : 'v')); P.handle(x0, y, ui.active === (b ? 'x0b' : 'x0')); }
+    };
+    if (B) body(B, true, fresh ? p.vb : s.vb, p.ab, p.x0b);
+    body(A, false, fresh ? p.v : s.v, p.a, p.x0);
+    if (p.showTrace) { on(half); const gy = P.S(0, -h)[1]; xtChart(P, S, s, p, { gy, gap: 16, meets, solid: true }); }
+  },
+
+  flat(P, S, s, p, ui) {
+    const M = S.M, sc = P.cam.scale;
     if (!ui.snapshot) { SC = sc; last = p; }
     const fresh = s.t === 0, pair = isPair(p);
     const [x0, v0] = S.smooth('p', [p.x0, p.v], 0.11, !!ui.active || !fresh);
@@ -329,39 +477,7 @@ export default {
       if (fresh) P.handle(p.x0b, yB, ui.active === 'x0b');
     }
 
-    // Grafico x(t) sotto il suolo: retta nel MRU, parabola nel MRUA; con due corpi mostra entrambe le curve e il punto d'incontro!
-    if (p.showTrace) {
-      const [, gy] = P.S(0, 0), top = gy + 44;
-      let [vmin, vmax] = spanOf(p.x0, p.v, p.a, p.tMax);
-      vmin = Math.min(0, vmin); vmax = Math.max(0, vmax);
-      if (pair) {
-        const [b1, b2] = spanOf(p.x0b, p.vb, p.ab, p.tMax);
-        vmin = Math.min(vmin, b1); vmax = Math.max(vmax, b2);
-      }
-      const gTrace = S.grow('trace', 0.9);
-      chartBelow(P, fresh ? [] : s.trace, fresh ? 0 : s.t, {
-        top, vmin, vmax, tSpan: p.tMax,
-        color: pair ? M.vec.weight : M.vec.vel, grow: gTrace, nowV: x, link: gy + 3,
-      });
-      // Curva del corpo B + pallino dell'incontro sovrapposti allo stesso grafico x(t).
-      if (pair && gTrace > 0.05) {
-        const pad = P.cam.padFn?.() ?? { bottom: 20 };
-        const avail = P.cam.h - pad.bottom - 30 - top - 28;
-        if (avail >= 50 && p.tMax > 0) {
-          const sp = avail / p.tMax, ty = t => top + t * sp, vx = v => P.S(v, 0)[0];
-          const sPtsB = (fresh ? [] : s.traceB).map(([t, xv]) => [vx(xv), ty(t)]);
-          if (sPtsB.length > 1) glowStroke(P.ctx, sPtsB, M.vec.vel, { width: 2.6, alpha: gTrace, dark: M.dark });
-          const xbNow = fresh ? p.x0b : s.xb;
-          P.ctx.save();
-          P.ctx.fillStyle = M.vec.vel; P.ctx.beginPath(); P.ctx.arc(vx(xbNow), ty(fresh ? 0 : s.t), 4, 0, Math.PI * 2); P.ctx.fill();
-          for (const mt of meets) {
-            P.ctx.strokeStyle = M.vec.normal; P.ctx.lineWidth = 2; P.ctx.fillStyle = M.bg;
-            P.ctx.beginPath(); P.ctx.arc(vx(mt.x), ty(mt.t), 5, 0, Math.PI * 2); P.ctx.fill(); P.ctx.stroke();
-          }
-          P.ctx.restore();
-        }
-      }
-    }
+    if (p.showTrace) xtChart(P, S, s, p, { gy: P.S(0, 0)[1], meets });
 
     if (fresh) P.handle(x0, rW, ui.active === 'x0');
   },
