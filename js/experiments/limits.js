@@ -1225,7 +1225,7 @@ export default {
     { label: 'Salto: nessun δ funziona', values: { scene: 'epsdelta', fnType: 'jump', eps: 0.35, delta: 0.45, showBand: true } },
     { label: 'Bolzano: bisezione su x³ − x − 1', values: { scene: 'bolzano', bolzType: 'cubic', a: 0.5, b: 2.0, bisectK: 4 } },
     { label: 'Weierstrass: massimo e minimo su [a,b]', values: { scene: 'weierstrass', weierType: 'poly', domainType: 'closed', a: -0.4, b: 3.1 } },
-    { label: 'Continuità uniforme: x² vs √x', values: { scene: 'uniform', unifType: 'quad', eps: 0.55, delta: 0.25, x0: 1.45 } },
+    { label: 'Continuità uniforme: x² e √x', values: { scene: 'uniform', unifType: 'quad', eps: 0.55, delta: 0.25, x0: 1.45 } },
   ],
 
   buildPanel(body, api) {

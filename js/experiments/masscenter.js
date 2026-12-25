@@ -285,7 +285,7 @@ function drawRel(P, S, s, p, ui, V) {
   const M = P.M, R = rel(s, p), gold = M.vec[K.c], w1 = side(p.m1), w2 = side(p.m2), kv = 0.42;
   const lane = (y0, sh, vsh, name, key) => {
     if (!V) P.line([[-6, y0], [6, y0]], { color: M.text, width: 1.8, alpha: 0.85 });
-    lab(P, 6, y0, name, M.muted, 0, V ? -30 : -13, { align: 'right', size: 14 });
+    lab(P, V ? 5.3 : 6, y0, name, M.muted, 0, V ? -30 : -13, { align: 'right', size: 14 });
     const X = [s.x1 - sh, s.x2 - sh], vel = [s.v1 - vsh, s.v2 - vsh], C0 = R.xc - sh, yb = y0 + Math.min(w1, w2) / 2;
     if (!V && !hit(p)) springM(P, M, [X[0] + w1 / 2, yb], [X[1] - w2 / 2, yb]);
     [w1, w2].forEach((w, i) => {
@@ -294,7 +294,9 @@ function drawRel(P, S, s, p, ui, V) {
       if (V) tex(P, ...P.flat(...V.p(X[i], y0 + w / 2, w / 2)), `m_${i + 1}`, { size: 16, color: '#fff' });
       else lab(P, X[i], y0 + w / 2, `m_${i + 1}`, M.text, 0, 0, { size: 14, halo: null });
       const l = `v_${i + 1}${key === 'c' ? "'" : ''}`;
-      if (p.showVel && Math.abs(vel[i]) > 0.03) P.arrow(X[i], y0 + w + 0.15, X[i] + kv * vel[i], y0 + w + 0.15, { color: K[i + 1], width: 3.2, key: key + 'v' + i, label: l });
+      if (p.showVel && Math.abs(vel[i]) > 0.03) P.arrow(X[i], y0 + w + 0.15, X[i] + kv * vel[i], y0 + w + 0.15, { color: K[i + 1], width: 3.2, key: key + 'v' + i });
+      // Il simbolo sta sopra il suo corpo, non in punta: quando i due si avvicinano le punte si incontrano.
+      if (p.showVel && Math.abs(vel[i]) > 0.03) lab(P, X[i], y0 + w + 0.15, l, M.vec[K[i + 1]], 0, -15, { size: 16 });
     });
     cmMark(P, C0, y0, { label: 'C', dy: 21 });
     if (key === 'l' && p.showVel && Math.abs(R.vc) > 0.03) P.arrow(C0 + 0.16, y0, C0 + 0.16 + kv * R.vc, y0, { color: K.c, width: 3.2, key: 'vc', label: 'v_c' });
@@ -303,10 +305,10 @@ function drawRel(P, S, s, p, ui, V) {
   lane(CMF, R.xc, R.vc, T('dal centro di massa'), 'c');
   // Energia: la barra del laboratorio è quella del centro più il pezzo K_c, che non cambia mai.
   const E0 = Math.max(s.E0, 1e-6), W = 6.6 / E0, x0 = -1.5;
-  const bar = (y, parts) => { let x = x0; for (const [v, col, l] of parts) { const L = v * W; if (l && L > 0.004) { P.poly([[x, y], [x + L, y], [x + L, y - 0.2], [x, y - 0.2]], { fill: col, alpha: 0.85 }); if (L * P.cam.scale > 26) lab(P, x + L / 2, y - 0.2, l, col, 0, 14, { size: 14 }); } x += L; } };
+  const bar = (y, parts) => { let x = x0; for (const [v, col, l] of parts) { const L = v * W; if (l && L > 0.004) { P.poly([[x, y], [x + L, y], [x + L, y - 0.32], [x, y - 0.32]], { fill: col, alpha: 0.85 }); if (L * P.cam.scale > 26) lab(P, x + L / 2, y - 0.16, l, M.bg, 0, 0, { size: 13, halo: null }); } x += L; } };
   const ci = M.vec[K.i], cu = M.vec[K.u];
-  bar(LAB - 0.46, [[R.Kc, gold, 'K_c'], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
-  bar(CMF - 0.46, [[R.Kc, gold, null], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
+  bar(LAB - 0.32, [[R.Kc, gold, 'K_c'], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
+  bar(CMF - 0.32, [[R.Kc, gold, null], [R.Ki, ci, "K'"], [R.U, cu, 'U']]);
   if (s.t === 0) for (const h of spots(s, p)) P.handle(h.x, h.y, ui.active === h.id);
 }
 
@@ -443,7 +445,7 @@ export default {
 
   view(p) {
     if (is(p, 'find')) return { xmin: -1.2, xmax: typeof innerWidth === 'number' && innerWidth > 680 && innerWidth < 1180 && !document.body.classList.contains('guided') ? 9.4 : 7.4, ymin: -1.7, ymax: 4.9, room: roomOf(p) };
-    if (is(p, 'rel')) return { xmin: -6, xmax: 6, ymin: -1.85, ymax: 5.7, room: roomOf(p) };
+    if (is(p, 'rel')) return { xmin: -6, xmax: 6, ymin: innerWidth > 680 && innerWidth < 1180 ? -2.6 : -1.85, ymax: innerWidth > 680 ? 7.2 : 5.7, room: roomOf(p) };
     if (is(p, 'blast')) {
       const B = blast(p), x0 = Math.min(0, B.f[0].x, B.f[1].x), x1 = Math.max(B.R, B.f[0].x, B.f[1].x), h = Math.max(B.H, B.f[0].top, B.f[1].top);
       return { xmin: x0 - 0.05 * (x1 - x0), xmax: x1 + 0.05 * (x1 - x0), ymin: -0.46 * h, ymax: (p.show3d ? 1.35 : 1.6) * h, room: roomOf(p) };

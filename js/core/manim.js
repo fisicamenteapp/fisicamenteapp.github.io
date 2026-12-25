@@ -307,9 +307,15 @@ function parseList(src) {
       else if (cmd === 'sqrt') out.push({ t: 'sqrt', body: parseList(group()) });
       else if (cmd === 'mathrm' || cmd === 'text') {
         // Testo in tondo: le parole restano intere (con i loro spazi); se contiene apici o pedici (m/s^2, h₀) conserva gli spazi.
-        const g = group();
+        // In \mathrm lo spazio dopo un comando ne chiude solo il nome, come in TeX: «N·m» e «μC», non «N· m» e «μ C».
+        let g = group();
+        if (cmd === 'mathrm') g = g.replace(/(\\(?:cdot|[a-z]*mu|Omega)) +/g, '$1{}');
         if (/[\^_\\]/.test(g)) out.push(...roman(parseList(g.replace(/\\ | /g, '\\ '))));
-        else out.push({ t: 'ch', s: g, font: 'main' });
+        // Apice dentro una frase («y e y′ compaiono»): il glifo pieno di KaTeX va scritto come esponente.
+        else g.split('′').forEach((s, k) => {
+          if (k) out.push({ t: 'sup', body: [{ t: 'ch', s: '′', font: 'main' }] });
+          if (s || !g) out.push({ t: 'ch', s, font: 'main' });
+        });
       }
       else if (cmd === 'mathbb') out.push({ t: 'ch', s: group(), font: 'bb' });   // ℕ ℤ ℚ ℝ
       else if (cmd === 'left' || cmd === 'right' || NOOP.has(cmd)) { /* \left( \right): basta la parentesi */ }
@@ -325,6 +331,7 @@ function parseList(src) {
         if (g[0]?.t === 'ch') g[0].s += '\u0338';
         out.push(...g);
       }
+      else if (cmd === 'circ' && out.length) out.push({ t: 'ch', s: '∘', font: 'main', pad: 3, op: true });   // g∘f: composizione; da solo in un esponente è il grado
       else if (SYMB[cmd]) out.push({ t: 'ch', s: SYMB[cmd][0], font: BIGOP.has(cmd) ? 'big' : 'main', pad: SYMB[cmd][1], op: SYMB[cmd][1] > 0 });
       else if (cmd === ' ' || cmd === ',' || cmd === ';' || cmd === 'quad' || cmd === 'qquad') out.push({ t: 'ch', s: cmd === 'qquad' ? '      ' : cmd === 'quad' ? '   ' : ' ', font: 'main' });
       else if (GREEK[cmd]) out.push({ t: 'ch', s: GREEK[cmd], font: /^[A-Z]/.test(cmd) ? 'main' : 'math' });

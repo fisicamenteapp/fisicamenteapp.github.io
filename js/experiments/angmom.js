@@ -154,8 +154,8 @@ export default {
     { label: 'Pattinatrice', values: { scene: 'arms', Mp: 10, m: 8, r: 1.3, w0: 1.5, auto: true } },
     { label: 'Piattaforma pesante', values: { scene: 'arms', Mp: 60, m: 4, r: 1.3, w0: 1.5, auto: true } },
     { label: 'Masse leggere', values: { scene: 'arms', Mp: 20, m: 1, r: 1.3, w0: 1.5, auto: true } },
-    { label: 'Stessa coppia, masse a distanze diverse', values: { scene: 'torque', Mp: 6, m: 6, r: 1.3, r2: 0.4, tau: 10, tMax: 10 } },
-    { label: 'Ballerina in piroetta', values: { scene: 'ballet', Mp: 50, m: 3, r: 0.8, w0: 3, tMax: 30 } },
+    { label: 'Masse a 1,3 m e a 0,4 m', values: { scene: 'torque', Mp: 6, m: 6, r: 1.3, r2: 0.4, tau: 10, tMax: 10 } },
+    { label: 'Dalle braccia aperte alle braccia chiuse', values: { scene: 'ballet', Mp: 50, m: 3, r: 0.8, w0: 3, tMax: 30 } },
     { label: 'Corpo nella scanalatura', values: { scene: 'groove', Mp: 20, m: 6, r: 0.15, w0: 1.5, tMax: 15 } },
   ],
 

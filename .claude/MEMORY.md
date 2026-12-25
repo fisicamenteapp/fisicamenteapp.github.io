@@ -164,6 +164,10 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   Il gas (`shell`) legge il rumore da mappe calcolate una volta e si disegna a mezza risoluzione su uno strato suo: a pieno schermo costava 68 ms, ora circa 6. Nel confronto la barra lascia spazio al finale (`BURST`).
 - `api` di `main.js`: `open(id)`, `has(id)`, `play()`, `live()` (stato vero, lascia la moviola), `touch()` (formule da rifare).
 
+- **Colonna delle formule su iPad** (2026-12-25, revisione generale): fra 681 e 1179 px di larghezza le formule chiave occupano circa 330 px a destra e i modelli pieni ci finivano sotto. In `view`, a pannello chiuso, si riserva posto con `room` o allargando il rettangolo (`mid` in
+  `circular`, `spring`, `pulleys`, `stevin`, `incline`; `masscenter` alza `ymax`). Un esperimento nuovo va provato a 1024×768 in tutti i suoi casi, non solo nel primo. `chartRight` ha `max` (x da non superare).
+  Il nome di un caso non ripete quello della sua situazione: nella striscia comparivano due pastiglie uguali. In `\mathrm` il mini-TeX tratta lo spazio dopo `\cdot` e `\mu` come TeX (kg·m², μC).
+
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
   in un ciclo con attese di 16 ms, e fare lo screenshot subito dopo.

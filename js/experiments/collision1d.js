@@ -297,8 +297,8 @@ export default {
     { label: 'Carrello pesante contro leggero', values: { scene: 'carts', m1: 8, m2: 1, v1: 2, v2: 0, e: 1, x1: -3, x2: 1, tMax: 4 } },
     { label: 'Anelastico', values: { scene: 'carts', m1: 1, m2: 2, v1: 3, v2: -1, e: 0.5, x1: -3, x2: 1, tMax: 4 } },
     { label: 'Restano uniti', values: { scene: 'carts', m1: 1, m2: 1, v1: 2, v2: 0, e: 0, x1: -3, x2: 1, tMax: 4 } },
-    { label: 'Esplosione / rinculo (molla)', values: { scene: 'recoil', m1: 1, m2: 3, E0: 12, tMax: 3 } },
-    { label: 'Pendolo balistico', values: { scene: 'ballistic', m1: 0.2, m2: 1.8, v1: 30, L: 2.0, tMax: 5 } },
+    { label: 'Esplosione: 1 kg e 3 kg', values: { scene: 'recoil', m1: 1, m2: 3, E0: 12, tMax: 3 } },
+    { label: 'Proiettile in un blocco appeso', values: { scene: 'ballistic', m1: 0.2, m2: 1.8, v1: 30, L: 2.0, tMax: 5 } },
   ],
 
   view(p, s) { return frame(s ?? this.init(p), p); },

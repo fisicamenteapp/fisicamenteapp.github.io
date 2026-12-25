@@ -192,7 +192,7 @@ const CIRCUITS = {
     { label: 'Serie: partitore 1 : 2', values: { scene: 'series', emf: 12, ri: 0, R1: 100, R2: 200, showKirchhoff: true, showEnergy: true, showProbes: false } },
     { label: 'Generatore reale (f.e.m. + rᵢ)', values: { scene: 'series', emf: 12, ri: 20, R1: 40, R2: 60, showKirchhoff: true, showEnergy: true, showProbes: false } },
     { label: 'Parallelo: nodi e partitore di I', values: { scene: 'parallel', emf: 12, ri: 0, R1: 100, R2: 300, showKirchhoff: true, showEnergy: true, showProbes: false } },
-    { label: 'Circuito misto (R₁ + R₂ ∥ R₃)', values: { scene: 'mixed', emf: 12, ri: 0, R1: 100, R2: 300, R3: 600, showKirchhoff: true, showEnergy: true, showProbes: false } },
+    { label: 'Misto: 100 Ω in serie a 300 Ω ∥ 600 Ω', values: { scene: 'mixed', emf: 12, ri: 0, R1: 100, R2: 300, R3: 600, showKirchhoff: true, showEnergy: true, showProbes: false } },
   ],
 
   view(p) {

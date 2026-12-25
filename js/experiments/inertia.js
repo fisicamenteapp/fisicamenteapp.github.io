@@ -359,12 +359,14 @@ export default {
   panel(P, S, p, { k, q, cx, id, f }, s) {
     const M = S.M, ctx = P.ctx, g = S.grow('cmp' + id, 0.7), c = M.vec[id === 'B' ? 'weight' : 'vel'], small = narrow(), mini = tiny(), pair = isPair(p), hs = sizeH(p);
     const sc = P.cam.scale, W = pair ? Math.min(190, (2 * CX - 0.95) * sc) : small ? 130 : 210, Id = 0.5 * MW * RW * RW, Im = Iof(q) - Id, kI = W / Math.max(Iof({ ...q, r: 0.55 }), Id * 1.6);
-    const [xr0, yc] = P.S(isYo(p) ? -0.85 : cx - 0.22, 1.25), x0 = xr0 - W, h = mini ? 10 : 13, size = mini || small ? 15 : 17;
+    const [xr0, yc] = P.S(isYo(p) ? -0.85 : cx - 0.22, isYo(p) ? 0.42 : 1.25), x0 = xr0 - W, h = mini ? 10 : 13, size = mini || small ? 15 : 17;
     ctx.save(); ctx.globalAlpha = 0.92 * g;
     ctx.fillStyle = M.muted; ctx.beginPath(); ctx.roundRect(x0, yc - h / 2, Id * kI - 1, h, 3); ctx.fill();
     if (Im > 0) { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x0 + Id * kI, yc - h / 2, Math.max(1, Im * kI * g), h, 3); ctx.fill(); }
     ctx.restore();
-    tex(P, x0, yc - (mini ? 15 : 21), mini ? `I${id && '_' + id}` : `I${id && '_' + id}=${pair && small ? tn(Iof(q), 3) : uq('kg·m²', Iof(q), 3)}`, { size, color: M.text, halo: M.bg, align: 'left', alpha: g });
+    const tight = small || (innerWidth < 1180 && document.body.classList.contains('insp-open'));   // tra le due ruote manca il posto per l'unità, che resta nelle formule
+    const lbI = mini ? `I${id && '_' + id}` : `I${id && '_' + id}=${pair && tight ? tn(Iof(q), 3) : uq('kg·m²', Iof(q), 3)}`;
+    tex(P, small ? x0 : Math.min(x0, xr0 + 4 - texBox(P, lbI, size).w), yc - (mini ? 15 : 21), lbI, { size, color: M.text, halo: M.bg, align: 'left', alpha: g });
     if (!mini) tex(P, x0, yc + 26, `\\omega${id && '_' + id}=${uq('rad/s', Math.abs(k.w), 1)}`, { size, color: c, halo: M.bg, align: 'left', alpha: g });
     if (!pair) return;
     // Riga di partenza, strada percorsa dal peso e istante d'arrivo.

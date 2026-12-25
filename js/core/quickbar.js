@@ -105,6 +105,8 @@ const BY_KEY = {
   showFlows: ['Flussi Q / W', 'flows'], showCarnot: ['Isoterme', 'isotherms'],
   showBand: ['Banda ε', 'epsBand'],
   showHits: ['Urti', 'hits'], num: ['Valori', 'values'],
+  showF: ['Forze', 'force'], showPts: ['Velocità dei punti del corpo', 'vel'], showPress: ['Pressione sulle facce', 'pressureProfile'],
+  showDisc: ['Disco', 'orbit'], showRays: ['Raggi di luce', 'flines'], showCore: ['Nucleo', 'ring'], showHR: ['HR', 'dots'],
 };
 
 export function quickLabel(def) { return def.short ?? BY_KEY[def.key]?.[0] ?? def.label.split(/[:(]/)[0].trim(); }

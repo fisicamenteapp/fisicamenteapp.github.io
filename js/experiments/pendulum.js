@@ -169,7 +169,7 @@ export default {
   presets: [
     { label: 'Piccole oscillazioni', values: { scene: 'free', L: 1.5, th0: 10, v0: 0, g: 9.81, gam: 0, showHarm: true, showTrace: true } },
     { label: 'Grandi oscillazioni', values: { scene: 'free', L: 1.5, th0: 120, v0: 0, g: 9.81, gam: 0, showHarm: true, showTrace: true } },
-    { label: 'Pendolo con piolo (Galileo)', values: { scene: 'peg', L: 1.5, pegPct: 55, th0: 45, v0: 0, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
+    { label: 'Il filo incontra il piolo', values: { scene: 'peg', L: 1.5, pegPct: 55, th0: 45, v0: 0, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
     { label: 'Lancio dal punto più basso', values: { scene: 'free', L: 1.5, th0: 0, v0: 3.8, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
     { label: 'Giro completo (v₀ ≥ √5gL)', values: { scene: 'free', L: 1.2, th0: 0, v0: 7.8, g: 9.81, gam: 0, showHarm: false, showTrace: false } },
     { label: 'Pendolo che batte il secondo', values: { scene: 'free', L: 0.99, th0: 8, v0: 0, g: 9.81, gam: 0, showTrace: true } },
@@ -539,7 +539,7 @@ $$T_0 = \\pi\\sqrt{\\frac{L}{g}} + \\pi\\sqrt{\\frac{L - d}{g}}$$
 
 <h3>Prova con la simulazione</h3>
 <ol>
-  <li>Scegli «Pendolo con piolo (Galileo)»: osserva che sul lato sinistro la pallina risale esattamente fino alla linea verde $h_0$.</li>
+  <li>Scegli «Il filo incontra il piolo»: osserva che sul lato sinistro la pallina risale esattamente fino alla linea verde $h_0$.</li>
   <li>Prova «Lancio dal punto più basso» e confronta $\\theta_{\\max}$ con $\\arccos(1 - v_0^2/2gL)$.</li>
   <li>In «Giro completo» abbassa $v_0$ tra $2\\sqrt{gL}$ e $\\sqrt{5gL}$: la tensione del filo diventa negativa in cima (un filo si affloscerebbe).</li>
   <li>Con «Grandi oscillazioni» confronta $T$ misurato con $T_0$.</li>

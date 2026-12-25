@@ -180,7 +180,9 @@ const INCLINE = {
     const ymax = Math.max(g.T[1], 3) + (isPulley(p) ? 2.2 : 1.8);
     const w = g.B[0] - xmin + 0.8;
     if (p.showTrace) return { xmin, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
-    return { xmin, xmax: g.B[0] + 0.8, ymin: guided() ? -0.27 * ymax : -0.6, ymax };   // in lezione la condizione sta sotto il suolo
+    // iPad: posto a sinistra per la condizione, che altrimenti finisce sulla rampa.
+    const mid = innerWidth > 680 && innerWidth < 1180 && !guided() ? { left: 70 } : null;
+    return { room: mid, xmin, xmax: g.B[0] + 0.8, ymin: guided() ? -0.27 * ymax : -0.6, ymax };   // in lezione la condizione sta sotto il suolo
   },
 
   follow(st, p) {
@@ -517,7 +519,7 @@ const INCLINE = {
         : { key: 'dec' + dir, color: 'friction', title: `\\text{Il blocco ${dir} e rallenta}`, why: `a=${uq('m/s²', st.a)}` };
     }
     if (st.regime === 'statico') return F <= lim
-      ? { key: 'rest', color: 'friction', title: '\\text{L’attrito statico tiene: resta fermo}', why: free ? `P_{\\parallel}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` : `${drive}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` }
+      ? { key: 'rest', color: 'friction', title: '\\text{L’attrito statico tiene}', why: free ? `P_{\\parallel}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` : `${drive}=${uq('N', F)}\\le f_{s,max}=${uq('N', lim)}` }
       : { key: 'stick', color: 'friction', title: '\\text{Si riferma subito}', why: `\\mu_d=${tn(p.muk, 2)}>\\mu_s=${tn(p.mus, 2)}` };
     return { key: st.Fdrive > 0 ? 'down' : 'up', color: 'acc', title: `\\text{${p.mus > 0 ? 'L’attrito non basta: ' : 'Senza attrito '}${st.Fdrive > 0 ? 'scivola giù' : 'sale'}}`, why: free ? `P_{\\parallel}=${uq('N', F)}>f_{s,max}=${uq('N', lim)}` : `${drive}=${uq('N', F)}>f_{s,max}=${uq('N', lim)}` };
   },

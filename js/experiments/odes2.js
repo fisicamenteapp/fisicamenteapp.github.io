@@ -110,7 +110,8 @@ export default {
     pr('Partire con una spinta', 'phase', { yi: 0.6, vi: 0.8 }),
   ],
 
-  view: () => V,
+  // Con il piano delle fasi la scena scende un po': il cerchio non passa sotto le formule.
+  view: p => ({ ...V, room: isPh(p) && innerWidth > 680 && !guided() ? { top: 110 } : null }),
   init: () => ({ t: 0 }),
   step(s, dt) { s.t += dt; },
   done: s => s.t >= TM,

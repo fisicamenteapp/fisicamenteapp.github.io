@@ -241,8 +241,8 @@ export function chartBelow(P, pts, tNow, { top, vmin, vmax, tSpan, pxs = null, s
 }
 
 // Grafico y(t) classico a destra della scena, allineato in altezza con il corpo (stessa scala verticale della scena).
-export function chartRight(P, pts, tNow, { left, pxs = null, ...o }) {
-  const pad = free(P.cam), maxRight = P.cam.w - pad.right - 64, right = pxs ? Math.min(maxRight, left + 44 + o.tSpan * pxs) : maxRight;
+export function chartRight(P, pts, tNow, { left, pxs = null, max = Infinity, ...o }) {   // max: x schermo da non superare (colonna delle formule)
+  const pad = free(P.cam), maxRight = Math.min(max, P.cam.w - pad.right - 64), right = pxs ? Math.min(maxRight, left + 44 + o.tSpan * pxs) : maxRight;
   chartTrace(P, pts, tNow, { left: left + 44, right, vy: v => P.S(0, v)[1], name: 'y', ...o });
 }
 
