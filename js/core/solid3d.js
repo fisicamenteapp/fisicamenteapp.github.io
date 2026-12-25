@@ -95,19 +95,56 @@ export function rampScene({ B, T, block, ang, w, h, d = 0.86, depth = 1.7, mu = 
 //   ropes: [{ pts, r, from }] = più funi nella stessa scena (rope resta per una sola).
 //   bound: [xmin, xmax, zmin, zmax] = pianta che contiene tutti gli oggetti con ombra (facoltativa): i punti del suolo il cui raggio verso la luce
 //     non la attraversa non calcolano l'ombra. Conviene quando il suolo è grande e gli oggetti sono molti.
+//   plates: [{ c, r, h, ri, color, col2, bevel, look, half, path }] = dischi con l'asse verticale (piattaforme, colonne, anelli): h altezza, ri raggio interno
+//     (al massimo 6 con ombra; cast: false = senza). look dipinge la faccia di sopra: 'sectors' (spicchi col2, girano con yaw), 'road' (strada larga
+//     2·half attorno a path.R, dentro e fuori col2), 'holes' (fondo forato), 'wall' (fori sulla parete).
+//     path: { R, th0, sweep, th, color, ref } = circonferenza tratteggiata di raggio R, arco percorso da th0, raggio fino all'angolo th, asse di riferimento.
+//   shapes: [{ pts, d, c, color, bevel, gloss }] = profilo nel piano xy estruso lungo z per d. Non fa ombra: la danno scatole con draw: false.
+//   boxes con draw: false fanno solo ombra.
+//   yaw: con up 'z' gira tutta la scena attorno alla verticale (radianti, antiorario): chi ruota resta fermo nel suo sistema; luce e occhio non girano.
 //   unit: grandezza tipica della scena (1 = blocchi da un metro); floor: quota del suolo; light: direzione da cui viene la luce.
 //   pipe: { r1, r2, h1, h2, x } = condotto di vetro lungo x (da −x a x): qui solo l'ombra tenue, il resto lo disegna pipe3d.js.
 //   rope: from = ascissa della corda nel primo punto; la treccia è legata al materiale, quindi scorre con la fune.
-const NB = 9, NW = 7, NS = 6, NR = 4, NY = 8, ND = 4;
+const NB = 9, NW = 7, NS = 6, NR = 4, NY = 8, ND = 4, NV = 6;
 const FRAG2 = `
   uniform vec3 uCol, uBg, uEye, uLight, uBc[${NB}], uBh[${NB}]; uniform vec4 uW[${NW}]; uniform float uHw, uKind, uMu, uDark, uFar, uCx, uCz, uTop; uniform int uNb, uNw, uNs, uNo, uNr;
   uniform vec2 uBr[${NB}]; uniform vec4 uSo[${NS}], uRa[${NR}]; uniform vec3 uRb[${NR}];
   uniform vec4 uYa[${NY}], uYb[${NY}]; uniform vec2 uYs[${NY}]; uniform int uNy; uniform vec4 uBd;   // cilindri: (centro, around), (raggio medio, mezza parete, mezzo spessore), (cos, sin)
   uniform vec4 uCa[2], uCb[2]; uniform vec3 uCc[2]; uniform vec4 uPr; uniform float uPd, uMat; uniform vec3 uOb; uniform vec4 uPi; uniform vec2 uPl;
   uniform vec4 uDs[${ND}], uRp, uMk, uLn[${ND}]; uniform vec2 uDh[${ND}], uRz; uniform vec3 uLc[${ND}], uRs; uniform int uNd;
+  uniform vec4 uVa[${NV}]; uniform vec2 uVb[${NV}]; uniform int uNv; uniform vec4 uLk, uPt, uPu; uniform vec3 uC2, uPc;   // dischi verticali; aspetto (tipo, mezza strada, giro); percorso (R, th0, arco, th), (riferimento, spessore)
   varying vec3 vW, vN; varying vec2 vU;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+  float ray(vec2 q, float a, float R, float w) { vec2 e = vec2(cos(a), sin(a)); float x = dot(q, e), y = abs(q.x * e.y - q.y * e.x), f = fwidth(length(q)); return (1.0 - smoothstep(w - f, w + f, y)) * step(0.0, x) * (1.0 - smoothstep(R - f, R + f, x)); }
+  float arc(float a, float a0, float s) { return abs(s) >= 6.2831853 ? 1.0 : step(mod((a - a0) * (s < 0.0 ? -1.0 : 1.0), 6.2831853), abs(s)); }
+  // Faccia di sopra (o parete) di un disco verticale: q in pianta, antiorario; a è l'angolo nella scena, b quello solidale a chi gira.
+  vec3 paint(vec3 col, vec3 n) {
+    vec2 q = vec2(vW.x, -vW.z); float r = length(q), fr = max(fwidth(r), 1e-5), b = atan(q.y, q.x), a = b + uLk.z; bool top = n.y > 0.7;
+    vec3 ink = mix(vec3(0.20, 0.18, 0.15), vec3(0.97, 0.95, 0.89), uDark);
+    if (uLk.x == 1.0 && top) { float k = b * 12.0, w = 12.0 * fr / max(r, 1e-4); col = mix(col, uC2, smoothstep(-w, w, sin(k))); }
+    if (uLk.x == 2.0 && top) {
+      float d = abs(r - uPt.x), h = uLk.y; vec2 g = vec2(a * uPt.x, r) * 9.0; float gr = vn(q * 14.0) * 0.5 + vn(q * 37.0) * 0.5, as = 1.0 - smoothstep(h - fr, h + fr, d);
+      col = mix(uC2 * (0.90 + 0.20 * gr * (1.0 - smoothstep(0.03, 0.12, fr))), col * (0.92 + 0.16 * gr), as);
+      col = mix(col, vec3(0.93, 0.92, 0.87), 0.85 * (1.0 - smoothstep(0.016 - fr * 0.5, 0.016 + fr, abs(d - h * 0.88))));
+    }
+    if ((uLk.x == 3.0 && top) || (uLk.x == 4.0 && abs(n.y) < 0.4)) {   // fori: file concentriche sul fondo, file sfalsate sulla parete
+      float st = 0.30, v = top ? r / st : vW.y / st, row = floor(v), R0 = top ? (row + 0.5) * st : max(uLk.y, st), m = floor(6.2831853 * R0 / st), u = (b / 6.2831853 + 0.5) * m + 0.5 * mod(row, 2.0);
+      vec2 c = vec2(fract(u) - 0.5, fract(v) - 0.5) * st; float d = length(c), f = max(fr, fwidth(vW.y)) + 0.003;
+      if (!top || row > 1.5) col *= mix(0.34, 1.0, smoothstep(0.052 - f, 0.052 + f, d));
+    }
+    if (uPt.x > 0.0 && top) {
+      float w = uPu.y, d = abs(r - uPt.x), on = 1.0 - smoothstep(w - fr, w + fr, d), k = fract(a * 48.0 / 6.2831853) - 0.5, kw = 48.0 / 6.2831853 * fr / max(r, 1e-4);
+      col = mix(col, ink, (uLk.x == 2.0 ? 0.85 : 0.6) * on * (1.0 - smoothstep(0.27 - kw, 0.27 + kw, abs(k))));
+      float t = mod(uPt.w, 6.2831853), ra = 0.27 * uPt.x;
+      col = mix(col, ink, 0.55 * uPu.x * ray(q, -uLk.z, 10.0 * uPt.x, w * 0.5));
+      col = mix(col, ink, 0.10 * uPu.x * arc(a, 0.0, t) * (1.0 - smoothstep(ra - fr, ra + fr, r)));
+      col = mix(col, ink, 0.9 * uPu.x * arc(a, 0.0, t) * (1.0 - smoothstep(w * 0.8 - fr, w * 0.8 + fr, abs(r - ra))));
+      col = mix(col, ink, 0.75 * uPu.z * ray(q, uPt.w - uLk.z, uPt.x, w * 0.8));
+      col = mix(col, uPc, 0.95 * (1.0 - smoothstep(w * 1.7 - fr, w * 1.7 + fr, d)) * (abs(uPt.z) > 1e-4 ? arc(a, uPt.y, uPt.z) : 0.0));
+    }
+    return col;
+  }
   // Distanza dall'elica: si riporta il punto alla spira più vicina.
   float coil(vec3 p, vec4 A, vec4 B, vec3 C) {
     vec3 q = p - A.xyz, e = cross(vec3(0.0, 0.0, 1.0), B.xyz); float ax = dot(q, B.xyz), u = dot(q, e), h = (B.w - 2.0 * C.z) / C.x;
@@ -130,6 +167,7 @@ const FRAG2 = `
     float d = uPd > 0.0 ? wedge(p) : 1e3;
     if (uRz.y > 0.0 && uKind != 10.0) d = min(d, slope(p));   // è convesso: non fa ombra su sé stesso
     for (int i = 0; i < ${ND}; i++) { if (i >= uNd) break; float k = length(p.xy - uDs[i].xy); vec2 q = vec2(max(k - uDs[i].w, uDh[i].y - k), abs(p.z - uDs[i].z) - uDh[i].x); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
+    for (int i = 0; i < ${NV}; i++) { if (i >= uNv) break; float k = length(p.xz - uVa[i].xz); vec2 q = vec2(max(k - uVa[i].w, uVb[i].y - k), abs(p.y - uVa[i].y) - uVb[i].x); d = min(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0))); }
     if (uKind != 5.0) for (int i = 0; i < 2; i++) { if (i >= uNs) break; d = min(d, coil(p, uCa[i], uCb[i], uCc[i])); }
     for (int i = 0; i < ${NB}; i++) { if (i >= uNb) break; vec3 q = p - uBc[i]; q.xy = vec2(uBr[i].x * q.x + uBr[i].y * q.y, uBr[i].x * q.y - uBr[i].y * q.x); q = abs(q) - uBh[i]; d = min(d, length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)); }
     for (int i = 0; i < ${NS}; i++) { if (i >= uNo) break; d = min(d, length(p - uSo[i].xyz) - uSo[i].w); }
@@ -186,6 +224,8 @@ const FRAG2 = `
       for (int i = 0; i < 2; i++) col = mix(col, mix(vec3(0.22, 0.19, 0.15), wh, uDark), (i == 0 ? 0.35 : 0.8) * (1.0 - smoothstep(0.03 - ax, 0.03 + ax, abs(g.x - float(i) * uRs.y))));
     }
     if (uKind == 9.0 && uMu > 0.0 && abs(n.z) > 0.9) { float q = length(vU) / uMu, w = fwidth(q) * 3.14159; col *= mix(0.74, 1.08, smoothstep(-w, w, sin(3.14159 * q))); }   // fasce concentriche
+    if (uKind == 14.0) { col = paint(col, n); gloss = 40.0; spec = uMu >= 0.0 ? uMu : 0.14; }
+    if (uKind == 15.0) { gloss = 60.0; spec = uMu >= 0.0 ? uMu : 0.3; }
     if (uKind == 0.0 && uBd.y > uBd.x) {   // suolo: il tratto di raggio sotto uTop, visto in pianta, tocca il rettangolo degli oggetti (allargato della penombra)?
       float T = (uTop - vW.y) / l.y, m = max(0.4, T / 7.0); vec2 k = T * l.xz, a = (uBd.xz - m - vW.xz) / k, b = (uBd.yw + m - vW.xz) / k, lo = min(a, b), hi = max(a, b);
       if (max(max(lo.x, lo.y), 0.0) > min(min(hi.x, hi.y), 1.0)) { gl_FragColor = vec4(mix(uBg, uCol, f), 1.0); return; }
@@ -221,11 +261,12 @@ const SH = { uBg: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vecto
   uYa: { value: Array.from({ length: NY }, () => new THREE.Vector4()) }, uYb: { value: Array.from({ length: NY }, () => new THREE.Vector4()) }, uYs: { value: Array.from({ length: NY }, () => new THREE.Vector2(1, 0)) },
   uBr: { value: Array.from({ length: NB }, () => new THREE.Vector2(1, 0)) }, uSo: { value: Array.from({ length: NS }, () => new THREE.Vector4()) }, uRa: { value: Array.from({ length: NR }, () => new THREE.Vector4()) }, uRb: { value: Array.from({ length: NR }, () => new THREE.Vector3()) },
   uCa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCc: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uPr: { value: new THREE.Vector4() }, uPd: { value: 0 }, uPi: { value: new THREE.Vector4() }, uPl: { value: new THREE.Vector2() },
-  uDs: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uDh: { value: Array.from({ length: ND }, () => new THREE.Vector2()) }, uNd: { value: 0 }, uRp: { value: new THREE.Vector4() }, uRz: { value: new THREE.Vector2() },
+  uDs: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uDh: { value: Array.from({ length: ND }, () => new THREE.Vector2()) }, uNd: { value: 0 }, uRp: { value: new THREE.Vector4() }, uRz: { value: new THREE.Vector2() }, uVa: { value: Array.from({ length: NV }, () => new THREE.Vector4()) }, uVb: { value: Array.from({ length: NV }, () => new THREE.Vector2()) }, uNv: { value: 0 },
   uRs: { value: new THREE.Vector3() }, uLn: { value: Array.from({ length: ND }, () => new THREE.Vector4()) }, uLc: { value: Array.from({ length: ND }, () => new THREE.Vector3()) } };
 const part = (kind, geo, col, mu = -1) => {
-  const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 || kind === 11 ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, uMk: { value: new THREE.Vector4() }, uMat: { value: 0 }, uOb: { value: new THREE.Vector3() }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}) } })));
+  const m = take('free' + kind, () => new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: kind === 5 ? VERT5 : VERT2, fragmentShader: FRAG2, side: kind === 0 || kind === 2 || kind === 5 || kind === 11 || kind === 14 ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: { ...SH, uCol: { value: new THREE.Vector3() }, uKind: { value: kind }, uMu: { value: -1 }, uMk: { value: new THREE.Vector4() }, uMat: { value: 0 }, uOb: { value: new THREE.Vector3() }, ...(kind === 5 ? { uO: { value: new THREE.Vector4() }, uX: { value: new THREE.Vector4() }, uT: { value: new THREE.Vector3() } } : {}),
+      ...(kind === 14 ? { uLk: { value: new THREE.Vector4() }, uPt: { value: new THREE.Vector4() }, uPu: { value: new THREE.Vector4() }, uC2: { value: new THREE.Vector3() }, uPc: { value: new THREE.Vector3() } } : {}) } })));
   m.geometry = geo; m.material.uniforms.uCol.value.copy(col); m.material.uniforms.uMu.value = mu; m.material.uniforms.uMk.value.w = 0; m.frustumCulled = false; m.renderOrder = kind === 0 ? 1 : 0;   // il suolo per ultimo: dove è coperto non si calcola
   return m;
 };
@@ -296,18 +337,28 @@ function ropeGeo(pts, r, from, slot = 0) {
 }
 const COL = { ground: ['#191a1f', '#ebe5d6'], solid: ['#6b7283', '#c9bfa9'], steel: ['#8b93a6', '#a89f8d'], blue: ['#3aa3c2', '#3f8fae'], red: ['#c4574b', '#b8493d'], rope: ['#d9c39a', '#a58a5c'], pink: ['#b45fc0', '#a04bab'], green: ['#6fa85a', '#4f8a3f'], yellow: ['#d9b23c', '#b98d1f'], wood: ['#8a6a48', '#a98560'] };
 
+// Profilo qualunque estruso lungo z, con gli spigoli smussati.
+const shapeGeo = (pts, d, b) => keep('s' + d.toFixed(3) + b.toFixed(3) + pts.flat().map(v => v.toFixed(3)).join(), () => {
+  const q = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? q.lineTo(x, y) : q.moveTo(x, y))); q.closePath();
+  const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
+});
+const LOOK = { sectors: 1, road: 2, holes: 3, wall: 4 }, YAW = new THREE.Matrix4();
+
 const MAT = { wood: 1, ice: 2, metal: 3 };
 
 const LIGHT = [-0.42, 0.88, 0.62];
-export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT }) {
+export function solidScene({ boxes = [], wheels = [], rope = null, springs = [], balls = [], bars = [], cyls = [], ropes = [], bound = null, discs = [], ramp = null, prism = null, pipe = null, wheelW = 0.2, cx = 0, cz = 0, far = 9, unit = 1, floor = 0, up = 'y', light = LIGHT, plates = [], shapes = [], yaw = 0 }) {
   if (!st.active) return;
   const dark = st.dark, col = k => rgb(k?.[0] === '#' ? k : (COL[k] ?? COL.solid)[dark ? 0 : 1]), cast = boxes.filter(b => b.cast !== false).slice(0, NB), ws = wheels.filter(w => w.cast !== false).slice(0, NW);
   SH.uLight.value.set(...light); SH.uBg.value.copy(rgb(st.M.bg)); SH.uEye.value.set(...(up === 'z' ? [st.camPos[0], st.camPos[2], -st.camPos[1]] : st.camPos)).divideScalar(unit); up === 'z' ? SH.uM.value.makeRotationX(Math.PI / 2) : SH.uM.value.identity(); SH.uCz.value = cz / unit; SH.uU.value = unit; SH.uDark.value = dark ? 1 : 0; SH.uFar.value = far; SH.uCx.value = cx / unit; SH.uHw.value = wheelW / 2 / unit; SH.uNb.value = cast.length; SH.uNw.value = ws.length;
   cast.forEach((b, i) => { SH.uBc.value[i].set(...b.c).divideScalar(unit); SH.uBh.value[i].set(...b.s).divideScalar(2 * unit); SH.uBr.value[i].set(Math.cos(b.ang ?? 0), Math.sin(b.ang ?? 0)); });
+  if (yaw) { SH.uM.value.multiply(YAW.makeRotationY(yaw)); for (const u of [SH.uLight, SH.uEye]) u.value.applyAxisAngle(UP, -yaw); }
+  const vs = plates.filter(c => c.cast !== false).slice(0, NV); SH.uNv.value = vs.length;
+  vs.forEach((c, i) => { SH.uVa.value[i].set(...c.c, c.r).divideScalar(unit); SH.uVb.value[i].set(c.h / 2, c.ri ?? 0).divideScalar(unit); });
   const os = balls.slice(0, NS), rs = bars.filter(b => b.cast !== false).slice(0, NR), ys = cyls.filter(c => c.cast !== false).slice(0, NY);
   SH.uPl.value.set(pipe ? pipe.x / unit : 0, 1 / unit); if (pipe) SH.uPi.value.set(pipe.r1, pipe.r2, pipe.h1, pipe.h2).divideScalar(unit);
   // Quota oltre la quale non c'è più niente: il raggio dell'ombra si ferma lì, e i punti in luce costano molto meno.
-  SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire)) / unit;
+  SH.uTop.value = 0.35 + Math.max(floor, prism ? floor + prism.h : floor, pipe ? Math.max(pipe.h1 + pipe.r1, pipe.h2 + pipe.r2) : floor, ...cast.map(b => b.c[1] + (b.ang ? Math.hypot(b.s[0], b.s[1]) : b.s[1]) / 2), ...ws.map(w => w.c[1] + w.r * RIM), ...os.map(b => b.c[1] + b.r), ...discs.map(b => b.c[1] + b.r), ...vs.map(b => b.c[1] + b.h / 2), ramp ? ramp.a[1] : floor, ...rs.map(b => Math.max(b.a[1], b.b[1]) + b.r), ...ys.map(c => c.c[1] + (c.around ?? 0) + c.r), ...springs.map(q => Math.max(q.a[1], q.b[1]) + q.r + q.wire)) / unit;
   bound ? SH.uBd.value.set(...bound).divideScalar(unit) : SH.uBd.value.set(0, 0, 0, 0);
   SH.uNy.value = ys.length;
   ys.forEach((c, i) => {
@@ -343,7 +394,7 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
       const g = new THREE.ExtrudeGeometry(q, { depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -d / 2 + b); return g;
     }), col(prism.color)).position.set(x, floor, 0);
   }
-  for (const b of boxes) { const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); }
+  for (const b of boxes) { if (b.draw === false) continue; const m = part(1, boxGeo(b.s, unit), col(b.color), b.mu ?? -1); m.position.set(...b.c); m.rotation.set(0, 0, b.ang ?? 0); m.material.uniforms.uMat.value = MAT[b.mat] ?? 0; m.material.uniforms.uOb.value.set(...b.c).divideScalar(unit); }
   for (const b of balls) { const m = part(6, cache.ball ??= new THREE.SphereGeometry(1, 56, 36), col(b.color), b.mark && b.mark !== 'radius' ? 1 : -1); if (b.mark === 'radius') mark(m, b); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); m.scale.setScalar(b.r); b.q ? m.quaternion.set(...b.q) : m.rotation.set(0, 0, b.spin ?? 0); }
   for (const b of discs) { const m = part(11, discGeo(b.r, b.w, b.ri ?? 0, Math.min(0.04 * unit, b.w * 0.12, (b.r - (b.ri ?? 0)) * 0.4)), col(b.color)); if (b.mark) mark(m, b); m.position.set(b.c[0], b.c[1], b.c[2] ?? 0); }
   for (const b of bars) {
@@ -359,6 +410,14 @@ export function solidScene({ boxes = [], wheels = [], rope = null, springs = [],
     const a = (c.spin ?? 0) + Math.PI * (0.25 + k / 2), R = c.around ?? 0, m = part(9, cylGeo(c.r, c.w, c.in), col(c.color), c.bands ? c.bands : -1);
     m.position.set(c.c[0] + R * Math.cos(a), c.c[1] + R * Math.sin(a), c.c[2] ?? 0); m.rotation.set(0, 0, c.spin ?? 0);
   }
+  for (const c of plates) {
+    const m = part(14, discGeo(c.r, c.h, c.ri ?? 0, c.bevel ?? Math.min(0.04 * unit, c.h * 0.3, (c.r - (c.ri ?? 0)) * 0.4)), col(c.color), c.gloss ?? -1), u = m.material.uniforms, q = c.path;
+    m.position.set(...c.c); m.rotation.set(-Math.PI / 2, 0, 0);
+    u.uLk.value.set(LOOK[c.look] ?? 0, (c.half ?? c.ri ?? 0) / unit, yaw, 0); u.uC2.value.copy(col(c.col2 ?? c.color));
+    q ? u.uPt.value.set(q.R / unit, q.th0, q.sweep, q.th) : u.uPt.value.set(0, 0, 0, 0);
+    if (q) { u.uPu.value.set(q.ref ?? 1, (q.w ?? 0.03 * unit) / unit, q.ray ?? 1, 0); u.uPc.value.copy(col(q.color)); }
+  }
+  for (const c of shapes) part(15, shapeGeo(c.pts, c.d, c.bevel ?? 0.03 * unit), col(c.color), c.gloss ?? -1).position.set(...c.c);
   (rope ? [rope, ...ropes] : ropes).forEach((q, i) => part(3, ropeGeo(q.pts, q.r ?? 0.034, q.from ?? 0, i), col('rope')));
 }
 
