@@ -1,13 +1,18 @@
 import { deg, tn, clamp } from '../core/math.js';
-import { tex, texBox } from '../core/manim.js';
+import { tex, texBox, palette } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, brace, formula, rate01, C, CT, symVal } from '../core/annot.js';
 import { MATERIALS, materialOf } from '../core/optics.js';
 import { ray, medium } from '../core/rays.js';
 import { conj, principal, twoLenses, makerV, lensShape, traceLens, crossX } from './lenses-phys.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { lightUp, figure3 } from '../core/optics3d.js';
+import { benchThin, benchTwo, benchMirror, benchMaker, SRC_X, FLOOR } from './lenses-3d.js';
 import { drawConj, drawMaker as drawMakerProof, derivations } from './lenses-derive.js';
 
 const stage = new Stage();   // regia: raggi che si tracciano, frecce, graffe
+const back = background3d('lenses', { default3d: true, labels: false });
+let view3 = null;            // ultima camera 3D, per toccare e trascinare a camera girata
 let deriving = null;         // derivazione aperta (figura al posto della scena, niente maniglie)
 
 const is = s => p => p.scene === s;
@@ -45,7 +50,7 @@ function sync(p) { if (p.forScene !== p.scene) Object.assign(p, START[p.scene], 
 /* ---------------- Pezzi di scena ---------------- */
 
 const area = P => { const q = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 }; return { l: q.left, r: P.cam.w - q.right, t: q.top, b: P.cam.h - q.bottom }; };
-const axis = P => { const { x0, x1 } = P.cam.bounds(); P.line([[x0, 0], [x1, 0]], { color: 'muted', width: 1.4, dash: [10, 5, 2, 5], alpha: 0.75 }); };
+const axis = (P, end = 9) => { let { x0, x1 } = P.cam.bounds(); if (P.tilted) x1 = Math.min(x1, end); P.line([[x0, 0], [x1, 0]], { color: 'muted', width: 1.4, dash: [10, 5, 2, 5], alpha: 0.75 }); };
 // Un punto notevole sull'asse, con il nome sotto (o sopra).
 function mark(P, x, name, { color = P.M.text, dy = 19, alpha = 1 } = {}) {
   const [a, b] = P.S(x, 0);
@@ -53,7 +58,8 @@ function mark(P, x, name, { color = P.M.text, dy = 19, alpha = 1 } = {}) {
   tex(P, a, b + dy, name, { size: 15, color, halo: P.M.bg, alpha });
 }
 // Lente sottile di vergenza V nel punto x: il profilo si gonfia o si scava con V, il piano dove i raggi piegano è tratteggiato.
-function lens(P, x, V, H, grow = 1) {
+function lens(P, x, V, H, grow = 1, V3 = null) {
+  if (V3) { P.line([[x, -H * grow], [x, H * grow]], { color: P.M.text, width: 1.4, dash: [4, 4], alpha: 0.75 }); return; }   // il vetro è già sul banco: qui il piano dove i raggi piegano
   const M = P.M, k = clamp(V / 12, -1, 1) * H * 0.13, t = 0.0022 + Math.max(0, -k) * 0.35, L = [], R = [];
   for (let j = -20; j <= 20; j++) { const u = j / 20, w = t + (k > 0 ? k * (1 - u * u) : -k * u * u); L.push([x - w, u * H * grow]); R.unshift([x + w, u * H * grow]); }
   medium(P, [...L, ...R], 1.9);
@@ -63,7 +69,8 @@ function lens(P, x, V, H, grow = 1) {
 // Freccia oggetto o immagine, dall'asse alla punta. Le immagini virtuali sono tratteggiate: lì la luce non passa.
 function figure(P, x, h, color, { virtual = false, label, key, alpha = 1, grow = 1, below = false } = {}) {
   const [a, b] = P.S(x, h * grow), [, b0] = P.S(x, 0), len = Math.abs(b - b0);
-  if (len > 3) P.arrow(x, 0, x, h * grow, { color, width: 4, head: Math.min(13, len * 0.45), dash: virtual ? [6, 5] : null, alpha, key });
+  if (P.tilted && len > 3) figure3({ x, h: h * grow, color, alpha: alpha * (virtual ? 0.35 : 1) });   // in 3D le frecce sono piene; quelle virtuali velate, col contorno a tratti
+  if (len > 3) { if (!P.tilted || virtual) P.arrow(x, 0, x, h * grow, { color, width: 4, head: Math.min(13, len * 0.45), dash: virtual ? [6, 5] : null, alpha, key }); }
   else P.circle(x, 0, 4, { fill: color, alpha });
   if (label) formula(P, a, below ? b0 + (h > 0 ? 36 : -36) : b + (h >= 0 ? -16 : 18), label, { size: 14, color, alpha: alpha * rate01(grow) });
 }
@@ -81,18 +88,29 @@ function offscreen(P, S, q, y, label) {
 }
 const dashTo = (P, a, b, color, g, alpha = 0.7) => g > 0.01 && P.line([a, [a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g]], { color, width: 1.6, dash: [6, 6], alpha });
 
+// Fin dove si disegna un raggio da a con pendenza m verso l'ascissa xe. In 3D si ferma sulla rotaia e, a destra, prima delle formule.
+function runTo(P, a, m, xe, scene) {
+  if (!P.tilted) return [xe, a[1] + m * (xe - a[0])];
+  xe *= 1.15;   // la prospettiva avvicina il bordo: il raggio deve uscire dal quadro
+  const s = Math.sign(xe - a[0]) || 1, A = area(P), wide = A.r > 700, yx = x => a[1] + m * (x - a[0]), top = wide ? 0.22 : 0.17, low = FLOOR[scene] + 0.012;
+  if (wide && s > 0 && scene !== 'maker') { const xF = P.cam.toWorld(A.r - 335, 0)[0]; if (yx(xF) > 0.02 && xF > a[0] + 0.03) xe = Math.min(xe, xF); }
+  if (m * s > 0) xe = s * Math.min(s * xe, s * (a[0] + (top - a[1]) / m)); else if (m * s < 0) xe = s * Math.min(s * xe, s * (a[0] + (low - a[1]) / m));
+  return [xe, yx(xe)];
+}
+
 /* ---------------- 1 · Lente sottile ---------------- */
 
-function drawThin(P, S, p, q, ui) {
+function drawThin(P, S, p, q, ui, V3) {
   const M = S.M, V = q.V, so = q.so / 100, h = q.h / 100, { x0, x1 } = P.cam.bounds(), I = conj(V, so, h), f = Math.abs(V) > 1e-3 ? 1 / V : null;
   const g1 = S.grow('r1', 0.6), g2 = S.grow('r2', 0.7, 0.5), g3 = S.grow('r3', 0.8, 1), virt = I.q < 0;
   axis(P);
-  lens(P, 0, V, HL, S.grow('lens', 0.6));
+  if (V3) benchThin(V, so, HL, S.grow('lens', 0.6));
+  lens(P, 0, V, HL, S.grow('lens', 0.6), V3);
   for (const r of principal(V, so, h)) {
     if (r.y == null || Math.abs(r.y) > HL * 1.02) continue;      // passerebbe fuori dalla lente
     const c = M.vec[K[r.id]], a = [-so, h], b = [0, r.y];
     ray(P, a, b, { color: c, grow: g1, tip: 0.5 });
-    ray(P, b, [x1, r.y + r.out * x1], { color: c, grow: g2, tip: 0.3 });
+    ray(P, b, runTo(P, b, r.out, x1, 'thin'), { color: c, grow: g2, tip: 0.3 });
     if (virt) dashTo(P, b, I.q > x0 * 1.5 ? [I.q, I.hi] : [x0, r.y + r.out * x0], c, g3);
     // Il raggio «per il fuoco»: la parte che manca per arrivarci si prolunga a tratti.
     if (r.id === 'foc' && f != null) {
@@ -109,7 +127,7 @@ function drawThin(P, S, p, q, ui) {
   figure(P, -so, h, M.vec[K.p], { label: '\\text{oggetto}', key: 'obj' });
   imageOf(P, S, I, g3, virt, h);
   if (p.showQ) {
-    const y = -HL - 0.012, g = S.grow('quote', 0.7, 0.3);
+    const y = -HL - (V3 ? 0.005 : 0.012), g = S.grow('quote', 0.7, 0.3);
     span(P, -so, 0, y, symVal(P, 'p', cm(p.so)), M.vec[K.p], g, -1);
     if (Number.isFinite(I.q)) span(P, virt ? I.q : 0, virt ? 0 : I.q, virt ? HL + 0.012 : y, symVal(P, 'q', cm(I.q * 100)), M.vec[K.q], g, virt ? 1 : -1);
   }
@@ -120,28 +138,29 @@ function imageOf(P, S, I, g, virt, h) {
   const M = S.M, { y0, y1 } = P.cam.bounds();
   if (!Number.isFinite(I.q)) return;
   const A = area(P), [x] = P.S(I.q, 0);
-  if (x > A.l && x < A.r) figure(P, I.q, clamp(I.hi, y0 * 2, y1 * 2), M.vec[K.q], { virtual: virt, key: 'img', alpha: g, label: virt ? '\\text{immagine virtuale}' : '\\text{immagine reale}' });
+  if (x > A.l && x < A.r) figure(P, I.q, clamp(I.hi, y0 * 2, y1 * 2), M.vec[K.q], { virtual: virt, key: 'img', alpha: g, below: P.tilted && virt && I.hi < h, label: virt ? '\\text{immagine virtuale}' : '\\text{immagine reale}' });
   offscreen(P, S, I.q, h > 0 ? 0.035 : -0.035, 'q');
 }
 
 /* ---------------- 2 · Specchi sferici ---------------- */
 // Lo spazio dell'immagine reale è lo stesso dell'oggetto: q > 0 sta a sinistra, davanti allo specchio.
-function drawMirror(P, S, p, q, ui) {
+function drawMirror(P, S, p, q, ui, V3) {
   const M = S.M, V = q.W, c = V / 2, so = q.so / 100, h = q.h / 100, { x0, x1 } = P.cam.bounds(), I = conj(V, so, h), f = Math.abs(V) > 1e-3 ? 1 / V : null;
   const xs = y => -c * y * y / (1 + Math.sqrt(Math.max(0, 1 - c * c * y * y)));   // profilo dell'arco
   const g1 = S.grow('r1', 0.6), g2 = S.grow('r2', 0.7, 0.5), g3 = S.grow('r3', 0.8, 1), virt = I.q < 0, pts = [];
-  axis(P);
+  axis(P, Math.max(0.16, virt && I.q > -0.3 ? 0.04 - I.q : 0, f < 0 ? 0.03 - 2 * f : 0));
   for (let k = -30; k <= 30; k++) { const y = HM * k / 30; pts.push([xs(y), y]); }
   // Il retro non riflette: tratteggio dietro l'arco.
-  for (let k = -29; k <= 30; k += 2) { const y = HM * k / 30; P.line([[xs(y), y], [xs(y) + 0.008, y - 0.008]], { color: 'muted', width: 1.4 }); }
-  P.line(pts, { color: M.text, width: 3 });
+  if (V3) benchMirror(xs, c, so, HM);
+  else for (let k = -29; k <= 30; k += 2) { const y = HM * k / 30; P.line([[xs(y), y], [xs(y) + 0.008, y - 0.008]], { color: 'muted', width: 1.4 }); }
+  if (!V3) P.line(pts, { color: M.text, width: 3 });
   for (const r of principal(V, so, h)) {
     if (r.y == null || Math.abs(r.y) > HM * 1.02) continue;
     const col = M.vec[K[r.id]], b = [xs(r.y), r.y], a = [-so, h];
     // Il raggio riflesso parte dall'arco e passa per il punto immagine; pendenze parassiali quando l'immagine è lontana.
     const m = Number.isFinite(I.q) && Math.abs(I.q) > 1e-6 ? (I.hi - r.y) / (-I.q - b[0]) : -r.out, at = x => [x, r.y + m * (x - b[0])];
     ray(P, a, b, { color: col, grow: g1, tip: 0.5 });
-    ray(P, b, at(x0), { color: col, grow: g2, tip: 0.3 });
+    ray(P, b, runTo(P, b, m, x0, 'mirror'), { color: col, grow: g2, tip: 0.3 });
     if (virt) dashTo(P, b, -I.q < x1 * 1.5 ? [-I.q, I.hi] : at(x1), col, g3);
     if (r.id === 'foc' && f != null) {
       if (f > 0 && so < f) dashTo(P, a, [-f, 0], col, g3, 0.45);
@@ -157,9 +176,9 @@ function drawMirror(P, S, p, q, ui) {
     else formula(P, x >= A.r ? A.r - 6 : A.l + 6, P.S(0, 0.035)[1], x >= A.r ? `q=${cm(I.q * 100)}\\ \\rightarrow` : `\\leftarrow\\ q=${cm(I.q * 100)}`, { size: 15, color: M.vec[K.q], align: x >= A.r ? 'right' : 'left', alpha: S.grow('off', 0.5) });
   }
   if (p.showQ) {
-    const y = -HM - 0.012, g = S.grow('quote', 0.7, 0.3);
+    const top = V3 && P.cam.w > 700, y = -HM - (V3 ? 0.007 : 0.012), g = S.grow('quote', 0.7, 0.3);
     span(P, -so, 0, y, symVal(P, 'p', cm(p.so)), M.vec[K.p], g, -1);
-    if (Number.isFinite(I.q)) span(P, virt ? 0 : J.q, virt ? J.q : 0, virt ? (so < 0.12 ? y - 0.04 : y) : HM + 0.012, symVal(P, 'q', cm(I.q * 100)), M.vec[K.q], g, virt ? -1 : 1);
+    if (Number.isFinite(I.q)) span(P, virt ? 0 : J.q, virt ? J.q : 0, virt && !top ? (so < 0.12 ? y - 0.04 : y) : HM + 0.012, symVal(P, 'q', cm(I.q * 100)), M.vec[K.q], g, virt && !top ? -1 : 1);
   }
   if (f != null) P.handle(-f, 0, ui.active === 'f');
   P.handle(-so, h, ui.active === 'obj');
@@ -168,21 +187,21 @@ function drawMirror(P, S, p, q, ui) {
 /* ---------------- 3 · Costruttore di lenti ---------------- */
 
 const nTag = n => { const m = MATERIALS[materialOf(n)]?.label; return m ? `\\text{${m}}\\ \\ ` : ''; };
-function drawMaker(P, S, p, q, ui) {
+function drawMaker(P, S, p, q, ui, V3) {
   const M = S.M, { x0, x1, y0, y1 } = P.cam.bounds(), { nl, nm, b } = q, L = lensShape(q.C1, q.C2, AM), V = makerV(nl, nm, q.C1, q.C2), col = M.vec[K.light];
   const g1 = S.grow('r1', 0.6), g2 = S.grow('r2', 0.4, 0.5), g3 = S.grow('r3', 0.8, 0.8), f = Math.abs(V) > 1e-3 ? 1 / V : null;
-  medium(P, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], nm);
-  if (nl > nm) medium(P, L.poly, 1 + (nl - nm) * 1.6); else P.poly(L.poly, { fill: M.bg, alpha: Math.min(0.75, (nm - nl) * 1.6) });
+  if (V3) benchMaker(q, L, AM); else medium(P, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], nm);
+  if (V3) ; else if (nl > nm) medium(P, L.poly, 1 + (nl - nm) * 1.6); else P.poly(L.poly, { fill: M.bg, alpha: Math.min(0.75, (nm - nl) * 1.6) });
   axis(P);
-  P.poly(L.poly, { stroke: M.text, width: 2.2 });
-  const start = P.cam.toWorld(0, 0)[0];
+  if (!V3) P.poly(L.poly, { stroke: M.text, width: 2.2 });
+  const start = V3 ? SRC_X : P.cam.toWorld(0, 0)[0];
   for (const k of [-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1]) {
     const y = k * b / 100, r = traceLens(q.C1, q.C2, L.tc, nl, nm, y);
     ray(P, [start, y], r.a, { color: col, grow: g1, width: 2.6, tip: 0.6 });
     if (!r.b) continue;
     ray(P, r.a, r.b, { color: col, grow: g2, width: 2.6, tip: null });
     if (!r.d) continue;
-    ray(P, r.b, [x1, r.b[1] + r.d[1] / r.d[0] * (x1 - r.b[0])], { color: col, grow: g3, width: 2.6, tip: 0.35 });
+    ray(P, r.b, runTo(P, r.b, r.d[1] / r.d[0], x1, 'maker'), { color: col, grow: g3, width: 2.6, tip: 0.35 });
     // Lente divergente: i prolungamenti all'indietro si incontrano nel fuoco virtuale.
     if (V < -1e-3 && k) { const e = Math.max(x0, r.b[0] - r.b[1] * r.d[0] / r.d[1]); dashTo(P, r.b, [e, r.b[1] + r.d[1] / r.d[0] * (e - r.b[0])], col, g3, 0.55); }
   }
@@ -207,23 +226,24 @@ function drawMaker(P, S, p, q, ui) {
   const top = P.S(0, AM)[1] - 18;
   formula(P, P.S(0, 0)[0], top, `${nTag(p.nl)}n=${tn(p.nl, 2)}`, { size: 15, color: M.text });
   formula(P, A.r - 8, A.b - 14, `${nTag(p.nm)}n_0=${tn(p.nm, 2)}`, { size: 15, color: M.muted, align: 'right' });
-  P.handle(start + 60 / P.cam.scale + (A.l / P.cam.scale), b / 100, ui.active === 'b');
+  if (!V3) P.handle(start + 60 / P.cam.scale + (A.l / P.cam.scale), b / 100, ui.active === 'b');
 }
 function offscreenF(P, S, f, A) {
   const r = f > 0, w = `f=${cm(100 * f)}`;
-  formula(P, r ? A.r - 6 : A.l + 6, P.S(0, 0)[1] - 24, r ? `${w}\\ \\rightarrow` : `\\leftarrow\\ ${w}`, { size: 15, color: P.M.vec[K.f], align: r ? 'right' : 'left', alpha: S.grow('off', 0.5) });
+  formula(P, r ? A.r - 6 : A.l + 6, P.S(0, P.tilted && !r ? 0.078 : 0)[1] - (P.tilted && !r ? 0 : 24), r ? `${w}\\ \\rightarrow` : `\\leftarrow\\ ${w}`, { size: 15, color: P.M.vec[K.f], align: r ? 'right' : 'left', alpha: S.grow('off', 0.5) });
 }
 
 /* ---------------- 4 · Due lenti in serie ---------------- */
 
-function drawTwo(P, S, p, q, ui) {
+function drawTwo(P, S, p, q, ui, V3) {
   const M = S.M, far = isFar(p), so = far ? Infinity : q.s1 / 100, h = q.h1 / 100, d = q.d / 100, { x0, x1 } = P.cam.bounds();
   const Z = twoLenses(q.V1, q.V2, d, so, h, Math.tan(q.al * deg)), col = M.vec[K.light], fin = Number.isFinite, A = area(P), see = x => { const [a] = P.S(x, 0); return a > A.l && a < A.r; };
   const g1 = S.grow('r1', 0.5), g2 = S.grow('r2', 0.5, 0.4), g3 = S.grow('r3', 0.6, 0.8), g4 = S.grow('r4', 0.8, 1.3);
   axis(P);
-  lens(P, 0, q.V1, H2, S.grow('l1', 0.6)); lens(P, d, q.V2, H2, S.grow('l2', 0.6));
-  tex(P, P.S(0, 0)[0], P.S(0, H2)[1] - 16, 'L_1', { size: 16, color: M.text, halo: M.bg });
-  tex(P, P.S(d, 0)[0], P.S(0, H2)[1] - 16, 'L_2', { size: 16, color: M.text, halo: M.bg });
+  if (V3) benchTwo(q.V1, q.V2, d, so, H2, S.grow('l1', 0.6), S.grow('l2', 0.6));
+  lens(P, 0, q.V1, H2, S.grow('l1', 0.6), V3); lens(P, d, q.V2, H2, S.grow('l2', 0.6), V3);
+  tex(P, P.S(0, H2)[0] - (V3 ? 22 : 0), P.S(0, H2)[1] + (V3 ? 12 : -16), 'L_1', { size: 16, color: M.text, halo: M.bg });
+  tex(P, P.S(d, H2)[0] - (V3 ? 22 : 0), P.S(0, H2)[1] + (V3 ? 12 : -16), 'L_2', { size: 16, color: M.text, halo: M.bg });
   // Solo raggi che attraversano davvero tutte e due le lenti, e non troppo inclinati.
   const lim = far ? H2 * 0.55 : Math.min(H2, so * 0.45), W = Z.span(lim, H2 * 0.96), virt = Z.q2 < 0;
   if (W) for (const k of [0, 0.5, 1]) {
@@ -231,7 +251,7 @@ function drawTwo(P, S, p, q, ui) {
     if (far) a[1] = y + r.s * x0;
     ray(P, a, b, { color: col, grow: g1, tip: far ? 0.7 : 0.5, width: 2.6 });
     ray(P, b, c, { color: col, grow: g2, tip: 0.35, width: 2.6 });
-    ray(P, c, [x1, r.y2 + r.s2 * (x1 - d)], { color: col, grow: g3, tip: 0.35, width: 2.6 });
+    ray(P, c, runTo(P, c, r.s2, x1, 'two'), { color: col, grow: g3, tip: 0.35, width: 2.6 });
     // Prolungamenti: verso l'immagine intermedia mancata e verso l'immagine finale virtuale.
     if (fin(Z.q1) && Z.q1 > d) dashTo(P, c, [Z.q1, Z.h1], M.vec[K.mid], g3, 0.55);
     if (fin(Z.q1) && Z.q1 < 0) dashTo(P, b, [Math.max(Z.q1, x0), y + r.s1 * Math.max(Z.q1, x0)], M.vec[K.mid], g3, 0.55);
@@ -246,7 +266,7 @@ function drawTwo(P, S, p, q, ui) {
   else formula(P, A.l + 8, P.S(0, H2)[1] - 16, '\\text{oggetto lontanissimo}', { size: 14, color: M.vec[K.p], align: 'left' });
   if (fin(Z.q1) && see(Z.q1)) figure(P, Z.q1, Z.h1, M.vec[K.mid], { key: 'mid', alpha: g3, virtual: Z.q1 > d || Z.q1 < 0, label: 'I_1' });
   if (fin(Z.q2)) {
-    if (see(d + Z.q2)) figure(P, d + Z.q2, clamp(Z.h2, -0.6, 0.6), M.vec[K.q], { key: 'img', alpha: g4, virtual: virt, label: virt ? '\\text{immagine virtuale}' : '\\text{immagine reale}' });
+    if (see(d + Z.q2)) figure(P, d + Z.q2, clamp(Z.h2, -0.6, 0.6), M.vec[K.q], { key: 'img', alpha: g4, virtual: virt, below: !!V3 && Z.h2 > 0, label: virt ? '\\text{immagine virtuale}' : '\\text{immagine reale}' });
     else { const r = Z.q2 > 0; formula(P, r ? A.r - 6 : A.l + 6, P.S(0, -0.03)[1], r ? `q_2=${cm(Z.q2 * 100)}\\ \\rightarrow` : `\\leftarrow\\ q_2=${cm(Z.q2 * 100)}`, { size: 15, color: M.vec[K.q], align: r ? 'right' : 'left', alpha: S.grow('off', 0.5) }); }
   }
   if (p.showQ) {
@@ -258,6 +278,7 @@ function drawTwo(P, S, p, q, ui) {
   if (!far) P.handle(-so, h, ui.active === 'obj');
 }
 
+const CAM = { thin: [6, 8], mirror: [6, 10], maker: [6, 8], two: [6, 7] };   // camera di partenza: poco inclinata, un po' da sinistra (si vede la faccia dello specchio)
 const DRAW = { thin: drawThin, mirror: drawMirror, maker: drawMaker, two: drawTwo };
 
 /* ---------------- Condizioni sulla scena ---------------- */
@@ -311,6 +332,11 @@ export default {
   noSim: true,
   keepPanels: ['formulas'],
   gridLabels: false,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('lenses', !!p.show3d && !deriving, dx, dy); },
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'thin', refit: true, options: [
@@ -340,6 +366,7 @@ export default {
     { key: 'k2', showIf: isW, type: 'select', label: 'Seconda lente', value: 'conv', options: kinds },
     { key: 'f2', showIf: isW, label: 'Distanza focale |f₂|', short: '|f₂|', unit: 'cm', min: 2, max: 20, step: 0.5, value: 10, quick: true },
     { key: 'd', showIf: isW, label: 'Distanza tra le lenti d', unit: 'cm', min: 4, max: 60, step: 0.5, value: 50, quick: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showQ', type: 'toggle', label: 'Distanze sulla scena', icon: 'wedge', value: true, live: true },
     { key: 'showC', showIf: isM, type: 'toggle', label: 'Centri di curvatura', icon: 'trace', value: true, live: true },
   ],
@@ -357,19 +384,22 @@ export default {
     pr('Cannocchiale di Galileo', 'two', { far: 'far', f1: 30, k2: 'div', f2: 6, d: 24 }),
   ],
 
-  view: p => ({
-    thin: { xmin: -0.5, xmax: 0.44, ymin: -0.24, ymax: 0.253 },
-    mirror: { xmin: -0.56, xmax: 0.3, ymin: -0.24, ymax: 0.24 },
-    maker: { xmin: -0.22, xmax: 0.42, ymin: -0.115, ymax: 0.175 },
-    two: { xmin: -0.28, xmax: 0.78, ymin: -0.23, ymax: 0.35 },
-  })[p.scene],
+  view(p) {
+    const v = { thin: { xmin: -0.5, xmax: 0.44, ymin: -0.24, ymax: 0.253 }, mirror: { xmin: -0.56, xmax: 0.3, ymin: -0.24, ymax: 0.24 }, maker: { xmin: -0.22, xmax: 0.42, ymin: -0.115, ymax: 0.175 }, two: { xmin: -0.28, xmax: 0.78, ymin: -0.23, ymax: 0.35 } }[p.scene];
+    if (!p.show3d) return v;
+    // In 3D la rotaia resta sopra la condizione; sullo schermo stretto si inquadra da vicino e le formule stanno sopra.
+    if (typeof innerWidth === 'number' && innerWidth <= 680) return { room: isS(p) ? { top: 170, bottom: 125 } : { top: 150, bottom: isM(p) || isW(p) ? 40 : 120 }, ...{ thin: { xmin: -Math.max(0.34, p.so / 100 + 0.04), xmax: 0.32, ymin: -0.21, ymax: 0.17 }, mirror: { xmin: -Math.max(0.34, p.so / 100 + 0.04), xmax: 0.17, ymin: -0.2, ymax: 0.15 },
+      maker: { xmin: -0.27, xmax: 0.3, ymin: -0.115, ymax: 0.09 }, two: { xmin: -0.2, xmax: 0.76, ymin: -0.15, ymax: 0.12 } }[p.scene] };
+    return { thin: { xmin: -0.6, xmax: 0.63, ymin: -0.31, ymax: 0.285 }, mirror: { xmin: -0.57, xmax: 0.56, ymin: -0.3, ymax: 0.27 }, maker: { xmin: -0.29, xmax: 0.42, ymin: -0.18, ymax: 0.185 }, two: typeof innerWidth === 'number' && innerWidth < 1200 ? { xmin: -0.29, xmax: 0.79, ymin: -0.23, ymax: 0.35 } : { xmin: -0.29, xmax: 0.79, ymin: -0.27, ymax: 0.31 } }[p.scene];
+  },
 
   init(p) { sync(p); return { t: 0 }; },
   step() {},
   sample: () => ({ t: 0 }),
   graphs: [],
 
-  handles(s, p) {
+  handles(s, p) { return this.grips(p).map(h => { if (!p.show3d || !view3) return h; const [x, y] = view3.p(h.x, h.y, 0); return { ...h, x, y }; }); },
+  grips(p) {
     if (deriving || isM(p)) return [];
     if (isW(p)) return [...(isFar(p) ? [] : [{ id: 'obj', x: -p.s1 / 100, y: p.h1 / 100, r: 30 }]), { id: 'd', x: p.d / 100, y: -H2, r: 30 }];
     const f = isT(p) ? p.f / 100 : -ROf(p) / 200;
@@ -377,6 +407,7 @@ export default {
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     const half = v => Math.round(v * 200) / 2;
     if (id === 'obj' && isW(p)) { p.s1 = clamp(half(-wx), 2, 24); p.h1 = clamp(half(wy), 0.5, 4); }
     else if (id === 'obj') { p.so = clamp(half(-wx), 2, 50); p.h = clamp(half(wy), 1, 8); }
@@ -390,6 +421,10 @@ export default {
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui);
     if (!ui.snapshot) deriving = ui.deriving ?? null;
+    // Vista 3D: raggi, quote e scritte stanno nel piano z = 0 e si proiettano con la camera; le figure delle dimostrazioni restano piatte.
+    const proof = ui.deriving && ['conj', 'maker'].includes(ui.deriving.id), [pitch, yaw] = CAM[p.scene];
+    const V0 = S.snap ? null : camera3d(S, 'lenses', !!p.show3d && !proof, pitch * deg, yaw * deg), V3 = !proof && V0?.tilt() > 0.001 ? V0 : null, S0 = P.S;
+    if (!S.snap) view3 = V3;
     if (ui.deriving) {
       const F = { conj: drawConj, maker: drawMakerProof }[ui.deriving.id];
       if (F) { F(P, S, ui.deriving.step, area(P), K); return; }
@@ -398,7 +433,9 @@ export default {
     const goal = { V: 100 / fOf(p), W: 200 / ROf(p), so: p.so, h: p.h, C1: c1Of(p), C2: c2Of(p), nl: p.nl, nm: p.nm, b: p.b, V1: 100 / f1Of(p), V2: 100 / f2Of(p), d: p.d, s1: p.s1, h1: p.h1, al: p.al };
     const keys = Object.keys(goal), v = S.smooth('p:' + p.scene, keys.map(k => goal[k]), 0.09, !!ui.active);
     const q = Object.fromEntries(keys.map((k, j) => [k, Math.abs(v[j] - goal[k]) < 1e-3 ? goal[k] : v[j]]));
-    DRAW[p.scene](P, S, p, q, ui);
+    if (V3) { P.flat = S0.bind(P); P.S = (x, y) => P.flat(...V3.p(x, y, 0)); P.tilted = true; P.beams = []; }
+    DRAW[p.scene](P, S, p, q, ui, V3);
+    if (V3) { lightUp(P); P.S = S0; P.tilted = false; }
   },
 
   // Senza simulazione «Annota» sta più in alto: la scritta sale di altrettanto.

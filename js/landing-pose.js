@@ -18,7 +18,7 @@ export const SCENE = {
   gas: { p: { showPV: false }, t: 0.8 }, cycles: { p: { show3d: false }, t: 3, vis: 640, taglio: [0.36, 0.25, 0.5] },
   charges: { pre: 'Dipolo', dopo: m => { m['charges.scene'].show.show3d = true; } }, potential: { box: [-0.46, 0.46, -0.34, 0.3] }, bfield: { pre: 'Spira' }, lorentz: { pre: 'Ciclotrone', p: { show3d: false }, t: 2.6 }, emwave: { t: 0.5, box: [-1.55, 1.55, -0.95, 0.95] },
   circuits: { p: { showTrace: false }, t: 0.6, box: [-3.2, 3.3, -2.5, 2.0] },
-  refraction: { box: [-0.24, 0.24, -0.17, 0.19] }, lenses: { box: [-0.36, 0.26, -0.2, 0.2] }, mirrors: { box: [-0.4, 0.08, -0.17, 0.17] },
+  refraction: { pre: 'Prisma: i colori', box: [-0.21, 0.31, -0.215, 0.13] }, lenses: { pre: 'Oggetto tra F', box: [-0.21, 0.35, -0.2, 0.15] }, mirrors: { box: [-0.35, 0.06, -0.19, 0.125] },
   numbers: { box: [-7.4, 6.6, -5.2, 4.4] }, functions: { assi: true, box: [-3.4, 3.4, -2.7, 2.9], p: { showZeros: false, showProj: false } }, explog: { box: [-3, 3, -0.8, 4.4], assi: true }, trig: { p: { scene: 'circle', t: 2.2 }, taglio: [0.5, 0.5, 0.92] }, sequences: {}, limits: { taglio: [0.5, 0.5, 1] }, derivatives: { vis: 480, taglio: [0.64, 0.47, 0.58] }, expderiv: { assi: true, box: [-3, 3, -0.8, 4.4] },
   integrals: { box: [-0.8, 3.8, -0.7, 5], assi: true }, odemeth: { p: { k: 6 }, vis: 480, taglio: [0.74, 0.5, 0.5] }, odes: { pre: 'Popolazione', p: { fam: true }, vis: 480, taglio: [0.5, 0.48, 0.66] }, odes2: { pre: 'Attrito leggero', t: 9, taglio: [0.56, 0.5, 0.72] }, taylor: { p: { n: 7 } }, complex: { p: { scene: 'plane' } },
   surfaces: { box: [-4.6, 4.6, -4.2, 4.2] },

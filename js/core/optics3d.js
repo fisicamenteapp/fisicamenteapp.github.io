@@ -9,6 +9,7 @@
 //                                      piano dei raggi è ripassato, perché è lì che si legge la forma
 //   mirrorCap({ xs, H, key })          specchio: xs(y) = profilo della faccia riflettente. La metà davanti è velata, così il piano dei raggi si vede
 //   figure3({ x, h, color, alpha, r }) freccia piena dall'asse alla punta (oggetto o immagine) · eyeBall({ c, r, dir }) occhio che guarda verso dir
+//   cradle({ x, R }) portalente · surround(n, scatola) mezzo che riempie la scena
 //   shade3({ x, z, w, d, y, a })       ombra tinta e morbida del vetro sul piano d'appoggio
 //   laser(src, dir, …), arcRail(…)     pezzi pieni per solidScene: la torcia e l'arco graduato su cui scorre
 // Il vetro non deforma ciò che gli sta dietro: sposterebbe angoli e quote. Nessuna di queste forme entra nelle ombre di solidScene, quindi
@@ -36,6 +37,7 @@ const RIB_V = `attribute vec4 iA, iB, iC, iD; uniform vec2 uRes; varying vec2 vP
 const RIB_F = `precision highp float; uniform float uDark, uAA; varying vec2 vP; varying float vL, vW; varying vec4 vC, vD;
   void main() {   // vD = (punta in px, casing, alone, lato della punta)
     float d = length(vec2(vP.x - clamp(vP.x, 0.0, vL), vP.y)) - vW * 0.5;
+    if (vD.z + vD.y < 0.5) { d = abs(vP.y) - vW * 0.5; if (vP.x < 0.0 || vP.x >= vL) discard; }   // linee sottili: capi netti, se no le giunte fanno i puntini
     if (vD.x >= 0.0) { float h = vD.w, x = vP.x - vD.x + h * 0.5, y = abs(vP.y); d = min(d, max(-x, dot(vec2(x - h, y), vec2(0.387, 0.922)))); }   // punta: triangolo lungo h, mezza base 0,42 h
     float core = 1.0 - smoothstep(-uAA, uAA, d), al = vC.a; vec3 c = vC.rgb;
     float hot = vD.z * uDark * (1.0 - smoothstep(0.0, vW * 0.42, abs(vP.y))) * step(0.0, vP.x) * step(vP.x, vL); c = mix(c, vec3(1.0), 0.62 * hot);
@@ -181,7 +183,7 @@ export function mirrorCap({ xs, H, key, t = 0.005 }) {
   }
   const L = [], c = edgeCol(); for (let j = -24; j <= 24; j++) { const y = H * j / 24; L.push([xs(Math.abs(y)), y, 0.0004]); }
   path(L, { color: st.dark ? '#ffffff' : '#1f3f50', width: 3 }); path([L[0], ...L.map(([x, y, z]) => [x + t, y, z]), L[L.length - 1]], { color: c, width: 1.2, alpha: 0.7 });
-  ring(xs(H), H, { color: c, alpha: 0.6, width: 1.2 });
+  ring(xs(H) - 0.0006, H * 1.006, { color: c, alpha: 0.6, width: 1.2 });   // appena fuori dal bordo opaco, se no si tratteggia
 }
 
 /* ---------------- Oggetto, immagine, occhio, ombra ---------------- */
@@ -200,6 +202,14 @@ export function figure3({ x, h, color, alpha = 1, r = 0.0035 }) {
   const s = Math.sign(h), t = Math.min(H * 0.45, r * 6), w = Math.min(r, t * 0.3), rod = solidPart('rod', cache.rod ??= new THREE.CylinderGeometry(1, 1, 1, 24), color, alpha), tip = solidPart('cone', cache.cone ??= new THREE.ConeGeometry(1, 1, 32), color, alpha);
   rod.position.set(x, s * (H - t) / 2, 0); rod.scale.set(w, H - t, w); tip.position.set(x, s * (H - t / 2), 0); tip.scale.set(w * 2.7, t, w * 2.7); tip.rotation.set(s < 0 ? Math.PI : 0, 0, 0);
 }
+// Portalente: una culla sotto il bordo, così il piano dei raggi resta libero.
+export function cradle({ x, R, r = 0.0042, grow = 1 }) {
+  if (!st.active || grow < 0.02) return;
+  const m = solidPart('cradle', cache.cradle ??= (() => { const g = new THREE.TorusGeometry(1, 0.036, 14, 48, 2.3); g.rotateZ(-Math.PI / 2 - 1.15); g.rotateY(Math.PI / 2); return g; })(), st.dark ? '#7b8396' : '#a89f8d', 1);
+  m.position.set(x, 0, 0); m.scale.set(r / 0.036, R + r, R + r);
+}
+// Mezzo che riempie tutta la scena: una grande vasca velata.
+export const surround = (n, b) => { if (n > 1) glassBox({ ...b, n, k: 0.05 + 0.10 * sat((n - 1) / 1.5), edge: 0.3, order: 1.7 }); };
 const EYE_F = `precision highp float; uniform vec3 uEye, uCol, uDir; uniform float uDark, uA; varying vec3 vW, vN; ${ROOM}
   void main() { vec3 n = normalize(vN), v = normalize(uEye - vW), l = normalize(vec3(-0.42, 0.88, 0.62)); float a = acos(clamp(dot(n, uDir), -1.0, 1.0)), w = fwidth(a) + 0.01;
     vec3 c = mix(vec3(0.94, 0.93, 0.90), vec3(0.90, 0.72, 0.66), smoothstep(1.3, 2.6, a)); float g = a / 0.66;
