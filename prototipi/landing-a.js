@@ -193,29 +193,49 @@ function place(id, [x, y], on, value, text) {
 let held = null, touched = false, off = [0, 0];
 const world = (e, z) => { const r = $('stage').getBoundingClientRect(); return V.unproject(...cam.toWorld(e.clientX - r.left, e.clientY - r.top), z); };
 const act = {
-  gAngle: { z: 0.85, get: () => [L * Math.cos(sim.alpha * DEG), H + TH / 2 + L * Math.sin(sim.alpha * DEG)], set: (x, y) => { sim.alpha = clamp(Math.atan2(y - H - TH / 2, Math.max(1, x)) / DEG, 8, 32); }, key: d => { sim.alpha = clamp(Math.round(sim.alpha) + d, 8, 32); } },
+  gAngle: { z: 0.85, get: () => [L * Math.cos(sim.alpha * DEG), H + TH / 2 + L * Math.sin(sim.alpha * DEG)], set: (x, y) => { sim.alpha = clamp(Math.atan2(y - H - TH / 2 + 0.7 * Math.max(-9, L * Math.cos(sim.alpha * DEG) - x), L) / DEG * 1.0, 8, 32); }, key: d => { sim.alpha = clamp(Math.round(sim.alpha) + d, 8, 32); } },
   gPull: { z: A / 2, get: () => [sim.x, 0], set: x => { sim.x = clamp(x, -1.0, 1.0); sim.xv = 0; }, key: d => { sim.x = clamp(sim.x + d * 0.1, -1, 1); sim.xv = 0; } },
   gPush: { z: A / 2, get: () => [0, -sim.sub], set: (x, y) => { sim.sub = clamp(-y, -0.1, 1.35); sim.yv = 0; }, key: d => { sim.sub = clamp(sim.sub - d * 0.1, 0, 1.3); sim.yv = 0; } },
 };
+// Col mouse e con la Pencil si prende subito. Col dito uno strisciare verticale scorre sempre la pagina, anche partendo da qui:
+// si prende muovendosi di lato o tenendo premuto un momento.
+let pend = null;
+const drop = () => { clearTimeout(pend?.timer); pend = null; };
+function grab(id, x, y) { drop(); held = id; touched = true; $(id).classList.add('held'); const a = act[id], w = world({ clientX: x, clientY: y }, a.z), g = a.get(); off = [g[0] - w[0], g[1] - w[1]]; wake(); }
 for (const id in act) {
   const e = $(id), a = act[id];
   e.addEventListener('pointerdown', ev => {
-    ev.preventDefault(); try { e.setPointerCapture(ev.pointerId); } catch { /* Safari */ }
-    held = id; touched = true; const w = world(ev, a.z), g = a.get(); off = [g[0] - w[0], g[1] - w[1]]; wake();
+    if (!ev.isPrimary) return;
+    try { e.setPointerCapture(ev.pointerId); } catch { /* Safari */ }
+    if (ev.pointerType !== 'touch') { ev.preventDefault(); grab(id, ev.clientX, ev.clientY); return; }
+    drop(); const x = ev.clientX, y = ev.clientY; pend = { id, x, y, timer: setTimeout(() => grab(id, x, y), 180) };
   });
-  e.addEventListener('pointermove', ev => { if (held !== id) return; const w = world(ev, a.z); a.set(w[0] + off[0], w[1] + off[1]); wake(); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) e.addEventListener(t, () => { if (held === id) held = null; });
+  const move = (x, y) => {
+    if (pend?.id === id) { const dx = Math.abs(x - pend.x), dy = Math.abs(y - pend.y); if (dx > 6 && dx > dy) grab(id, x, y); else if (dy > 6) drop(); }
+    if (held === id) { const w = world({ clientX: x, clientY: y }, a.z); a.set(w[0] + off[0], w[1] + off[1]); wake(); }
+  };
+  e.addEventListener('pointermove', ev => { if (ev.isPrimary) move(ev.clientX, ev.clientY); });
+  e.addEventListener('touchmove', ev => { if (held === id && ev.cancelable) ev.preventDefault(); }, { passive: false });   // solo dopo la presa la pagina sta ferma
+  e.addEventListener('contextmenu', ev => ev.preventDefault());
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) e.addEventListener(t, () => { drop(); if (held === id) { held = null; e.classList.remove('held'); } });
   e.addEventListener('keydown', ev => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key]; if (d) { ev.preventDefault(); touched = true; a.key(d); wake(); } });
 }
 
 /* ---------- Ciclo: gira solo quando la scena è visibile ---------- */
 const beats = [...document.querySelectorAll('.beat')], AT = beats.map(b => +b.dataset.at), film = $('film');
-let dpr = 1, on = true, raf = 0, last = 0, pos = null, born = 0, slowN = 0, cap = 1.5;
+let back = false, dpr = 1, on = true, raf = 0, last = 0, pos = null, born = 0, slowN = 0, cap = 1.5;
+// La pagina non si muove mai da sola. Lo scorrimento decide solo a quale scena si è: passata la soglia (il testo è già sparito) il passaggio
+// si compie da sé nel suo tempo, quindi il cubo non resta mai a mezz'aria, dovunque ci si fermi.
+let scene = null; const LAST = [1.1, 1.9, 2.4], EDGE = 0.35;   // durata dei tre passaggi (s)
 const goal = () => {
   const y = clamp(-film.getBoundingClientRect().top / Hh, 0, AT[3]); let i = 0; while (i < 2 && y > AT[i + 1]) i++;
-  const u = (y - AT[i]) / (AT[i + 1] - AT[i]), m = i ? 0.10 : 0;   // un breve tratto fermo attorno a ogni scena
-  return calm.matches ? Math.round(i + u) : i + clamp((u - m) / (1 - 2 * m), 0, 1);
+  const q = i + (y - AT[i]) / (AT[i + 1] - AT[i]);
+  if (scene == null || calm.matches) scene = Math.round(q);
+  while (q > scene + EDGE && scene < 3) scene++;
+  while (q < scene - EDGE && scene > 0) scene--;
+  return scene;
 };
+const toward = (p, g, dt) => { const d = g - p, seg = clamp(d > 0 ? Math.floor(p) : Math.ceil(p) - 1, 0, 2); return Math.abs(d) < 1e-6 ? g : p + Math.sign(d) * Math.min(Math.abs(d), dt / LAST[seg] * Math.max(1, Math.abs(d))); };
 function resize() {
   // Su iPhone e iPad l'altezza cambia con la barra del browser: si rifà solo se cambia la larghezza o cambia di molto.
   const w = root.clientWidth, h = innerHeight; if (w === W && Math.abs(h - Hh) < 120 && Hh > 1) return;
@@ -231,7 +251,7 @@ function frame(ts) {
   const raw = last ? (ts - last) / 1000 : 0.016, dt = Math.min(0.05, raw); last = ts;
   // Se il dispositivo non regge i 60 fotogrammi si abbassa la risoluzione, non la fluidità.
   if (raw < 0.2 && raw > 0.024) { if (++slowN > 45 && cap > 0.75) { cap = Math.max(0.75, cap - 0.25); slowN = 0; setDpr(); } } else if (slowN > 0) slowN -= 0.5;
-  const g = goal(); pos = pos == null || calm.matches ? g : mix(pos, g, 1 - Math.exp(-dt / 0.11)); if (Math.abs(pos - g) < 1e-4) pos = g;
+  const g = goal(); pos = pos == null || back || calm.matches ? g : toward(pos, g, dt); back = false;
   if (!calm.matches) { demo(dt); step(dt, [pos < 2 ? 1 : 0, pos > 1 && pos < 2.4 ? 1 : 0, pos > 2.6 ? 1 : 0]); } else { sim.sub = held === 'gPush' ? sim.sub : SUB; }
   for (const [i, b] of beats.entries()) { const o = clamp(1.25 - Math.abs(-film.getBoundingClientRect().top / Hh - AT[i]) / 0.27, i === 3 && pos === 3 ? 1 : 0, 1).toFixed(2); if (b.style.opacity !== o) b.style.opacity = o; }   // il testo non passa mai sopra il modello
   if (first) { first = false; draw(3); }   // prepara subito anche acqua e vetro, prima che servano
@@ -243,23 +263,11 @@ let dead = false, first = true;
 function still() { if (dead) $('stage').style.backgroundImage = `url(landing-img/cubo-${root.dataset.theme}.webp)`; }
 function fallback() { dead = true; document.body.classList.add('still'); still(); numbers(M * G * Math.sin(sim.alpha * DEG), -7.2, 0); }
 new IntersectionObserver(([e]) => document.querySelector('.head').classList.toggle('solid', e.isIntersecting), { rootMargin: '-64px 0px 0px' }).observe($('argomenti'));
-new IntersectionObserver(([e]) => { on = e.isIntersecting; last = 0; wake(); }).observe($('stage'));
+new IntersectionObserver(([e]) => { if (e.isIntersecting && !on) back = true; on = e.isIntersecting; last = 0; wake(); }).observe($('stage'));
 document.addEventListener('visibilitychange', () => { last = 0; wake(); });
 addEventListener('resize', resize); addEventListener('scroll', () => calm.matches && wake(), { passive: true }); calm.addEventListener('change', wake);
 $('stage3d').addEventListener('webglcontextlost', e => { e.preventDefault(); fallback(); });
 $('mark').addEventListener('click', e => { e.preventDefault(); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
-// Chi si ferma a metà di un passaggio viene accompagnato alla scena verso cui andava: il cubo non resta a mezz'aria. Basta toccare per riprendere il comando.
-let idle = 0, down = false, y0 = scrollY, dir = 1;
-const rest = () => {
-  const y = scrollY / Hh; if (down || held || calm.matches || dead || y >= AT[3] || y <= 0) return;
-  let i = 0; while (y > AT[i + 1]) i++;
-  const u = (y - AT[i]) / (AT[i + 1] - AT[i]); if (u < 0.03 || u > 0.97) return;
-  scrollTo({ top: AT[u > (dir > 0 ? 0.22 : 0.78) ? i + 1 : i] * Hh, behavior: 'smooth' });
-};
-const wait = ms => { clearTimeout(idle); idle = setTimeout(rest, ms); };
-addEventListener('scroll', () => { if (scrollY !== y0) dir = Math.sign(scrollY - y0); y0 = scrollY; wait(240); }, { passive: true });
-addEventListener('touchstart', () => { down = true; }, { passive: true });
-for (const t of ['touchend', 'touchcancel']) addEventListener(t, e => { down = e.touches.length > 0; wait(240); }, { passive: true });
 if (calm.matches) { sim.s = S0 + 1.9; sim.x = 0.7; }
 resize();
 document.fonts.load('20px KaTeX_Main').then(() => Promise.all([document.fonts.load('italic 20px KaTeX_Math'), document.fonts.load('20px KaTeX_Main')])).finally(wake);

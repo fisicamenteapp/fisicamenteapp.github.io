@@ -1,5 +1,5 @@
 /* Bozza A, «Il cubo»: una scena sola, fissa dietro, e il testo che scorre davanti. */
-.film { position: relative; height: calc(4.9 * var(--vh, 100vh)); }
+.film { position: relative; height: calc(4.3 * var(--vh, 100vh)); }
 .stage { position: sticky; top: 0; height: var(--vh, 100vh); overflow: hidden; background: var(--bg) center / cover no-repeat; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #stage3d { display: none; }
@@ -18,7 +18,7 @@
 #n2a { min-width: 3.1em; } #n3a { min-width: 1.8em; }
 #b3 { left: auto; right: var(--edge); }
 
-.grab { position: absolute; left: 0; top: 0; touch-action: none; cursor: grab; border-radius: 50%; }
+.grab { position: absolute; left: 0; top: 0; touch-action: pan-y; cursor: grab; border-radius: 50%; }
 .grab:active { cursor: grabbing; }
 .grab.ring { width: 56px; height: 56px; margin: -28px; }
 .grab.ring::before, .grab.body::before { content: ""; position: absolute; inset: 17px; border-radius: 50%; border: 2.5px solid var(--acc); background: color-mix(in srgb, var(--acc) 45%, var(--bg)); transition: inset .18s; }
@@ -26,6 +26,8 @@
 #gPush::before { transform: translate(38px, 20px); }
 .grab.ring:hover::before, .grab.ring:active::before { inset: 14px; }
 .grab.body { width: 96px; height: 96px; margin: -48px; border-radius: 16px; }
+.grab.held::before { transform: scale(1.5); }
+#gPush.held::before { transform: translate(38px, 20px) scale(1.5); }
 .grab[hidden] { display: none; }
 
 .index { position: relative; background: var(--bg); padding: 14vh var(--edge) 8vh; }
