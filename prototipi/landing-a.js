@@ -153,7 +153,7 @@ function shots(w, h) {
     { box: [TX - 2.4, TX + 2.4, -0.1, 3.8], pad: pad(20, h * 0.47, 20, h * 0.07), pitch: 17, yaw: -20 },
   ];
   return [
-    { box: [-0.3, 11.3, -0.3, 6.7], pad: pad(w * 0.20, h * 0.20, w * 0.012, h * 0.02), pitch: 13, yaw: -19 },
+    { box: [-0.3, 11.3, -0.3, 6.7], pad: pad(w * 0.25, h * 0.30, w * 0.012, h * 0.01), pitch: 13, yaw: -19 },
     { box: [-0.4, 10.6, -0.1, 6.7], pad: pad(col + w * 0.005, h * 0.14, w * 0.015, h * 0.06), pitch: 12, yaw: -13 },
     { box: [-0.4, 5.2, 2.4, 4.7], pad: pad(col + w * 0.04, h * 0.2, w * 0.05, h * 0.2), pitch: 16, yaw: -18 },
     { box: [TX - 2.4, TX + 2.4, -0.2, 3.8], pad: pad(w * 0.05, h * 0.14, col + w * 0.08, h * 0.10), pitch: 16, yaw: 24 },
@@ -198,7 +198,7 @@ function draw(p) {
     const zf = 0.86, R = 1.5, arc = Array.from({ length: 25 }, (_, i) => V.p(R * Math.cos(q.a * i / 24), H + TH / 2 + R * Math.sin(q.a * i / 24), zf)), base = [V.p(0, H + TH / 2, zf), V.p(2.05, H + TH / 2, zf)];
     P.line(base, { color: ya, width: 1.3, alpha: 0.55 * w1 }); P.line(arc, { color: ya, width: 2.4, alpha: w1 });
     const [a, b] = at(2.35 * Math.cos(q.a * 0.42), H + TH / 2 + 2.35 * Math.sin(q.a * 0.42), zf);
-    tex(P, a + 8, b + 7, degTeX(Math.round(sim.alpha) * DEG), { size: 21, color: ya, halo: Mv.dark ? Mv.bg : null, alpha: w1 });
+    tex(P, a + 8, b + 7, degTeX(Math.round(sim.alpha) * DEG), { size: 21, color: ya, halo: Mv.bg, alpha: w1 });
     if (sim.on) arrow(q.c, [-q.d[0], -q.d[1]], N1 * 1.25 * par, 'weight', 'P_\\parallel', near(p, 1), [0.1, -1.05]);   // solo finché il cubo è sull'asse
   }
   // Molla: forza elastica dalla faccia del cubo, sopra la molla
@@ -319,7 +319,7 @@ function frame(ts) {
   else { demo(dt); if (back) onSpringOrWater(g); step(dt, g); }
   const over = sim.low === 0 && V0 * V0 > 2 * G * Math.sin(sim.alpha * DEG) * (EDGE_S - S0); wide = clamp(wide + (over || !sim.on ? dt : -dt) / 0.9, 0, 1);
   back = false;
-  for (const [i, b] of beats.entries()) { const o = clamp(1.25 - Math.abs(-film.getBoundingClientRect().top / Hh - AT[i]) / 0.27, i === 3 && pos === 3 ? 1 : 0, 1).toFixed(2); if (b.style.opacity !== o) b.style.opacity = o; }   // il testo non passa mai sopra il modello
+  for (const [i, b] of beats.entries()) { const o = (clamp(1.25 - Math.abs(-film.getBoundingClientRect().top / Hh - AT[i]) / 0.27, i === 3 && pos === 3 ? 1 : 0, 1) * clamp(1.4 - Math.abs(pos - i) / 0.3, 0, 1)).toFixed(2); if (b.style.opacity !== o) b.style.opacity = o; }   // il testo compare quando la camera è arrivata, e non passa mai sopra il modello
   if (first) { first = false; draw(3); }   // prepara subito anche acqua e vetro, prima che servano
   if (!draw(pos)) { fallback(); return; }
   if (fade) { dissolve(); fade(); fade = null; }
