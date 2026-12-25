@@ -6,10 +6,12 @@ import { Stage, brace, angleMark, rate01, C, CT, symVal, degTeX } from '../core/
 import { chartBelow, chartRight, chartPxs } from '../core/osc.js';
 import { camera3d, background3d, orbit3d } from '../core/view3d.js';
 import { solidScene } from '../core/solid3d.js';
+import { forceScale, scaleBar } from '../core/forces.js';
 
 const stage = new Stage();   // regia: frecce che crescono, ambientazione che nasce dal centro, graffa del raggio
 const back = background3d('circular', { default3d: true, labels: false });
 let view3 = null, ink = null;   // ultima camera 3D e palette, per toccare e trascinare a camera girata
+let appCam = null;              // camera dello schermo, per mettere la riga dei simboli
 let turned = 0;                 // rotazione della camera scelta col dito (px), da annullare quando servono i grafici
 
 const TWO_PI = 2 * Math.PI;
@@ -21,9 +23,10 @@ const GX = 1.6, GW = 2.6;   // grafici di seno e coseno: distanza dal centro e l
 const phone = () => typeof innerWidth === 'number' && innerWidth <= 680;
 const sheet = () => phone() && !guided() && document.body.classList.contains('insp-open');
 const at3 = (p, x, y) => (p.show3d && view3 ? view3.p(x, y, 0) : [x, y]);
-// Frecce accese e spente dai simboli accanto al corpo: la forza verso il centro si aggiunge toccandolo.
-const off = new Set(['F']);
-const lit = id => (guided() ? id !== 'F' : !off.has(id));
+// Frecce accese e spente dai simboli accanto al corpo. All'apertura solo le due che spiegano il moto: velocità e accelerazione
+// verso il centro. In lezione tutte le accelerazioni, perché il testo ne parla, e nessuna forza.
+const on = new Set(['v', 'ac']);
+const lit = id => (guided() ? ['v', 'ac', 'at', 'a'].includes(id) : on.has(id));
 
 // Leggi orarie esatte del moto circolare uniformemente accelerato.
 // Se la velocità e l'accelerazione tangenziale hanno segno opposto, il corpo frena e si ferma a tStop.
@@ -212,7 +215,7 @@ function labeler(S, P) {
     let x = c + ux * (dd - sb) - uy * sd, y = d + uy * (dd - sb) + ux * sd;
     search: if (hits(x, y, hw, hh)) {
       // Primo posto libero più vicino: di lato alla freccia (da una parte o dall'altra) o un po' oltre la punta.
-      for (let k = 1; k <= 5; k++) for (const [px, py] of [[-uy, ux], [uy, -ux], [ux, uy]]) {
+      for (let k = 1; k <= 9; k++) for (const [px, py] of [[-uy, ux], [uy, -ux], [ux, uy]]) {
         const qx = x + px * k * 9, qy = y + py * k * 9;
         if (!hits(qx, qy, hw, hh)) { x = qx; y = qy; break search; }
       }
@@ -226,8 +229,21 @@ function labeler(S, P) {
   return put;
 }
 
-// Chi tira verso il centro, situazione per situazione: filo, schienale o parete, attrito della strada.
-const forceName = (p, vec = false) => { const [a, b = ''] = { carousel: ['N'], drum: ['N'], road: ['f', '_s'], point: ['T'] }[p.scene] ?? ['F', '_c']; return vec ? `\\vec ${a}${b}` : a + b; };
+// Forze sul corpo, situazione per situazione, con le componenti nello spazio: la massa è di riferimento (1 kg) se p.m manca.
+// Verso il centro tira il filo (T), oppure spingono schienale o parete (F_c) o l'attrito della strada (f_c). Peso e reazione del piano
+// sono verticali: si vedono solo in 3D di sbieco. Nella ruota il peso sta nel piano del moto: F è la spinta del cerchione, ma − P.
+const G = 9.81;
+function forcesOf(p, s, R = p.R) {
+  const m = p.m ?? 1, ac = m * s.v * s.v / R, at = s.stopped ? 0 : m * p.at, ux = Math.cos(s.th), uy = Math.sin(s.th), W = m * G;
+  const [c, t] = { road: ['f_c', 'f_t'], point: ['T', 'F_t'] }[p.scene] ?? ['F_c', 'F_t'], push = Math.abs(p.at) > 1e-9, sum = [-ux * ac - uy * at, -uy * ac + ux * at, 0];
+  return [
+    { id: 'Fc', name: c, F: [-ux * ac, -uy * ac, 0], color: p.scene === 'point' ? 'tension' : 'applied', plane: true },
+    push && { id: 'Ft', name: t, F: [-uy * at, ux * at, 0], color: 'applied', plane: true },
+    upright(p) ? { id: 'P', name: 'P', F: [0, -W, 0], color: 'weight' } : p.show3d && !p.showProj && { id: 'P', name: 'P', F: [0, 0, -W], color: 'weight' },
+    upright(p) ? { id: 'N', name: 'F', F: [sum[0], sum[1] + W, 0], color: 'normal' } : p.show3d && !p.showProj && { id: 'N', name: 'N', F: [0, 0, W], color: 'normal' },
+    push && { id: 'sum', name: '\\Sigma F', F: sum, color: 'acc' },
+  ].filter(Boolean);
+}
 // Trascinamento (px) che riporta l'elevazione dal limite a quella voluta (0,0052 rad per px, vedi view3d.js).
 const pitchBack = (wheel, pitch) => (wheel ? pitch : pitch + 5) * deg / 0.0052;
 
@@ -340,15 +356,15 @@ export default {
     const b = bodyLook(p, size('body')), m = p.m ?? 1;
     const ux = Math.cos(s.th), uy = Math.sin(s.th), tx = -uy, ty = ux;
     const ac = s.v * s.v / p.R, aT = s.stopped ? 0 : p.at;
-    const forces = [{ name: 'F_c', fx: -m * ac * ux, fy: -m * ac * uy, color: 'normal' }];
-    if (Math.abs(aT) > 1e-9) forces.push({ name: 'F_t', fx: m * aT * tx, fy: m * aT * ty, color: 'friction' });
+    const all = forcesOf(p, s), forces = all.filter(f => f.plane).map(f => ({ name: f.name, fx: f.F[0], fy: f.F[1], color: f.color }));
     // Accanto al corpo solo i simboli che accendono e spengono le frecce, fermi sotto il modello.
     const [x, y] = at3(p, p.R * ux, p.R * uy), [px, py] = at3(p, 0, -(upright(p) ? 1.4 : 1.3) * p.R);
-    const pick = (id, tex, c) => ({ id, tex, color: ink?.vec[c], on: lit(id), run: () => { off.has(id) ? off.delete(id) : off.add(id); } });
-    const picks = [pick('v', 'v', 'vel'), ...(p.showAcc ? [pick('ac', 'a_c', 'acc'), ...(Math.abs(p.at) > 1e-9 ? [pick('at', 'a_t', 'friction'), pick('a', 'a', 'weight')] : [])] : []), pick('F', forceName(p), 'normal')];
+    const row = phone() && appCam ? appCam.toWorld(appCam.w / 2, appCam.h - (appCam.padFn?.().bottom ?? 128) + 32) : null;   // schermo stretto: riga fissa fra le scritte e gli interruttori
+    const pick = (id, tex, c) => ({ id: id + tex, tex, color: ink?.vec[c], on: lit(id), run: () => { on.has(id) ? on.delete(id) : on.add(id); } });
+    const picks = [pick('v', 'v', 'vel'), ...(p.showAcc ? [pick('ac', 'a_c', 'acc'), ...(Math.abs(p.at) > 1e-9 ? [pick('at', 'a_t', 'friction'), pick('a', 'a', 'weight')] : [])] : []), ...all.map(f => pick(f.id, f.name, f.color))];
     return [{
       key: 'body', title: 'il corpo',
-      x, y, picks, pickAt: [(px - x) * scale, (y - py) * scale + (phone() ? 44 : 58)],
+      x, y, picks, pickAt: row ? [(row[0] - x) * scale, (y - row[1]) * scale] : [(px - x) * scale, (y - py) * scale + 58],
       rPx: p.show3d ? Math.max(shape(p, size('body')).body * scale, 11) : Math.max(b.size * scale, b.minPx) / 2,
       m, color: 'vel',
       v: [s.v * tx, s.v * ty],
@@ -396,7 +412,7 @@ export default {
     const [pitch, yaw] = p.showProj ? [wheel ? 0 : -5, 0] : wheel ? [7, -16] : [-44, 0];
     const V3 = S.snap ? null : camera3d(S, 'circular', !!p.show3d, pitch * deg, yaw * deg, { up }), V = V3?.tilt() > 0.001 ? V3 : null;
     if (!S.snap) {
-      view3 = V;
+      view3 = V; appCam = P.cam;
       // Cambiando situazione o accendendo i grafici la rotazione fatta col dito si annulla.
       const key = up + !!p.showProj;
       if (key !== this.camKey) { if (this.camKey && turned) { orbit3d('circular', !!p.show3d, -turned, 0); orbit3d('circular', !!p.show3d, 0, wheel ? -1e5 : 1e5); if (!p.showProj) orbit3d('circular', !!p.show3d, 0, pitchBack(wheel, pitch)); } turned = 0; this.camKey = key; }
@@ -507,7 +523,7 @@ export default {
       const c = Math.cos(k.th0), sn = Math.sin(k.th0), bx = R * c, by = R * sn;
       const hx = bx - sn * KV * p.v0, hy = by + c * KV * p.v0;
       lab.block(bx, by, 13); lab.block(hx, hy, 13);
-      if (Math.abs(p.v0) > 1e-9) {
+      if (Math.abs(p.v0) > 1e-9 && lit('v')) {
         P.arrow(bx, by, hx, hy, { color: 'vel', key: 'v0', width: 4 });
         lab(bx, by, hx, hy, '\\vec v_0', 'vel', 'v0', { clear: 13 });
       }
@@ -532,16 +548,28 @@ export default {
         if (lit('a')) tips.push(['\\vec a', 'weight', 'a', arrowTo(P, x, y, (-ux * ac + tx * aT) * KA, (-uy * ac + ty * aT) * KA, 0.94 * R, { color: 'weight', key: 'a', width: 2.5, dash: [5, 4], alpha: 0.85 })]);
       }
     }
-    // La forza verso il centro: stessa direzione di a_c, disegnata di fianco perché non la copra.
-    if (lit('F') && ac > 1e-9) {
-      const d = -(Math.sign(s.v) || 1) * 16 / sc, X = x + tx * d, Y = y + ty * d;
-      const tip = arrowTo(P, X, Y, -ux * KA * ac, -uy * KA * ac, 0.94 * R, { color: 'normal', key: 'F', width: 4.5 });
-      tips.push([forceName(p, true), 'normal', 'F', tip, [X, Y]]);
+    // Forze, tutte nella stessa scala (la tacca la dichiara). Quelle nel piano del moto stanno di fianco alle accelerazioni, che hanno le stesse direzioni.
+    const act = S.snap ? [] : forcesOf(q, s, R).filter(f => lit(f.id)), ftips = [];
+    if (act.length) {
+      const fs = forceScale(S, act.map(f => Math.hypot(...f.F)), { ticks: phone() ? 1.6 : 2.2 }), kf = fs.k / sc;
+      const [mv] = S.smooth('aside', [p.showAcc && (lit('ac') || lit('a')) ? 1 : 0], 0.12), d = -(Math.sign(s.v) || 1) * 16 / sc * mv, inPlane = P.S;
+      if (V) P.S = P.flat;
+      for (const f of act) {
+        if (Math.hypot(...f.F) * fs.k < 3) continue;
+        const o = f.plane || f.id === 'sum' ? d : 0, a = [x + tx * o, y + ty * o, 0], e = a.map((c, i) => c + f.F[i] * kf), [A, B] = V ? [V.p(...a), V.p(...e)] : [a, e];
+        P.arrow(A[0], A[1], B[0], B[1], { color: f.color, key: f.id, width: f.id === 'sum' ? 5.5 : 4 });
+        ftips.push([f.id === 'sum' ? '\\Sigma\\vec F' : `\\vec ${f.name}`, f.color, f.id, B, A]);
+      }
+      P.S = inPlane;
+      const bar = phone() ? { right: P.cam.w - 236, y: (P.cam.padFn?.().top ?? 126) + 62 } : {};   // schermo stretto: sotto il pulsante dei cursori
+      if (!sheet() && !document.body.classList.contains('deriving')) scaleBar(P, fs, { alpha: 0.9, ...bar });
     }
     if (s.t > 0) lab.block(x, y, V ? sh.body * sc + 2 : Math.max(b.size * sc, b.minPx) / 2 + 2);
     // Con la tangenziale accesa a_c e a sono vicine: i nomi stanno da parti opposte (a sta dalla parte di a_t).
     const tw = Math.abs(aT) > 1e-9 && ac > 1e-9 && lit('a') ? Math.sign(aT) : 0;
     for (const [src, col, key, [ex, ey], [X, Y] = [x, y]] of tips) lab(X, Y, ex, ey, src, col, key, { side: V ? { ac: -tw, a: tw, at: Math.sign(aT) }[key] ?? 0 : 0 });
+    if (V) P.S = P.flat;   // le punte delle forze sono già proiettate
+    for (const [src, col, key, B, A] of ftips) lab(A[0], A[1], B[0], B[1], src, col, key);
   },
 
   // Raggio e angolo in 3D: i segni stanno sul modello, i valori fuori, in fondo all'asse da cui si misura θ.
@@ -550,7 +578,7 @@ export default {
     const M = S.M, R = q.R, g = S.grow('quotes', 0.8), corner = phone() && Math.abs(turned) < 40;   // schermo stretto: nell'angolo in basso a destra, che il disco lascia libero
     const at = (x, y) => P.flat(...V.p(x, y, sh.z)), [cx, cy] = at(0, 0), [x0, y0] = at(sh.out, 0), src = [symVal(P, '\\theta', degTeX(thm)), symVal(P, 'R', uq('m', R))], B = src.map(t => texBox(P, t, 17)), w = Math.max(B[0].w, B[1].w);
     let x1, y1, x, y;
-    if (corner) { [x1, y1] = at((upright(q) ? 1.32 : 1.22) * R, -(upright(q) ? 1.48 : 1.12) * R); x = x1 - w / 2; y = y1 + 29; }
+    if (corner) { [x1, y1] = at((upright(q) ? 1.32 : 1.22) * R, -(upright(q) ? 1.36 : 1.12) * R); x = x1 - w / 2; y = y1 + 29; }
     else {   // girando la camera i valori restano in fondo all'asse, sempre dalla parte di fuori
       [x1, y1] = at(1.5 * R, 0);
       const l = Math.hypot(x1 - cx, y1 - cy) || 1, ux = (x1 - cx) / l, uy = (y1 - cy) / l;
@@ -685,7 +713,7 @@ $$\\frac{m v^2}{R} \\le \\mu_s\\, m g \\quad\\Longrightarrow\\quad v_{\\max} = \
 <ol>
   <li>Nella «Giostra», raddoppia $v_0$: come cambiano $T$ e $a_c$? E se invece raddoppi $R$ lasciando uguale $v_0$?</li>
   <li>Trascina la freccia $v_0$ dalla parte opposta: cosa cambia nel grafico <i>Angolo</i>?</li>
-  <li>Con «Centrifuga che parte» osserva come ruota il vettore $\\vec a$ totale: all'inizio è tangente, poi punta quasi verso il centro. Perché?</li>
+  <li>Con «Centrifuga che parte» tocca il corpo, accendi $a$ e osserva come ruota l'accelerazione totale: all'inizio è tangente, poi punta quasi verso il centro. Perché?</li>
   <li>Con «Ruota che frena» prevedi quanti giri compie prima di fermarsi, poi verifica.</li>
   <li>Con accelerazione nulla, il grafico <i>Angolo</i> è una retta. Che forma ha quando $a_t \\neq 0$?</li>
 </ol>
