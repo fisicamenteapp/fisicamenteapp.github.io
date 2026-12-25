@@ -183,7 +183,10 @@ export function angleMark(P, x, y, r, a0, a1, label, { color, alpha = 1, grow = 
   if (Math.abs(e - a0) < 1e-3 || alpha <= 0) return;
   ctx.save();
   ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(cx, cy, r, -a0, -e, e > a0); ctx.stroke();
+  ctx.beginPath();
+  if (P.tilted) for (let k = 0, u = r / P.cam.scale; k <= 32; k++) { const t = a0 + (e - a0) * k / 32; ctx.lineTo(...P.S(x + u * Math.cos(t), y + u * Math.sin(t))); }   // camera inclinata: l'arco sta nel piano della scena
+  else ctx.arc(cx, cy, r, -a0, -e, e > a0);
+  ctx.stroke();
   ctx.restore();
   if (!label) return;
   const m = (a0 + a1) / 2, B = texBox(P, label, size);

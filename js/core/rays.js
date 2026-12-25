@@ -12,6 +12,7 @@ const along = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 // Un tratto di raggio da a a b, con la punta di freccia a frazione `tip` (null: senza). grow lo disegna dalla coda.
 // casing: colore di un bordo sottile, per la luce bianca sulla carta.
 export function ray(P, a, b, { color, I = 1, width = 3, tip = 0.55, grow = 1, dash = null, casing = null, glow = true } = {}) {
+  if (P.beams) { P.beams.push({ a, b, color, I, width, tip, grow, casing, glow }); return; }   // vista 3D: li disegna optics3d.js
   const al = rayAlpha(I);
   if (al < 0.01 || grow <= 0.002) return;
   const M = P.M, e = along(a, b, grow), pa = P.S(...a), pb = P.S(...e), w = width * (0.55 + 0.45 * al);

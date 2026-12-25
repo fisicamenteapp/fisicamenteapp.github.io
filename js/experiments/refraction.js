@@ -1,13 +1,18 @@
 import { deg, tn, clamp } from '../core/math.js';
-import { tex, texBox, ballM } from '../core/manim.js';
+import { tex, texBox, ballM, palette } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, brace, angleMark, formula, rate01, C, CT, symVal } from '../core/annot.js';
 import { MATERIALS, materialOf, snell, fresnel, cauchy, LD } from '../core/optics.js';
 import { ray, medium, normalLine, rayAngle, miniPlot, spectral } from '../core/rays.js';
 import { slab, prismGeo, prismAngles, prismPath, minDev, depth } from './refraction-phys.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { lightUp } from '../core/optics3d.js';
+import { benchInterface, benchSlab, benchPrism, benchDepth, stripes, reach, TANK, SLAB_FLOOR, PRISM_FLOOR } from './refraction-3d.js';
 import { drawHuygens, drawFermat, derivations } from './refraction-derive.js';
 
 const stage = new Stage();   // regia: raggi che si tracciano, archi, graffe
+const back = background3d('refraction', { default3d: true, labels: false });
+let view3 = null;            // ultima camera 3D, per toccare e trascinare a camera girata
 let deriving = null;         // derivazione aperta (figura al posto della scena, niente maniglie)
 
 const is = s => p => p.scene === s;
@@ -50,7 +55,10 @@ const depthOf = p => depth(p.n1, p.n2, p.h, p.xe, p.ye);
 const area = P => { const q = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 72, left: 24 }; return { l: q.left, r: P.cam.w - q.right, t: q.top, b: P.cam.h - q.bottom }; };
 const texN = (k, n) => `${nameOf(n) ? `\\text{${nameOf(n)}}\\ \\ ` : ''}n_${k}=${tn(n, 2)}`;
 // Etichetta di un mezzo, al bordo destro dell'area libera, alla quota (px) indicata.
-function mediumTag(P, y, k, n) {
+// In 3D (at = punto della scena) sta accanto all'oggetto, che non riempie più tutto lo schermo.
+// alt = posto di riserva quando a destra non c'è spazio.
+function mediumTag(P, y, k, n, at = null, alt = null) {
+  if (at) { const w = texBox(P, texN(k, n), 15).w, max = area(P).r - 8 - w; let [a, b] = P.S(...at); if (alt && a > max) [a, b] = P.S(...alt); tex(P, Math.min(a, max), b, texN(k, n), { size: 15, color: P.M.muted, align: 'left', halo: P.M.bg }); return; }
   tex(P, area(P).r - 8, y, texN(k, n), { size: 15, color: P.M.muted, align: 'right', halo: P.M.bg });
 }
 // Avviso in chiaro sui casi limite: sempre sulla scena, così nessun raggio sparisce senza spiegazione.
@@ -83,23 +91,26 @@ function eyeGlyph(P, x, y, ang) {
   ctx.restore();
 }
 // Percentuale di luce oltre la fine di un raggio.
-function share(P, S, end, d, sym, v, color) {
+function share(P, S, end, d, sym, v, color, V) {
   const B = texBox(P, `${sym}=${pc(v)}`, 15), [a, b] = P.S(...end), k = 12 + Math.abs(d[0]) * B.w / 2 + Math.abs(d[1]) * (B.bot - B.top) / 2;
   // Riflesso quasi verticale: accanto al raggio, perché sopra c'è la sorgente.
-  const side = sym === 'R' && d[0] < 0.3;
-  formula(P, side ? a + B.w / 2 + 26 : a + d[0] * k, side ? b : b - d[1] * k, symVal(P, sym, pc(v)), { color, size: 15, alpha: S.grow('share' + sym, 0.8) });
+  const side = sym === 'R' && (V || d[0] < 0.3);
+  formula(P, side ? a + B.w / 2 + (d[0] < 0.3 ? 26 : 10) : a + d[0] * k, side ? b : b - d[1] * k, symVal(P, sym, pc(v)), { color, size: 15, alpha: S.grow('share' + sym, 0.8) });
 }
 
 /* ---------------- 1 · Interfaccia piana ---------------- */
 
-function drawInterface(P, S, p, q, ui) {
+function drawInterface(P, S, p, q, ui, V) {
   const M = S.M, i = q.i * deg, { n1, n2 } = q, Sn = snell(n1, n2, i), R = fresnel(n1, n2, i), sc = P.cam.scale, L = SRC.interface;
   const { x0, x1, y0, y1 } = P.cam.bounds(), A = area(P), [, yS] = P.S(0, 0), O = [0, 0];
-  medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n1);
-  medium(P, [[x0, y0], [x1, y0], [x1, 0], [x0, 0]], n2);
-  edge(P, x0, x1, 0);
+  if (V) benchInterface(P, q, [-Math.sin(i) * L, Math.cos(i) * L], [Math.sin(i), -Math.cos(i)], L);
+  else {
+    medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n1);
+    medium(P, [[x0, y0], [x1, y0], [x1, 0], [x0, 0]], n2);
+    edge(P, x0, x1, 0);
+  }
   normalLine(P, O, [0, 1], Math.min(210, 0.13 * sc));
-  mediumTag(P, yS - 22, 1, p.n1); mediumTag(P, yS + 22, 2, p.n2);
+  mediumTag(P, yS - 22, 1, p.n1, V && [TANK.w + 0.02, 0.022], [TANK.w, 0.05]); mediumTag(P, yS + 22, 2, p.n2, V && [TANK.w + 0.02, -0.022], [-0.15, -0.13]);
 
   // Angolo limite: la direzione oltre la quale nessun raggio passa.
   if (Sn.crit != null && p.showCrit) {
@@ -110,29 +121,29 @@ function drawInterface(P, S, p, q, ui) {
     formula(P, under ? lx - 14 : lx + 10, under ? ly + 9 : ly, symVal(P, '\\theta_L', D(c / deg)), { color: M.vec[K.lim], size: 15, align: under ? 'right' : 'left', alpha: rate01(g) });
   }
 
-  const u = [-Math.sin(i), Math.cos(i)], src = [u[0] * L, u[1] * L], rf = [Math.sin(i), Math.cos(i)], Lr = L * 0.8;
+  const u = [-Math.sin(i), Math.cos(i)], src = [u[0] * L, u[1] * L], rf = [Math.sin(i), Math.cos(i)], Lr = L * (V ? 1 : 0.8);
   const g1 = S.grow('ray1', 0.5), g2 = S.grow('ray2', 0.6, 0.4);
   ray(P, src, O, { color: M.vec[K.t1], width: 4, grow: g1 });
   ray(P, O, [rf[0] * Lr, rf[1] * Lr], { color: M.vec[K.refl], I: R, width: 4, grow: g2 });
   if (Sn.r != null) {
-    const d = [Math.sin(Sn.r), -Math.cos(Sn.r)], T = 1 - R;
-    ray(P, O, [d[0] * L, d[1] * L], { color: M.vec[K.t2], I: T, width: 4, grow: g2 });
+    const d = [Math.sin(Sn.r), -Math.cos(Sn.r)], T = 1 - R, Lt = V ? reach(O, d, -TANK.w, TANK.w, -TANK.h) : L;
+    ray(P, O, [d[0] * Lt, d[1] * Lt], { color: M.vec[K.t2], I: T, width: 4, grow: g2 });
     if (T > 1e-4) {
       rayAngle(P, O, 1, -1, Sn.r, 58, symVal(P, '\\theta_2', D(Sn.r / deg)), { color: M.vec[K.t2], grow: S.grow('a2', 0.7, 0.5) });
-      if (p.showFres) share(P, S, [d[0] * L, d[1] * L], d, 'T', T, M.vec[K.t2]);
+      if (p.showFres) share(P, S, [d[0] * Lt, d[1] * Lt], d, 'T', T, M.vec[K.t2], V);
     }
   }
   rayAngle(P, O, -1, 1, i, 58, symVal(P, '\\theta_1', D(q.i)), { color: M.vec[K.t1], grow: S.grow('a1', 0.7, 0.2) });
   if (R > 1e-4) {
     rayAngle(P, O, 1, 1, i, 50, symVal(P, "\\theta_1'", D(q.i)), { color: M.vec[K.refl], grow: S.grow('a1r', 0.7, 0.5) });
-    if (p.showFres) share(P, S, [rf[0] * Lr, rf[1] * Lr], rf, 'R', R, M.vec[K.refl]);
+    if (p.showFres) share(P, S, [rf[0] * Lr, rf[1] * Lr], rf, 'R', R, M.vec[K.refl], V);
   }
   P.circle(0, 0, 3.6, { fill: M.text });
-  lamp(P, ...src, -u[0], -u[1]);
+  if (!V) lamp(P, ...src, -u[0], -u[1]);
   P.handle(...src, ui.active === 'src');
 
   const [cx] = P.S(0, 0), ny = yS + 64;
-  if (Sn.tir) notice(P, S, 'tir', cx + 150, ny + 20, ['\\text{Riflessione totale}', `\\sin\\theta_2=\\frac{n_1}{n_2}\\sin\\theta_1=${tn(Sn.s, 2)}>1`], M.vec[K.refl]);
+  if (Sn.tir) notice(P, S, 'tir', cx + (V ? 180 : 150), ny + 20, ['\\text{Riflessione totale}', `\\sin\\theta_2=\\frac{n_1}{n_2}\\sin\\theta_1=${tn(Sn.s, 2)}>1`], M.vec[K.refl]);
   else if (Math.abs(n1 - n2) < 1e-6) notice(P, S, 'same', cx + 150, yS - 110, ['\\text{Stessi indici}', '\\text{nessuna deviazione, nessun riflesso}'], M.text);
   else if (q.i > 89.9) notice(P, S, 'graze', cx + 150, ny + 20, ['\\text{Incidenza radente}', '\\text{tutta la luce si riflette, }T=0'], M.vec[K.refl]);
   else if (q.i < 0.05) notice(P, S, 'norm', cx + 165, ny + 30, ['\\text{Incidenza normale}', '\\text{il raggio prosegue dritto}'], M.vec[K.t2]);
@@ -148,32 +159,36 @@ function drawInterface(P, S, p, q, ui) {
 
 /* ---------------- 2 · Lastra a facce parallele ---------------- */
 
-function drawSlab(P, S, p, q, ui) {
+function drawSlab(P, S, p, q, ui, V) {
   const M = S.M, i = q.i * deg, d = q.d / 100, { n1, n2 } = q, F = slab(n1, n2, i, d), L = SRC.slab, O = [0, 0];
   const { x0, x1, y0, y1 } = P.cam.bounds(), sc = P.cam.scale;
-  medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n1);
-  medium(P, [[x0, y0], [x1, y0], [x1, -d], [x0, -d]], n1);
-  medium(P, [[x0, -d], [x1, -d], [x1, 0], [x0, 0]], n2);
-  edge(P, x0, x1, 0); edge(P, x0, x1, -d);
-  mediumTag(P, P.S(0, 0)[1] - 22, 1, p.n1); mediumTag(P, P.S(0, -d / 2)[1], 2, p.n2);
-  mediumTag(P, P.S(0, -d)[1] + 22, 1, p.n1);
+  if (V) benchSlab(P, q, [-Math.sin(i) * L, Math.cos(i) * L], [Math.sin(i), -Math.cos(i)], L, F);
+  else {
+    medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n1);
+    medium(P, [[x0, y0], [x1, y0], [x1, -d], [x0, -d]], n1);
+    medium(P, [[x0, -d], [x1, -d], [x1, 0], [x0, 0]], n2);
+    edge(P, x0, x1, 0); edge(P, x0, x1, -d);
+  }
+  if (!V) mediumTag(P, P.S(0, 0)[1] - 22, 1, p.n1);   // in 3D basta una scritta per l'aria attorno
+  mediumTag(P, P.S(0, -d / 2)[1], 2, p.n2, V && [0.252, -d / 2]);
+  mediumTag(P, P.S(0, -d)[1] + 22, 1, p.n1, V && [-0.135, -d - 0.036]);
   normalLine(P, O, [0, 1], Math.min(90, d * sc * 0.8));
   brace(P, [-0.2, 0], [-0.2, -d], symVal(P, 'd', uq('cm', p.d, 1)), { side: 1, gap: 6, color: M.text, grow: S.grow('bd', 0.7) });
 
   const dir = [Math.sin(i), -Math.cos(i)], up = [dir[0], -dir[1]], src = [-dir[0] * L, -dir[1] * L];
   const g1 = S.grow('ray1', 0.5), g2 = S.grow('ray2', 0.5, 0.4), g3 = S.grow('ray3', 0.5, 0.8);
   const at = (o, v, k) => [o[0] + v[0] * k, o[1] + v[1] * k];
-  const far = 0.42;
+  const stop = (o, k) => (V ? Math.min(k, reach(o, dir, -9, 9, SLAB_FLOOR)) : k), far = stop(O, 0.42);   // in 3D i raggi si fermano sul piano d'appoggio
   if (F.x != null) {
     const E = [F.x, -d];
     // Dove andrebbe il raggio senza la lastra: è la retta da cui si misura lo spostamento.
     P.line([O, at(O, dir, far * g2)], { color: K.t1, width: 1.6, dash: [7, 6], alpha: 0.75 });
     ray(P, O, E, { color: M.vec[K.t2], I: 1 - F.R, width: 4, grow: g2 });
-    ray(P, E, at(E, dir, 0.24), { color: M.vec[K.t1], I: F.T, width: 4, grow: g3 });
+    ray(P, E, at(E, dir, stop(E, 0.24)), { color: M.vec[K.t1], I: F.T, width: 4, grow: g3 });
     if (p.showWeak && F.R > 0) {
       const U = [2 * F.x, 0], T = 1 - F.R;
       ray(P, E, U, { color: M.vec[K.refl], I: T * F.R, width: 3, grow: g3 });
-      ray(P, U, at(U, up, 0.2), { color: M.vec[K.refl], I: T * T * F.R, width: 3, grow: g3 });
+      ray(P, U, at(U, up, V ? (U[0] < 0.17 ? 0.1 : 0.03) : 0.2), { color: M.vec[K.refl], I: T * T * F.R, width: 3, grow: g3 });
     }
     normalLine(P, E, [0, 1], Math.min(90, d * sc * 0.8));
     if (q.i > 3) {
@@ -197,9 +212,9 @@ const lab = symVal(P, 's', uq('cm', s * 100)), [fx, fy] = P.S(...(sg > 0 ? F1 : 
   }
   ray(P, src, O, { color: M.vec[K.t1], width: 4, grow: g1 });
   if (p.showWeak || F.tir) ray(P, O, at(O, up, L), { color: M.vec[K.refl], I: F.R, width: F.tir ? 4 : 3, grow: g2 });
-  rayAngle(P, O, -1, 1, i, 50, symVal(P, '\\theta_1', D(q.i)), { color: M.vec[K.t1], grow: S.grow('a1', 0.7, 0.2) });
+  rayAngle(P, O, -1, 1, i, 50, V && sc < 1100 ? '\\theta_1' : symVal(P, '\\theta_1', D(q.i)), { color: M.vec[K.t1], grow: S.grow('a1', 0.7, 0.2) });
   P.circle(0, 0, 3.4, { fill: M.text });
-  lamp(P, ...src, ...dir);
+  if (!V) lamp(P, ...src, ...dir);
   P.handle(...src, ui.active === 'src');
   P.handle(-0.13, -d, ui.active === 'd');
 
@@ -212,15 +227,18 @@ const lab = symVal(P, 's', uq('cm', s * 100)), [fx, fy] = P.S(...(sg > 0 ? F1 : 
 
 /* ---------------- 3 · Prisma ---------------- */
 
-function drawPrism(P, S, p, q, ui) {
+function drawPrism(P, S, p, q, ui, V) {
   const M = S.M, i = q.i * deg, A = q.A * deg, G = prismGeo(A, SIDE), n0 = q.n1, white = p.light === 'white', L = SRC.prism, sc = P.cam.scale;
   const { x0, x1, y0, y1 } = P.cam.bounds(), ar = area(P);
-  medium(P, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], n0);
-  medium(P, G.poly, q.n2);
-  P.poly(G.poly, { stroke: M.text, width: 2.2 });
+  if (!V) {
+    medium(P, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], n0);
+    medium(P, G.poly, q.n2);
+    P.poly(G.poly, { stroke: M.text, width: 2.2 });
+  }
   mediumTag(P, ar.b - 20, 1, p.n1);
   const [bx, by] = P.S(0, -G.H / 2);
-  tex(P, P.S(-G.hw, 0)[0], by + 20, texN(2, p.n2), { size: 15, color: M.muted, halo: M.bg, align: 'left' });
+  if (V) mediumTag(P, 0, 2, p.n2, [ar.r < 700 ? -0.045 : 0.045, -G.H / 2 - 0.018]);
+  else tex(P, P.S(-G.hw, 0)[0], by + 20, texN(2, p.n2), { size: 15, color: M.muted, halo: M.bg, align: 'left' });
 
   // Angolo al vertice.
   const [ax, ay] = P.S(...G.poly[0]);
@@ -229,7 +247,17 @@ function drawPrism(P, S, p, q, ui) {
 
   const at = (o, v, k) => [o[0] + v[0] * k, o[1] + v[1] * k], g1 = S.grow('ray1', 0.5), g2 = S.grow('ray2', 0.5, 0.4), g3 = S.grow('ray3', 0.6, 0.8);
   const ref = prismPath(G, n0, q.n2, i), ang = prismAngles(n0, q.n2, A, i), src = at(G.P, ref.d, -L);
-  const lams = white ? LAMS : [LD], out = 0.23, direct = ref.out && ref.hits.length === 1 && ref.hits[0].e === 0;
+  const lams = white ? LAMS : [LD], long = (o, d) => (V ? Math.max(0.05, Math.min(0.23, d[1] > 0 ? (0.075 - o[1]) / d[1] : reach(o, d, -9, 9, PRISM_FLOOR))) : 0.23), direct = ref.out && ref.hits.length === 1 && ref.hits[0].e === 0;
+  // Schermo perpendicolare alla luce gialla: raccoglie i colori alla fine del loro cammino.
+  const paths = lams.map(lam => ({ lam, W: prismPath(G, nLam(p, n0, lam), nLam(p, q.n2, lam), i) }));
+  let plane = null;
+  if (V && white && direct && paths.every(({ W }) => W.out && W.hits.length === 1)) {
+    const o = ref.hits[0].p, len = 0.94 * long(o, ref.out), c = at(o, ref.out, len), n = [-ref.out[1], ref.out[0]];
+    const hit = W => { const k = W.hits[0].p, t = ((c[0] - k[0]) * ref.out[0] + (c[1] - k[1]) * ref.out[1]) / (W.out[0] * ref.out[0] + W.out[1] * ref.out[1]); return t; };
+    const ys = paths.map(({ W }) => { const e = at(W.hits[0].p, W.out, hit(W)); return (e[0] - c[0]) * n[0] + (e[1] - c[1]) * n[1]; }), lo = Math.min(...ys), hi = Math.max(...ys);
+    if (hi - lo < 0.2) plane = { hit, c: at(c, n, (lo + hi) / 2).map((v, k) => v + ref.out[k] * 0.003), h: (hi - lo) / 2 + 0.018, ang: Math.atan2(ref.out[1], ref.out[0]) };
+  }
+  if (V) benchPrism(P, q, G, src, ref.d, L, plane);
   normalLine(P, G.P, G.m, 62);
 
   // Deviazione: prolungamenti del raggio entrante e di quello uscente (giallo).
@@ -250,24 +278,26 @@ function drawPrism(P, S, p, q, ui) {
     ray(P, G.P, at(G.P, rd, 0.13), { color: M.vec[K.refl], I: ref.R, width: ref.path ? 3 : 4, grow: g2 });
   }
   let lost = 0; const ends = [];
-  for (const lam of lams) {
-    const W = prismPath(G, nLam(p, n0, lam), nLam(p, q.n2, lam), i), col = spectral(lam, M.dark);
+  for (const { lam, W } of paths) {
+    const col = spectral(lam, M.dark);
     if (!W.path) { lost++; continue; }
     if (W.hits.some(h => h.tir)) lost++;
     W.path.slice(1).forEach((b, k) => ray(P, W.path[k], b, { color: col, I: 1 - W.R, width: white ? 2 : 3.6, tip: white ? null : 0.6, grow: g2 }));
     if (W.out) {
-      const o = W.path[W.path.length - 1], e = at(o, W.out, out);
+      const o = W.path[W.path.length - 1], e = at(o, W.out, plane ? plane.hit(W) : long(o, W.out));
       ray(P, o, e, { color: col, I: W.I, width: white ? 2.8 : 3.6, tip: white ? null : 0.7, grow: g3 });
       if (W.I > 1e-3) ends.push({ e, d: W.out, col, lam });
     }
   }
+  if (plane && g3 >= 1) stripes(ends);
   if (white && ends.length > 3 && g3 >= 1) {
     const r = ends[ends.length - 1], v = ends[0], gap = Math.hypot(r.e[0] - v.e[0], r.e[1] - v.e[1]) * sc;
     // I nomi solo se il ventaglio è abbastanza aperto in altezza da tenerli separati.
     if (gap > 8 && Math.abs(r.e[1] - v.e[1]) * sc > 12) for (const [o, s, nm] of [[r, v, 'rosso'], [v, r, 'violetto']]) {
       const c = [o.e[0] - s.e[0], o.e[1] - s.e[1]], l = Math.hypot(...c) || 1, k = 6 + Math.max(0, 14 - gap / 2);
       const [a, b] = P.S(...o.e), B = texBox(P, `\\text{${nm}}`, 14);
-      formula(P, a + o.d[0] * (B.w / 2 + 8) + c[0] / l * k, b - o.d[1] * 14 - c[1] / l * k, `\\text{${nm}}`, { size: 14, color: o.col });
+      const f = plane ? 30 : 0;   // oltre lo schermo
+      formula(P, a + o.d[0] * (B.w / 2 + 8 + f) + c[0] / l * k, b - o.d[1] * (14 + f) - c[1] / l * k, `\\text{${nm}}`, { size: 14, color: o.col });
     }
   }
   // Angoli della luce gialla.
@@ -286,10 +316,10 @@ function drawPrism(P, S, p, q, ui) {
     if (Math.abs(ang.r2) > 0.02) angleMark(P, ...h.p, 40, m + Math.PI, m + Math.PI - ang.r2, Math.abs(ang.r2) > 0.2 ? 'r_2' : null, { color: M.vec[K.t2], grow: g3, size: 14 });
     if (Math.abs(ang.e) > 0.02) angleMark(P, ...h.p, 44, m, m - ang.e, Math.abs(ang.e) > 0.2 ? 'e' : null, { color: M.vec[K.e], grow: g3 });
   }
-  lamp(P, ...src, ...ref.d);
+  if (!V) lamp(P, ...src, ...ref.d);
   P.handle(...src, ui.active === 'src');
 
-  const nx = bx, ny = by + 54;
+  const nx = V ? ar.r - 285 : bx, ny = V ? ar.b - 48 : by + 54;   // in 3D sulla riga del mezzo, fuori dal banco
   if (!ref.path) notice(P, S, ref.R >= 1 && q.i > 89.9 ? 'graze' : 'tir1', nx, ny, q.i > 89.9 ? ['\\text{Incidenza radente: tutta la luce si riflette}'] : ['\\text{Riflessione totale sulla prima faccia}'], M.vec[K.refl]);
   else if (!direct && ref.hits[0]?.tir) notice(P, S, 'tir2', bx + 0.21 * sc, by - 0.12 * sc, ['\\text{Riflessione totale dentro il prisma}', `r_2=${D(ang.r2 / deg)}>\\theta_L=${D(snell(q.n2, n0, 0).crit / deg)}`], M.vec[K.refl]);
   else if (lost) notice(P, S, 'some', nx, ny, ['\\text{Alcuni colori restano dentro: riflessione totale}'], M.vec[K.refl]);
@@ -308,14 +338,17 @@ function drawPrism(P, S, p, q, ui) {
 
 /* ---------------- 4 · Profondità apparente ---------------- */
 
-function drawDepth(P, S, p, q, ui) {
+function drawDepth(P, S, p, q, ui, V) {
   const M = S.M, { n1, n2, h, xe, ye } = q, Z = depth(n1, n2, h, xe, ye), sc = P.cam.scale;
   const { x0, x1, y0, y1 } = P.cam.bounds(), obj = [0, -h], img = [Z.xi, -Z.hOb], X = [Z.x, 0];
-  medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n2);
-  medium(P, [[x0, y0], [x1, y0], [x1, 0], [x0, 0]], n1);
-  edge(P, x0, x1, 0);
+  if (V) benchDepth(P, q, Z);
+  else {
+    medium(P, [[x0, 0], [x1, 0], [x1, y1], [x0, y1]], n2);
+    medium(P, [[x0, y0], [x1, y0], [x1, 0], [x0, 0]], n1);
+    edge(P, x0, x1, 0);
+  }
   const [, yS] = P.S(0, 0);
-  mediumTag(P, yS - 22, 2, p.n2); mediumTag(P, yS + 22, 1, p.n1);
+  mediumTag(P, yS - 22, 2, p.n2, V && [Math.min(-0.95, xe - 0.4) + 0.06, 0.2]); mediumTag(P, yS + 22, 1, p.n1, V && [Math.max(1.75, xe + 0.35) - 0.8, -h + 0.02]);
   normalLine(P, X, [0, 1], 78);
 
   const g1 = S.grow('ray1', 0.7), g2 = S.grow('ray2', 0.6, 0.6), g3 = S.grow('ray3', 0.8, 1.1);
@@ -349,7 +382,7 @@ function drawDepth(P, S, p, q, ui) {
     P.line([img, [xb, img[1]]], { color: K.app, width: 1.2, dash: [3, 4], alpha: 0.7 * g3 });
     brace(P, [xb, 0], [xb, img[1]], symVal(P, "h'", uq('m', Z.hOb)), { side: -sd, gap: 4, color: M.vec[K.app], grow: S.grow('bh2', 0.7, 1.4) });
   }
-  ballM(P, M, ...obj, { r: 13 / sc, color: 'red' });
+  if (!V) ballM(P, M, ...obj, { r: 13 / sc, color: 'red' });
   // L'immagine: stessa pallina, trasparente e tratteggiata, perché lì la luce non passa davvero.
   P.circle(...img, 13, { fill: M.body.red, alpha: 0.28 * g3 });
   P.ctx.save(); P.ctx.setLineDash([4, 4]); P.circle(...img, 13, { stroke: M.vec[K.app], width: 2, alpha: g3 }); P.ctx.restore();
@@ -357,12 +390,13 @@ function drawDepth(P, S, p, q, ui) {
   const ly = far && Math.abs(iy + 28 - y0h) < 16 ? y0h + 18 : iy + 28;   // non sopra la quota di confronto
   formula(P, oX, oY + 30, '\\text{oggetto}', { size: 14, color: M.body.red });
   if (Math.hypot(ix - oX, iy - oY) > 46) formula(P, ix + (Math.abs(Z.t1) > 0.1 ? 30 * sd : 0), ly, '\\text{immagine virtuale}', { size: 14, color: M.vec[K.app], alpha: rate01(g3) });
-  eyeGlyph(P, xe, ye, Math.PI / 2 - Z.t2);
+  if (!V) eyeGlyph(P, xe, ye, Math.PI / 2 - Z.t2);
   P.handle(xe, ye, ui.active === 'eye');
   P.handle(...obj, ui.active === 'obj');
   if (Math.abs(n1 - n2) < 1e-6) notice(P, S, 'same', P.S(0, 0)[0] - 40, yS - 70, ['\\text{Stessi indici: l’oggetto è dove lo vedi}'], M.text);
 }
 
+const CAM = { interface: [9, -11], slab: [9, -11], prism: [9, 13], depth: [7, -9] };   // camera di partenza: poco inclinata, perché gli angoli si leggano
 const DRAW = { interface: drawInterface, slab: drawSlab, prism: drawPrism, depth: drawDepth };
 
 /* ---------------- Esperimento ---------------- */
@@ -376,6 +410,11 @@ export default {
   noSim: true,
   keepPanels: ['formulas'],
   gridLabels: false,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('refraction', !!p.show3d && !deriving, dx, dy); },
 
   params: [
     { key: 'scene', type: 'select', label: 'Situazione', value: 'interface', refit: true, options: [
@@ -395,6 +434,7 @@ export default {
     { key: 'disp', showIf: p => isP(p) && p.light === 'white', label: 'Dispersione ampliata (1 = reale)', unit: '×', min: 1, max: 8, step: 0.5, value: 5 },
     { key: 'xe', showIf: isD, label: 'Posizione dell’occhio', unit: 'm', min: -0.8, max: 2.4, step: 0.05, value: 1.5 },
     { key: 'ye', showIf: isD, label: 'Altezza dell’occhio', unit: 'm', min: 0.4, max: 1.1, step: 0.05, value: 0.85 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showCrit', showIf: isI, type: 'toggle', label: 'Angolo limite', icon: 'wedge', value: true, live: true },
     { key: 'showFres', showIf: isI, type: 'toggle', label: 'Quanta luce passa (R e T)', icon: 'balance', value: true, live: true },
     { key: 'showWeak', showIf: p => isS(p) || isP(p), type: 'toggle', label: 'Riflessi deboli', icon: 'trace', value: true, live: true },
@@ -414,19 +454,23 @@ export default {
     { label: 'Piscina vista di sbieco', values: { scene: 'depth', n1: 1.33, n2: 1, h: 1.6, xe: 1.5, ye: 0.85 } },
   ].map(o => ({ ...o, values: { ...o.values, forScene: o.values.scene, mat1: materialOf(o.values.n1), mat2: materialOf(o.values.n2) } })),
 
-  view: p => ({
-    interface: { xmin: -0.28, xmax: 0.28, ymin: -0.165, ymax: 0.235 },
-    slab: { xmin: -0.3, xmax: 0.3, ymin: -0.27, ymax: 0.15 },
-    prism: { xmin: -0.315, xmax: 0.305, ymin: -0.21, ymax: 0.17 },
-    depth: { xmin: -1.5, xmax: 2.7, ymin: -2.4, ymax: 1.4 },
-  })[p.scene],
+  view(p) {
+    const v = { interface: { xmin: -0.28, xmax: 0.28, ymin: -0.165, ymax: 0.235 }, slab: { xmin: -0.3, xmax: 0.3, ymin: -0.27, ymax: 0.15 }, prism: { xmin: -0.315, xmax: 0.305, ymin: -0.21, ymax: 0.17 }, depth: { xmin: -1.5, xmax: 2.7, ymin: -2.4, ymax: 1.4 } }[p.scene];
+    if (!p.show3d) return v;
+    // In 3D si inquadra il banco, con l'arco del laser; sullo schermo stretto le formule stanno sopra.
+    const slim = typeof innerWidth === 'number' && innerWidth <= 680, room = slim ? { top: 135 } : null;
+    const b = { interface: slim ? { xmin: -0.215, xmax: 0.215, ymin: -0.165, ymax: 0.205 } : { xmin: -0.29, xmax: 0.32, ymin: -0.17, ymax: 0.235 }, slab: slim ? { xmin: -0.24, xmax: 0.27, ymin: -0.27, ymax: 0.19 } : { xmin: -0.3, xmax: 0.36, ymin: -0.275, ymax: 0.2 },
+      prism: slim ? { xmin: -0.25, xmax: 0.33, ymin: -0.21, ymax: 0.15 } : v, depth: slim ? { xmin: -1.25, xmax: 2.05, ymin: -2, ymax: 1.2 } : v }[p.scene];
+    return { ...b, room };
+  },
 
   init(p) { sync(p); return { t: 0 }; },
   step() {},
   sample: () => ({ t: 0 }),
   graphs: [],
 
-  handles(s, p) {
+  handles(s, p) { return this.grips(p).map(h => { if (!p.show3d || !view3) return h; const [x, y] = view3.p(h.x, h.y, 0); return { ...h, x, y }; }); },
+  grips(p) {
     if (deriving) return [];
     if (isD(p)) return [{ id: 'eye', x: p.xe, y: p.ye, r: 34 }, { id: 'obj', x: 0, y: -p.h, r: 30 }];
     const i = p.i * deg, L = SRC[p.scene];
@@ -439,6 +483,7 @@ export default {
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, 0);
     const half = v => Math.round(v * 2) / 2, c5 = v => Math.round(v * 20) / 20;
     if (id === 'd') p.d = clamp(half(-wy * 100), 2, 16);
     if (id === 'obj') p.h = clamp(c5(-wy), 0.4, 2.2);
@@ -459,6 +504,10 @@ export default {
   draw(P, s, p, ui) {
     const S = stage.begin(P, ui);
     if (!ui.snapshot) deriving = ui.deriving ?? null;
+    // Vista 3D: raggi, angoli e scritte stanno nel piano z = 0 e si proiettano con la camera; le figure delle dimostrazioni restano piatte.
+    const proof = ui.deriving && ['fermat', 'huygens'].includes(ui.deriving.id), [pitch, yaw] = CAM[p.scene];
+    const V3 = S.snap ? null : camera3d(S, 'refraction', !!p.show3d && !proof, pitch * deg, yaw * deg), V = !proof && V3?.tilt() > 0.001 ? V3 : null, S0 = P.S;
+    if (!S.snap) view3 = V;
     if (ui.deriving) {
       const i = isD(p) ? Math.abs(depthOf(p).t1) : p.i * deg, F = { fermat: drawFermat, huygens: drawHuygens }[ui.deriving.id];
       if (F) { F(P, S, p, i, ui.deriving.step, area(P)); return; }
@@ -466,7 +515,9 @@ export default {
     const keys = ['i', 'n1', 'n2', 'd', 'A', 'h', 'xe', 'ye'];
     const v = S.smooth('p:' + p.scene, keys.map(k => p[k]), 0.09, !!ui.active);
     const q = Object.fromEntries(keys.map((k, j) => [k, Math.abs(v[j] - p[k]) < 1e-3 ? p[k] : v[j]]));
-    DRAW[p.scene](P, S, p, q, ui);
+    if (V) { P.flat = S0.bind(P); P.S = (x, y) => P.flat(...V.p(x, y, 0)); P.tilted = true; P.beams = []; }
+    DRAW[p.scene](P, S, p, q, ui, V);
+    if (V) { lightUp(P); P.S = S0; P.tilted = false; }
   },
 
   formulas(s, p) {
