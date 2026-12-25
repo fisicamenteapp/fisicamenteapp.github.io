@@ -130,7 +130,7 @@ export default {
     // Sotto la corda, se accesa, la traccia del punto segnato (alta quanto l'oscillazione più ampia).
     const h = Math.max(1.35 * maxEnv(p), 0.08 * p.L);
     if (guided()) return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: -3.4 * h, ymax: 0.42 * p.L };   // più in basso: la graffa di λ non finisce sotto i cursori
-    if (p.show3d) return { xmin: -0.1 * p.L, xmax: 1.09 * p.L, ymin: (p.showTrace ? -3.6 * h : -h) - 0.08 * p.L, ymax: Math.max(h * 1.25, (innerWidth > 680 && innerWidth <= 1100 ? 0.64 : 0.45) * p.L) };   // la corda sta sotto le formule
+    if (p.show3d) return { xmin: -0.1 * p.L, xmax: 1.09 * p.L, ymin: (p.showTrace ? -3.6 * h : -h) - 0.08 * p.L, ymax: Math.max(h * 1.25, (innerWidth > 680 && innerWidth <= 1100 ? 0.76 : 0.45) * p.L) };   // la corda sta sotto le formule
     return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: p.showTrace ? -3.6 * h : -h, ymax: Math.max(h * 1.25, 0.27 * p.L) };   // la corda sta sotto i cursori
   },
 

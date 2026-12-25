@@ -17,6 +17,8 @@ let view3 = null, ink = null;      // ultima camera 3D e palette, per toccare e 
 const on = new Set(['Fel', 'F', 'Fv', 'vert:P']);
 const keyOf = (p, id) => (id === 'P' && isVert(p) ? 'vert:P' : id);
 const lit = (p, id) => on.has(keyOf(p, id)) && !(lessonOn() && (id === 'sum' || id === 'v'));
+// Larghezza della colonna delle formule sopra la scena (0 se non ci sono o se il pannello aperto ha già il suo spazio).
+const column = () => (narrow() || ['insp-open', 'lesson', 'deriving', 'clean-capture'].some(c => document.body.classList.contains(c)) ? 0 : 330);
 const TWO_PI = 2 * Math.PI;
 const LS = 1.0, LS_SER = 1.4, BW = 0.4, BH = 0.4;     // lunghezza a riposo della molla, larghezza e altezza del blocco (m)
 const TRACE_DT = 1 / 60;
@@ -161,15 +163,16 @@ export default {
   ],
 
   view(p) {
-    const A = ampView(p);
+    const A = ampView(p), col = column();
+    const mid = innerWidth < 1180 && col ? isSer(p) || p.scene === 'parallel' ? { left: 80, right: 160, top: 40 } : { left: 50, right: 90 } : null;   // iPad: blocco e molle fra cursori e formule
     if (isVert(p)) {
       const xmin = p.showPhasor ? -(BW / 2 + 0.55 + 2 * A) : solid(p) ? -1.5 : -1.05;
       const xmax = p.showTrace ? 2.45 : 1.0;
       const ymin = -Math.max(A + BH / 2 + 0.35, 0.85) - (solid(p) ? 0.4 : 0);   // in 3D il blocco resta sopra la condizione
-      return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25, room: narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 185 } : null };
+      return { xmin, xmax, ymin, ymax: yCeil(p) + 0.25, room: narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 185 } : p.showTrace && col ? { right: 250 } : null };
     }
     const top = p.showPhasor ? BH + 0.25 + 2 * A + 0.15 : BH + 0.6;
-    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2) + (solid(p) && !narrow() ? 0.95 : 0), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: guided() && isSer(p) ? 2 * top : p.showTrace ? 1.2 * top : top };   // il blocco sta sotto le formule
+    return { xmin: wallX(p) - 0.6, xmax: Math.max(0.75, A + BW / 2 + 0.2) + (solid(p) && !narrow() ? 0.95 : 0), ymin: p.showTrace ? -1.05 * top : -0.3, ymax: guided() && isSer(p) ? 2 * top : p.showTrace ? 1.2 * top : top, room: mid };   // il blocco sta sotto le formule
   },
 
   init(p) { return { t: 0, x: p.x0, v: p.v0, trace: [[0, p.x0]], hit: false, tuned: false, tEnd: p.tMax }; },
@@ -321,7 +324,7 @@ export default {
       if (p.showTrace) {
         const [bxR] = P.S(BW * kz / 2, 0), A = Math.max(ampView(p), fresh ? 0 : s.amax ?? 0, Math.abs(x));
         chartRight(P, fresh ? [] : s.trace, fresh ? 0 : s.t, {
-          left: bxR + 26, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
+          left: bxR + 26, max: S.snap || !column() ? undefined : P.cam.w - column() - 64, vmin: -A, vmax: A, tSpan: 3 * TWO_PI / w,
           color: M.vec.vel, grow: S.grow('trace', 0.9), nowV: x, link: [bxR + 4, P.S(0, x)[1]],
         });
       }
@@ -440,7 +443,7 @@ export default {
         : { key: 'above', color: 'vel', title: '\\text{Sopra la risonanza}', why: `${F}>${f}` };
     }
     if (guided() && isVert(p) && p.b === 0) return null;   // in lezione lì sotto c'è il blocco appeso
-    if (p.b === 0) return { key: 'free', color: 'vel', title: '\\text{Moto armonico: l’ampiezza non cambia}', why: `\\gamma=0,\\ ${W}` };
+    if (p.b === 0) return { key: 'free', color: 'vel', title: '\\text{Moto armonico: ampiezza costante}', why: `\\gamma=0,\\ ${W}` };
     if (Math.abs(g / w - 1) < 0.005) return { key: 'crit', color: 'acc', title: '\\text{Smorzamento critico: il ritorno più rapido}', why: `${G}\\approx ${W}` };
     return g < w
       ? { key: 'under', color: 'friction', title: '\\text{Sottosmorzato: oscilla e si spegne}', why: `${G}<${W}` }

@@ -136,7 +136,7 @@ export default {
       values: { rho: 1000, H: 2.5, h: 1.5, g: 9.81, p0: 101.3, openHole: false, drain: false, showSym: false, showProfile: true },
     },
     {
-      label: 'Mercurio (ρ = 13600 kg/m³)',
+      label: 'Mercurio al posto dell’acqua',
       values: { rho: 13600, H: 1.5, h: 0.75, g: 9.81, p0: 101.3, openHole: true, drain: false, showSym: false, showProfile: true },
     },
     {
@@ -149,7 +149,7 @@ export default {
     const h0 = clamp(p.h, 0.05, Math.max(0.05, p.H - 0.05));
     const xG = p.openHole ? 2 * Math.sqrt(h0 * (p.H - h0)) : 0;
     if (p.show3d) {
-      const side = p.showProfile ? (narrow() ? 2.15 : innerWidth < 1200 ? 2.85 : 2.5) : 1.1, room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : null;
+      const side = p.showProfile ? (narrow() ? 2.15 : innerWidth < 1200 ? 2.85 : 2.5) : 1.1, room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : !narrow() && innerWidth < 1180 && !['insp-open', 'lesson', 'deriving', 'guided'].some(c => document.body.classList.contains(c)) ? { right: p.openHole ? 90 : 150 } : null;   // iPad: la vasca si scosta dalle formule
       return { xmin: -TANK_W - side, xmax: p.openHole ? Math.max(p.H, xG, 1.5) + 0.45 : p.showProfile ? 1.5 : 0.75, ymin: narrow() ? -0.8 : -0.95 * Math.max(1, p.H / 2.6), ymax: Math.max(p.H + 0.6, 1.8), room };
     }
     const xmin = -TANK_W - (p.showProfile ? 2.85 : 1.55);
@@ -733,7 +733,7 @@ $$\\frac{\\mathrm{d}H}{\\mathrm{d}t} = -\\frac{a}{A}\\sqrt{2g\\,(H - y_f)}$$
 <p>$v = \\sqrt{2 \\cdot 9{,}81 \\cdot 1{,}2} \\approx 4{,}85$ m/s; $\\quad y_f = 3{,}2 - 1{,}2 = 2{,}0$ m; $\\quad x_G = 2\\sqrt{1{,}2 \\cdot 2{,}0} \\approx 3{,}10$ m.</p></details>
 <details><summary>3. A quale profondità bisogna praticare il foro in un serbatoio alto $H = 4{,}0$ m per avere la gittata massima? Quanto vale?</summary>
 <p>$h = H/2 = 2{,}0$ m; $\\quad x_{G,\\max} = H = 4{,}0$ m.</p></details>
-<details><summary>4. A parità di profondità $h = 1{,}0$ m, qual è il rapporto tra le pressioni relative e tra le velocità di efflusso di mercurio ($13600$ kg/m³) e acqua ($1000$ kg/m³)?</summary>
+<details><summary>4. A parità di profondità $h = 1{,}0$ m, qual è il rapporto tra le pressioni relative e tra le velocità di efflusso di mercurio ($13\\,600$ kg/m³) e acqua ($1000$ kg/m³)?</summary>
 <p>$\\Delta p_{\\text{Hg}} / \\Delta p_{\\text{H}_2\\text{O}} = \\rho_{\\text{Hg}} / \\rho_{\\text{H}_2\\text{O}} = 13{,}6$; invece $v_{\\text{Hg}} / v_{\\text{H}_2\\text{O}} = 1$ perché $v = \\sqrt{2gh}$ è indipendente dalla densità.</p></details>
 `,
 };

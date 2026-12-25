@@ -206,10 +206,10 @@ function drawPair(P, S, s, p, ui, V) {
     if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
   }
   if (p.showVel && Math.abs(s.v) > 0.03) {
-    const v = s.v, k = Math.min(0.35, 1.1 / ((mo ? 2 : 1) * Math.abs(v))), l1 = mo ? 'v_1' : 'v', l2 = mo ? 'v_2' : 'v';
+    const v = s.v, k = Math.min(0.35, 1.1 / ((mo ? 2 : 1) * Math.abs(v))), l1 = mo ? 'v_1' : 'v', l2 = mo ? 'v_2' : 'v', far = p.num && p.showF ? 1.45 : 0.62;   // coi valori accesi le scritte delle forze sono più larghe
     const ar = (x, y, dx, dy, key, l) => P.arrow(x, y, x + dx, y + dy, { color: 'vel', key, width: 3.2, label: l });
     if (tb) { ar(g.b1[0] + g.h1 / 2 + 0.1, TB.top + g.h1 + 0.22, k * v, 0, 'v1', l1); ar(g.b2[0] - g.h2 / 2 - 0.16, g.b2[1], 0, -k * v, 'v2', l2); }
-    else { ar(g.b1[0] - g.h1 / 2 - 0.62 - (lit(p, 'sum1') ? 0.3 : 0), g.b1[1], 0, -k * v, 'v1', l1); ar(g.b2[0] + g.h2 / 2 + 0.62 + (lit(p, 'sum2') ? 0.3 : 0), g.b2[1], 0, (mo ? 2 : 1) * k * v, 'v2', l2); }
+    else { ar(g.b1[0] - g.h1 / 2 - far - (lit(p, 'sum1') ? 0.3 : 0), g.b1[1], 0, -k * v, 'v1', l1); ar(g.b2[0] + g.h2 / 2 + far + (lit(p, 'sum2') ? 0.3 : 0), g.b2[1], 0, (mo ? 2 : 1) * k * v, 'v2', l2); }
   }
   if (!V && s.t === 0) for (const h of grips(s, p)) P.handle(h.x, h.y, ui.active === h.id);   // in 3D le masse si prendono e basta
 }
@@ -374,9 +374,10 @@ export default {
   view(p) {
     const low = p.show3d ? -1.05 : -1.6, room = typeof innerWidth === 'number' && innerWidth <= 680 && (guided() || !document.body.classList.contains('insp-open')) ? (is(p, 'hoist') ? { top: 170, bottom: 60 } : { top: 125 }) : null;   // schermo stretto: le formule stanno sopra la scena
        // piatta: il suolo resta sotto la condizione
-    if (is(p, 'table')) return { xmin: -5.1, xmax: 3.7, ymin: low, ymax: 5.1 };
+    const mid = innerWidth > 680 && innerWidth < 1180 && !['insp-open', 'lesson', 'deriving', 'guided'].some(c => document.body.classList.contains(c));   // iPad: la scena si scosta dalle formule
+    if (is(p, 'table')) return { xmin: -5.1, xmax: mid ? 4.5 : 3.7, ymin: low, ymax: mid ? 6 : 5.1 };
     const c = typeof document === 'undefined' ? null : document.body.classList, x0 = is(p, 'hoist') ? strand(p, 1) - 0.7 : -1.9;
-    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 6.1, room } : { xmin: -4.7, xmax: 3, ymin: low, ymax: 6.2, room }   // spostata a destra: a sinistra in basso c'è la condizione;
+    return c?.contains('deriving') && !c.contains('insp-params-open') ? { xmin: x0, xmax: x0 + 7.4, ymin: -1.6, ymax: 6.1, room } : { xmin: -4.7, xmax: mid ? (is(p, 'hoist') ? 5.6 : 4.4) : 3, ymin: low, ymax: 6.2, room }   // spostata a destra: a sinistra in basso c'è la condizione;
   },
 
   init(p) { const x = start(p); return { t: 0, x, xs: x, v: is(p, 'atwood') || is(p, 'mobile') ? p.v0 : 0, Q: 0, end: false }; },
