@@ -3,6 +3,7 @@ import { mixHex, tex, texBox, flatFill, palette } from '../core/manim.js';
 import { forceScale, scaleBar } from '../core/forces.js';
 import { camera3d, background3d, orbit3d } from '../core/view3d.js';
 import { solidScene } from '../core/solid3d.js';
+import { fluidTank, liquid } from '../core/fluid3d.js';
 import { line as line3 } from '../core/manim3d.js';
 import { uq } from '../core/units.js';
 import { Stage, C, brace, symVal, rate01, CT } from '../core/annot.js';
@@ -113,10 +114,9 @@ function material(M, rhoc) {
   if (rhoc <= 960) return { color: M.dark ? '#a9d3e6' : '#b4dcec', mat: 'ice' };
   return rhoc < 2000 ? { color: 'green' } : { color: M.dark ? '#a6afbd' : '#8f959f', mat: 'metal' };
 }
-function solids(p, y, L, kz, fs, fc, M) {
-  const s = L * kz, body = { c: [0, y + L / 2, 0], s: [s, s, s] };
-  return { unit: 0.42, floor: FLOOR, far: 9, boxes: [{ ...body, ...material(M, p.rhoc) }, { c: [0, FLOOR / 2, 0], s: [WT + 2 * WALL_T, -FLOOR, WT + 2 * WALL_T], color: 'solid' }],
-    tank: { w: WT, d: WT, h: tankHeight(p), t: 0.028, level: fs.yLiq, rest: p.showDisplaced ? p.H0 : fs.yLiq, color: fc.fill, top: fc.surface, murk: 0.55 + 1.1 * clamp((p.rhof - 1600) / 3000, 0, 1), body } };
+const cube = (y, L, kz) => ({ c: [0, y + L / 2, 0], s: [L * kz, L * kz, L * kz] });
+function solids(p, body, M) {
+  return { unit: 0.42, floor: FLOOR, far: 9, boxes: [{ ...body, ...material(M, p.rhoc) }, { c: [0, FLOOR / 2, 0], s: [WT + 2 * WALL_T, -FLOOR, WT + 2 * WALL_T], color: 'solid' }] };
 }
 
 // Freccia con il nome (e il valore, a cubo toccato) in punta.
@@ -543,12 +543,16 @@ const ARCHIMEDES = {
 
   // Le scritte del modello pieno: livello a riposo, altezza immersa, forze. Il resto (vasca, liquido, cubo) è in solidScene.
   solid(P, S, s, p, ui, V, { y, L, vy, ev, hT, fresh }) {
-    const { fs } = ev, M = S.M, fc = fluidColors(M, p.rhof), kz = 0.35 + 0.65 * S.born('block'), h = L / 2, W = WT / 2, D = W + 0.002, inPlane = P.S;
-    solidScene(solids(p, y, L, kz, fs, fc, M));
+    const { fs } = ev, M = S.M, lq = liquid(p.rhof, M), fc = { fill: lq.color, surface: lq.top }, kz = 0.35 + 0.65 * S.born('block'), h = L / 2, W = WT / 2, D = W + 0.002, inPlane = P.S;
+    const body = cube(y, L, kz), cuts = y < fs.yLiq && y + L > fs.yLiq;
+    solidScene(solids(p, body, M));
+    // Le onde nascono dal cubo che attraversa il pelo libero e si spengono poco dopo di lui.
+    const [amp] = S.smooth('wave', [cuts ? clamp(Math.abs(vy) / 0.45, 0, 1) : 0], 0.45);
+    fluidTank({ w: WT, d: WT, h: hT, level: fs.yLiq, rest: p.showDisplaced ? p.H0 : fs.yLiq, liq: lq, body, wave: { amp, t: s.t, src: [0, 0, h * kz, h * kz] }, ground: FLOOR });
     const loop = (a, b, yy, o) => line3([[-a, yy, b], [a, yy, b], [a, yy, -b], [-a, yy, -b], [-a, yy, b]], o);
     loop(W + 0.014, W + 0.014, hT, { color: M.dark ? '#cfe6ee' : '#4f6f7c', width: 2, alpha: 0.75 });   // bordo del vetro: visto quasi di taglio, da solo si spezzetta
     loop(W, W, fs.yLiq, { color: fc.surface, width: 2, alpha: 0.9 });
-    if (y < fs.yLiq && y + L > fs.yLiq) loop(h * kz + 0.003, h * kz + 0.003, fs.yLiq, { color: fc.surface, width: 2.2, alpha: 0.95 });   // dove il pelo libero taglia il cubo
+    if (cuts) loop(h * kz + 0.003, h * kz + 0.003, fs.yLiq, { color: fc.surface, width: 2.2, alpha: 0.95 });   // dove il pelo libero taglia il cubo
     const front = z => { P.S = (a, b) => P.flat(...V.p(a, b, z)); };
     if (p.showDisplaced) {
       const g = S.grow('h0', 0.6);
