@@ -125,15 +125,9 @@ function procColor(scene, M) {
 // Colore termico della particella dal blu freddo (lenta) al rosso caldo (veloce)
 function thermalColor(speedNorm, M, enabled) {
   if (!enabled) return M.dark ? '#58C4DD' : '#1f86ad';
-  // speedNorm ~ 0.35 (freddo) .. 1.0 (300 K) .. 2.1 (molto caldo)
-  const u = clamp((speedNorm - 0.35) / 1.55, 0, 1);
-  const c0 = M.dark ? '#3B9EFF' : '#1668b3';
-  const c1 = M.dark ? '#5CD0B3' : '#12876c';
-  const c2 = M.dark ? '#F7C948' : '#c98a00';
-  const c3 = M.dark ? '#FC6255' : '#d9443a';
-  if (u < 0.36) return mixHex(c0, c1, u / 0.36);
-  if (u < 0.68) return mixHex(c1, c2, (u - 0.36) / 0.32);
-  return mixHex(c2, c3, (u - 0.68) / 0.32);
+  // Una sola scala, dal freddo al caldo, in quattro tinte: speedNorm ~ 0.35 (lenta) .. 1.0 (300 K) .. 1.9 (velocissima)
+  const c = M.dark ? ['#4C86C6', '#9DB6CC', '#E3B58F', '#EE7F45'] : ['#2F6DA8', '#7F9DB5', '#CF9A6C', '#CF5A22'];
+  return c[speedNorm < 0.75 ? 0 : speedNorm < 1.1 ? 1 : speedNorm < 1.45 ? 2 : 3];
 }
 
 // Scala cromatica satura del termometro: blu → ciano → ambra → rosso vivo sopra 450 K
@@ -807,7 +801,7 @@ function drawPVChart(P, M, cur, p, rect, { card = false, compact = false } = {})
     const vMid = (A.V + cur.V) * 0.5;
     const pMid = curveCur[Math.floor(curveCur.length / 2)].p;
     if (Math.abs(sx(cur.V) - sx(A.V)) > 48 && sy(0) - sy(pMid) > 26) {
-      tex(P, sx(vMid), (sy(0) + sy(pMid)) * 0.52, p.showEnergy && !compact ? 'W' : `W=${texJ(cur.W, 0)}`, { size: 12.2, color: wCol, halo: M.bg });
+      tex(P, sx(vMid), (sy(0) + sy(pMid)) * 0.5, p.showEnergy && !compact ? 'W' : `W=${texJ(cur.W, 0)}`, { size: 12.2, color: wCol, halo: M.bg });
     }
   }
 
@@ -1054,8 +1048,8 @@ function drawEnergyBars(P, M, cur, yTopPx, xCenterPx, maxW, compact = false, bar
 /* ================= Modello pieno in 3D ================= */
 
 const YB = CYL.yBot, FLOOR = YB - 0.25;
-const TH3 = { x: -2.02, y0: YB + 0.12, y1: YB + 2.30 };   // termometro: ascissa dall'asse del cilindro, quote di T_MIN e T_MAX
-const GA3 = { x: 1.86, y: YB + 0.82, r: 0.42 };                    // manometro
+const TH3 = { x: -2.05, y0: YB + 0.10, y1: YB + 1.70 };   // termometro: ascissa dall'asse del cilindro, quote di T_MIN e T_MAX
+const GA3 = { x: 2.30, y: YB + 0.62, r: 0.32 };                    // manometro
 const ROD = 0.86, PIST = 0.20, LOAD = 0.60;                        // asta, spessore del pistone, altezza della zavorra a fondo scala
 const temp3Y = T => TH3.y0 + clamp((T - T_MIN) / (T_MAX - T_MIN), 0, 1) * (TH3.y1 - TH3.y0);
 
@@ -1079,8 +1073,8 @@ function axisY(P, V, X, Z, sy) {
 function drawGas3D(P, V, S, st, p, cur, M, ui) {
   const dark = M.dark, h = chamberH(cur.V), yP = YB + h, di = p.gasType === 'di', adi = isAdiabatic(p), locked = isIsochoric(p), narrow = P.cam.w <= 680;
   // L'asse del cilindro resta fermo sullo schermo anche girando la camera: si sposta lungo la destra di chi guarda.
-  const [fx] = V.focusPt(), dock = narrow ? null : topPanel('keyParams', P.cam), edge = P.S(CYL.cx + TH3.x - 0.25, 0)[0];
-  const [push] = S.smooth('gasPush', [dock && dock.bottom + 34 > P.S(0, TH3.y1)[1] ? Math.max(0, dock.right + 14 - edge) : 0], 0.15);
+  const [fx] = V.focusPt(), dock = narrow ? null : topPanel('keyParams', P.cam), under = (y, x) => (dock && dock.bottom + 26 > P.S(0, y)[1] ? dock.right + 18 - P.S(CYL.cx + x, 0)[0] : 0);
+  const [push] = S.smooth('gasPush', [Math.max(0, under(TH3.y1 + 0.3, TH3.x - 0.4), under(YB + HCYL + PIST + 0.2, -RCYL - 0.25))], 0.15);
   const off = CYL.cx + push / P.cam.scale - fx, C = [fx + off * V.r[0], 0, off * V.r[2]], at = (x, y, z = 0) => [C[0] + x, y, C[2] + z];
   const R3 = V.r, F3 = [-V.sy, 0, V.cy];                                   // destra e verso chi guarda, in orizzontale
   const seen = (r, a, y) => [C[0] + r * (F3[0] * Math.cos(a) + R3[0] * Math.sin(a)), y, C[2] + r * (F3[2] * Math.cos(a) + R3[2] * Math.sin(a))];
@@ -1096,7 +1090,7 @@ function drawGas3D(P, V, S, st, p, cur, M, ui) {
     { c: at(0, yP + PIST / 2), r: RCYL - 0.012, h: PIST, color: steel, mat: 'metal' },
     { c: at(0, yP + PIST / 2), r: RCYL - 0.004, h: 0.05, color: dark ? '#23262e' : '#4d483f', cast: false },
     { c: at(0, YB + HCYL + PIST + 0.03), r: RCYL + 0.09, ri: RCYL + 0.005, h: 0.09, color: steel, mat: 'metal' },
-    { c: at(TH3.x, FLOOR + 0.05), r: 0.24, h: 0.10, color: steel, mat: 'metal' },
+    { c: at(TH3.x, FLOOR + 0.04), r: 0.19, h: 0.08, color: steel, mat: 'metal' },
   ];
   // Zavorra: il suo peso equilibra la spinta del gas, quindi l'altezza della pila è proporzionale a p (ogni disco vale 1/6 del fondo scala).
   if (!locked && load > 0.002) {
@@ -1104,86 +1098,81 @@ function drawGas3D(P, V, S, st, p, cur, M, ui) {
     posts.push({ c: at(0, yR + load * LOAD / 2), r: 0.52, h: load * LOAD, draw: false });
     for (let i = 0; i < 6 && load * 6 - i > 0.04; i++) { const e = Math.max(0.012, Math.round(Math.min(1, load * 6 - i) * 40) / 40 * one); posts.push({ c: at(0, yR + i * one + e / 2), r: 0.52, h: e * 0.94, color: brass, mat: 'metal', cast: false }); }
   }
-  const pipeY = YB + 0.34, bars = [
+  const pipeY = YB + 0.14, bars = [
     { a: at(0, yR), b: at(0, yR + ROD), r: 0.055, color: steel },
-    { a: at(RCYL, pipeY), b: at(GA3.x, pipeY), r: 0.045, color: steel },
-    { a: at(GA3.x, FLOOR), b: at(GA3.x, GA3.y), r: 0.045, color: steel },
-    { a: at(TH3.x, TH3.y0 - 0.14), b: at(TH3.x, temp3Y(cur.T)), r: 0.05, color: tempScaleColor(cur.T, M), cast: false },
+    { a: at(RCYL, pipeY), b: at(GA3.x, pipeY), r: 0.032, color: steel },
+    { a: at(GA3.x, FLOOR), b: at(GA3.x, GA3.y), r: 0.032, color: steel },
+    { a: at(TH3.x, TH3.y0 - 0.14), b: at(TH3.x, temp3Y(cur.T)), r: 0.04, color: tempScaleColor(cur.T, M), cast: false },
   ];
   if (locked) for (const s of [-1, 1]) bars.push({ a: at(s * (RCYL - 0.1), yP + PIST / 2), b: at(s * (RCYL + 0.34), yP + PIST / 2), r: 0.06, color: M.pos, cast: false }, { a: at(s * (RCYL + 0.28), yP + PIST / 2), b: at(s * (RCYL + 0.36), yP + PIST / 2), r: 0.13, color: M.pos, cast: false });
   else bars.push({ a: at(-0.36, yR + ROD), b: at(0.36, yR + ROD), r: 0.07, color: grab ? M.sel : steel });
-  if (locked) posts.push({ c: at(TH3.x, temp3Y(cur.T)), r: 0.17, ri: 0.095, h: 0.07, color: hoverHit?.kind === 'thermo' || ui?.active === 'thermo' ? M.sel : steel, cast: false });
+  if (locked) posts.push({ c: at(TH3.x, temp3Y(cur.T)), r: 0.14, ri: 0.08, h: 0.06, color: hoverHit?.kind === 'thermo' || ui?.active === 'thermo' ? M.sel : steel, cast: false });
   solidScene({
     posts, bars, floor: FLOOR, cx: C[0], cz: C[2], far: 5.2, bound: [C[0] - 2.1, C[0] + 2.4, C[2] - 1.4, C[2] + 1.4],
-    balls: [{ c: at(TH3.x, TH3.y0 - 0.20), r: 0.15, color: tempScaleColor(cur.T, M) }],
-    discs: [{ c: at(GA3.x, GA3.y), r: GA3.r, w: 0.16, color: steel }, { c: at(GA3.x, GA3.y, 0.085), r: GA3.r * 0.86, w: 0.02, color: dark ? '#14161c' : '#fbf8ef' }],
+    balls: [{ c: at(TH3.x, TH3.y0 - 0.17), r: 0.12, color: tempScaleColor(cur.T, M) }],
+    discs: [{ c: at(GA3.x, GA3.y), r: GA3.r, w: 0.13, color: steel }, { c: at(GA3.x, GA3.y, 0.07), r: GA3.r * 0.86, w: 0.02, color: dark ? '#14161c' : '#fbf8ef' }],
     jacket: adi ? { c: at(0, YB + (HCYL + PIST) / 2 - 0.01), r: 1.26, ri: RCYL + 0.05, h: HCYL + PIST - 0.02, yaw: V.yaw, color: foam } : null,
   });
   gasScene({ g: st.gas, N: countOf(p.n), T: cur.T, h, di, c: at(0, YB), t: st.t, lut: speedLut(M, p.showSpeed), hit: p.showHits ? M.vec.weight : null });
   glassTube({ c: at(0, YB), r: RCYL + 0.02, h: HCYL + PIST });
-  glassTube({ c: at(TH3.x, TH3.y0 - 0.12), r: 0.09, h: TH3.y1 - TH3.y0 + 0.22 });
+  glassTube({ c: at(TH3.x, TH3.y0 - 0.12), r: 0.075, h: TH3.y1 - TH3.y0 + 0.22 });
 
-  // Tacche dei litri sul vetro, sempre dal lato sinistro di chi guarda; i numeri restano fuori.
-  const ink = dark ? '#dfe7ee' : '#3a372f', small = { size: narrow ? 10 : 11.5, color: M.muted };
+  // Tacche dei litri sul vetro e dei gradi sul termometro, senza numeri: ogni valore si legge in un posto solo.
+  const ink = dark ? '#dfe7ee' : '#3a372f';
   for (let v = 5; v <= V_MAX; v += 5) {
-    const major = v % 10 === 0, y = YB + chamberH(v), arc = [];
-    for (let i = 0; i <= 8; i++) arc.push(seen(RCYL + 0.025, -Math.PI / 2 + (major ? 0.62 : 0.40) * i / 8, y));
-    line3(arc, { color: ink, width: major ? 1.8 : 1.1, alpha: major ? 0.8 : 0.5 });
-    if (major) lab(seen(adi ? 1.27 : RCYL + 0.03, -Math.PI / 2, y), -5, 0, `${v}\\ \\mathrm{L}`, { ...small, align: 'right' });
+    const arc = [];
+    for (let i = 0; i <= 8; i++) arc.push(seen(RCYL + 0.025, -Math.PI / 2 + (v % 10 ? 0.30 : 0.48) * i / 8, YB + chamberH(v)));
+    line3(arc, { color: ink, width: v % 10 ? 1 : 1.4, alpha: 0.42 });
   }
-  for (let k = 200; k <= 800; k += 200) {
-    const y = temp3Y(k), a = at(TH3.x, y), e = d => [a[0] - R3[0] * d, y, a[2] - R3[2] * d];
-    line3([e(0.10), e(0.19)], { color: ink, width: 1.4, alpha: 0.7 });
-    if (!narrow || k % 400 === 0) lab(e(0.21), -4, 0, `${k}`, { ...small, align: 'right' });
-  }
+  for (let k = 200; k <= 800; k += 200) { const y = temp3Y(k), a = at(TH3.x, y), e = d => [a[0] - R3[0] * d, y, a[2] - R3[2] * d]; line3([e(0.09), e(0.16)], { color: ink, width: 1.2, alpha: 0.5 }); }
   // Quadrante: l'arco va da 0 al fondo scala del grafico p-V.
-  const dial = (a, r) => at(GA3.x + Math.cos(a) * r, GA3.y + Math.sin(a) * r, 0.105), a0 = 1.22 * Math.PI, a1 = -0.22 * Math.PI, aN = a0 + (a1 - a0) * load, sweep = (e, n) => Array.from({ length: n + 1 }, (_, i) => dial(a0 + (e - a0) * i / n, GA3.r * 0.72));
-  line3(sweep(a1, 28), { color: M.muted, width: 3, alpha: 0.35 });
+  const dial = (a, r) => at(GA3.x + Math.cos(a) * r, GA3.y + Math.sin(a) * r, 0.088), a0 = 1.22 * Math.PI, a1 = -0.22 * Math.PI, aN = a0 + (a1 - a0) * load, sweep = (e, n) => Array.from({ length: n + 1 }, (_, i) => dial(a0 + (e - a0) * i / n, GA3.r * 0.72));
+  line3(sweep(a1, 28), { color: M.muted, width: 2.4, alpha: 0.3 });
   if (load > 0.01) line3(sweep(aN, 20), { color: M.vec.weight, width: 3.4 });
-  for (let i = 0; i <= 8; i++) { const a = a0 + (a1 - a0) * i / 8; line3([dial(a, GA3.r * (i % 2 ? 0.58 : 0.50)), dial(a, GA3.r * 0.64)], { color: ink, width: i % 2 ? 1 : 1.6, alpha: 0.8 }); }
-  line3([dial(aN + Math.PI, GA3.r * 0.14), dial(aN, GA3.r * 0.62)], { color: ink, width: 2.6 });
+  for (let i = 0; i <= 4; i++) { const a = a0 + (a1 - a0) * i / 4; line3([dial(a, GA3.r * 0.52), dial(a, GA3.r * 0.62)], { color: ink, width: 1.3, alpha: 0.7 }); }
+  line3([dial(aN + Math.PI, GA3.r * 0.14), dial(aN, GA3.r * 0.62)], { color: ink, width: 2.2 });
 
-  // Scritte fuori dal modello.
-  const big = narrow ? 12 : 14, top = at(0, Math.max(yR + ROD + 0.07, YB + HCYL + PIST + 0.08));
-  const rise = Math.max(0, V.S(P, ...top)[1] - V.S(P, ...seen(RCYL + 0.09, Math.PI, YB + HCYL + PIST + 0.08))[1]);   // dall'alto il bordo lontano sale: V sta comunque sopra
-  lab(top, 0, -17 - rise, locked ? `V = ${tn(cur.V, 1)}\\ \\mathrm{L}\\ \\ \\text{(bloccato)}` : `V = ${tn(cur.V, 1)}\\ \\mathrm{L}`, { size: big, color: M.text });
-  lab(at(TH3.x, TH3.y1 + 0.12), Math.min(26, 0.2 * P.cam.scale), -14, `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size: big, align: 'right', color: tempScaleColor(cur.T, M) });
+  // Una lettura per grandezza, fuori dal modello: V accanto al pistone, T al termometro, p al manometro.
+  const size = narrow ? 13 : 15, [vx, vy0] = V.S(P, ...seen(adi ? 1.28 : RCYL + 0.1, Math.PI / 2, yP + PIST / 2));
+  const [gx, gTop] = V.S(P, ...at(GA3.x, GA3.y + GA3.r)), vX = vx + (locked ? 0.42 * P.cam.scale : 0) + 10, vy = Math.abs(gx - vX - 36) < 36 + GA3.r * P.cam.scale + 12 ? Math.min(vy0, gTop - 20) : vy0;   // pistone basso: V sale sopra il manometro
+  tex(P, vX, vy, `V = ${tn(cur.V, 1)}\\ \\mathrm{L}`, { size, align: 'left', color: M.text, halo: M.bg });
+  lab(at(TH3.x, TH3.y1 + 0.1), 0, -16, `T = ${tn(cur.T, 0)}\\ \\mathrm{K}`, { size, color: tempScaleColor(cur.T, M) });
   // Se girando la camera il manometro finisce dietro il cilindro, il suo valore resta di fianco.
-  const gx = V.S(P, ...at(GA3.x, FLOOR))[0], ax = V.S(P, ...at(0, FLOOR))[0], behind = GA3.x * V.f[0] < -0.2, wide = 1.36 * P.cam.scale + 44, side = gx < ax ? -1 : 1;
-  lab(at(GA3.x, FLOOR), behind ? side * Math.max(0, wide - Math.abs(gx - ax)) : narrow ? 16 : 6, 18, `p = ${tn(cur.p, cur.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size: big, color: M.vec.weight });
-  const yQ = lab(seen(adi ? 1.28 : 1.26, 0, FLOOR), 0, narrow ? 13 : 17, adi ? 'Q = 0\\ \\text{(isolato)}' : hot ? 'Q > 0\\ \\text{(assorbito)}' : cold ? 'Q < 0\\ \\text{(ceduto)}' : '\\text{Sorgente termica}', { size: narrow ? 11 : 12.5, color: adi ? M.vec.tension : hot ? M.pos : cold ? M.neg : M.muted });
+  const px = V.S(P, ...at(GA3.x, FLOOR))[0], ax = V.S(P, ...at(0, FLOOR))[0], behind = GA3.x * V.f[0] < -0.2, wide = 1.36 * P.cam.scale + 44, side = px < ax ? -1 : 1;
+  lab(at(GA3.x, FLOOR), behind ? side * Math.max(0, wide - Math.abs(px - ax)) : 0, 18, `p = ${tn(cur.p, cur.p >= 100 ? 0 : 1)}\\ \\mathrm{kPa}`, { size, color: M.vec.weight });
+  // Il verso del calore si scrive solo quando c'è, e non se lo dicono già le barre.
+  const foot = seen(adi ? 1.28 : 1.26, 0, FLOOR), yQ = V.S(P, ...foot)[1];
+  if (!p.showEnergy && (adi || hot || cold)) lab(foot, 0, narrow ? 14 : 18, adi ? 'Q = 0' : hot ? 'Q > 0' : 'Q < 0', { size: narrow ? 12 : 13.5, color: adi ? M.vec.tension : hot ? M.pos : M.neg });
 
   // Zone di presa (almeno 44 px).
   const box = (X, Z, y0, y1, half) => { const [x, a] = V.S(P, X, y1, Z), [, b] = V.S(P, X, y0, Z), w = Math.max(44, 2 * half * P.cam.scale), g = Math.max(0, 44 - (b - a)) / 2; return { x: x - w / 2, y: a - g - 6, w, h: b - a + 2 * g + 12, X, Z }; };
   piston3 = locked ? null : box(C[0], C[2], yP, yR + ROD + 0.07, RCYL);
   const [tx, , tz] = at(TH3.x, 0); thermo3 = locked ? box(tx, tz, TH3.y0 - 0.35, TH3.y1 + 0.1, 0.25) : null;
-  return yQ;
+  return { yQ, right: P.S(CYL.cx + GA3.x + GA3.r, 0)[0] + push };
 }
 
 function drawScene3D(P, V, S, st, p, cur, M, ui) {
-  const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 }, yQ = drawGas3D(P, V, S, st, p, cur, M, ui);
+  const pad = P.cam.padFn?.() ?? { top: 76, right: 24, bottom: 124, left: 24 }, { yQ, right } = drawGas3D(P, V, S, st, p, cur, M, ui);
   if (P.cam.w <= 680) {
     if (isMobileSheet()) return;
     const bot = P.cam.h - pad.bottom - 6;
-    if (p.showPV) {   // accanto alle formule e sotto i cursori; se non c'è posto sopra il modello, si toglie
+    if (p.showPV) {   // solo nello spazio che il modello lascia libero, accanto alle formule; se non basta, non c'è
       const kp = topPanel('keyParams', P.cam), side = Math.min(...['inspector', 'teachRow'].map(id => topPanel(id, P.cam)?.left ?? P.cam.w).filter(x => x > 240), P.cam.w - 6);
-      const ty = Math.max(pad.top + 26, kp ? kp.bottom + 28 : 0), by = Math.min(ty + 112, P.S(0, YB + HCYL + 1.1)[1] - 40);
+      const ty = Math.max(pad.top + 26, kp ? kp.bottom + 28 : 0), top = Math.max(HCYL + PIST + 0.1, chamberH(Math.max(p.V0, isIsochoric(p) ? 0 : p.Vtarget, cur.V)) + PIST + ROD + 0.1), by = Math.min(ty + 112, P.S(0, YB + top)[1] - 58);
       if (by - ty >= 80) drawPVChart(P, M, cur, p, { lx: 52, rx: side - 16, ty, by }, { compact: true });
     }
-    if (p.showEnergy && !guided()) drawEnergyBars(P, M, cur, bot - 70, P.cam.w / 2, P.cam.w - 24, true, true);
+    if (p.showEnergy) drawEnergyBars(P, M, cur, bot - 70, P.cam.w / 2, P.cam.w - 24, true, true);
     return;
   }
-  const [lx0, ty0] = P.S(PV_BOX.x0, PV_BOX.y1), [rx, by] = P.S(PV_BOX.x1, PV_BOX.y0), row = topPanel('teachRow', P.cam);
+  const [lx0, ty0] = P.S(PV_BOX.x0, 1.55), [rx, by] = P.S(PV_BOX.x1 + 0.35, -1.25), row = topPanel('teachRow', P.cam);
   if (p.showPV) {
-    const g = P.S(CYL.cx + GA3.x + GA3.r, 0)[0];
-    drawPVChart(P, M, cur, p, { lx: Math.max(lx0, g + 66), rx, ty: row && row.left < rx ? Math.max(ty0, row.bottom + 34) : ty0, by });
+    drawPVChart(P, M, cur, p, { lx: Math.max(lx0, right + 96), rx, ty: row && row.left < rx ? Math.max(ty0, row.bottom + 34) : ty0, by });
   }
   if (p.showEnergy) {
     const xL = P.S(CYL.cx + TH3.x, 0)[0], xR = P.S(p.showPV ? PV_BOX.x1 : 0.2, 0)[0];
-    drawEnergyBars(P, M, cur, Math.min(yQ + 16, P.cam.h - pad.bottom - 82), (xL + xR) / 2, Math.min(560, xR - xL), false, true);
+    drawEnergyBars(P, M, cur, Math.min(yQ + 34, P.cam.h - pad.bottom - 82), (xL + xR) / 2, Math.min(560, xR - xL), false, true);
   }
 }
-const CHART_N = 196;   // px riservati al piano p-V sopra il modello, schermo stretto
 
 /* ================= Hit test per interazione diretta (iPad / mouse) ================= */
 
@@ -1226,7 +1215,7 @@ export default {
     { key: 'showIsotherms', showIf: p => p.showPV, type: 'toggle', label: 'Isoterme di riferimento', short: 'Isoterme', value: true, live: true },
     { key: 'showSpeed', type: 'toggle', label: 'Colore per velocità termica', short: 'Colore termico', value: true, live: true },
     { key: 'showHits', showIf: p => p.show3d, type: 'toggle', label: 'Lampi degli urti sulle pareti', short: 'Urti', value: true, live: true },
-    { key: 'showEnergy', type: 'toggle', label: 'Barre del 1° Principio (Q, ΔU, W)', short: '1° Principio', value: true, live: true, refit: true },
+    { key: 'showEnergy', type: 'toggle', label: 'Barre del 1° Principio (Q, ΔU, W)', short: '1° Principio', value: false, live: true, refit: true },
   ],
 
   presets: [
@@ -1241,8 +1230,8 @@ export default {
   view(p) {
     const mob = typeof window !== 'undefined' && window.innerWidth <= 680;
     if (p.show3d) {   // la piastra ha una profondità: davanti scende
-      if (mob) return { xmin: -5.15, xmax: -0.15, ymin: -2.35, ymax: 2.95, room: isMobileSheet() ? null : { top: p.showPV ? CHART_N - (guided() ? 30 : 0) : 20, bottom: p.showEnergy && !guided() ? 74 : 0 } };
-      return { xmin: -5.15, xmax: p.showPV ? 5.65 : -0.15, ymin: p.showEnergy ? -3.45 : -2.45, ymax: 2.95 };
+      if (mob) return { xmin: -5.2, xmax: 0.1, ymin: -2.3, ymax: 2.75, room: isMobileSheet() ? null : { top: guided() ? 112 : 140, bottom: p.showEnergy ? 74 : 0 } };
+      return { xmin: -5.3, xmax: p.showPV ? 5.75 : 0.1, ymin: p.showEnergy ? -3.3 : -2.35, ymax: 2.8 };
     }
     return {
       xmin: -5.15,
@@ -1601,7 +1590,7 @@ export default {
   },
 
   lesson: {
-    base: { scene: 'isothermal', gasType: 'mono', n: 1.0, V0: 10, T0: 300, Vtarget: 20, Ttarget: 550, show3d: true, showHits: true, showPV: true, showIsotherms: true, showSpeed: true, showEnergy: true },
+    base: { scene: 'isothermal', gasType: 'mono', n: 1.0, V0: 10, T0: 300, Vtarget: 20, Ttarget: 550, show3d: true, showHits: true, showPV: true, showIsotherms: true, showSpeed: true, showEnergy: false },
     steps: [
       { title: 'Le particelle e la temperatura', play: true, sym: 'T0',
         say: 'Le molecole si muovono in disordine. Ogni lampo rosso è un urto contro una parete: tutti insieme danno la pressione. Più alta è $[acc T]$, più gli urti sono frequenti e forti.' },
@@ -1611,9 +1600,9 @@ export default {
         say: 'Anche da fermo puoi vedere la curva sul piano $p$-$V$ prima di avviare il moto.',
         goal: { ask: 'Prova tu: porta il volume finale $V_B$ a 24 L (anche trascinando il pistone).', only: ['Vtarget'], test: p => Math.abs(p.Vtarget - 24) <= 1,
           ok: 'Triplicare il volume a T costante riduce la pressione a un terzo.' } },
-      { title: 'Isocora: pistone bloccato', play: true, set: { scene: 'isochoric', V0: 12, T0: 300, Ttarget: 600 },
+      { title: 'Isocora: pistone bloccato', play: true, set: { scene: 'isochoric', V0: 12, T0: 300, Ttarget: 600, showEnergy: true },
         say: 'Con il pistone bloccato dai fermi meccanici il volume non cambia: $[normal W] = 0$. Tutto il calore $[weight Q]$ fa crescere energia interna e pressione.' },
-      { title: 'Adiabatica: senza scambio di calore', play: true, set: { scene: 'adiabatic', V0: 8, T0: 500, Vtarget: 22 }, derive: 'adiabatic',
+      { title: 'Adiabatica: senza scambio di calore', play: true, set: { scene: 'adiabatic', V0: 8, T0: 500, Vtarget: 22, showEnergy: true }, derive: 'adiabatic',
         say: 'Con pareti isolanti $[weight Q] = 0$. Il gas espandendosi compie lavoro a spese della propria energia interna: la curva è più ripida di un’isoterma e $[acc T]$ scende.' },
       { title: 'Monoatomico vs biatomico', set: { scene: 'adiabatic', gasType: 'mono', V0: 22, T0: 300, Vtarget: 6 },
         say: 'In una compressione adiabatica (come nel motore Diesel) il gas si scalda: da 300 K arriva oltre i 700 K.',

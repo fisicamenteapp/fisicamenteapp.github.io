@@ -22,7 +22,7 @@ export const CAP = 440, PER_MOL = 110;    // al massimo 4 mol
 export const V300 = 1.25;                 // velocità quadratica media sullo schermo a 300 K (unità/s)
 const R_MONO = 0.045, R_ATOM = 0.038, BOND = 0.032;   // raggi disegnati; BOND = mezza distanza fra i due atomi
 const SPIN = 5.2;                         // rad/s a 300 K: rotazione rallentata circa 6 volte, se no non si vedrebbe
-const HITS = 1024, GLOW = 0.42;           // urti ricordati e durata di un lampo (s)
+const HITS = 1024, GLOW = 0.20;           // urti ricordati e durata di un lampo (s)
 export const radiusOf = di => (di ? R_ATOM + BOND : R_MONO);
 export const countOf = n => Math.max(1, Math.min(CAP, Math.round(PER_MOL * n)));
 
@@ -97,10 +97,10 @@ const F_MOL = `uniform vec3 uEye, uLight; uniform float uDark; varying vec3 vN, 
   void main() { vec3 n = normalize(vN), v = normalize(uEye - vW); float d = max(dot(n, uLight), 0.0), s = pow(max(dot(n, normalize(uLight + v)), 0.0), 30.0);
     gl_FragColor = vec4(vC * (mix(0.62, 0.46, uDark) * (0.6 + 0.4 * (0.5 + 0.5 * n.y)) + mix(0.50, 0.78, uDark) * d) + 0.30 * s, 1.0); }`;
 const V_HIT = `attribute vec4 iA; attribute float iU; varying vec2 vP; varying float vU; void main() { vP = position.xy; vU = iU; vec4 p = viewMatrix * vec4(iA.xyz, 1.0); p.xy += position.xy * iA.w; gl_Position = projectionMatrix * p; }`;
-// Lampo: un nucleo che si spegne e un'onda che si allarga.
+// Lampo: un punto di luce sul contatto, piccolo e breve, che si spegne senza allargarsi.
 const F_HIT = `uniform vec3 uCol; uniform float uDark; varying vec2 vP; varying float vU;
-  void main() { float r = length(vP); if (r > 1.0) discard; float q = 0.30 + 0.62 * vU, w = 0.10, k = 1.0 - vU, a = k * exp(-r * r * 7.0) + k * (1.0 - smoothstep(0.0, w, abs(r - q)));
-    gl_FragColor = vec4(mix(uCol, vec3(1.0), uDark * 0.45 * k * exp(-r * r * 14.0)), a); }`;
+  void main() { float r = length(vP); if (r > 1.0) discard; float k = 1.0 - vU, a = k * exp(-r * r * 3.0) * (1.0 - smoothstep(0.75, 1.0, r));
+    gl_FragColor = vec4(mix(uCol, vec3(1.0), 0.55 * uDark * k * exp(-r * r * 10.0)), a); }`;
 const geo = {}, ball = () => geo.ball ??= new THREE.SphereGeometry(1, 14, 9), quad = () => geo.quad ??= new THREE.PlaneGeometry(2, 2);
 const cloud = (name, max, geo, vert, frag, attrs, opt = {}) => take(name, () => {
   const g = new THREE.InstancedBufferGeometry(); g.index = geo.index; g.setAttribute('position', geo.attributes.position);
@@ -129,7 +129,7 @@ export function gasScene({ g, N, T, h, di, c, t, lut, hit: hitCol }) {
   for (let i = 0; i < HITS; i++) {
     const o = 8 * i, u = (t - q[o + 7]) / GLOW; if (!(u >= 0 && u < 1)) continue;
     const e = q[o + 1], y = q[o + 4] < 0 ? 0 : q[o + 4] > 0 ? h : Math.max(0, Math.min(1, e)) * h;
-    B[4 * j] = c[0] + q[o] - 0.012 * q[o + 3]; B[4 * j + 1] = c[1] + y - 0.012 * q[o + 4]; B[4 * j + 2] = c[2] + q[o + 2] - 0.012 * q[o + 5]; B[4 * j + 3] = 0.17 * Math.sqrt(q[o + 6] / V300); U[j++] = u;
+    B[4 * j] = c[0] + q[o] - 0.012 * q[o + 3]; B[4 * j + 1] = c[1] + y - 0.012 * q[o + 4]; B[4 * j + 2] = c[2] + q[o + 2] - 0.012 * q[o + 5]; B[4 * j + 3] = 0.092 * Math.sqrt(q[o + 6] / V300); U[j++] = u;
   }
   f.geometry.attributes.iA.needsUpdate = f.geometry.attributes.iU.needsUpdate = true; f.geometry.instanceCount = j; f.visible = j > 0; f.renderOrder = 1.45;
   f.material.uniforms.uCol.value.copy(rgb(hitCol)); f.material.uniforms.uDark.value = st.dark ? 1 : 0;
