@@ -4,10 +4,13 @@
 // (solo metà piano: la figura è simmetrica) e a ogni fotogramma basta ruotarlo nel tempo; il fronte che avanza si ottiene
 // dalla distanza dal punto più vicino.
 import { tn, clamp } from '../core/math.js';
-import { tex } from '../core/manim.js';
+import { tex, palette } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, symVal, brace, angleMark } from '../core/annot.js';
 import { scopeTrace } from '../core/osc.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { phasorMap, lightField, bandScreen } from '../core/wave3d.js';
 
 const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a.toFixed(3)})`;
 const TWO_PI = 2 * Math.PI;
@@ -18,6 +21,10 @@ const CELLS = 60000;    // celle di mezzo piano alla risoluzione piena; mentre u
 const VIEW = { xmin: -7, xmax: 23, ymin: -12.4, ymax: 10.7 };
 const YF = 9.8;         // mezza altezza della figura: parete, onda e schermo finiscono qui
 const DEG = 180 / Math.PI;
+// Banco in 3D: fine del piano, altezza della lamina e dello schermo, altezza del grafico I(y) sopra lo schermo (m).
+const XB = 19, HW = 1.5, HS = 3, AMP = 3, UPI = 0.35;
+// Rilievo dell'onda: una frazione fissa di λ per unità di campo, così le creste si leggono a ogni lunghezza d'onda.
+const reliefOf = p => Math.min(0.11 * p.lam, 0.16);
 
 // Punti di Huygens delle aperture: centri delle aperture e larghezza.
 function slitCenters(p, n) { return n === 1 ? [0] : [-p.d / 2, p.d / 2]; }
@@ -64,7 +71,9 @@ export function makeSlits(n) {
   const stage = new Stage();
   let buf = null, cache = null, scr = null;
   const bandC = [255, 225, 90];   // luce delle frange: la banda è scura in tutti e due i temi
-  const two = n === 2;
+  const two = n === 2, id3 = two ? 'slit2' : 'slit1', back = background3d(id3, { default3d: true, labels: 'x' });
+  let view3 = null;   // ultima camera 3D, per toccare e trascinare a camera girata
+  const at3 = (p, x, y, z = 0) => (p.show3d && view3 ? view3.p(x, y, z) : [x, y]);
   const keyOf = p => `${p.lam}|${p.a}|${two ? p.d : 0}`;
 
   // Campo di regime su celle di lato h, da x = XL a xEnd e da y = 0 a YF. Con un parametro in movimento la griglia è larga;
@@ -104,12 +113,31 @@ export function makeSlits(n) {
   }
 
   const probeH = p => huygens(p, n);
+  // Quota del galleggiante: lo stesso rilievo disegnato sul banco (compensato con la distanza come il resto dell'onda).
+  const bump = (p, t) => reliefOf(p) * valueAt(probeH(p), p, p.px, p.py, t) * Math.pow(ampRef(p, n, Math.hypot(p.px, p.py)), -0.85) * (1 - smooth((Math.abs(p.py) - YF * 0.8) / (YF * 0.2)));
+
+  // Banco pieno: lamina forata, piano con l'onda in rilievo, schermo con le frange.
+  function bench(p, t, M, still) {
+    const T = t + LEAD, f = V / p.lam, rim = 0.35, low = -0.9, lip = 0.12, hz = reliefOf(p), end = p.showScreen ? p.L : XB + 1, F = fieldCache(p, p.showScreen ? p.L : VIEW.xmax - 1, still);
+    const box = (x0, x1, y0, y1, z0, z1, color, o) => ({ c: [(x0 + x1) / 2, (z0 + z1) / 2, -(y0 + y1) / 2], s: [Math.max(x1 - x0, 0.01), z1 - z0, Math.max(y1 - y0, 0.01)], color, ...o });
+    const boxes = [box(XL - rim, XB + rim, YF, YF + rim, low, lip, 'solid'), box(XL - rim, XB + rim, -YF - rim, -YF, low, lip, 'solid'), box(XL - rim, XL, -YF, YF, low, lip, 'solid'), box(XB, XB + rim, -YF, YF, low, lip, 'solid')];
+    let y0 = -YF;
+    for (const y1 of [...slitCenters(p, n).map(c => c - p.a / 2), YF]) { boxes.push(box(-0.14, 0.14, y0, Math.max(y1, y0 + 0.01), -0.3, HW, 'steel')); y0 = y1 + p.a; }
+    boxes.push(p.showScreen ? box(p.L, p.L + 0.25, -YF, YF, -0.3, HS, 'solid') : box(XB, XB + rim, -YF, YF, low, low + 0.1, 'solid'));
+    const zp = bump(p, t), r = 0.27, on = !p.showScreen || p.px < p.L - r, ball = { c: [p.px, on ? zp + 0.4 * r : -1e3, -p.py], r, color: M.vec.weight };
+    solidScene({ up: 'z', unit: 3.4, floor: low, cx: 6, far: 14, light: [-0.62, 0.70, -0.42], boxes, balls: [ball], bound: [XL - rim, XB + rim, -YF - rim, YF + rim] });
+    lightField({ x0: XL, x1: XB, yf: YF, map: phasorMap(`${F.key}|${F.fine}`, F, XL, TWO_PI / p.lam), gridW: F.W * F.h, gridH: F.Hh * F.h, start: XL, end, lam: p.lam, V, T, hz, color: M.vec.vel, base: M.dark ? '#15181f' : '#e6e0cf',
+      wall: [HW, p.a, two ? p.d : 0], pan: p.showScreen ? HS : 0, dot: on ? [p.px, p.py, zp + 0.4 * r, r] : null });
+    if (p.showScreen) { const sc = screenI(p); bandScreen({ key: sc.key, x: p.L, yf: YF, h: HS, I: sc.I, T, V, f, color: '#ffe15a' }); }
+    return { zp, on, low };
+  }
 
   const params = [
     { key: 'lam', label: 'Lunghezza d\'onda  λ', unit: 'm', min: 0.3, max: 2.5, step: 0.05, value: 0.8, tune: true },
     { key: 'a', label: two ? 'Larghezza di ogni fenditura  a' : 'Larghezza della fenditura  a', unit: 'm', min: 0.1, max: 6, step: 0.05, value: two ? 0.4 : 2, tune: true },
     two && { key: 'd', label: 'Distanza tra le fenditure  d', unit: 'm', min: 0.6, max: 8, step: 0.05, value: 2.4, tune: true },
     { key: 'L', label: 'Distanza dello schermo  L', unit: 'm', min: 5, max: 17, step: 0.1, value: 12, tune: true },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showScreen', type: 'toggle', label: 'Schermo e intensità', short: 'Schermo', icon: 'envelope', value: true, live: true },
     { key: 'showRays', type: 'toggle', label: two ? 'Direzioni dei massimi' : 'Direzioni dei minimi', short: two ? 'Massimi' : 'Minimi', icon: 'nodal', value: true, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Segnale nella sonda', short: 'Segnale sonda', icon: 'probe', value: false, live: true },
@@ -138,7 +166,12 @@ export function makeSlits(n) {
     gridLabels: 'x',   // l'asse y coincide con la parete: i suoi numeri coprirebbero le graffe
     params,
     presets,
-    view: () => ({ ...VIEW }),
+    drawBackground(ctx, cam, colors) {
+      if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+      ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+    },
+    orbit(dx, dy, p) { return orbit3d(id3, !!p.show3d, dx, dy); },
+    view: p => (p.show3d ? (typeof innerWidth === 'number' && innerWidth <= 680 ? { xmin: -10.6, xmax: 22.6, ymin: -14, ymax: 11 } : { xmin: -9, xmax: 21, ymin: -14.2, ymax: 11.2 }) : { ...VIEW }),
     init(p) { return { t: 0, tEnd: p.tMax }; },
     step(s, dt) { s.t += dt; },
     done: s => s.t >= s.tEnd,
@@ -147,14 +180,14 @@ export function makeSlits(n) {
     graphs: [{ title: 'Segnale nella sonda', series: [{ key: 'y', label: 'onda', color: 'weight' }] }],
 
     handles(s, p) {
-      return [
-        { id: 'probe', x: p.px, y: p.py },
-        { id: 'screen', x: p.L, y: -YF * 0.86 },
-        two ? { id: 'slit', x: 0, y: p.d / 2 } : { id: 'slit', x: 0, y: p.a / 2 },
-      ];
+      const at = (id, x, y, z) => { const [a, b] = at3(p, x, y, z); return { id, x: a, y: b }; };
+      return [at('probe', p.px, p.py), at('screen', p.L, -YF * (p.show3d ? 0.96 : 0.86)), at('slit', 0, (two ? p.d : p.a) / 2, HW)];
     },
     drag(id, wx, wy, p) {
-      if (id === 'probe') { p.px = clamp(Math.round(wx * 10) / 10, 0.2, 21); p.py = clamp(Math.round(wy * 10) / 10, -9.5, 9.5); return 'live'; }
+      if (p.show3d && view3) [wx, wy] = view3.unproject(wx, wy, id === 'slit' ? HW : 0);
+      if (id === 'probe') {
+        p.px = clamp(Math.round(wx * 10) / 10, 0.2, p.show3d ? (p.showScreen ? p.L - 0.4 : XB - 0.4) : 21); p.py = clamp(Math.round(wy * 10) / 10, -9.5, 9.5); return 'live';
+      }
       if (id === 'screen') p.L = clamp(Math.round(wx * 10) / 10, 5, 17);
       if (id === 'slit') {
         if (two) p.d = clamp(Math.round(2 * wy * 20) / 20, Math.max(0.6, p.a + 0.1), 8);
@@ -164,7 +197,92 @@ export function makeSlits(n) {
     mount() { stage.reset(); cache = null; scr = null; },
 
     draw(P, s, p, ui) {
-      const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx, t = s.t, f = V / p.lam, w = TWO_PI * f;
+      const S = stage.begin(P, ui), S0 = P.S;
+      const V3 = S.snap ? null : camera3d(S, id3, !!p.show3d, -50 / DEG, 30 / DEG, { up: 'z' }), Q = V3?.tilt() > 0.001 ? V3 : null;
+      if (!S.snap) view3 = Q;
+      P.flat = S0.bind(P);
+      if (Q) this.scene3(P, S, s, p, ui, Q); else this.scene(P, S, s, p, ui);
+      P.S = S0;
+    },
+
+    // Modello pieno: banco, lamina, schermo; sopra lo schermo il grafico della stessa intensità.
+    scene3(P, S, s, p, ui, Q) {
+      const M = S.M, cam = P.cam, ctx = P.ctx, t = s.t, T = t + LEAD, f = V / p.lam, cI = M.vec.acc, cA = M.vec.normal, cTh = M.vec.applied;
+      const B = bench(p, t, M, false), at = (x, y, z) => P.flat(...Q.p(x, y, z)), level = z => { P.S = (x, y) => at(x, y, z); };
+      const g = S.grow('annot', 0.9), paths = two && (p.showTrace || ui.active === 'probe');
+      {
+        const [a, b] = at(9.5, -YF - 0.35, B.low);
+        tex(P, a, b + 20, '\\text{rilievo dell’onda ampliato}', { size: 12.5, color: M.muted, halo: M.bg, align: 'left', alpha: 0.85 * g });
+      }
+      level(HW);
+      if (!two) brace(P, [0, -p.a / 2], [0, p.a / 2], symVal(P, 'a', uq('m', p.a)), { color: cA, grow: g, gap: 10 });
+      else {
+        brace(P, [0, -p.d / 2], [0, p.d / 2], symVal(P, 'd', uq('m', p.d)), { color: cA, grow: g, gap: 10 });
+        if (p.a * cam.scale > 26) brace(P, [0, p.d / 2 - p.a / 2], [0, p.d / 2 + p.a / 2], 'a', { side: -1, color: cA, grow: g, gap: 8, size: 15 });
+      }
+      level(0);
+      brace(P, [-4.6, -YF], [-4.6 + p.lam, -YF], '\\lambda', { side: -1, color: M.vec.vel, grow: g, gap: 6, size: 18 });
+
+      if (p.showRays) {
+        const gr = S.grow('rays', 1), s0 = two ? p.d : p.a, y1 = yOn(p, p.lam / s0), X = p.showScreen ? p.L : 12;
+        if (y1 != null) {
+          const e = Math.min(1, YF * 0.95 / y1), k = X / p.L;
+          for (const q of [1, -1]) P.line([[0, 0], [p.L * e * k * gr, q * y1 * e * k * gr]], { color: cTh, width: 2, dash: [7, 6] });
+          // L'angolo sta sul piano del banco: arco in prospettiva dall'asse alla direzione.
+          const th = Math.atan2(y1, p.L), rA = 3.4, arc = Array.from({ length: 25 }, (_, i) => [rA * Math.cos(th * i / 24 * gr), rA * Math.sin(th * i / 24 * gr)]);
+          P.line([[0, 0], [rA * 1.25, 0]], { color: cTh, width: 1.4, alpha: 0.8 * gr }); P.line(arc, { color: cTh, width: 1.8, alpha: gr });
+          if (!paths) { const [a, b] = P.S((rA + 0.8) * Math.cos(th / 2), (rA + 0.8) * Math.sin(th / 2)); tex(P, a, b, '\\theta_1', { size: 18, color: cTh, halo: M.bg, alpha: gr }); }
+        }
+      }
+
+      if (p.showScreen) {
+        const sc = screenI(p), gs = S.grow('screen', 0.9), z0 = HS + UPI, lit = y => smooth((T - Math.hypot(p.L, y) / V) * f * 0.35);
+        const up = (y, v) => at(p.L, y, z0 + AMP * v * gs), path = fn => { ctx.beginPath(); sc.ys.forEach((y, i) => ctx[i ? 'lineTo' : 'moveTo'](...up(y, fn(y, i)))); };
+        ctx.save(); ctx.lineJoin = 'round';
+        path((y, i) => sc.I[i] * lit(y)); ctx.lineTo(...up(YF, 0)); ctx.lineTo(...up(-YF, 0)); ctx.closePath(); ctx.fillStyle = cI; ctx.globalAlpha = 0.2 * gs; ctx.fill();
+        path(() => 0); ctx.strokeStyle = M.muted; ctx.lineWidth = 1; ctx.globalAlpha = 0.5 * gs; ctx.stroke();
+        path((y, i) => sc.I[i]); ctx.strokeStyle = cI; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.35 * gs; ctx.stroke();   // il profilo è già accennato, poi si accende
+        path((y, i) => sc.I[i] * lit(y)); ctx.lineWidth = 2.4; ctx.globalAlpha = gs * lit(0); ctx.stroke();
+        ctx.restore();
+        const [la, lb] = up(YF, 0); tex(P, la + 8, lb - 16, 'I(y)', { size: 17, color: cI, halo: M.bg, alpha: gs, align: 'left' });
+        level(0); brace(P, [0, -YF - 0.35], [p.L, -YF - 0.35], symVal(P, 'L', uq('m', p.L)), { side: 1, color: M.text, grow: gs, gap: 14, size: 16 });
+        if (p.showRays) {   // ordini previsti dalla formula: una tacca sulle frange e il numero sopra il grafico
+          const gr = S.grow('rays', 1), s0 = two ? p.d : p.a, at0 = y => sc.I[Math.round((y + YF) / (2 * YF) * (sc.I.length - 1))] ?? 0;
+          let last = null;
+          const put = (m, y) => {
+            const [a, b] = at(p.L, y, HS - 0.55), [c, d] = at(p.L, y, z0), [e, h] = up(y, at0(y));
+            ctx.save(); ctx.strokeStyle = cTh; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.95 * gr; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.restore();
+            tex(P, e, h - 13, `${m}`.replace('-', '−'), { size: 14, color: cTh, halo: M.bg, alpha: gr });
+          };
+          if (two) { put(0, 0); last = at(p.L, 0, z0); }
+          for (let m = 1; m <= 20; m++) {
+            const y = yOn(p, m * p.lam / s0);
+            if (y == null || y > YF - 0.2) break;
+            const q = at(p.L, y, z0);
+            if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 17) continue;
+            last = q; put(m, y); put(-m, -y);
+          }
+        }
+      }
+
+      const cen = slitCenters(p, n);
+      if (paths) for (const [i, c] of cen.entries()) {
+        P.line([[0, c], [p.px, p.py]], { color: M.text, width: 1.8 });
+        const [a, b] = P.S(p.px * 0.55, c + (p.py - c) * 0.55);
+        tex(P, a, b + (i ? -15 : 15), i ? 'r_1' : 'r_2', { size: 17, color: M.text, halo: M.bg });
+      }
+      if (p.showTrace && B.on) {
+        // Il segnale sta davanti al banco, in basso a destra: non copre né l'onda né le frange. Ha il colore del galleggiante.
+        const H = probeH(p), gain = 1 / ampRef(p, n, Math.hypot(p.px, p.py)), Wpx = cam.w <= 680 ? 170 : 240, gap = 6;
+        const qa = Math.min(at(XB, -YF, B.low)[0], cam.w - (cam.padFn?.().right ?? 0) - 20) - Wpx - gap - 8, b = Math.max(at(XL, -YF, B.low)[1] - (cam.w <= 680 ? 14 : 24), at(9.5, -YF, B.low)[1] + 82);
+        scopeTrace(P, qa, b, tt => valueAt(H, p, p.px, p.py, tt) * gain, t, { win: 3 / f * Wpx / 260, Wpx, gap, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+      }
+      if (p.showScreen) P.handle(p.L, -YF * 0.96, ui.active === 'screen');
+      level(HW); P.handle(0, (two ? p.d : p.a) / 2, ui.active === 'slit');
+    },
+
+    scene(P, S, s, p, ui) {
+      const M = S.M, cam = P.cam, ctx = P.ctx, t = s.t, f = V / p.lam, w = TWO_PI * f;
       const cW = M.vec.vel, cI = M.vec.acc, cA = M.vec.normal, cTh = M.vec.applied, T = t + LEAD;
 
       // Onda: si disegnano solo le creste, nel colore di λ; valli e zone di annullamento restano del fondo.

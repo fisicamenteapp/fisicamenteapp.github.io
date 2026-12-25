@@ -2,8 +2,14 @@ import { tn, clamp } from '../core/math.js';
 import { uq } from '../core/units.js';
 import { Stage, brace, C, symVal } from '../core/annot.js';
 import { wallM, scopeTrace } from '../core/osc.js';
+import { palette } from '../core/manim.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { softRibbon } from '../core/wave3d.js';
 
 const stage = new Stage();
+const backs = [true, 'x'].map(labels => background3d('string', { default3d: true, labels }));   // in lezione i numeri dell'asse y finirebbero sotto la condizione
+let view3 = null;   // ultima camera 3D, per trascinare a camera girata
 const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 const TWO_PI = 2 * Math.PI;
 const N = 320;   // punti della corda disegnata
@@ -57,12 +63,40 @@ function maxEnv(p) {
   return Math.max(m, p.A);
 }
 
+/* ---------------- Modello pieno ---------------- */
+
+const NR = 239;   // punti della corda piena (il tubo ne regge 240)
+// Misure in frazioni di L: la scena resta la stessa a ogni lunghezza. hh = mezza corsa di guide e asta; il piano sta appena sotto.
+function rig(p) { const L = p.L, hh = Math.max(maxEnv(p) * 1.2, 0.04 * L); return { L, hh, top: -hh - 0.02 * L, slab: 0.022 * L, z0: -0.115 * L, z1: 0.065 * L, x0: -0.075 * L, x1: 1.045 * L, r: 0.0042 * L }; }
+function solids(p, t, xp, M) {
+  const G = rig(p), { L, hh, top, slab, z0, z1, x0, x1, r } = G, y0 = source(p, t), yL = disp(p, L, t), pts = [];
+  for (let i = 0; i <= NR; i++) { const x = L * i / NR; pts.push([x, disp(p, x, t)]); }
+  const box = (c, s, color) => ({ c, s, color }), H = hh - top;
+  const boxes = [box([(x0 + x1) / 2, top - slab / 2, (z0 + z1) / 2], [x1 - x0, slab, z1 - z0], 'solid'),
+    box([-0.026 * L, top + 0.012 * L, 0], [0.066 * L, 0.024 * L, 0.075 * L], 'solid'),          // base del vibratore
+    box([-0.018 * L, y0, 0], [0.034 * L, 0.036 * L, 0.036 * L], 'blue')];                       // la parte che si muove: tiene il capo della corda
+  const bars = [{ a: [-0.026 * L, top, 0], b: [-0.026 * L, hh, 0], r: 0.0045 * L, color: 'steel' }], posts = [];
+  if (p.end === 'fixed') boxes.push(box([L + 0.015 * L, top + H / 2, 0], [0.03 * L, H, 0.09 * L], 'solid'), box([L - 0.002 * L, 0, 0], [0.014 * L, 0.026 * L, 0.03 * L], 'steel'));   // montante e morsetto
+  else {
+    boxes.push(box([L, top + 0.009 * L, 0], [0.05 * L, 0.018 * L, 0.06 * L], 'solid'));
+    bars.push({ a: [L, top, 0], b: [L, hh, 0], r: 0.0042 * L, color: 'steel' }); posts.push({ c: [L, yL, 0], r: 0.0125 * L, ri: 0.0062 * L, h: 0.013 * L, color: 'yellow' });   // anello che scorre sull'asta
+  }
+  const cut = p.end === 'fixed' ? pts : pts.filter(q => q[0] <= L - 0.009 * L);   // la corda si ferma sull'anello, non lo attraversa
+  solidScene({ unit: 0.12 * L, floor: top - slab, cx: L / 2, far: 12, boxes, bars, posts, rope: { pts: cut, r }, balls: [{ c: [xp, disp(p, xp, t), 0], r: 0.0105 * L, color: M.vec.weight }], bound: [x0, x1, z0, z1] });
+  softRibbon({ pts: cut, w: 0.011 * L, y: top, rect: [x0, z0, x1, z1] });
+  return G;
+}
+
 export default {
   id: 'string',
   title: 'Onde su una corda',
   subtitle: 'Impulsi, riflessione, onde stazionarie',
   dt: 1 / 240,
-  gridLabels: () => (guided() ? 'x' : true),   // in lezione i numeri dell'asse y finirebbero sotto la condizione
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { backs[guided() ? 1 : 0](ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('string', !!p.show3d, dx, dy); },
   sweepHorizon: 30,
 
   params: [
@@ -79,6 +113,7 @@ export default {
     { key: 'loss', label: 'Smorzamento (per lunghezza)', unit: '%', min: 0, max: 50, step: 1, value: 8, refit: true, tune: true },
     { key: 'xp', label: 'Punto segnato', short: 'Punto', unit: 'm', min: 0, max: 100, step: 0.1, value: 6, live: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 300, step: 5, value: 60 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'showEnv', type: 'toggle', label: 'Inviluppo (nodi e ventri)', value: false, live: true },
     { key: 'showTrace', type: 'toggle', label: 'Traccia del punto segnato', value: true, live: true, refit: true },
   ],
@@ -95,6 +130,7 @@ export default {
     // Sotto la corda, se accesa, la traccia del punto segnato (alta quanto l'oscillazione più ampia).
     const h = Math.max(1.35 * maxEnv(p), 0.08 * p.L);
     if (guided()) return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: -3.4 * h, ymax: 0.42 * p.L };   // più in basso: la graffa di λ non finisce sotto i cursori
+    if (p.show3d) return { xmin: -0.1 * p.L, xmax: 1.09 * p.L, ymin: (p.showTrace ? -3.6 * h : -h) - 0.08 * p.L, ymax: Math.max(h * 1.25, (innerWidth > 680 && innerWidth <= 1100 ? 0.64 : 0.45) * p.L) };   // la corda sta sotto le formule
     return { xmin: -0.08 * p.L, xmax: 1.06 * p.L, ymin: p.showTrace ? -3.6 * h : -h, ymax: Math.max(h * 1.25, 0.27 * p.L) };   // la corda sta sotto i cursori
   },
 
@@ -112,10 +148,11 @@ export default {
     { title: 'Sorgente', series: [{ key: 'y0', label: 'y sorgente (m)', color: 'vel' }] },
   ],
 
-  handles(s, p) { const xp = Math.min(p.xp, p.L); return [{ id: 'xp', x: xp, y: disp(p, xp, s.t) }]; },
+  handles(s, p) { const xp = Math.min(p.xp, p.L), y = disp(p, xp, s.t), q = p.show3d && view3 ? view3.p(xp, y, 0) : [xp, y]; return [{ id: 'xp', x: q[0], y: q[1] }]; },
 
   drag(id, wx, wy, p) {
     if (id !== 'xp') return;
+    if (p.show3d && view3) [wx] = view3.unproject(wx, wy, 0);
     p.xp = clamp(Math.round(wx * 10) / 10, 0, p.L);
     return 'live';   // spostare il punto segnato non cambia il moto della corda
   },
@@ -123,7 +160,17 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale, t = s.t;
+    const S = stage.begin(P, ui), S0 = P.S, deg = Math.PI / 180;
+    const V3 = S.snap ? null : camera3d(S, 'string', !!p.show3d, 17 * deg, -4 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M, sc = P.cam.scale, t = s.t, G = V ? solids(p, t, Math.min(p.xp, p.L), M) : null;
     const L = p.L, yAt = x => disp(p, x, t);
 
     // Corda a riposo (tenue) e inviluppo dell'onda stazionaria.
@@ -136,22 +183,25 @@ export default {
     }
 
     // Estremo destro: parete (fisso) o anello su un'asta (libero).
-    const hh = Math.max(maxEnv(p) * 1.2, 30 / sc);
-    if (p.end === 'fixed') wallM(P, [L, -hh], [L, hh], { nx: 1, ny: 0 });
+    const hh = V ? G.hh : Math.max(maxEnv(p) * 1.2, 30 / sc);
+    if (V) { /* montante o asta con l'anello sono già pieni */ }
+    else if (p.end === 'fixed') wallM(P, [L, -hh], [L, hh], { nx: 1, ny: 0 });
     else {
       P.line([[L, -hh], [L, hh]], { color: 'muted', width: 1.6, alpha: 0.8 });
       P.circle(L, yAt(L), 6, { stroke: 'text', width: 1.8 });
     }
 
-    // La corda.
-    const pts = [];
-    for (let i = 0; i <= N; i++) { const x = L * i / N; pts.push([x, yAt(x)]); }
-    P.line(pts, { color: 'text', width: 2.2 });
+    if (!V) {
+      // La corda.
+      const pts = [];
+      for (let i = 0; i <= N; i++) { const x = L * i / N; pts.push([x, yAt(x)]); }
+      P.line(pts, { color: 'text', width: 2.2 });
 
-    // Vibratore: un piccolo blocco su una guida verticale.
-    const y0 = source(p, t), bw = 14 / sc, bh = 22 / sc;
-    P.line([[-bw * 1.2, -hh], [-bw * 1.2, hh]], { color: 'muted', width: 1, alpha: 0.5 });
-    P.poly([[-bw * 2, y0 - bh / 2], [0, y0 - bh / 2], [0, y0 + bh / 2], [-bw * 2, y0 + bh / 2]], { fill: M.body.blue, stroke: M.text, width: 1.4, alpha: 0.85 });
+      // Vibratore: un piccolo blocco su una guida verticale.
+      const y0 = source(p, t), bw = 14 / sc, bh = 22 / sc;
+      P.line([[-bw * 1.2, -hh], [-bw * 1.2, hh]], { color: 'muted', width: 1, alpha: 0.5 });
+      P.poly([[-bw * 2, y0 - bh / 2], [0, y0 - bh / 2], [0, y0 + bh / 2], [-bw * 2, y0 + bh / 2]], { fill: M.body.blue, stroke: M.text, width: 1.4, alpha: 0.85 });
+    }
 
     // Lunghezza d'onda: graffa sopra la corda, dal vibratore, quando l'onda ha già percorso almeno λ.
     if (p.mode === 'wave') {
@@ -161,23 +211,26 @@ export default {
         brace(P, [0, yb], [lam, yb], symVal(P, '\\lambda', uq('m', lam)), { side: 1, gap: 4, grow: S.grow('lam', 0.8), color: M.text, alpha: 0.85 });
       }
     }
-    // Lunghezza della corda, sotto.
-    brace(P, [L, -hh], [0, -hh], symVal(P, 'L', uq('m', L)), { side: 1, gap: 6, grow: S.grow('L', 0.8), color: M.text, alpha: 0.55 });
+    const yL0 = V ? G.top - G.slab : -hh;
 
     // Punto segnato: si muove solo in su e in giù.
     const xp = Math.min(p.xp, L), yp = yAt(xp);
     P.line([[xp, -hh * 0.9], [xp, hh * 0.9]], { color: 'weight', width: 1, dash: [2, 5], alpha: 0.35 });
     if (p.showTrace) {
       // Traccia y(t) del punto segnato sotto la corda, alla stessa scala verticale: il pennino è sotto il punto.
-      const Hpx = Math.max(18, maxEnv(p) * sc * 1.05), [a, yb] = P.S(xp, -hh), b = yb + 46 + Hpx;
+      const Hpx = Math.max(18, maxEnv(p) * sc * 1.05), a = P.S(xp, 0)[0], yb = V ? P.flat(...V.p(xp, yL0, G.z1))[1] : P.S(xp, -hh)[1], b = yb + 46 + Hpx;
       const g = S.grow('trace', 0.8);
       P.ctx.save(); P.ctx.globalAlpha = 0.4 * g; P.ctx.strokeStyle = M.vec.weight; P.ctx.setLineDash([2, 4]); P.ctx.lineWidth = 1;
       P.ctx.beginPath(); P.ctx.moveTo(a, yb + 4); P.ctx.lineTo(a, b - Hpx - 12); P.ctx.stroke(); P.ctx.restore();
       const win = p.mode === 'pulse' ? Math.max(4, 3 * p.L / p.v) : Math.min(20, 4 / p.f);
       scopeTrace(P, a, b, tt => disp(p, xp, tt), t, { win, Hpx, valPx: z => z * sc, color: M.vec.weight, grow: g, gap: 0 });
     }
-    P.circle(xp, yp, 6, { fill: 'weight' });
-    P.handle(xp, yp, ui.active === 'xp');
+    // Lunghezza della corda, dopo la traccia: il suo riquadro non deve coprire il valore.
+    const inPlane = P.S;
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, G.z1));   // sul bordo davanti del piano
+    brace(P, [L, yL0], [0, yL0], symVal(P, 'L', uq('m', L)), { side: 1, gap: 6, grow: S.grow('L', 0.8), color: M.text, alpha: 0.55 });
+    P.S = inPlane;
+    if (!V) { P.circle(xp, yp, 6, { fill: 'weight' }); P.handle(xp, yp, ui.active === 'xp'); }
   },
 
   // Condizione mostrata sulla scena: risonanza oppure no, e come torna l'impulso (solo dopo la riflessione).

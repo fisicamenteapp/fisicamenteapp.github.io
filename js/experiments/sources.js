@@ -1,10 +1,14 @@
-import { tn, clamp } from '../core/math.js';
-import { tex } from '../core/manim.js';
+import { tn, clamp, niceStep } from '../core/math.js';
+import { tex, palette, isAxesShown } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, symVal } from '../core/annot.js';
 import { scopeTrace } from '../core/osc.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { rippleTank } from '../core/wave3d.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('sources', { default3d: true });
+let view3 = null;                  // ultima camera 3D, per toccare e trascinare a camera girata
 const TWO_PI = 2 * Math.PI;
 // Celle del campo disegnato (poi ingrandito con smussatura): circa CELLS in tutto lo schermo, di almeno 4 px.
 // Un numero fisso di celle tiene il costo di ogni fotogramma uguale su qualsiasi schermo.
@@ -82,6 +86,39 @@ const Z = { look: 'field', f1: 1, f2: 1, v: 2, d: 4, phi: 0, vs: 0, dir1: 0, vs2
 
 let buf = null;   // canvas fuori schermo per il campo
 
+/* ---------------- Vasca ondulatoria in 3D ---------------- */
+
+// Mezzi lati della vasca: contiene la scena inquadrata, le sorgenti alla partenza e la sonda.
+function tankOf(p) {
+  const W = viewW(p), m = 0.1 * W, xs = [1.1 * W], ys = [0.72 * W];
+  for (const i of p.on2 ? [1, 2] : [1]) { const [x, y] = base(p, i); xs.push(Math.abs(x) + m); ys.push(Math.abs(y) + m); }
+  return { W, hx: Math.max(...xs), hy: Math.max(...ys), rim: 0.035 * W };
+}
+// Metri di quota per unità di campo. L'onda è alta una frazione fissa di λ, così la pendenza si legge a ogni frequenza: è ampliata.
+const heightOf = p => Math.min(0.085 * p.v / (p.on2 ? Math.max(p.f1, p.f2) : p.f1), 0.05 * viewW(p));
+const inTank = (T, x, y, m = 0) => Math.abs(x) < T.hx - m && Math.abs(y) < T.hy - m;
+// Posizione del vibratore: la punta sale e scende con il segnale che emette.
+const signal = (p, i, t) => { const f = i === 1 ? p.f1 : p.f2; return Math.min(1, t * f * 2) * Math.sin(TWO_PI * f * t + (i === 1 ? 0 : p.phi * Math.PI / 180)); };
+const at3 = (p, x, y, z = 0) => (p.show3d && view3 ? view3.p(x, y, z) : [x, y]);
+function tank(p, t, M) {
+  const T = tankOf(p), { hx, hy, rim, W } = T, hz = heightOf(p), r = 0.022 * W, up = 0.11 * W, low = -0.05 * W, lip = 0.035 * W;
+  const box = (x, y, w, d) => ({ c: [x, (low + lip) / 2, -y], s: [w, lip - low, d], color: 'solid' });
+  const boxes = [box(0, hy + rim / 2, 2 * hx + 2 * rim, rim), box(0, -hy - rim / 2, 2 * hx + 2 * rim, rim), box(hx + rim / 2, 0, rim, 2 * hy), box(-hx - rim / 2, 0, rim, 2 * hy)];
+  const balls = [], bars = [], dots = [], tips = {};
+  for (const i of p.on2 ? [1, 2] : [1]) {   // fuori dalla vasca il vibratore non c'è, ma il numero di forme resta lo stesso
+    const [x, y] = srcPos(p, i, t), on = inTank(T, x, y, r), z = on ? hz * signal(p, i, t) : -1e3, col = i === 1 ? M.vec.vel : M.vec.friction;
+    balls.push({ c: [x, z + 0.4 * r, -y], r, color: col }); bars.push({ a: [x, z + r, -y], b: [x, z + up, -y], r: 0.34 * r, color: 'steel' });
+    if (on) { dots.push([x, y, z + 0.4 * r, r]); tips[i] = z + up; }
+  }
+  const zp = hz * field(p, p.px, p.py, t);
+  if (inTank(T, p.px, p.py)) { balls.push({ c: [p.px, zp + 0.35 * r, -p.py], r, color: M.vec.weight }); dots.push([p.px, p.py, zp + 0.35 * r, r]); }
+  else balls.push({ c: [p.px, -1e3, -p.py], r, color: M.vec.weight });
+  solidScene({ up: 'z', unit: W / 5, floor: low, far: 14, light: [-0.62, 0.70, -0.42], boxes, balls, bars, bound: [-hx - rim, hx + rim, -hy - rim, hy + rim] });
+  const src = (p.on2 ? [1, 2] : [1]).map(i => { const [x, y] = base(p, i), [ux, uy] = uVec(p, i); return { x, y, ux, uy, f: i === 1 ? p.f1 : p.f2, ph: i === 1 ? 0 : p.phi * Math.PI / 180 }; });
+  rippleTank({ hx, hy, v: p.v, t, src, hz, norm: p.on2 ? 1.5 : 0.8, fronts: p.look === 'fronts' ? 1 : 0, step: isAxesShown() ? niceStep(W / 5) : 0, dots, rim });
+  return { ...T, tips, zp, low, lip };
+}
+
 export default {
   id: 'sources',
   dragTune: true,
@@ -89,8 +126,14 @@ export default {
   subtitle: 'Interferenza, battimenti ed effetto Doppler',
   dt: 1 / 120,
   sweepHorizon: 15,
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('sources', !!p.show3d, dx, dy); },
 
   params: [
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'look', type: 'select', label: 'Vista', value: 'field', live: true,
       options: [{ label: 'Campo dell\'onda', value: 'field' }, { label: 'Fronti d\'onda', value: 'fronts' }] },
     { key: 'f1', label: 'Frequenza sorgente 1  f₁', unit: 'Hz', min: 0.1, max: 10, step: 0.01, value: 1, tune: true },
@@ -131,6 +174,10 @@ export default {
 
   view(p) {
     const W = viewW(p);
+    if (p.show3d) {   // tutta la vasca, vista di sbieco, sopra la condizione e la moviola
+      const T = tankOf(p), k = Math.max(T.hx / 1.1, T.hy / 0.72 * 0.9), tall = typeof innerWidth === 'number' && innerWidth <= 680;
+      return tall ? { xmin: -1.22 * k, xmax: 1.22 * k, ymin: -0.9 * k, ymax: 0.7 * k } : { xmin: -1.13 * k, xmax: 1.13 * k, ymin: -0.95 * k, ymax: 0.7 * k };
+    }
     return { xmin: -W, xmax: W, ymin: -0.7 * W, ymax: 0.7 * W };
   },
 
@@ -148,15 +195,16 @@ export default {
   ],
 
   handles(s, p) {
-    const h = [{ id: 'probe', x: p.px, y: p.py }];
-    for (const i of p.on2 ? [1, 2] : [1]) {
-      const [x, y] = srcPos(p, i, s.t), [ax, ay] = arrowTip(p, i, s.t);
-      h.push({ id: `src${i}`, x, y }, { id: `vel${i}`, x: ax, y: ay });
-    }
+    const at = (id, x, y) => { const [a, b] = at3(p, x, y); return { id, x: a, y: b }; }, h = [at('probe', p.px, p.py)];
+    for (const i of p.on2 ? [1, 2] : [1]) h.push(at(`src${i}`, ...srcPos(p, i, s.t)), at(`vel${i}`, ...arrowTip(p, i, s.t)));
     return h;
   },
 
   drag(id, wx, wy, p) {
+    if (p.show3d && view3) {
+      [wx, wy] = view3.unproject(wx, wy, 0);
+      if (id === 'probe') { const T = tankOf(p), m = 0.03 * T.W; wx = clamp(wx, m - T.hx, T.hx - m); wy = clamp(wy, m - T.hy, T.hy - m); }   // il galleggiante resta nell'acqua
+    }
     if (id === 'probe') { p.px = clamp(Math.round(wx * 10) / 10, -40, 40); p.py = clamp(Math.round(wy * 10) / 10, -40, 40); return 'live'; }
     if (id === 'src1') place(p, 1, wx, wy);
     if (id === 'src2') place(p, 2, wx, wy);
@@ -167,11 +215,26 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, cam = P.cam, ctx = P.ctx, t = s.t;
+    const S = stage.begin(P, ui), S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'sources', !!p.show3d, -46 * Math.PI / 180, -12 * Math.PI / 180, { up: 'z' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    P.flat = S0.bind(P);
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M, cam = P.cam, ctx = P.ctx, t = s.t;
     // Creste blu e valli arancio tenue (MANIM gold): la tinta più accesa resta alle sorgenti e alla sonda.
     const cPos = M.vec.vel, cNeg = M.vec.friction;
+    const T = V ? tank(p, t, M) : null, level = z => { if (V) P.S = (x, y) => P.flat(...V.p(x, y, z)); };   // da qui in poi si disegna alla quota z
+    level(0);
 
-    if (p.look === 'field') {
+    if (V) {
+      // Le quote dell'acqua sono ampliate: detto una volta sola, sul bordo della vasca.
+      const [a, b] = P.flat(...V.p(T.hx, -T.hy - T.rim, T.low));
+      tex(P, a, b + 13, '\\text{altezza delle onde ampliata}', { size: 12.5, color: M.muted, halo: M.bg, align: 'right', alpha: 0.85 * S.grow('note', 0.8) });
+    } else if (p.look === 'field') {
       // Campo: celle colorate (blu le creste, giallo le valli), trasparenti dove l'onda si annulla.
       const CELL = Math.max(4, Math.ceil(Math.sqrt(cam.w * cam.h / CELLS)));
       const w = Math.ceil(cam.w / CELL), h = Math.ceil(cam.h / CELL);
@@ -227,17 +290,20 @@ export default {
         if (Math.abs(D) >= p.d - 1e-6) continue;
         const a = Math.abs(D) / 2, b = Math.sqrt(c * c - a * a), sg = Math.sign(D) || 1, pts = [];
         for (let k = -60; k <= 60; k++) { const u = k / 60 * 3.2 * g; pts.push([sg * a * Math.cosh(u), b * Math.sinh(u)]); }
-        if (a < 1e-9) { pts.length = 0; pts.push([0, -40 * g], [0, 40 * g]); }
-        P.line(pts.map(toW), { color: 'text', width: 1.2, dash: [6, 6], alpha: 0.7 });
+        if (a < 1e-9) { pts.length = 0; for (let k = -80; k <= 80; k++) pts.push([0, k / 2 * g]); }
+        let q = pts.map(toW);
+        if (V) { q = q.filter(([x, y]) => inTank(T, x, y)); if (q.length < 2) continue; }
+        P.line(q, { color: 'text', width: V ? 1.6 : 1.2, dash: [6, 6], alpha: V ? 0.85 : 0.7 });
       }
     }
 
     // Sorgenti.
     for (const i of p.on2 ? [1, 2] : [1]) {
-      const [x, y] = srcPos(p, i, t), col = i === 1 ? cPos : cNeg, [a, b] = P.S(x, y);
-      P.circle(x, y, 7, { fill: col });
-      P.circle(x, y, 11, { stroke: col, width: 1.4, alpha: 0.6 });
-      tex(P, a, b + 24, `S_${i}`, { size: 17, color: col, halo: M.bg });
+      const [x, y] = srcPos(p, i, t), col = i === 1 ? cPos : cNeg, [a, b] = V ? P.flat(...V.p(x, y, T.tips[i] ?? 0)) : P.S(x, y);
+      if (V && T.tips[i] == null) continue;   // uscita dalla vasca
+      if (!V) P.circle(x, y, 7, { fill: col });
+      if (!V) P.circle(x, y, 11, { stroke: col, width: 1.4, alpha: 0.6 });
+      tex(P, a, V ? b - 14 : b + 24, `S_${i}`, { size: 17, color: V ? M.text : col, halo: M.bg });
       if (uOf(p, i) > 0) { const [ax, ay] = arrowTip(p, i, t); P.arrow(x, y, ax, ay, { color: 'text', key: i === 1 ? 'vs' : 'vs2', width: 2.5, label: `v_{${i}}` }); }
     }
     // Distanza d, solo se le sorgenti sono ferme.
@@ -249,16 +315,22 @@ export default {
     }
 
     // Sonda, con il suo segnale scritto dal vivo accanto (il tempo scorre verso destra, l'adesso è sulla sonda).
-    const [qa, qb] = P.S(p.px, p.py);
-    if (p.showTrace) {
+    const wet = !V || inTank(T, p.px, p.py), [qa, qb] = V ? P.flat(...V.p(p.px, p.py, T.zp)) : P.S(p.px, p.py);
+    if (p.showTrace && wet) {
       const fAvg = p.on2 ? (p.f1 + p.f2) / 2 : p.f1, df = p.on2 ? Math.abs(p.f1 - p.f2) : 0;
       const win = Math.min(20, Math.max(3 / fAvg, df > 0.02 ? 1.5 / df : 0)), norm = p.on2 ? 1.6 : 1;
-      scopeTrace(P, qa, qb, tt => field(p, p.px, p.py, tt) / norm, t, { win, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
+      let b = qb, Wpx = 260, gap = 18;
+      if (V && cam.w <= 680) {   // schermo stretto: il segnale sta sopra la vasca, non sull'acqua
+        Wpx = 190; gap += Math.max(0, qa - 0.62 * cam.w); b = Math.min(...[-1, 1].map(k => P.flat(...V.p(k * T.hx, T.hy + T.rim, T.lip))[1])) - 40;
+        ctx.save(); ctx.strokeStyle = M.muted; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(qa, qb - 10); ctx.lineTo(qa, b); ctx.stroke(); ctx.restore();
+      }
+      scopeTrace(P, qa, b, tt => field(p, p.px, p.py, tt) / norm, t, { win, Wpx, gap, valPx: z => z * 34, color: M.vec.weight, grow: S.grow('scope', 0.8) });
     }
-    P.circle(p.px, p.py, 5, { fill: 'weight' });
-    P.handle(p.px, p.py, ui.active === 'probe');
+    if (!V) P.circle(p.px, p.py, 5, { fill: 'weight' });
+    if (!V || !wet) P.handle(p.px, p.py, ui.active === 'probe');
     for (const i of p.on2 ? [1, 2] : [1]) {
-      P.handle(...srcPos(p, i, t), ui.active === `src${i}`);
+      if (V && T.tips[i] == null) continue;
+      if (!V) P.handle(...srcPos(p, i, t), ui.active === `src${i}`);
       P.handle(...arrowTip(p, i, t), ui.active === `vel${i}`);
     }
   },
