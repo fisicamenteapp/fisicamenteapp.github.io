@@ -1,16 +1,28 @@
 import { clamp, rk4, tn } from '../core/math.js';
-import { tex, texBox, glowStroke, mixHex } from '../core/manim.js';
+import { tex, texBox, glowStroke, mixHex, palette } from '../core/manim.js';
+import { nice125 } from '../core/forces.js';
+import { camera3d, background3d, orbit3d } from '../core/view3d.js';
+import { solidScene } from '../core/solid3d.js';
+import { fluidTank, liquid, jet, puddle } from '../core/fluid3d.js';
+import { line as line3 } from '../core/manim3d.js';
 import { uq, un } from '../core/units.js';
 import { Stage, brace, createPts, rate01, C as Ccol, arrowPx, symVal, CT } from '../core/annot.js';
 
-const stage = new Stage();
+const stage = new Stage(), back = background3d('stevin', { default3d: true, labels: false });
+const narrow = () => typeof innerWidth === 'number' && innerWidth <= 680;   // formule sopra la scena, non di fianco
+const tight = () => narrow() || (document.body.classList.contains('insp-open') && !guided() && innerWidth < 1200);
+let view3 = null;            // ultima camera 3D, per toccare e trascinare a camera girata
+const at3 = (x, y, z = 0) => (view3 ? view3.p(x, y, z) : [x, y]);
 const guided = () => document.body.classList.contains('guided');   // lezione in corso (core/guide.js)
 
 const TANK_W = 1.8;          // larghezza interna del serbatoio (m); parete destra in x = 0
 const RATIO_A = 0.025;       // rapporto tra area del foro e area del serbatoio (a / A)
 const EMIT_DT = 0.032;       // intervallo di emissione delle gocce nel getto (s)
 const VREF = 12;             // velocità di riferimento (m/s) per scalare la freccia di efflusso
-const PREF = 250000;         // pressione di riferimento (Pa) per scalare il profilo di Stevino
+const TD = 1.1, TG = 0.028;  // profondità interna del serbatoio e spessore del vetro nel modello pieno (m)
+const ZF = TD / 2 + TG;      // faccia davanti: lì stanno quote e frecce di pressione
+const R0 = 0.034;            // raggio del getto al foro (m)
+const X_SONDA = -TANK_W * 0.60;
 const GAP = 8;
 
 // Quota del foro misurata dal suolo y = 0, con clamp di sicurezza rispetto al pelo libero iniziale H.
@@ -60,18 +72,50 @@ function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, si
   tex(P, cx, cy - (B.top + B.bot) / 2, src, { size, color, halo: S.M.bg, alpha: alpha * rate01(g) });
 }
 
+// Pressione sulle pareti: frecce proporzionali a ρ g h, tutte nella stessa scala; la tacca sotto il profilo dice quanti kPa vale.
+const pressScale = (S, dpMax) => { const u = nice125(Math.max(1, dpMax) / (tight() ? 1.5 : 2.1)); return { u, k: Math.exp(S.smooth('press', [Math.log(56 / u)], 0.14)[0]) }; };   // 56 px a tacca
+function pressTick(P, { k, u }, x, y, alpha) {
+  const M = P.M, ctx = P.ctx, w = u * k; ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = M.vec.friction; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - w, y); ctx.lineTo(x, y); for (const a of [x - w, x]) { ctx.moveTo(a, y - 4); ctx.lineTo(a, y + 4); } ctx.stroke(); ctx.restore();
+  tex(P, x - w / 2, y + 16, uq('kPa', u / 1000, u < 1000 ? 1 : 0), { size: 13, color: M.vec.friction, halo: M.bg, alpha });
+}
+
+// Il filo d'acqua: punti, tempi di volo e raggi. Cadendo accelera e si assottiglia, perché la portata è la stessa in ogni sezione.
+function stream(s, p, h, H0, g) {
+  const v0 = h.v, tau = [], pts = [], put = (x, y, t) => { pts.push([x, y, 0]); tau.push(t); };
+  if (!p.drain || s.t === 0) { for (let i = 0; i <= 60; i++) { const t = h.tFlight * i / 60; put(v0 * t, h.yH - g * t * t / 2, t); } }
+  else {   // svuotamento: ogni goccia va per conto suo, con la velocità che aveva uscendo
+    if (h.hEff > 1e-4) put(0, h.yH, 0);
+    const k = Math.max(1, Math.ceil(s.drops.length / 60));
+    for (let i = s.drops.length - 1; i >= 0; i -= k) { const d = s.drops[i]; put(d.x, d.y, -d.vy / g); }
+    const v1 = Math.sqrt(2 * g * Math.max(0, H0 - h.yH)), last = tau[tau.length - 1] ?? 0, T = h.tFlight;
+    if (s.t < T) for (let i = 1; i <= 10; i++) { const t = Math.max(s.t, last) + (T - Math.max(s.t, last)) * i / 10; put(v1 * t, h.yH - g * t * t / 2, t); }   // l'acqua già in volo alla partenza
+    else if (s.drops.length) { const d = s.drops[0], dt = Math.max(0, T + d.vy / g); if (dt > 1e-3) put(d.x + d.vx * dt, 0, T); }
+  }
+  const r = pts.map((q, i) => R0 * Math.sqrt(Math.max(v0, 0.6) / Math.hypot(Math.max(v0, 0.6), g * tau[i])));
+  return { pts, tau, r };
+}
+
 export default {
   id: 'stevin',
   title: 'Stevino e Torricelli',
   subtitle: 'Pressione idrostatica ed efflusso',
 
+  drawBackground(ctx, cam, colors) {
+    if (ctx.canvas.isConnected) { back(ctx, cam, colors); return; }
+    ctx.fillStyle = palette(colors).bg; ctx.fillRect(0, 0, cam.w, cam.h);   // istantanee: disegno piatto su fondo pieno
+  },
+  orbit(dx, dy, p) { return orbit3d('stevin', !!p.show3d, dx, dy); },
+  axes: true,
+
   params: [
-    { key: 'rho', label: 'Densità del fluido ρ', unit: 'kg/m³', min: 500, max: 13600, step: 50, value: 1000, quick: true, short: 'ρ', tune: true },
+    { key: 'rho', label: 'Densità del fluido ρ', unit: 'kg/m³', min: 500, max: 13600, step: 50, value: 1000, quick: true, short: 'ρ', tune: true, inView: true },
     { key: 'H', label: 'Altezza iniziale H', unit: 'm', min: 0.5, max: 5.0, step: 0.05, value: 2.0, quick: true, short: 'H', refit: true, tune: true },
-    { key: 'h', label: 'Profondità foro / sonda h', unit: 'm', min: 0.1, max: 4.9, step: 0.05, value: 1.0, quick: true, short: 'h', live: true, snap: p => [p.H / 2], snapR: 0.05 },
+    { key: 'h', label: 'Profondità foro / sonda h', unit: 'm', min: 0.1, max: 4.9, step: 0.05, value: 1.0, quick: true, short: 'h', live: true, inView: true, snap: p => [p.H / 2], snapR: 0.05 },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'p0', label: 'Pressione atmosferica p₀', unit: 'kPa', min: 0, max: 300, step: 0.1, value: 101.3, live: true },
     { key: 'tMax', label: 'Durata della simulazione', unit: 's', min: 5, max: 120, step: 5, value: 30 },
+    { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true, refit: true },
     { key: 'openHole', type: 'toggle', label: 'Foro di efflusso (Torricelli)', value: true, live: true, refit: true },
     { key: 'drain', type: 'toggle', label: 'Svuotamento del serbatoio', value: false, tune: true },
     { key: 'showSym', type: 'toggle', label: 'Foro simmetrico H − h', value: false, live: true },
@@ -104,6 +148,10 @@ export default {
   view(p) {
     const h0 = clamp(p.h, 0.05, Math.max(0.05, p.H - 0.05));
     const xG = p.openHole ? 2 * Math.sqrt(h0 * (p.H - h0)) : 0;
+    if (p.show3d) {
+      const side = p.showProfile ? (narrow() ? 2.15 : innerWidth < 1200 ? 2.85 : 2.5) : 1.1, room = narrow() && (guided() || !document.body.classList.contains('insp-open')) ? { top: 150 } : null;
+      return { xmin: -TANK_W - side, xmax: p.openHole ? Math.max(p.H, xG, 1.5) + 0.45 : p.showProfile ? 1.5 : 0.75, ymin: narrow() ? -0.8 : -0.95 * Math.max(1, p.H / 2.6), ymax: Math.max(p.H + 0.6, 1.8), room };
+    }
     const xmin = -TANK_W - (p.showProfile ? 2.85 : 1.55);
     const xmax = p.openHole ? Math.max(p.H, xG, 1.5) + 1.25 : 1.55;
     return { xmin, xmax, ymin: -0.95, ymax: Math.max(p.H + 0.65, 1.8) };
@@ -216,13 +264,12 @@ export default {
   handles(s, p) {
     const curH = p.drain && s.t > 0 ? s.curH : p.H;
     const h = hydro(p, curH);
-    return [
-      { id: 'H', x: -TANK_W * (p.openHole ? 0.5 : 0.28), y: curH, r: 30 },
-      { id: 'h', x: p.openHole ? 0 : -TANK_W * 0.60, y: h.yProbe, r: 30 },
-    ];
+    const [ax, ay] = at3(-TANK_W * (p.openHole ? 0.5 : 0.28), curH, view3 ? TD / 2 : 0), [bx, by] = at3(p.openHole ? 0 : X_SONDA, h.yProbe);
+    return [{ id: 'H', x: ax, y: ay, r: 30 }, { id: 'h', x: bx, y: by, r: 30 }];
   },
 
   drag(id, wx, wy, p) {
+    if (view3) wy = view3.unproject(wx, wy, id === 'H' ? TD / 2 : 0)[1];
     if (id === 'H') {
       p.H = clamp(Math.round(wy * 20) / 20, 0.5, 5.0);
       if (p.h > p.H - 0.05) p.h = clamp(Math.round((p.H - 0.05) * 20) / 20, 0.1, 4.9);
@@ -238,7 +285,17 @@ export default {
   mount() { stage.reset(); },
 
   draw(P, s, p, ui) {
-    const S = stage.begin(P, ui), M = S.M, sc = P.cam.scale;
+    const S = stage.begin(P, ui), deg = Math.PI / 180, S0 = P.S;
+    const V3 = S.snap ? null : camera3d(S, 'stevin', !!p.show3d, 12 * deg, -20 * deg, { up: 'y' }), V = V3?.tilt() > 0.001 ? V3 : null;
+    if (!S.snap) view3 = V;
+    P.flat = S0.bind(P);
+    if (V) P.S = (x, y) => P.flat(...V.p(x, y, 0));
+    this.scene(P, S, s, p, ui, V);
+    P.S = S0;
+  },
+
+  scene(P, S, s, p, ui, V) {
+    const M = S.M, sc = P.cam.scale;
     const live = !!ui.active || !!ui.api?.running;
     const [Hv, hv, rhov, gv, p0v] = S.smooth('p', [p.H, p.h, p.rho, p.g, p.p0], 0.11, live);
     const curH = p.drain && s.t > 0 ? s.curH : Hv;
@@ -249,6 +306,7 @@ export default {
     const densT = clamp((rhov - 1000) / 12600, 0, 0.72);
     const fluidCol = mixHex(M.vec.vel, M.muted, densT);
     const wallCol = M.dark ? '#e8e5dc' : '#2c2923';
+    if (V) { this.solid(P, S, s, p, V, { q, h, curH, hTop: Math.max(Hv + 0.35, 1.0), press: p.showProfile && curH > 0.02 ? pressScale(S, rhov * gv * Hv) : null }); return; }
 
     P.ground(0);
 
@@ -276,7 +334,7 @@ export default {
 
     // 2. Profilo di pressione di Stevino lungo la parete sinistra: Δp(y) = ρ g (curH - y).
     const dpMax = rhov * gv * curH;
-    const profPx = p.showProfile && curH > 1e-3 ? arrowPx(dpMax, PREF, { min: 44, max: 122 }) : 0;
+    const press = p.showProfile && curH > 1e-3 ? pressScale(S, rhov * gv * Hv) : null, profPx = press ? dpMax * press.k : 0;
     const profW = profPx / sc;
 
     if (p.showProfile && curH > 0.02) {
@@ -296,6 +354,8 @@ export default {
           });
         }
       }
+
+      pressTick(P, press, P.S(-TANK_W, 0)[0], P.S(0, 0)[1] + 16, 0.9 * gp);
 
       // Isobara orizzontale alla quota della sonda / foro.
       const wProbe = curH > 1e-6 ? profW * clamp((curH - h.yProbe) / curH, 0, 1) : 0;
@@ -440,8 +500,92 @@ export default {
     P.handle(p.openHole ? 0 : xSensor, h.yProbe, ui.active === 'h');
   },
 
+  // Modello pieno: serbatoio di vetro, liquido, foro con il filo d'acqua. Quote e frecce stanno sulla faccia davanti.
+  solid(P, S, s, p, V, { q, h, curH, hTop, press }) {
+    const M = S.M, sc = P.cam.scale, liq = liquid(q.rho, M), g = q.g, W = TANK_W, bar = 0.055, fr = M.vec.friction, still = s.t === 0;
+    const plane = z => { P.S = (a, b) => P.flat(...V.p(a, b, z)); }, halo = mixHex(M.bg, liq.color, liq.metal > 0.5 ? 0.12 : 0.4);
+    const xo = W + 2 * TG + 2 * bar, frame = [[-W / 2, ZF + bar / 2, xo, bar], [-W / 2, -ZF - bar / 2, xo, bar], [-W - TG - bar / 2, 0, bar, 2 * ZF], [TG + bar / 2, 0, bar, 2 * ZF]];
+    const probe = p.openHole ? null : { c: [X_SONDA, h.yProbe, 0], r: 0.06 }, sym = p.openHole && p.showSym && h.hEff > 0.05 && h.yH > 0.05 && Math.abs(h.hEff - h.yH) >= 0.04;
+    solidScene({ floor: 0, far: 9, cx: p.openHole ? 0.2 : -W / 2, boxes: frame.map(([x, z, w, d]) => ({ c: [x, 0.05, z], s: [w, 0.1, d], color: 'solid' })), balls: probe ? [{ ...probe, color: fr }] : [],
+      bars: [...(probe ? [{ a: [X_SONDA, h.yProbe, 0], b: [X_SONDA, hTop, 0], r: 0.009, color: 'steel', cast: false }] : []), ...(p.openHole ? [{ a: [0.004, h.yH, 0], b: [0.12, h.yH, 0], r: 0.058, color: 'steel' }] : []), ...(sym ? [{ a: [0.004, h.hEff, 0], b: [0.05, h.hEff, 0], r: 0.05, color: M.vec.acc }] : [])] });
+    const flow = p.openHole && h.hEff > 1e-4;
+    const [amp] = S.smooth('wave', [flow && !still ? 0.22 : 0], 0.5);
+    fluidTank({ x: -W / 2, w: W, d: TD, h: hTop, t: TG, level: curH, liq, body: probe, wave: { amp, t: s.t, src: [0, 0, 0, 0.1] }, ground: 0 });
+    const ring = (y, o) => line3([[-W, y, TD / 2], [0, y, TD / 2], [0, y, -TD / 2], [-W, y, -TD / 2], [-W, y, TD / 2]], o), e = TG / 2;
+    line3([[-W - e, hTop, ZF - e], [e, hTop, ZF - e], [e, hTop, e - ZF], [-W - e, hTop, e - ZF], [-W - e, hTop, ZF - e]], { color: M.dark ? '#cfe6ee' : '#4f6f7c', width: 2, alpha: 0.75 });
+    if (curH > 1e-3) ring(curH, { color: liq.top, width: 2, alpha: 0.9 });
+
+    // Il getto cresce dal foro alla prima apertura; dove cade lascia un velo d'acqua con i cerchi che si allargano.
+    const gJet = S.grow('jet', 0.85);
+    if (p.openHole && (flow || s.drops.length)) {
+      const f = stream(s, p, h, p.H, g), n = p.drain && !still ? f.pts.length : Math.max(2, Math.round(f.pts.length * gJet)), end = f.pts[f.pts.length - 1];
+      if (n >= f.pts.length && end && end[1] < 0.02) puddle({ c: [end[0], 0, 0], r: 0.34, liq, t: s.t, amp: still ? 0.25 : 1 });
+      jet({ pts: f.pts.slice(0, n), tau: f.tau, r: f.r, liq, t: s.t });
+      for (const sp of s.splashes) { const u = sp.age / 0.32, a = 0.8 * (1 - u); for (const k of [-1, -0.45, 0.5, 1]) P.circle(sp.x + 0.15 * k * u, 0.34 * u * (1 - u) * (1.4 - Math.abs(k) * 0.6), 1.8, { fill: liq.top, alpha: a }); }
+    }
+
+    // Profilo di pressione sulle pareti, dalla faccia davanti: con la parete intera le frecce ci sono da tutte e due le parti.
+    const gp = S.grow('profile', 0.75), wOf = y => (press ? q.rho * g * Math.max(0, curH - y) * press.k / sc : 0), prof = wOf(0);
+    if (press) {
+      plane(ZF);
+      for (const [x, d] of p.openHole ? [[-W, -1]] : [[-W, -1], [0, 1]]) {
+        P.poly([[x, curH], [x, 0], [x + d * prof * gp, 0]], { fill: fr, alpha: M.dark ? 0.14 : 0.12 });
+        P.line([[x, curH], [x + d * prof * gp, 0]], { color: fr, width: 1.8, alpha: 0.85 * gp });
+        for (let i = 1; i <= 6; i++) { const y = curH * (1 - i / 6), l = wOf(y); if (l * sc > 6) P.arrow(x, y, x + d * l, y, { color: 'friction', width: 2.2, head: 9, alpha: 0.85, key: 'dp' + d + i, delay: i * 0.04 }); }
+      }
+      const [bx, by] = P.S(-W, 0); pressTick(P, press, bx, by + 20, 0.95 * gp);
+      // Isobara: a questa quota la pressione è la stessa su tutte le pareti.
+      ring(h.yProbe, { color: fr, width: 1.6, alpha: 0.8 * gp, dashed: true, dashPx: 5 });
+      const wp = wOf(h.yProbe);
+      P.line([[-W - wp, h.yProbe], [-W, h.yProbe]], { color: fr, width: 1.4, dash: [4, 4], alpha: 0.75 * gp });
+      if (wp * sc > 4) P.circle(-W - wp, h.yProbe, 4, { fill: fr, alpha: gp });
+    }
+    plane(ZF);
+    if (curH > 0.1 && (press || !p.openHole)) {
+      const [lx, ly] = P.S(p.openHole ? -W * 0.56 : -W * 0.62, h.yProbe);
+      tex(P, lx, ly + (h.yProbe * sc > 34 ? 20 : -20), `\\Delta p=${uq('kPa', h.dp / 1000, 2)}`, { size: 15, color: fr, halo, alpha: 1 });
+    }
+
+    // Quote: H a sinistra del profilo, h sullo spigolo davanti a destra.
+    const gb = S.grow('braces', 0.8), xH = -W - (press ? prof + 0.10 : 0.10);
+    if (curH * sc > 24) brace(P, [xH, curH], [xH, 0], symVal(P, p.drain && !still ? 'H(t)' : 'H', uq('m', curH, 2)), { side: -1, gap: 6, grow: gb, color: M.text, alpha: 0.88 });
+    if (h.hEff * sc > 18) {
+      const lab = `h=${uq('m', h.hEff, 2)}`, [hx, hy] = P.S(-0.04, curH - h.hEff * 0.38);   // sopra il tratto di isobara che passa dietro
+      brace(P, [-0.04, curH], [-0.04, h.yProbe], null, { side: -1, gap: 4, grow: gb, color: M.vec.normal, alpha: 0.95 });
+      tex(P, hx - 24, hy + 5, lab, { size: 16, color: M.vec.normal, align: 'right', halo, alpha: 0.95 * rate01(gb) });
+    }
+    if (p.p0 > 0.05 && curH > 1e-3) { plane(-ZF); const [ax, ay] = P.S(-W * 0.5, hTop); tex(P, ax, ay - 14, symVal(P, 'p_0', uq('kPa', q.p0, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 }); }
+    plane(0);
+
+    if (flow) {
+      if (h.xG > 0.03) {
+        const gX = p.drain && !still ? 1 : Math.min(1, Math.max(0, (gJet - 0.5) / 0.5));
+        plane(0.42);
+        brace(P, [0, 0], [h.xG, 0], symVal(P, 'x_G', uq('m', h.xG, 2)), { side: -1, gap: 8, grow: S.grow('xG', 0.8) * gX, color: M.text, alpha: 0.92 });
+        plane(0);
+      }
+      const vLen = arrowPx(h.v, VREF, { min: 36, max: 112 }) / sc, x0 = 0.12;
+      P.arrow(x0, h.yH, x0 + vLen, h.yH, { color: 'vel', width: 3.2, key: 'vExit' });
+      tag(P, S, 'vExit', [x0, h.yH], [x0 + vLen, h.yH], symVal(P, '\\vec v', uq('m/s', h.v, 2)), M.vec.vel, { side: [0, -1], at: 0.65, size: 15, minX: P.S(0.24, h.yH)[0] + 6 });
+      if (p.showSym && h.yH > 0.05 && !sym && h.hEff > 0.05) tex(P, ...P.S(h.xG, 40 / sc), 'h = H/2\\ (x_G\\ \\mathrm{max})', { size: 13, color: M.vec.acc, halo: M.bg, alpha: 0.95 });
+      if (sym) {   // foro complementare: stessa gittata
+        const y1 = h.hEff, d1 = curH - y1, v1 = Math.sqrt(2 * g * d1), T1 = Math.sqrt(2 * y1 / g), pts = Array.from({ length: 61 }, (_, i) => { const t = T1 * i / 60; return [v1 * t, y1 - g * t * t / 2]; });
+        P.line(createPts(pts, S.grow('sym', 0.9)), { color: 'acc', width: 2, dash: [6, 5], alpha: 0.9 });
+        const l1 = arrowPx(v1, VREF, { min: 30, max: 96 }) / sc;
+        P.arrow(0.05, y1, 0.05 + l1, y1, { color: 'acc', width: 2.2, dash: [4, 3], alpha: 0.9, key: 'vSym' });
+        tag(P, S, 'vSym', [0.05, y1], [0.05 + l1, y1], `h'=${uq('m', d1, 2)}`, M.vec.acc, { side: [0, -1], at: 0.6, size: 14, alpha: 0.95, minX: P.S(0.24, h.yH)[0] + 6 });
+      }
+    }
+  },
+
   // Condizione mostrata sulla scena: la gittata x = 2√(h (H − h)) è massima con il foro a metà altezza.
   regime(s, p) {
+    const c = this.condition(s, p), open = document.body.classList.contains('insp-open');
+    if (!c || !p.show3d) return c;
+    if (narrow()) return guided() ? { ...c, top: 182 } : open ? null : { ...c, top: 190 };   // stretto: fra le formule e il serbatoio
+    return open && !guided() && innerWidth < 1200 ? { ...c, top: 112 } : { up: guided() ? 0 : -34, ...c };   // più in basso: sopra c'è il piede del serbatoio con la scala delle pressioni
+  },
+  condition(s, p) {
     if (!p.openHole) return null;
     const curH = s.curH ?? p.H, { hEff } = hydro(p, curH);
     if (hEff < 1e-3) return { key: 'dry', color: 'weight', title: '\\text{Il livello è sceso al foro}', why: 'h=0,\\ v=0' };

@@ -23,8 +23,8 @@ const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)')
 export function liquid(rho, M) {
   const dark = M.dark, metal = ramp(rho, 1600, 5200), oil = 1 - ramp(rho, 870, 970), sea = ramp(rho, 1005, 1030) * (1 - metal);
   let color = mixHex(dark ? '#29ABCA' : '#238bb5', dark ? '#1fa3a0' : '#1c8f92', 0.6 * sea);
-  color = mixHex(mixHex(color, dark ? '#d3a032' : '#c08a1c', oil), dark ? '#98a3b3' : '#7d8896', metal);
-  return { color, top: mixHex(color, dark ? '#ffffff' : '#113a4f', dark ? 0.38 : 0.22), murk: 0.55 + 0.25 * oil + 1.6 * metal, metal };
+  color = mixHex(mixHex(color, dark ? '#d3a032' : '#c08a1c', oil), dark ? '#98a3b3' : '#a3abb7', metal);
+  return { color, top: mixHex(color, dark ? '#ffffff' : metal > 0.5 ? '#5f6875' : '#113a4f', dark ? 0.38 : 0.22), murk: 0.55 + 0.25 * oil + 1.6 * metal, metal };
 }
 
 const NOISE = `
@@ -125,7 +125,7 @@ const JET = `
   void main() {
     vec3 n = normalize(vN), v = normalize(uEye - vW), l = normalize(vec3(-0.42, 0.88, 0.62)); float born = uT - vU.x, k = vn(vec2(born * 26.0, vU.y * 1.3)) * 0.65 + vn(vec2(born * 70.0, vU.y * 2.2 + 5.0)) * 0.35;   // ogni goccia porta con sé il suo segno
     float c = abs(dot(n, v)), rim = pow(1.0 - c, 2.0), s = pow(max(dot(n, normalize(l + v)), 0.0), 40.0), top = 0.5 + 0.5 * n.y; vec3 col = mix(uCol * mix(0.72, 0.62, uDark), mix(uCol, uTopC, 0.7), clamp(0.25 + 0.55 * k + 0.35 * top * (1.0 - rim), 0.0, 1.0));
-    col += (0.75 * s + 0.16 * smoothstep(0.62, 0.85, k)) * mix(0.7, 1.0, uDark); gl_FragColor = vec4(col, mix(0.62 + 0.30 * rim + 0.4 * s + 0.12 * k, 1.0, uMetal));
+    col += (0.9 * s + 0.30 * smoothstep(0.58, 0.82, k)) * mix(0.7, 1.0, uDark); gl_FragColor = vec4(col, mix(0.62 + 0.30 * rim + 0.4 * s + 0.12 * k, 1.0, uMetal));
   }`;
 const JN = 72, JR = 10;
 export function jet({ pts, tau, r, liq, t = 0 }) {
