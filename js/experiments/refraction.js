@@ -95,7 +95,7 @@ function share(P, S, end, d, sym, v, color, V) {
   const B = texBox(P, `${sym}=${pc(v)}`, 15), [a, b] = P.S(...end), k = 12 + Math.abs(d[0]) * B.w / 2 + Math.abs(d[1]) * (B.bot - B.top) / 2;
   // Riflesso quasi verticale: accanto al raggio, perché sopra c'è la sorgente.
   const side = sym === 'R' && (V || d[0] < 0.3);
-  formula(P, side ? a + B.w / 2 + (d[0] < 0.3 ? 26 : 10) : a + d[0] * k, side ? b : b - d[1] * k, symVal(P, sym, pc(v)), { color, size: 15, alpha: S.grow('share' + sym, 0.8) });
+  formula(P, side ? a + B.w / 2 + (d[0] < 0.3 ? 26 : 10) : a + d[0] * k, side ? b + (V ? 22 : 0) : b - d[1] * k, symVal(P, sym, pc(v)), { color, size: 15, alpha: S.grow('share' + sym, 0.8) });
 }
 
 /* ---------------- 1 · Interfaccia piana ---------------- */
@@ -149,7 +149,8 @@ function drawInterface(P, S, p, q, ui, V) {
   else if (q.i < 0.05) notice(P, S, 'norm', cx + 165, ny + 30, ['\\text{Incidenza normale}', '\\text{il raggio prosegue dritto}'], M.vec[K.t2]);
 
   if (p.showFres) {
-    const left = A.l + 124, w = Math.min(190, cx - left - 64), h = 92;
+    // In 3D sta fuori dal banco: a destra della vasca, a sinistra del laser col semicilindro (a destra esce il raggio). Sullo schermo stretto non c'è posto.
+    const w = V ? (P.cam.w > 680 ? 170 : 0) : Math.min(190, cx - A.l - 188), left = V ? (n1 > 1 ? A.l + 30 : A.r - w - 40) : A.l + 124, h = 92;
     if (w > 90) miniPlot(P, { left, top: A.b - h - 40, w, h, x0: 0, x1: 90, y0: 0, y1: 1, cur: q.i, grow: S.grow('plot', 0.9, 0.4),
       curves: [{ f: x => 1 - fresnel(n1, n2, x * deg), color: M.vec[K.t2] }, { f: x => fresnel(n1, n2, x * deg), color: M.vec[K.refl] }],
       marks: Sn.crit != null ? [{ x: Sn.crit / deg, label: '\\theta_L', color: M.vec[K.lim] }] : [],
@@ -296,8 +297,8 @@ function drawPrism(P, S, p, q, ui, V) {
     if (gap > 8 && Math.abs(r.e[1] - v.e[1]) * sc > 12) for (const [o, s, nm] of [[r, v, 'rosso'], [v, r, 'violetto']]) {
       const c = [o.e[0] - s.e[0], o.e[1] - s.e[1]], l = Math.hypot(...c) || 1, k = 6 + Math.max(0, 14 - gap / 2);
       const [a, b] = P.S(...o.e), B = texBox(P, `\\text{${nm}}`, 14);
-      const f = plane ? 30 : 0;   // oltre lo schermo
-      formula(P, a + o.d[0] * (B.w / 2 + 8 + f) + c[0] / l * k, b - o.d[1] * (14 + f) - c[1] / l * k, `\\text{${nm}}`, { size: 14, color: o.col });
+      const f = plane ? 52 : 0, fy = plane ? 30 : 0;   // oltre lo schermo
+      formula(P, a + o.d[0] * (B.w / 2 + 8 + f) + c[0] / l * k, b - o.d[1] * (14 + fy) - c[1] / l * k, `\\text{${nm}}`, { size: 14, color: o.col });
     }
   }
   // Angoli della luce gialla.
