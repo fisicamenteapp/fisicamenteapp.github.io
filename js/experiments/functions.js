@@ -888,7 +888,7 @@ function drawCompose(P, M, st, p) {
       if (p.showComp !== false) {
         drawDashedSeg(P, y1v, y2v, tx, y2v, M.force, 0.72, [5, 4], 1.5);
         drawDot(P, M, tx, y2v, M.force, 6.6, { ring: true });
-        tex(P, phx - 10, phy - 16, `g(f(x_0))=${tn(y2v, 2)}`, { size: 11.8, color: M.force, align: 'right', halo: M.bg });
+        tex(P, phx - 10, phy + (y2v < 0 ? 18 : -16), `g(f(x_0))=${tn(y2v, 2)}`, { size: 11.8, color: M.force, align: 'right', halo: M.bg });
       }
     }
 
@@ -898,7 +898,8 @@ function drawCompose(P, M, st, p) {
   // Maniglia x₀ sull'asse x
   const active = hoverKind === 'x0' || dragKind === 'x0';
   drawDot(P, M, tx, 0, M.force, 7.0, { active, ring: true });
-  tex(P, px0, py0 + 20, `x_0=${tn(tx, 2)}`, { size: 12.2, color: M.force, halo: M.bg });
+  // Dalla parte opposta di y₁: vicino allo zero le tre misure non si accavallano.
+  tex(P, px0, py0 + (y1v < 0 ? -20 : 20), `x_0=${tn(tx, 2)}`, { size: 12.2, color: M.force, halo: M.bg });
 
   // Legenda compatta in alto a sinistra
   const pad = cam.padFn?.() ?? { top: 76, left: 24 };
