@@ -167,3 +167,27 @@ export function bandScreen({ key, x, yf, h, I, T, V, f, color, gap = 0.01 }) {
   const m = layer('band', quad(), BAND_V, BAND_F, 0, { uI: map, uP: new THREE.Vector4(x, yf, T, V), uH: new THREE.Vector2(h, f), uCol: rgb(color), uBack: rgb('#101014') });
   m.matrixAutoUpdate = false; m.matrix.set(0, 0, 1, x - gap, 2 * yf, 0, 0, 0, 0, h, 0, h / 2, 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true;
 }
+
+/* ---------------- Ombra di una corda sul piano d'appoggio ---------------- */
+
+const RIB = 260;
+const RIB_V = `attribute float aS; varying float vS; varying vec3 vW; void main() { vS = aS; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+const RIB_F = `precision highp float; varying float vS; varying vec3 vW; uniform vec4 uRect; uniform float uA;
+  void main() { vec2 k = min(vW.xz - uRect.xy, uRect.zw - vW.xz); if (min(k.x, k.y) < 0.0) discard; float s = 1.0 - vS * vS; gl_FragColor = vec4(0.0, 0.0, 0.0, uA * s * s); }`;
+// pts = [[x, y]] della corda (z = 0); y = quota del piano; w = mezza larghezza sfumata; rect = [x0, z0, x1, z1] del piano; light = verso della luce
+export function softRibbon({ pts, w, y, rect, light = [-0.42, 0.88, 0.62] }) {
+  if (!st.active || pts.length < 2) return;
+  const g = cache.rib ??= (() => {
+    const q = new THREE.BufferGeometry(), idx = [], S = new Float32Array(RIB * 3);
+    q.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RIB * 9), 3).setUsage(THREE.DynamicDrawUsage));
+    for (let i = 0; i < RIB; i++) { S[3 * i] = -1; S[3 * i + 2] = 1; if (i < RIB - 1) for (let j = 0; j < 2; j++) { const a = 3 * i + j; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } }
+    q.setAttribute('aS', new THREE.BufferAttribute(S, 1)); q.setIndex(idx); return q;
+  })();
+  const P = g.attributes.position.array, m = Math.min(RIB, pts.length), at = i => { const [x, h] = pts[i], H = (h - y) / light[1]; return [x - light[0] * H, -light[2] * H]; };
+  for (let i = 0; i < m; i++) {
+    const [a, b] = at(i), [c, d] = at(Math.max(0, i - 1)), [e, f] = at(Math.min(m - 1, i + 1)), l = Math.hypot(e - c, f - d) || 1;
+    for (let j = 0; j < 3; j++) { const k = 9 * i + 3 * j, s = (j - 1) * w / l; P[k] = a - s * (f - d); P[k + 1] = y; P[k + 2] = b + s * (e - c); }
+  }
+  g.attributes.position.needsUpdate = true; g.setDrawRange(0, (m - 1) * 12);
+  layer('rib', g, RIB_V, RIB_F, 1.2, { uRect: new THREE.Vector4(...rect), uA: st.dark ? 0.55 : 0.34 }, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+}
