@@ -27,7 +27,7 @@ function show(strip) {
   el.querySelector('button').onclick = close;
   if (!strip) { el.classList.add('home'); document.querySelector('.teca')?.prepend(el); return; }
   const r = strip.getBoundingClientRect();
-  el.classList.add('over'); el.style.top = r.top + 'px'; el.style.height = r.height + 'px';
+  el.classList.add('over'); el.style.top = r.top + 'px'; el.style.minHeight = r.height + 'px';
   document.body.appendChild(el);
   // Se la striscia dei casi sparisce (lezione, pannello, telefono girato) l'avviso se ne va con lei.
   const t0 = performance.now(), id = setInterval(() => {
@@ -40,8 +40,10 @@ export function phoneNote(strip = null) {
   if (!isPhone() || seen()) return;
   if (!strip) { show(null); return; }
   // Prima la guida iniziale, se si apre; poi l'avviso.
+  let n = 0;
   const id = setInterval(() => {
-    if (document.body.classList.contains('tour-open') || !strip.offsetHeight) return;
+    if (++n > 150) { clearInterval(id); return; }
+    if (document.body.classList.contains('tour-open') || document.querySelector('.toast') || !strip.offsetHeight) return;
     clearInterval(id);
     if (!seen()) show(strip);
   }, 1200);

@@ -112,7 +112,7 @@ export function drawPlaneGrid(ctx, cam, M) {
 
 // Assi con tacche e numeri in Computer Modern. Se l'origine esce dalla vista l'asse resta sul bordo.
 // k converte i metri nell'unità mostrata (100 per i centimetri).
-export function drawPlaneAxes(P, M, { unit = 'm', k = 1, xLabel = 'x', yLabel = 'y' } = {}) {
+export function drawPlaneAxes(P, M, { unit = 'm', k = 1, xLabel = 'x', yLabel = 'y', xEnd = false } = {}) {
   if (!axesOn) return;
   const { ctx, cam } = P;
   if (unit !== '') { const U = unitView(unit); unit = U.name; k *= U.f; }   // unità scelta nel menu Unità
@@ -167,7 +167,9 @@ export function drawPlaneAxes(P, M, { unit = 'm', k = 1, xLabel = 'x', yLabel = 
   for (const [b, t] of ys) tex(P, ox - 9, b, t, { size: 13, color: M.muted, align: 'right', halo: M.bg });
   const xTxt = unit !== '' ? `${xLabel}\\ (\\mathrm{${unit}})` : xLabel;
   const yTxt = unit !== '' ? `${yLabel}\\ (\\mathrm{${unit}})` : yLabel;
-  tex(P, R - 4, oy - 15, xTxt, { size: 16, color: M.text, align: 'right', halo: M.bg });
+  // xEnd: nome dell'asse oltre la punta della freccia, dove non passa niente (se lì c'è posto).
+  if (xEnd) tex(P, R + 8, oy, xTxt, { size: 16, color: M.text, align: 'left', halo: M.bg });
+  else tex(P, R - 4, oy - 15, xTxt, { size: 16, color: M.text, align: 'right', halo: M.bg });
   tex(P, ox + 11, Ttop + 10, yTxt, { size: 16, color: M.text, align: 'left', halo: M.bg });
 }
 

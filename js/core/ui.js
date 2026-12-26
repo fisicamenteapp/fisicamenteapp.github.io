@@ -13,7 +13,7 @@ export function rangeOf(def) {
 
 // Limiti "duri" per i valori digitati: si può uscire dall'intervallo dello slider,
 // ma non dare valori senza senso (masse negative, g nulla…).
-function hardLimits(def) {
+export function hardLimits(def) {
   const lo = def.hardMin ?? (def.min > 0 ? def.min * 1e-3 : def.min < 0 ? -Infinity : 0);
   const hi = def.hardMax ?? Infinity;
   return [lo, hi];

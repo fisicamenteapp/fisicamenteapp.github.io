@@ -186,7 +186,7 @@ function recordInk() {
   redoLog.length = 0;
   syncUndoBtns();
 }
-function recordExp() { undoLog.push({ kind: 'exp' }); redoLog.length = 0; syncUndoBtns(); }
+function recordExp() { if (linkHold?.json) dropLink(); undoLog.push({ kind: 'exp' }); redoLog.length = 0; syncUndoBtns(); }
 function stepHistory(from, to) {
   const e = from.pop();
   if (!e) return;
@@ -404,9 +404,10 @@ function injectViewFit() {
   l.title = 'Chi apre il link trova questa scena con gli stessi valori';
   l.innerHTML = `<span class="vm-ic">${icons.link}</span><span class="vm-lab">Copia link con i valori</span>`;
   l.onclick = async () => {
-    const ok = await copyText(sceneLink());
+    const url = sceneLink(), ok = await copyText(url);
     viewMenu.toggle(false);
-    toast(ok ? 'Link copiato, con i valori di adesso.' : 'Il browser non ha permesso di copiare il link.');
+    if (ok) toast('Link copiato, con i valori di adesso.');
+    else prompt('Copia il link da qui:', url);
   };
   b.after(l);
 }
@@ -524,7 +525,7 @@ function syncUrl() {
   try {
     const u = new URL(location.href);
     u.searchParams.set('exp', app.exp.id);
-    u.searchParams.delete('v'); u.searchParams.delete('s');   // i valori di un link valgono all'apertura, poi contano quelli salvati
+    if (!linkHold) { u.searchParams.delete('v'); u.searchParams.delete('s'); }
     const sceneDef = findSceneDef(app.exp);
     const curVal = sceneDef ? app.params[sceneDef.key] : null;
     const isDefault = !sceneDef || curVal == null || String(curVal) === String(sceneDef.value);
@@ -551,7 +552,7 @@ function applyLink(v, s) {
   const { exp } = app, oldP = app.params, oldS = exp.sharedScene && structuredClone(exp.sharedScene.get());
   const spec = exp.sharedScene && s ? unpackScene(s) : null, vals = !exp.sharedScene && v ? unpackParams(exp.params ?? [], v) : {};
   if (!spec && !Object.keys(vals).length) return false;
-  const show = () => { syncParams(); resetSim({ autoFit: false }); buildGraphTabs(); renderFormulas(); fitView(); };
+  const show = () => { resetSim({ autoFit: false }); syncParams(); buildGraphTabs(); renderFormulas(); fitView(); };
   try {
     if (spec) exp.sharedScene.set(exp.sharedScene.clean(spec));
     else {
@@ -559,6 +560,7 @@ function applyLink(v, s) {
       if (exp.flatKey && app.params.show3d) app.params[exp.flatKey] = false;
       show();
     }
+    linkHold = { json: JSON.stringify(app.params) };
     return true;
   } catch (e) {
     console.warn('Link non leggibile', e);
@@ -618,8 +620,9 @@ function applyPreset(pr) {
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
   // Un caso che cambia una cosa sola («Sulla Luna», «Senza attrito») lascia il resto com'è; i valori di prima restano da confrontare.
-  if (pr?.keep) {
-    traces.list = past; traces.begin(); Object.assign(app.params, pr.values); traces.finish();
+  // keep: true tiene tutto il resto; keep: ['e'] solo se la scena è la stessa, altrimenti il caso si apre intero.
+  if (pr?.keep && (pr.keep === true || app.params.scene === pr.values.scene)) {
+    traces.list = past; traces.begin(); Object.assign(app.params, pr.keep === true ? pr.values : Object.fromEntries(pr.keep.map(k => [k, pr.values[k]]))); traces.finish();
     syncParams(); resetSim({ autoFit: false }); fitView(); syncUrl();
     return;
   }
@@ -774,8 +777,33 @@ function renderFormulas() {
   box.innerHTML = list.map(f => {
     if (f.h) return `<div class="fh">${unitCase(f.h)}</div>`;
     if (f.html) return f.html;
-    return `<div class="f ${f.cls || ''}">${tex(f)}</div>`;
+    // Più uguaglianze sulla stessa riga: ognuna è un pezzo a sé, che in un pannello stretto va a capo intero.
+    return `<div class="f ${f.cls || ''}">${splitTex(f.tex).map(t => `<span class="fp">${tex({ ...f, tex: t })}</span>`).join('')}</div>`;
   }).join('');
+  fitFormulas(box);
+}
+
+// Divide una formula agli spazi larghi (\quad, \qquad) fuori da graffe e ambienti.
+function splitTex(s) {
+  if (typeof s !== 'string' || !s.includes('quad') || s.includes('\\begin') || s.includes('\\left')) return [s];
+  const out = []; let depth = 0, from = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '{') depth++; else if (s[i] === '}') depth--;
+    else if (!depth && s[i] === '\\') { const m = /^\\q?quad(?![a-z])/i.exec(s.slice(i, i + 7)); if (m) { out.push(s.slice(from, i)); i += m[0].length - 1; from = i + 1; } else i++; }
+  }
+  out.push(s.slice(from));
+  return out.filter(t => t.trim());
+}
+
+// Una formula più larga del pannello si rimpicciolisce a scatti (fino al 76%), poi va a capo; durante il moto non torna grande, così non pulsa.
+let fitKey = '', fitK = [];
+function fitFormulas(box) {
+  const rows = [...box.querySelectorAll('.f')], w = box.clientWidth, key = app.exp.id + '|' + rows.length + '|' + w + '|' + (app.params.scene ?? '');
+  if (key !== fitKey) { fitKey = key; fitK = []; }
+  const set = (r, k) => { r.style.fontSize = k * 100 + '%'; r.classList.toggle('wrap', k <= 0.76); };
+  rows.forEach((r, i) => { if (fitK[i]) set(r, fitK[i]); });
+  const over = rows.map(r => r.scrollWidth / Math.max(1, r.clientWidth));
+  over.forEach((q, i) => { if (q > 1.004) { fitK[i] = Math.max(0.76, Math.floor((fitK[i] ?? 1) / q * 25) / 25); set(rows[i], fitK[i]); } });
 }
 
 function renderTheory() {
@@ -1005,7 +1033,9 @@ function inspectorSwap() {
   insp.el.classList.add('swap');
 }
 
+let linkHold = null;   // { json } finché la scena è quella di un link, non ancora toccata
 function loadExperiment(id, { lesson = true } = {}) {
+  if (lesson) linkHold = null;
   guide.close(true);
   closeDeriveMenu();
   if (app.exp) { sceneFade(); inspectorSwap(); }
@@ -1067,7 +1097,17 @@ function loadExperiment(id, { lesson = true } = {}) {
 // I titoletti sono in maiuscolo, le unità no: 2 µC non è 2 MC.
 const unitCase = h => String(h).replace(/\{,\}/g, ",").replace(/([\d)][\s\u00a0\u202f]+)([a-zµμ°Ω][\w/²³µμΩ·]{0,4})(?![\wàèéìòù’'])/gi, (m, a, u) => (/^(?:[munpkµμ]?(?:m|C|A|V|T|N|J|W|F|g|s|Hz|Pa)|cm|m\/s²?|m\/s\^2|kg|°C?|K|Ω|kΩ|mol|L)$/.test(u) ? `${a}<span style="text-transform:none">${u}</span>` : m));
 
-function saveParams() { if (!guide.active && !law.stopDemo) store.set('params.' + app.exp.id, app.params); }
+// Una scena arrivata da un link non cancella i valori di chi la apre: si salva solo quando la si modifica. Fino ad allora
+// i valori restano nell'indirizzo, così una ricarica li ritrova.
+function dropLink() { if (linkHold) { linkHold = null; syncUrl(); } }
+function saveParams() {
+  if (guide.active || law.stopDemo) return;
+  if (linkHold) {
+    if (!linkHold.json || JSON.stringify(app.params) === linkHold.json) return;
+    dropLink();
+  }
+  store.set('params.' + app.exp.id, app.params);
+}
 
 function resetSim({ fit = false, autoFit = true } = {}) {
   const prevT = app.sim?.t ?? 0, wasCamUser = app.camUser;
@@ -2345,9 +2385,10 @@ const savedLast = store.get('lastExp', null);
 const initialExp = hasExperimentId(urlExp) ? urlExp : (hasExperimentId(savedLast) ? savedLast : 'charges');
 const linkV = hasExperimentId(urlExp) ? startParams.get('v') : null, linkS = hasExperimentId(urlExp) ? startParams.get('s') : null;
 const fromLink = !!(linkV || linkS);
+if (fromLink) linkHold = { json: '' };
 loadExperiment(initialExp, { lesson: !fromLink });
 if (fromLink) {
-  if (!applyLink(linkV, linkS)) toast('Questo link è incompleto: la scena si apre con i valori di prima.');
+  if (!applyLink(linkV, linkS)) { linkHold = null; toast('Questo link è incompleto: la scena si apre con i valori di prima.'); }
 } else {
   if (urlScenario) applyScenarioFromUrl(urlScenario);
   if (urlView) applyViewFromUrl(urlView);

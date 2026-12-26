@@ -509,6 +509,9 @@ input[type=range] { width: 100%; height: 34px; margin: 0; accent-color: var(--ac
 .formulas .fh:first-child { margin-top: 2px; }
 .formulas .f { padding: 3px 0; overflow-x: auto; }
 .formulas .f .katex { white-space: nowrap; }
+.formulas .f.wrap .katex { white-space: normal; }
+.formulas .f .fp { display: inline-block; margin-right: 1.5em; }
+.formulas .f .fp:last-child { margin-right: 0; }
 .formulas .ok { color: var(--c-normal); }
 .formulas .warn { color: var(--c-weight); }
 .katex { font-size: 1.08em; }

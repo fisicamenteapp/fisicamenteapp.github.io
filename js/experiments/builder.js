@@ -51,7 +51,7 @@ const PROPS = {
     VX, VY, Q,
   ],
   incline: [
-    { key: 'alpha', label: 'Inclinazione α', unit: '°', min: 5, max: 75, step: 1 },
+    { key: 'alpha', label: 'Inclinazione α', unit: '°', min: 5, max: 75, step: 1, hardMin: 1, hardMax: 85 },
     { key: 'L', label: 'Lunghezza del piano L', unit: 'm', min: 1, max: 20, step: 0.1 },
     { key: 'dir', type: 'select', label: 'Verso', options: [{ value: 1, label: 'Sale a destra' }, { value: -1, label: 'Sale a sinistra' }] },
     MU('Attrito μ della superficie'),
@@ -1299,9 +1299,9 @@ function builderToggles() {
   }));
 }
 
-function loadScene(spec) {
+function loadScene(spec, keep = true) {
   B.spec = spec; B.sel = null; B.pending = null; B.tool = 'select';
-  save();
+  if (keep) save(); else B.hist?.record();
   B.api.stopSweep();
   B.api.reset(); B.api.fit(); B.api.rebuildPanel(); B.api.refresh();
 }
@@ -1448,9 +1448,9 @@ export default {
   sharedScene: {
     get: () => B.spec,
     clean(raw) {
-      const spec = conform(raw, newSpec());
+      const spec = conform(raw, newSpec(), { props: [{ key: 'g', hardMin: 0, hardMax: 100 }, { key: 'muFloor', hardMin: 0, hardMax: 10 }, { key: 'E', hardMin: -1e5, hardMax: 1e5 }] });
       spec.objects = conformList(raw.objects, o => {
-        const make = o?.type === 'charge' ? MAKE.chargePos : Object.hasOwn(MAKE, o?.type) && MAKE[o.type];
+        const make = o?.type === 'charge' ? MAKE.chargePos : Object.hasOwn(PROPS, o?.type) && MAKE[o.type];
         return make && conform(o, make(0, 0), { extra: DYNAMIC.has(o.type) ? { q: 0 } : {}, props: PROPS[o.type] });
       });
       const on = id => spec.objects.some(o => o.id === id), end = { o: '', lx: 0, ly: 0 };
@@ -1464,7 +1464,7 @@ export default {
       spec.next = nextId(spec.objects, spec.links);
       return spec;
     },
-    set: spec => loadScene(spec),
+    set: spec => loadScene(spec, false),
   },
 
   // Azioni rapide sull'oggetto selezionato, in una barretta sopra di esso.

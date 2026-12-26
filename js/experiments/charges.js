@@ -987,7 +987,7 @@ export default {
       spec.next = nextId(spec.sources);
       return spec;
     },
-    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; resetWaveHist(); changed(); B.api.fit(); B.api.rebuildPanel(); },
+    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; resetWaveHist(); B.hist?.record(); B.api.refresh(); B.api.fit(); B.api.rebuildPanel(); },
   },
   debugState: () => B,   // solo per le verifiche (window.fisica.app.exp.debugState())
 

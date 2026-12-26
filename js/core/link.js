@@ -3,13 +3,15 @@
 // Scene fatte di oggetti (cariche, campi magnetici, costruttore: exp.sharedScene = { get, clean, set }):  &s=<JSON in base64url>
 // Un indirizzo può arrivare da chiunque, o troncato: qui passano solo valori del tipo e nell'intervallo giusti, mai HTML.
 
+import { hardLimits } from './ui.js';
+
 const BAD = /[<>&"`\\]/;
 const LIMIT = 1e6;
 const num = v => +v.toPrecision(12);
-// Qualche caso già pronto sta poco fuori dal cursore (una pallina da 50 g, col cursore che parte da 100 g): il limite lascia quel margine.
+// Gli stessi limiti dei valori scritti a mano: dal cursore si può uscire (una massa di 200 kg, il buco nero), ma non con valori senza senso.
 const within = (d, v) => {
-  const lo = d.hardMin ?? (d.min > 0 ? d.min / 10 : d.min < 0 ? d.min * 2 : d.min) ?? -LIMIT, hi = d.hardMax ?? (d.max > 0 ? d.max * 2 : d.max) ?? LIMIT;
-  return Math.min(hi, Math.max(lo, v));
+  const [lo, hi] = d.min == null && d.hardMin == null ? [-LIMIT, LIMIT] : hardLimits(d);   // i campi nascosti (coordinate) non hanno intervallo
+  return Math.min(hi, LIMIT, Math.max(lo, -LIMIT, v));
 };
 const scalar = v => ['number', 'boolean', 'string'].includes(typeof v);
 
@@ -61,7 +63,7 @@ export function unpackScene(text) {
   try {
     const bin = atob(String(text).replace(/-/g, '+').replace(/_/g, '/'));
     const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
-    return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+    return o && typeof o === 'object' && !Array.isArray(o) && ['sources', 'wires', 'objects'].some(k => Array.isArray(o[k])) ? o : null;
   } catch { return null; }
 }
 
@@ -105,7 +107,7 @@ export async function copyText(t) {
   a.value = t; a.readOnly = true;
   a.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
   document.body.appendChild(a);
-  a.select(); a.setSelectionRange(0, t.length);
+  a.focus({ preventScroll: true }); a.select(); a.setSelectionRange(0, t.length);
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { /* resta falso */ }
   a.remove();

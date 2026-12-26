@@ -171,6 +171,9 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   di prima restano fra le tracce. Ricerca unica in `js/core/cerca.js` (Home e menu): un modulo nuovo va aggiunto anche ad `ALIAS`, con le parole che direbbe uno studente.
 - **Link con i valori** (`js/core/link.js`, voce nel menu Vista, 2026-12-26): `?exp=…&v=chiave:valore,…` per i parametri, `&s=` (JSON in base64url) per le scene a oggetti. Chi ha un pannello suo con una `spec` espone `sharedScene: { get, clean, set }` (`exp.scene` è già usato per altro): `clean` ricostruisce la scena da un modello, mai fidarsi dell'indirizzo. Il link vale all'apertura, poi `syncUrl` lo toglie. Un parametro nuovo entra da solo; rinominare una chiave rompe i link già mandati.
 - **Avviso sul telefono** (`js/core/phone.js`, 2026-12-26): «Pensata per iPad e computer», una volta sola (`fs.phoneNote`), decisa dallo schermo e non dalla finestra; nell'app copre la striscia dei casi, mai la scena, e aspetta la fine della guida.
+- **Un link non sovrascrive** (`linkHold` in `main.js`): i valori restano nell'indirizzo e si salvano solo dopo una modifica. `clean` di `sharedScene` limita ogni grandezza (un solenoide da un milione di spire bloccava la scheda).
+- **Casi che tengono i dati:** `keep: true` (cambia solo `values`) o `keep: ['e']` (solo quelle chiavi, se la scena è la stessa).
+- **Scheda Formule:** `splitTex` divide agli `\quad`, `fitFormulas` rimpicciolisce e poi manda a capo. `drawPlaneAxes({ xEnd })` mette il nome dell'asse oltre la punta.
   `incline`: `s` va da 0 a L ed è la strada percorsa davvero; la rampa disegnata sporge mezzo blocco per parte (`O` = punto s = 0) e cambiando L il blocco torna al capo di partenza (`startOf`).
   `bfield` con un filo solo mostra r (`drawProbeR`). «▶ Lezione» riprende dal passo lasciato. `saveParams` tace durante la dimostrazione del gesto (`law.stopDemo`). Titoletti: `unitCase` tiene le unità fuori dal maiuscolo.
 

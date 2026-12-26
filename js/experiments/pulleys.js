@@ -108,19 +108,32 @@ function drawRope(P, r) {
     L += d;
   }
 }
-// Forza verticale o orizzontale con il nome di fianco (sx = −1 a sinistra, +1 a destra, 0 sopra).
-function force(P, S, key, x, y, dx, dy, color, label, sx) {
+// Ingombro verticale sullo schermo [alto, basso] di un blocco cubico (anche a camera 3D ruotata).
+function boxY(P, V, [bx, by], h) {
+  if (!V) return [P.S(bx, by + h / 2)[1], P.S(bx, by - h / 2)[1]];
+  let lo = Infinity, hi = -Infinity;
+  for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.45, 0.45]) {
+    const y = P.flat(...V.p(bx + sx * h, by + sy * h, sz * h))[1];
+    if (y < lo) lo = y; if (y > hi) hi = y;
+  }
+  return [lo, hi];
+}
+// Forza verticale o orizzontale con il nome di fianco (sx = −1 a sinistra, +1 a destra, 0 sopra); span evita che frecce corte spingano la scritta sul blocco.
+function force(P, S, key, x, y, dx, dy, color, label, sx, span = null) {
   if (Math.hypot(dx, dy) * P.cam.scale < 3) return;
   P.arrow(x, y, x + dx, y + dy, { color, key, width: 3.6 });
   if (S.snap) return;
-  const [a, b] = P.S(x + dx, y + dy), B = texBox(P, label, 16), al = rate01(S.grow('arr:' + key));
-  tex(P, a + (sx ? sx * (B.w / 2 + 11) : Math.sign(dx) * Math.max(0, B.w / 2 - 12)), b + (sx ? (dy > 0 ? 8 : -8) : -18), label, { size: 16, color: P.M.vec[color], halo: P.M.bg, alpha: al });
+  const [a0, b0] = P.S(x, y), [a, b] = P.S(x + dx, y + dy), B = texBox(P, label, 16), al = rate01(S.grow('arr:' + key));
+  const tx = sx ? a + sx * (B.w / 2 + 15) : dx >= 0 ? Math.max(a + Math.max(0, B.w / 2 - 12), a0 + B.w / 2 + 6) : Math.min(a - Math.max(0, B.w / 2 - 12), a0 - B.w / 2 - 6);
+  const ty = sx ? (span ? (dy > 0 ? Math.min(b + 8, span[0] - B.bot - 5) : Math.max(b - 8, span[1] - B.top + 5)) : (dy > 0 ? Math.min(b + 8, b0 - 4) : Math.max(b - 8, b0 + 4))) : b - 18;
+  tex(P, tx, ty, label, { size: 16, color: P.M.vec[color], halo: P.M.bg, alpha: al });
 }
 const val = (P, p, sym, u, v, d) => (p.num ? symVal(P, sym, uq(u, v, d)) : sym);
 function body(P, S, p, key, [x, y], h, color, name, ui, V) {
-  if (V) { const [a, b] = P.flat(...V.p(x, y, h * 0.45)); tex(P, a, b + 5, name, { size: 16, color: '#fff', halo: null }); return; }   // sulla faccia davanti
+  const sz = clamp(Math.round(h * P.cam.scale * 0.45), 10, V ? 16 : 14), B = texBox(P, name, sz), dy = -(B.top + B.bot) / 2;
+  if (V) { const [a, b] = P.flat(...V.p(x, y, h * 0.45)); tex(P, a, b + dy - 1, name, { size: sz, color: '#fff', halo: null }); return; }   // sulla faccia davanti
   blockM(P, P.M, x, y, { w: h, h, color, grow: S.born(key), selected: ui.active === key });
-  lab(P, x, y, name, P.M.text, 0, 0, { size: 14, halo: null });
+  lab(P, x, y, name, P.M.text, 0, dy, { size: sz, halo: null });
 }
 
 // Gli oggetti pieni: supporti, ruote, fune e masse. La fune parte dal corpo 1 (o dal soffitto): `from` tiene i segni attaccati alla corda.
@@ -184,18 +197,18 @@ function drawPair(P, S, s, p, ui, V) {
     brace(P, [x, Math.min(y0, y1)], [x, Math.max(y0, y1)], val(P, p, l, 'm', Math.abs(y1 - y0)), { side: -sg, gap: 4, color: M.vec[col] });
   }
   if (p.showF) {
-    const [x1, y1] = g.b1, [x2, y2] = g.b2, one = !at || p.Mp === 0, t = i => (mo ? (i === 1 ? '2\\vec T' : '\\vec T') : one ? '\\vec T' : `\\vec T_${i}`);
+    const [x1, y1] = g.b1, [x2, y2] = g.b2, sp1 = boxY(P, V, g.b1, g.h1), sp2 = boxY(P, V, g.b2, g.h2), one = !at || p.Mp === 0, t = i => (mo ? (i === 1 ? '2\\vec T' : '\\vec T') : one ? '\\vec T' : `\\vec T_${i}`);
     // Nome della freccia: con il corpo toccato (o con «Valori») c'è anche quanto vale.
-    const f = (id, x, y, dx, dy, color, name, F, sx, key = id) => { if (lit(p, id)) force(P, S, key, x, y, dx * F * kf, dy * F * kf, color, ui.sel || p.num ? `${name.replace('\\vec ', '')}=${uq('N', F, 1)}` : name, sx); };
+    const f = (id, x, y, dx, dy, color, name, F, sx, sp = null, key = id) => { if (lit(p, id)) force(P, S, key, x, y, dx * F * kf, dy * F * kf, color, ui.sel || p.num ? `${name.replace('\\vec ', '')}=${uq('N', F, 1)}` : name, sx, sp); };
     if (tb) {
-      f('P1', x1, y1, 0, -1, 'weight', '\\vec P_1', d.P1, -1); f('N', x1, y1, 0, 1, 'normal', '\\vec N', d.P1, -1);
+      f('P1', x1, y1, 0, -1, 'weight', '\\vec P_1', d.P1, -1, sp1); f('N', x1, y1, 0, 1, 'normal', '\\vec N', d.P1, -1, sp1);
       f('T1', x1 + g.h1 / 2, TB.top + TB.h, 1, 0, 'tension', '\\vec T', d.T1, 0);
-      if (d.f > 0.02) f('f', x1 - g.h1 / 2, TB.top + 0.1, -1, 0, 'friction', d.rest ? '\\vec f_s' : '\\vec f_d', d.f, 0, 'f' + !!d.rest);
+      if (d.f > 0.02) f('f', x1 - g.h1 / 2, TB.top + 0.1, -1, 0, 'friction', d.rest ? '\\vec f_s' : '\\vec f_d', d.f, 0, null, 'f' + !!d.rest);
     } else {
-      f('P1', x1, y1 - g.h1 / 2, 0, -1, 'weight', '\\vec P_1', d.P1, -1); f('T1', x1, y1 + g.h1 / 2, 0, 1, 'tension', t(1), d.T1, -1);
+      f('P1', x1, y1 - g.h1 / 2, 0, -1, 'weight', '\\vec P_1', d.P1, -1, sp1); f('T1', x1, y1 + g.h1 / 2, 0, 1, 'tension', t(1), d.T1, -1, sp1);
     }
-    f('P2', x2, y2 - g.h2 / 2, 0, -1, 'weight', '\\vec P_2', d.P2, 1); if (tb && lit(p, 'T2')) force(P, S, 'T2', x2, y2 + g.h2 / 2, 0, d.T2 * kf, 'tension', '\\vec T', 1);   // il valore è già sull'altro capo
-    else if (!tb) f('T2', x2, y2 + g.h2 / 2, 0, 1, 'tension', t(2), d.T2, 1);
+    f('P2', x2, y2 - g.h2 / 2, 0, -1, 'weight', '\\vec P_2', d.P2, 1, sp2); if (tb && lit(p, 'T2')) force(P, S, 'T2', x2, y2 + g.h2 / 2, 0, d.T2 * kf, 'tension', '\\vec T', 1, sp2);   // il valore è già sull'altro capo
+    else if (!tb) f('T2', x2, y2 + g.h2 / 2, 0, 1, 'tension', t(2), d.T2, 1, sp2);
     // Somma delle forze: di fianco al corpo, nel verso dell'accelerazione.
     for (const [id, m, a, [x, y], h, sg] of [['sum1', p.m1, d.a1, g.b1, g.h1, -1], ['sum2', p.m2, d.a2, g.b2, g.h2, 1]]) {
       const F = m * Math.abs(a); if (!lit(p, id) || F < 1e-6 || s.end) continue;
@@ -231,7 +244,7 @@ function drawHoist(P, S, s, p, ui, V) {
   if (p.showF) {
     const L = d.F * kf, v = (sym, F) => (ui.sel || p.num ? `${sym}=${uq('N', F, 0)}` : '\\vec ' + sym);
     if (lit(p, 'T1')) { for (let j = 1; j <= p.n; j++) P.arrow(X(j), g.yl + 0.35, X(j), g.yl + 0.35 + L, { color: 'tension', key: 'T' + j, width: 3 }); lab(P, X(1), g.yl + 0.35 + L / 2, v('T', d.F), M.vec.tension, -14, 0, { align: 'right' }); }
-    if (lit(p, 'P1')) force(P, S, 'W', g.load[0], g.load[1] - g.hl / 2, 0, -d.W * kf, 'weight', v('P', d.W), 1);
+    if (lit(p, 'P1')) force(P, S, 'W', g.load[0], g.load[1] - g.hl / 2, 0, -d.W * kf, 'weight', v('P', d.W), 1, boxY(P, V, g.load, g.hl));
     force(P, S, 'F', g.hand[0], g.hand[1] - 0.06, 0, -L, 'applied', v('F', d.F), 1);
     if (!S.snap && !lessonOn()) scaleBar(P, fs, { alpha: 0.9 });
   }

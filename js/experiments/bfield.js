@@ -781,13 +781,18 @@ export default {
   sharedScene: {
     get: () => B.spec,
     clean(raw) {
-      const spec = conform(raw, newSpec());
+      const base = newSpec(), spec = conform(raw, { ...base, show: { ...base.show, flow: true } });
+      const I = { key: 'I', hardMin: -1e4, hardMax: 1e4 }, len = (key, lo, hi) => ({ key, hardMin: lo, hardMax: hi });
+      spec.loop = conform(spec.loop, base.loop, { props: [I, len('R', 0.01, 2)] });
+      spec.solenoid = conform(spec.solenoid, base.solenoid, { props: [I, len('N', 2, 200), len('L', 0.02, 5), len('R', 0.01, 2)] });
+      spec.solenoid.N = Math.round(spec.solenoid.N);
+      spec.magnet = conform(spec.magnet, base.magnet, { props: [len('Br', -20, 20), len('L', 0.01, 2), len('R', 0.005, 1)] });
       if (!MODE_LABELS.some(([m]) => m === spec.mode)) spec.mode = 'wires';
-      spec.wires = conformList(raw.wires, w => conform(w, { x: 0, y: 0, I: 12 }));
+      spec.wires = conformList(raw.wires, w => conform(w, { x: 0, y: 0, I: 12 }, { props: [I] }));
       spec.next = nextId(spec.wires);
       return spec;
     },
-    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; B.linesKey = null; B.l3Key = null; changed(); B.api.fit(); B.api.rebuildPanel(); },
+    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; B.linesKey = null; B.l3Key = null; B.hist?.record(); B.api.refresh(); B.api.fit(); B.api.rebuildPanel(); },
   },
   debugState: () => B,
 

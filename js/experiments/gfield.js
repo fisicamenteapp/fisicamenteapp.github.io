@@ -1,5 +1,5 @@
-import { tn, clamp } from '../core/math.js';
-import { isDark, palette, drawPlaneGrid, drawPlaneAxes, tex, rampColor, arrowS } from '../core/manim.js';
+import { tn, clamp, niceStep } from '../core/math.js';
+import { isDark, palette, drawPlaneGrid, drawPlaneAxes, tex, texBox, rampColor, arrowS } from '../core/manim.js';
 import { uq } from '../core/units.js';
 import { Stage, C, arrowPx, arrowMag, symVal } from '../core/annot.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
@@ -198,7 +198,8 @@ export default {
     const h = holeFrame(p, { dt: S.R?.dt ?? 0, still: S.still, snap: S.snap });
     if (!S.snap) HOLE = h;
     if (h) h.V = V;
-    if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm' });
+    const pd = { left: 24, right: 20, bottom: 124, ...cam.padFn?.() }, xEnd = pd.right > 70 && !document.body.classList.contains('insp-open');
+    if (!gl && !ui.snapshot) drawPlaneAxes(P, M, { unit: 'm', xEnd });
     if (h) {
       if (!gl) { ctx.save(); ctx.globalAlpha = h.sky; ctx.fillStyle = M.bg; ctx.fillRect(0, 0, cam.w, cam.h); ctx.restore(); }
       drawSky(P, V, h, gl && p.showDisc && h.fall >= 1);
@@ -317,7 +318,19 @@ export default {
       ctx.restore();
     }
 
-    // Vettori del campo su una griglia di 56 px: verso le masse, colore e lunghezza secondo l'intensità.
+    // Scritta di ogni massa: sotto il disco, oppure sopra se sotto finirebbe sui numeri degli assi o su un'altra massa.
+    // Le frecce del campo che ci cadrebbero sopra non si disegnano. Conta solo ciò che sta fermo: durante il moto niente salta.
+    const discPx = q => (h?.i === q.i && h.fall ? 2.6 * h.dark : rad(q.m)) * cam.scale, [ox, oy] = cam.toScreen(0, 0), tick = niceStep(80 / cam.scale) * cam.scale;
+    const labels = ms.map(q => {
+      const [a, b] = P.S(q.x, q.y), src = symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), hw = texBox(P, src, 14).w / 2, d = discPx(q) + 16;
+      const onY = y => { const k = Math.round((oy - y) / tick); return k !== 0 && Math.abs(oy - k * tick - y) < 14 && a - hw < ox && a + hw > ox - 30; };
+      const busy = y => (!ui.snapshot && (Math.abs(y - (oy + 16)) < 15 || onY(y))) || ms.some(o => { if (o === q) return false; const [c, e] = P.S(o.x, o.y), r = discPx(o); return Math.abs(c - a) < hw + r && Math.abs(e - y) < 9 + r; });
+      return { a, y: busy(b + d) && !busy(b - d) ? b - d : b + d, src, hw };
+    });
+    const cond = !ui.snapshot && this.regime(s, p);   // in basso a sinistra c'è la condizione
+    const onLabel = (a, b, dx, dy) => (cond && a < pd.left + 215 && Math.abs(b - (cam.h - pd.bottom - 58)) < 46) || (xEnd && !ui.snapshot && Math.abs(b - oy) < 18 && Math.abs(a - (cam.w - pd.right + 24)) < 40) || labels.some(l => Math.abs(a - l.a) < l.hw + Math.abs(dx) + 5 && Math.abs(b - l.y) < 12 + Math.abs(dy));
+
+    // Vettori del campo su una griglia di 64 px: verso le masse, colore e lunghezza secondo l'intensità.
     if (p.showVec && ms.length) {
       const step = 64, g0 = S.grow('vec', 0.8), calm = h?.calm ?? 1;
       for (let b = step / 2; b < cam.h; b += step) for (let a = step / 2; a < cam.w; a += step) {
@@ -326,7 +339,7 @@ export default {
         const [x, y] = cam.toWorld(a, b);
         if (ms.some(q => Math.hypot(q.x - x, q.y - y) < rad(q.m) + 0.25)) continue;
         const gv = gAt(p, x, y), L = Math.min(32, 14 + 18 * Math.sqrt(Math.min(1, gv.g / (gRef * 4)))) * g0;
-        if (gv.g < 1e-9 || L < 2) continue;
+        if (gv.g < 1e-9 || L < 2 || onLabel(a, b, gv.gx / gv.g * L / 2, gv.gy / gv.g * L / 2)) continue;
         const col = rampColor(M, gv.g, gRef / 20, gRef * 6);
         arrowS(ctx, a - gv.gx / gv.g * L / 2, b + gv.gy / gv.g * L / 2, a + gv.gx / gv.g * L / 2, b - gv.gy / gv.g * L / 2, col, { width: 2.4, tip: 9, alpha: 0.9 * vis * calm });
       }
@@ -339,9 +352,8 @@ export default {
         if (p.showRays && h.fall >= 1) { drawRays(P, M, h, S.grow('rays', 0.8)); keyRoom.veil(P, M.bg, 1); }
         drawBody(P, M, h, col, S.born('m' + q.i));
       } else planet(P, q.x, q.y, rad(q.m) * cam.scale, col, { alpha: S.born('m' + q.i) });
-      const [a, b] = P.S(q.x, q.y);
-      tex(P, a, b + (h?.i === q.i && h.fall ? 2.6 * h.dark : rad(q.m)) * cam.scale + 16, symVal(P, `m_${q.i}`, uq('kg', q.m, 1)), { size: 14, color: M.text, halo: M.bg, alpha: 0.85 });
     }
+    for (const l of labels) tex(P, l.a, l.y, l.src, { size: 14, color: M.text, halo: M.bg, alpha: 0.95 });
 
     // Traiettoria e massa di prova, con il campo nel punto in cui si trova.
     P.line(s.path.concat([[s.x, s.y]]), { color: 'applied', width: 2.4, alpha: 0.92 });
