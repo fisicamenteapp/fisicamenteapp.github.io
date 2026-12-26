@@ -3,20 +3,17 @@
 // Le miniature sono fotogrammi delle scene vere dell'app. Dati e miniature si rigenerano con tools/genera-home.py quando cambia il registro degli esperimenti.
 import './core/pwa.js';
 import { AREE as TUTTE, PERCORSO } from './landing-dati.js';
+import { norm, searchKey, searchWords, searchHit } from './core/cerca.js';
 
 const $ = id => document.getElementById(id), root = document.documentElement;
 const url = id => `app.html?exp=${encodeURIComponent(id)}`;
 const read = k => { try { return JSON.parse(localStorage.getItem('fs.' + k)); } catch { return null; } };
-const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 // Titoli con simboli: in Computer Modern corsivo come nell'app.
 const nice = t => t.replace('z = f(x, y)', '<i>z</i> = <i>f</i>(<i>x</i>, <i>y</i>)').replace('eˣ, ln x e sin x', '<i>eˣ</i>, ln <i>x</i> e sin <i>x</i>');
 
 /* ---------- Scaffali ---------- */
-// Parole che si cercano e che nei titoli non ci sono.
-const ALIAS = { board: 'disegno appunti penna', builder: 'sandbox', incline: 'attrito forze blocco rampa', projectile: 'proiettile gittata caduta lancio', uniform: 'mru mrua velocita accelerazione cinematica', circular: 'centripeta giostra', relative: 'galilei barca treno', spring: 'hooke elastica armonico', pendulum: 'oscillazione periodo', orbits: 'pianeti satelliti gravita', gfield: 'gravita spazio', cannon: 'fuga satellite gravita', threebody: 'gravita caos',
-  archimedes: 'galleggia acqua densita', stevin: 'pressione acqua', bernoulli: 'venturi portata tubo', gas: 'temperatura pressione volume isoterma adiabatica', cycles: 'entropia motore frigorifero rendimento', charges: 'coulomb elettrico', potential: 'tensione volt condensatore', bfield: 'magnete calamita solenoide ampere', lorentz: 'magnetico ciclotrone', emwave: 'luce maxwell', circuits: 'ohm resistenza kirchhoff corrente', refraction: 'snell luce prisma', lenses: 'immagine occhiali', mirrors: 'immagine', slit1: 'diffrazione luce onde', slit2: 'young interferenza luce onde', sources: 'doppler suono onde', string: 'stazionarie suono', collision1d: 'quantita di moto', collision2d: 'biliardo quantita di moto', pulleys: 'atwood', lever: 'equilibrio torcente', stars: 'sole supernova buco nero', trig: 'seno coseno trigonometria', explog: 'esponenziale logaritmo', odemeth: 'ode', odes: 'differenziali ode', odes2: 'differenziali ode', functions: 'parabola retta grafico', surfaces: 'gradiente due variabili' };
 const AREE = [...TUTTE.filter(a => a.id !== 'lab'), ...TUTTE.filter(a => a.id === 'lab')];   // lavagna e costruttore in fondo: si comincia dalla fisica
-const items = AREE.flatMap(a => a.items.map(e => ({ ...e, area: a, key: norm(` ${e.title} ${a.title} ${e.sub} ${ALIAS[e.id] ?? ''} ${a.subject}`).replace(/[^a-z0-9 ]+/g, ' ') })));
+const items = AREE.flatMap(a => a.items.map(e => ({ ...e, area: a, key: searchKey(e.id, e.title, a.title, e.sub, a.subject) })));
 const pic = id => `icons/argomenti/${id}-${root.dataset.theme}.webp`;
 $('shelves').innerHTML = AREE.map((a, k) => `<section class="row"><h3>${a.title}</h3>${a.id === 'analisi1' ? '<a class="go" href="#percorso">In che ordine studiarli</a>' : ''}<ul>${a.items.map(e =>
   `<li><a href="${url(e.id)}"><span class="pic" data-t="${e.title}"><img data-id="${e.id}" src="${pic(e.id)}" width="520" height="390" alt=""${k < 2 ? '' : ' loading="lazy"'} decoding="async"></span><span class="t">${nice(e.title)}</span></a></li>`).join('')}</ul></section>`).join('');
@@ -64,8 +61,7 @@ $('chapters').addEventListener('click', e => { const a = e.target.closest('butto
 let best = null;
 function search() {
   const raw = $('q').value.trim(), q = norm(raw);
-  const words = q.split(/[^a-z0-9]+/).filter(Boolean).map(w => (w.length > 4 ? w.replace(/[aeio]$/, '') : w));   // «derivate» trova «derivata»
-  const hit = items.map(e => words.every(w => e.key.includes(' ' + w))), n = hit.filter(Boolean).length;
+  const words = searchWords(raw), hit = items.map(e => searchHit(e.key, words)), n = hit.filter(Boolean).length;
   const rank = e => { const t = norm(e.title); return t.startsWith(q) ? 0 : words.every(w => (' ' + t).includes(' ' + w)) ? 1 : 2; };
   tiles.forEach((t, i) => { t.hidden = !hit[i]; t.classList.remove('best'); });
   rows.forEach(r => { r.hidden = !r.querySelector('li:not([hidden])'); });

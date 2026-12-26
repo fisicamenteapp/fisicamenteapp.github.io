@@ -11,12 +11,12 @@ import {
 } from './bfield-phys.js';
 import {
   palette, mixHex, flatFill, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM,
-  rampColor, arrowS, tex, texWidth, Regia, reducedMotion,
+  rampColor, arrowS, tex, texBox, texWidth, Regia, reducedMotion,
 } from '../core/manim.js';
 import { rate } from '../core/anim.js';
 import { CT } from '../core/annot.js';
 import { uq, ut, uf, utn } from '../core/units.js';
-import { coulombNote } from '../core/annot-charges.js';
+import { braceS, coulombNote } from '../core/annot-charges.js';
 import { camera3d, orbit3d, axes3d } from '../core/view3d.js';
 import { space3d } from '../core/space3d.js';
 import * as m3 from '../core/manim3d.js';
@@ -441,7 +441,25 @@ function drawCompass(P) {
   ctx.restore();
 }
 
+// Un filo solo: la distanza r fra filo e sonda, quella della legge B = μ₀|I|/2πr. La graffa sta dal lato opposto alla bussola.
+const probeR = spec => (spec.mode === 'wires' && spec.wires.length === 1 ? Math.hypot(spec.probe.x - spec.wires[0].x, spec.probe.y - spec.wires[0].y) : null);
+function drawProbeR(P) {
+  const r = probeR(B.spec), k = rate.smooth(A.p('probe'));
+  if (r == null || r < 0.012 || k <= 0.01) return;
+  const w = B.spec.wires[0], q = B.spec.probe, c = B.spec.compass, M = A.M, [a, b] = P.S(w.x, w.y), [x, y] = P.S(q.x, q.y), L = Math.hypot(x - a, y - b);
+  if (L < 46) return;
+  const ux = (x - a) / L, uy = (y - b) / L, [cx, cy] = P.S(c.x, c.y);
+  let nx = -uy, ny = ux;
+  if ((cx - a) * nx + (cy - b) * ny > 0) { nx = -nx; ny = -ny; }
+  P.ctx.save(); P.ctx.globalAlpha = 0.55 * k; P.ctx.strokeStyle = M.text; P.ctx.lineWidth = 1.4; P.ctx.setLineDash([4, 5]);
+  P.ctx.beginPath(); P.ctx.moveTo(a, b); P.ctx.lineTo(x - ux * 14, y - uy * 14); P.ctx.stroke(); P.ctx.restore();
+  const e = 12, tip = braceS(P.ctx, a + ux * e, b + uy * e, x - ux * e, y - uy * e, nx, ny, { off: 10, color: M.text, width: 1.8, grow: k, alpha: 0.9, halo: M.bg });
+  const src = `r = ${uq('cm', r * 100, 1)}`, bx = texBox(P, src, 16), side = Math.abs(nx) > 0.5;
+  tex(P, tip.x + nx * 10, tip.y + (side ? 5 : ny > 0 ? 6 - bx.top : -6 - bx.bot), src, { size: 16, color: M.text, halo: M.bg, alpha: k, align: side ? (nx > 0 ? 'left' : 'right') : 'center' });
+}
+
 function drawProbe(P) {
+  drawProbeR(P);
   const { x, y } = B.spec.probe, [bx, by] = fieldAt2D(B.spec, x, y), m = Math.hypot(bx, by);
   const M = A.M, g = rate.smooth(A.p('probe')), [a, b] = P.S(x, y), ctx = P.ctx;
   if (g <= 0.01) return;
@@ -890,6 +908,8 @@ export default {
         }
       }
       out.push({ h: 'Filo rettilineo' }, { tex: `${Bc('B')} = \\dfrac{\\mu_0\\,|I|}{2\\pi\\,r}` });
+      const r = spec.show.probe ? probeR(spec) : null;
+      if (r > 0) out.push({ tex: `r = ${uq('cm', r * 100, 1)}` }, { tex: `${Bc('B')} = ${Bc(fmtBTeX(Math.hypot(...fieldAt2D(spec, spec.probe.x, spec.probe.y))))}` });
     } else if (spec.mode === 'loop') {
       const { I, R } = spec.loop;
       const Bc0 = MU0 * Math.abs(I) / (2 * Math.max(R, 1e-4));

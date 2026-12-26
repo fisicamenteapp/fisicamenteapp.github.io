@@ -173,7 +173,7 @@ export default {
     { label: 'Lancio dal punto più basso', values: { scene: 'free', L: 1.5, th0: 0, v0: 3.8, g: 9.81, gam: 0, showHarm: false, showTrace: true } },
     { label: 'Giro completo (v₀ ≥ √5gL)', values: { scene: 'free', L: 1.2, th0: 0, v0: 7.8, g: 9.81, gam: 0, showHarm: false, showTrace: false } },
     { label: 'Pendolo che batte il secondo', values: { scene: 'free', L: 0.99, th0: 8, v0: 0, g: 9.81, gam: 0, showTrace: true } },
-    { label: 'Sulla Luna', values: { scene: 'free', L: 1.5, th0: 20, v0: 0, g: 1.62, gam: 0, showTrace: true } },
+    { label: 'Sulla Luna', keep: true, values: { scene: 'free', g: 1.62 } },
     { label: 'Smorzato', values: { scene: 'free', L: 1.5, th0: 40, v0: 0, g: 9.81, gam: 0.15, showTrace: true } },
   ],
 
@@ -497,7 +497,7 @@ export default {
         goal: { ask: 'Prova tu: riduci $\\theta_0$ finché le due palline vanno insieme.', only: ['th0'], test: p => Math.abs(p.th0) <= 15 && p.th0 !== 0,
           ok: 'Fino a circa 15° la differenza fra $\\sin\\theta$ e $\\theta$ è dell’1%. Solo lì il periodo non dipende dall’ampiezza.' } },
       { title: 'Lanciato dal basso', play: true, set: { th0: 0, v0: 3.8 }, sym: 'v0',
-        say: 'Ora l’energia è tutta nella $[vel velocità]$ iniziale. Salendo diventa quota: la pallina si ferma dove $mgh = \\frac{1}{2}mv_0^2$, qui a 0,74 m dal punto più basso.' },
+        say: 'Ora l’energia è tutta nella $[vel \\text{velocità}]$ iniziale. Salendo diventa quota: la pallina si ferma dove $mgh = \\frac{1}{2}mv_0^2$, qui a 0,74 m dal punto più basso.' },
       { title: 'Il giro completo', set: { L: 1.2, th0: 0, v0: 5, showTrace: false }, sym: 'v0',
         say: 'Per girare non basta arrivare in cima. Lassù la pallina deve andare ancora abbastanza veloce da tenere teso il filo.',
         goal: { ask: 'Prova tu: aumenta $[vel v_0]$ finché il giro riesce col filo teso.', only: ['v0'], test: p => Math.abs(p.v0) >= Math.sqrt(5 * p.g * p.L),

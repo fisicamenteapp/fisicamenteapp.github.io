@@ -55,21 +55,26 @@ function tag(P, S, key, a, b, src, color, { side = null, at = 0.6, alpha = 1, si
   tex(P, cx, cy - (B.top + B.bot) / 2, src, { size, color, halo: S.M.bg, alpha: alpha * rate01(g) });
 }
 
-// Geometria: vertice in alto T = (0, L sinα); s misura la distanza lungo il piano da T, positiva verso il basso.
+// Geometria: s misura la strada lungo il piano, positiva verso il basso, da 0 (blocco in cima) a L (blocco in fondo): L è la strada percorsa davvero.
+// O è il punto s = 0, sotto il centro del blocco; la rampa sporge mezzo blocco per parte, dal vertice in alto T alla base B.
 function geom(p) {
   const a = p.alpha * deg, c = Math.cos(a), sn = Math.sin(a);
-  const T = [0, p.L * sn], B = [p.L * c, 0], d = [c, -sn], n = [sn, c];
+  const R = p.L + BW, T = [0, R * sn], B = [R * c, 0], d = [c, -sn], n = [sn, c], O = [T[0] + d[0] * BW / 2, T[1] + d[1] * BW / 2];
   // Carrucola in cima al piano, tangente alla retta del centro del blocco e verticale sul lato sinistro.
   const PC = [T[0] + n[0] * (BH / 2 - RP) - d[0] * 0.6, T[1] + n[1] * (BH / 2 - RP) - d[1] * 0.6];
   const pPlane = [PC[0] + n[0] * RP, PC[1] + n[1] * RP];
   const pHang = [PC[0] - RP, PC[1]];
   const y2Min = BH2 / 2, y2Max = Math.max(y2Min + 0.2, PC[1] - RP - BH2 / 2 - 0.12);
   const y20 = clamp(T[1] * 0.52, y2Min + 0.35, y2Max - 0.25);
-  return { a, c, sn, T, B, d, n, PC, pPlane, pHang, y2Min, y2Max, y20 };
+  return { a, c, sn, T, B, O, d, n, PC, pPlane, pHang, y2Min, y2Max, y20 };
 }
 
+const sMinOf = p => (isPulley(p) ? 0.35 : 0);   // con la carrucola resta il posto per la fune
 // Quota attuale della massa appesa m₂ in funzione dello spostamento del blocco m₁.
 const y2Of = (st, g) => clamp(g.y20 + (st.s - st.s0), g.y2Min, g.y2Max);
+
+// Capo del piano da cui parte il blocco: in fondo se sale (lancio o forza verso l'alto), altrimenti in cima.
+const startOf = p => (p.v0 < 0 || (!p.v0 && dynamics(0, p, geom(p)).Fdrive < 0) ? p.L : sMinOf(p));
 
 // Durata prevista della corsa (s), per la scala dei tempi dei grafici sulla scena.
 let runCache = { key: '', T: 3 };
@@ -148,7 +153,7 @@ const INCLINE = {
     { key: 'mus', label: 'Attrito statico μs', unit: '', min: 0, max: 1.2, step: 0.01, value: 0.5, quick: true, inView: true, tune: true },
     { key: 'muk', label: 'Attrito dinamico μd', unit: '', min: 0, max: 1.2, step: 0.01, value: 0.3, tune: true },
     { key: 'v0', label: 'Velocità iniziale v₀ (+ giù)', unit: 'm/s', min: -30, max: 30, step: 0.1, value: 0 },
-    { key: 's0', label: 'Posizione iniziale s₀', unit: 'm', min: BW / 2, max: 50 - BW / 2, step: 0.1, value: 2.5 },
+    { key: 's0', label: 'Posizione iniziale s₀ (0 = in cima)', unit: 'm', min: 0, max: 50, step: 0.1, value: 0 },
     { key: 'g', label: 'Gravità g', unit: 'm/s²', min: 1, max: 25, step: 0.01, value: 9.81, tune: true },
     { key: 'show3d', type: 'toggle', label: 'Vista 3D', value: true, live: true },
     { key: 'showComp', type: 'toggle', label: 'Scomponi il peso', value: false, live: true },
@@ -158,18 +163,19 @@ const INCLINE = {
   ],
 
   presets: [
-    { label: 'Fermo per attrito', values: { scene: 'free', alpha: 25, m: 2, mus: 0.6, muk: 0.4, v0: 0, s0: 2 } },
-    { label: 'Scivola', values: { scene: 'free', alpha: 35, m: 2, mus: 0.5, muk: 0.3, v0: 0, s0: 1.5 } },
-    { label: 'Spinto verso l\'alto', values: { scene: 'free', alpha: 30, m: 2, mus: 0.4, muk: 0.25, v0: -6, s0: 8.5 } },
-    { label: 'Senza attrito', values: { scene: 'free', alpha: 30, m: 2, mus: 0, muk: 0, v0: 0, s0: 1 } },
-    { label: 'Trainato su da forza parallela', values: { scene: 'force', alpha: 30, m: 2, mus: 0.4, muk: 0.25, F: 20, fDir: 'par', v0: 0, s0: 8.5 } },
-    { label: 'Forza orizzontale (aumenta N)', values: { scene: 'force', alpha: 35, m: 2, mus: 0.4, muk: 0.25, F: 24, fDir: 'horiz', v0: 0, s0: 6 } },
-    { label: 'Carrucola: m₂ trascina su m₁', values: { scene: 'pulley', alpha: 30, L: 10, m: 2, m2: 2.2, mus: 0.35, muk: 0.2, v0: 0, s0: 7 } },
-    { label: 'Carrucola: m₁ scende e alza m₂', values: { scene: 'pulley', alpha: 35, L: 10, m: 3, m2: 1.0, mus: 0.25, muk: 0.15, v0: 0, s0: 2.5 } },
+    { label: 'Fermo per attrito', values: { scene: 'free', alpha: 25, m: 2, mus: 0.6, muk: 0.4, v0: 0, s0: 1.5 } },
+    { label: 'Scivola', values: { scene: 'free', alpha: 35, m: 2, mus: 0.5, muk: 0.3, v0: 0, s0: 0 } },
+    { label: 'Spinto verso l\'alto', values: { scene: 'free', alpha: 30, m: 2, mus: 0.4, muk: 0.25, v0: -6, s0: 8 } },
+    { label: 'Senza attrito', keep: true, values: { scene: 'free', mus: 0, muk: 0 } },
+    { label: 'Trainato su da forza parallela', values: { scene: 'force', alpha: 30, m: 2, mus: 0.4, muk: 0.25, F: 20, fDir: 'par', v0: 0, s0: 8 } },
+    { label: 'Forza orizzontale (aumenta N)', values: { scene: 'force', alpha: 35, m: 2, mus: 0.4, muk: 0.25, F: 24, fDir: 'horiz', v0: 0, s0: 5.5 } },
+    { label: 'Carrucola: m₂ trascina su m₁', values: { scene: 'pulley', alpha: 30, L: 10, m: 2, m2: 2.2, mus: 0.35, muk: 0.2, v0: 0, s0: 6.5 } },
+    { label: 'Carrucola: m₁ scende e alza m₂', values: { scene: 'pulley', alpha: 35, L: 10, m: 3, m2: 1.0, mus: 0.25, muk: 0.15, v0: 0, s0: 2 } },
   ],
 
-  // L'attrito dinamico non supera mai quello statico.
+  // L'attrito dinamico non supera mai quello statico. Con una lunghezza nuova il blocco riparte da un capo del piano: L è la strada da fare.
   coerce(p, key) {
+    if (key === 'L') p.s0 = startOf(p);
     if (key === 'mus' && p.muk > p.mus) p.muk = p.mus;
     if (key === 'muk' && p.muk > p.mus) p.mus = p.muk;
   },
@@ -181,23 +187,22 @@ const INCLINE = {
     const w = g.B[0] - xmin + 0.8;
     if (p.showTrace) return { xmin, xmax: g.B[0] + 0.8 + 0.6 * w, ymin: -Math.max(ymax, 0.8 * w), ymax };
     // iPad: posto a sinistra per la condizione, che altrimenti finisce sulla rampa.
-    const mid = innerWidth > 680 && innerWidth < 1180 && !guided() ? { left: 70 } : null;
+    const mid = innerWidth > 680 && innerWidth < 1180 && !guided() ? { left: 86 } : null;
     return { room: mid, xmin, xmax: g.B[0] + 0.8, ymin: guided() ? -0.27 * ymax : -0.6, ymax };   // in lezione la condizione sta sotto il suolo
   },
 
   follow(st, p) {
     const g = geom(p);
-    const cx = g.T[0] + g.d[0] * st.s + g.n[0] * BH / 2;
-    const cy = g.T[1] + g.d[1] * st.s + g.n[1] * BH / 2;
+    const cx = g.O[0] + g.d[0] * st.s + g.n[0] * BH / 2;
+    const cy = g.O[1] + g.d[1] * st.s + g.n[1] * BH / 2;
     return { mode: 'contain', pts: [[cx, cy]], margin: 0.015, padPx: 4, maxOut: 4 };
   },
 
   init(p) {
-    const g = geom(p), sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
-    const s0 = clamp(p.s0, sMin, p.L - BW / 2);
+    const g = geom(p), s0 = clamp(p.s0, sMinOf(p), p.L);
     return {
       t: 0, s: s0, s0, v: p.v0, Q: 0, done: false, ...dynamics(p.v0, p, g),
-      tr: [[0, g.d[0] * s0]], trY: [[0, g.T[1] + g.d[1] * s0]],
+      tr: [[0, g.O[0] + g.d[0] * s0]], trY: [[0, g.O[1] + g.d[1] * s0]],
     };
   },
 
@@ -218,8 +223,8 @@ const INCLINE = {
     st.Q += Math.abs(dyn.f * ds) * (dyn.regime === 'dinamico' ? 1 : 0);
     st.t += dt;
     Object.assign(st, dyn);
-    const sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
-    if (st.s >= p.L - BW / 2) { st.s = p.L - BW / 2; st.done = true; }
+    const sMin = sMinOf(p);
+    if (st.s >= p.L) { st.s = p.L; st.done = true; }
     if (st.s <= sMin && st.v < 0) { st.s = sMin; st.done = true; }
     if (isPulley(p)) {
       const y2 = g.y20 + (st.s - st.s0);
@@ -233,12 +238,11 @@ const INCLINE = {
       st.t += (Math.abs(vOld + vEnd) > 1e-9 ? 2 * r / (vOld + vEnd) : dt) - dt;
       st.v = vEnd;
     }
-    st.tr?.push([st.t, g.T[0] + g.d[0] * st.s]); st.trY?.push([st.t, g.T[1] + g.d[1] * st.s]);
+    st.tr?.push([st.t, g.O[0] + g.d[0] * st.s]); st.trY?.push([st.t, g.O[1] + g.d[1] * st.s]);
   },
 
   retune(st, p) {
-    const sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
-    st.s = clamp(st.s, sMin, p.L - BW / 2);
+    st.s = clamp(st.s, sMinOf(p), p.L);
     Object.assign(st, dynamics(st.v, p, geom(p)));
   },
 
@@ -285,7 +289,7 @@ const INCLINE = {
     }
     const at3 = (x, y) => (view3 ? view3.p(x, y, 0) : [x, y]), hue = c => ink?.vec[c];
     const pick = (id, tex, c) => ({ id, tex, color: hue(c), on: lit.has(id), run: () => { lit.has(id) ? lit.delete(id) : lit.add(id); } });
-    const [bx, by] = at3(g.T[0] + g.d[0] * st.s + g.n[0] * h, g.T[1] + g.d[1] * st.s + g.n[1] * h), P1 = isPulley(p) ? 'P_1' : 'P';
+    const [bx, by] = at3(g.O[0] + g.d[0] * st.s + g.n[0] * h, g.O[1] + g.d[1] * st.s + g.n[1] * h), P1 = isPulley(p) ? 'P_1' : 'P';
     const list = [
       {
         key: 'block', title: isPulley(p) ? '\\text{blocco } m_1' : 'il blocco',
@@ -322,22 +326,23 @@ const INCLINE = {
 
   handles(s, p) {
     const g = geom(p);
-    const C = [g.T[0] + g.d[0] * s.s + g.n[0] * BH / 2, g.T[1] + g.d[1] * s.s + g.n[1] * BH / 2];
+    const C = [g.O[0] + g.d[0] * s.s + g.n[0] * BH / 2, g.O[1] + g.d[1] * s.s + g.n[1] * BH / 2];
     const V = solid(p) ? view3 : null, q = (a, z) => { const [x, y] = V ? V.p(a[0], a[1], z) : a; return { x, y }; };
     return [{ id: 'block', ...q(C, 0), r: 30 }, { id: 'alpha', ...q(g.T, ZF) }, { id: 'L', ...q(g.B, ZF) }];
   },
 
   drag(id, wx, wy, p) {
     if (solid(p) && view3) [wx, wy] = view3.unproject(wx, wy, id === 'block' ? 0 : ZF);
-    if (id === 'alpha') p.alpha = clamp(Math.round(Math.asin(clamp(wy / p.L, 0, 1)) / deg), 0, 60);
+    if (id === 'alpha') p.alpha = clamp(Math.round(Math.asin(clamp(wy / (p.L + BW), 0, 1)) / deg), 0, 60);
     if (id === 'L') {
       const c = Math.max(0.2, Math.cos(p.alpha * deg));
-      p.L = clamp(Math.round((wx / c) * 2) / 2, 2, 50);
+      p.L = clamp(Math.round((wx / c - BW) * 2) / 2, 2, 50);
+      p.s0 = startOf(p);
     }
     if (id === 'block') {
-      const g = geom(p), sMin = isPulley(p) ? BW / 2 + 0.35 : BW / 2;
-      const s = (wx - g.T[0]) * g.d[0] + (wy - g.T[1]) * g.d[1];
-      p.s0 = clamp(Math.round(s * 10) / 10, sMin, p.L - BW / 2);
+      const g = geom(p);
+      const s = (wx - g.O[0]) * g.d[0] + (wy - g.O[1]) * g.d[1];
+      p.s0 = clamp(Math.round(s * 10) / 10, sMinOf(p), p.L);
     }
   },
 
@@ -349,8 +354,8 @@ const INCLINE = {
     ink = M;
     if (!S.snap) { above = P.cam.h - P.S(0, 0)[1]; }
     const [alpha, Lv] = S.smooth('alpha', [p.alpha, p.L], 0.12, live), [sPos] = S.smooth('s', [st.s], 0.12, live);
-    const g = geom({ ...p, alpha, L: Lv }), { T, B, d, n, PC, pPlane, pHang } = g;
-    const at = (s, h = 0) => [T[0] + d[0] * s + n[0] * h, T[1] + d[1] * s + n[1] * h];
+    const g = geom({ ...p, alpha, L: Lv }), { T, B, O, d, n, PC, pPlane, pHang } = g;
+    const at = (s, h = 0) => [O[0] + d[0] * s + n[0] * h, O[1] + d[1] * s + n[1] * h];
     const add = (A, v, k) => [A[0] + v[0] * k, A[1] + v[1] * k];
     const dS = [d[0], -d[1]], inS = [-n[0], n[1]];
 
@@ -380,7 +385,7 @@ const INCLINE = {
     // Quote: α alla base e L lungo il piano.
     if (alpha > 0.5) {
       // La lunghezza non cambia forze né accelerazione: si misura solo mentre la si trascina.
-      if (ui.active === 'L' || deriving()) brace(P, T, B, symVal(P, 'L', uq('m', Lv, Number.isInteger(p.L) ? 0 : 1)), { side: -1, gap: 12, grow: S.grow('braces', 0.4), color: M.text });
+      if (ui.active === 'L' || deriving()) brace(P, at(0), at(Lv), symVal(P, 'L', uq('m', Lv, Number.isInteger(p.L) ? 0 : 1)), { side: -1, gap: 12, grow: S.grow('braces', 0.4), color: M.text });
       if (V) {   // sulla faccia davanti della rampa, non nel suo centro
         const zf = ZF + 0.02, R = 1.05, k = S.grow('alpha', 0.7), arc = Array.from({ length: 25 }, (_, i) => { const t = Math.PI - g.a * k * i / 24; return V.p(B[0] + R * Math.cos(t), R * Math.sin(t), zf); });
         const inPlane = P.S; P.S = flatS; P.line(arc, { color: M.vec.acc, width: 2.6 }); P.S = inPlane;
@@ -646,7 +651,7 @@ const INCLINE = {
 
   // Lezione guidata (vedi core/guide.js): il peso si scompone, l'attrito tiene o frena, poi una forza esterna e la fune.
   lesson: {
-    base: { scene: 'free', alpha: 30, L: 10, m: 2, m2: 2.2, F: 20, fDir: 'par', mus: 0.5, muk: 0.3, v0: 0, s0: 2, g: 9.81, showComp: true, showVel: true, showAcc: false, showTrace: false },
+    base: { scene: 'free', alpha: 30, L: 10, m: 2, m2: 2.2, F: 20, fDir: 'par', mus: 0.5, muk: 0.3, v0: 0, s0: 1.5, g: 9.81, showComp: true, showVel: true, showAcc: false, showTrace: false },
     steps: [
       { title: 'Il peso si divide in due', set: { alpha: 25 }, sym: 'alpha',
         say: 'Il $[weight peso]$ punta in giù, ma il blocco può muoversi solo lungo il piano. Conviene dividerlo in due: $[weight P_{\\parallel}]$ tira lungo il piano, $[weight P_{\\perp}]$ preme contro il piano.' },
@@ -662,15 +667,15 @@ const INCLINE = {
           ok: 'Cede appena $\\tan\\alpha$ supera $[friction \\mu_s]$, cioè poco sotto i 27°. Così si misura un coefficiente d’attrito: basta inclinare.' } },
       { title: 'In moto frena meno', play: true, set: { alpha: 27, showAcc: true }, derive: 'acc',
         say: 'Partito il blocco, l’attrito diventa dinamico: vale $[friction f_d] = [friction \\mu_d] [normal N]$ ed è più piccolo di prima. Perciò appena oltre la soglia il blocco accelera subito.' },
-      { title: 'Lanciato in salita', play: true, set: { mus: 0.4, muk: 0.25, v0: -6, s0: 8.5 },
-        say: 'L’attrito è sempre contrario alla $[vel velocità]$. In salita si somma a $[weight P_{\\parallel}]$ e il blocco si ferma presto; in discesa lo contrasta e il ritorno è più lento.' },
-      { title: 'Una spinta orizzontale', set: { scene: 'force', fDir: 'horiz', F: 20, alpha: 20, mus: 0.05, muk: 0.03, s0: 5.6 }, sym: 'alpha',
+      { title: 'Lanciato in salita', play: true, set: { mus: 0.4, muk: 0.25, v0: -6, s0: 8 },
+        say: 'L’attrito è sempre contrario alla $[vel \\text{velocità}]$. In salita si somma a $[weight P_{\\parallel}]$ e il blocco si ferma presto; in discesa lo contrasta e il ritorno è più lento.' },
+      { title: 'Una spinta orizzontale', set: { scene: 'force', fDir: 'horiz', F: 20, alpha: 20, mus: 0.05, muk: 0.03, s0: 5.1 }, sym: 'alpha',
         say: 'L’attrito è quasi nullo e una forza orizzontale $[applied F]$ di 20 N, circa quanto il peso, spinge il blocco. La parte $[applied F]\\cos\\alpha$ lo porta in su; l’altra preme sul piano e fa crescere $[normal N]$.',
         goal: { ask: 'Prova tu: trova l’inclinazione a cui il blocco resta in equilibrio.', only: ['alpha'], test: p => { const y = dynamics(0, p, geom(p)); return Math.abs(y.Fdrive) <= p.mus * y.N; },
           ok: 'Circa 45°. L’equilibrio chiede $[applied F]\\cos\\alpha = mg\\sin\\alpha$, cioè $\\tan\\alpha = \\frac{F}{mg}$, che qui vale quasi 1.' } },
-      { title: 'Due corpi, una fune', play: true, set: { scene: 'pulley', m2: 2.2, mus: 0.35, muk: 0.2, s0: 7, showAcc: true }, derive: 'acc',
+      { title: 'Due corpi, una fune', play: true, set: { scene: 'pulley', m2: 2.2, mus: 0.35, muk: 0.2, s0: 6.5, showAcc: true }, derive: 'acc',
         say: 'La fune lega i due corpi: stessa accelerazione, stessa $[tension T]$. Su $m_1$ il piano regge una parte del peso, su $m_2$ no: qui è $m_2$ a scendere.' },
-      { title: 'L’attrito che basta', set: { scene: 'pulley', m2: 1.6, mus: 0.1, muk: 0.05, s0: 7 }, sym: 'mus',
+      { title: 'L’attrito che basta', set: { scene: 'pulley', m2: 1.6, mus: 0.1, muk: 0.05, s0: 6.5 }, sym: 'mus',
         say: 'Se il sistema è fermo, l’attrito deve coprire la differenza fra $[weight P_{1\\parallel}]$ e $[weight P_2]$. Il verso non è fissato: qui il blocco tende a salire, quindi $[friction f_s]$ punta in basso.',
         goal: { ask: 'Prova tu: aumenta $[friction \\mu_s]$ finché tutto resta fermo.', only: ['mus'], test: p => p.mus >= 0.347,
           ok: 'Basta circa 0,35: la differenza è 5,9 N e $[normal N]$ è 17 N. Oltre quel valore l’attrito non cresce, resta quello che serve.' } },

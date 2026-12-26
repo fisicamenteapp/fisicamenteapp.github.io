@@ -107,7 +107,11 @@ theoryBody.innerHTML = '<div class="theory"></div>';
 // Aprendo o chiudendo l'ispettore la scena scorre morbida di metà della sua larghezza: resta centrata nello spazio libero.
 insp.onChange = (before, after) => cam.flyTo({ scale: cam.scale, cx: cam.cx - ((before - after) / 2) / cam.scale, cy: cam.cy }, 0.35);
 insp.onSection = sec => { app.formulasDirty = true; if (sec === 'formulas') { renderFormulas(); app.formulasDirty = false; } };
-insp.onLesson = () => { if (app.exp?.lesson) guide.open(app.exp.id, app.exp.lesson, 0); };
+// Dalla barra la lezione riparte dal passo lasciato, come dalla scheda Teoria; se era finita, dall'inizio.
+insp.onLesson = () => {
+  const l = app.exp?.lesson;
+  if (l) { const at = store.get('guide.' + app.exp.id, 0); guide.open(app.exp.id, l, at < l.steps.length ? at : 0); }
+};
 const keyFormulas = new KeyFormulas();
 const derive = new DerivationOverlay();
 // Spazio riservato dalla derivazione ai lati della scena (zero se chiusa); protetta perché padFn può servire prima che derive esista.
@@ -562,9 +566,16 @@ function applyScenarioFromUrl(sc) {
 
 // Situazione tipica (o i valori iniziali, se pr è null) dell'esperimento aperto.
 function applyPreset(pr) {
+  const past = traces.list;
   stopSweep(); traces.clear(); insp.el.classList.remove('no-key');   // il caso nuovo può avere formule anche se il precedente no
   // Situazioni costruite dall'esperimento stesso (pannelli fatti a mano): pr.apply(api).
   if (pr?.apply) { pr.apply(api); syncParams(); syncUrl(); return; }
+  // Un caso che cambia una cosa sola («Sulla Luna», «Senza attrito») lascia il resto com'è; i valori di prima restano da confrontare.
+  if (pr?.keep) {
+    traces.list = past; traces.begin(); Object.assign(app.params, pr.values); traces.finish();
+    syncParams(); resetSim({ autoFit: false }); fitView(); syncUrl();
+    return;
+  }
   // La durata non passa da un caso all'altro: se il caso non la dice vale quella dell'esperimento.
   if (pr) Object.assign(app.params, 'tMax' in app.params ? { tMax: defaults(app.exp).tMax } : {}, pr.values); else app.params = defaults(app.exp);
   syncParams(); resetSim({ autoFit: false }); fitView();
@@ -714,7 +725,7 @@ function renderFormulas() {
   const box = formulaBody.firstChild;
   if (typeof out === 'string') { box.innerHTML = out; return; }
   box.innerHTML = list.map(f => {
-    if (f.h) return `<div class="fh">${f.h}</div>`;
+    if (f.h) return `<div class="fh">${unitCase(f.h)}</div>`;
     if (f.html) return f.html;
     return `<div class="f ${f.cls || ''}">${tex(f)}</div>`;
   }).join('');
@@ -1005,8 +1016,11 @@ function loadExperiment(id) {
   }
 }
 
-// Durante una lezione i parametri sono quelli del passo: i valori salvati dell'utente non si toccano.
-function saveParams() { if (!guide.active) store.set('params.' + app.exp.id, app.params); }
+// Durante una lezione i parametri sono quelli del passo, e nella dimostrazione del gesto si muovono da soli: i valori salvati dell'utente non si toccano.
+// I titoletti sono in maiuscolo, le unità no: 2 µC non è 2 MC.
+const unitCase = h => String(h).replace(/\{,\}/g, ",").replace(/([\d)][\s\u00a0\u202f]+)([a-zµμ°Ω][\w/²³µμΩ·]{0,4})(?![\wàèéìòù’'])/gi, (m, a, u) => (/^(?:[munpkµμ]?(?:m|C|A|V|T|N|J|W|F|g|s|Hz|Pa)|cm|m\/s²?|m\/s\^2|kg|°C?|K|Ω|kΩ|mol|L)$/.test(u) ? `${a}<span style="text-transform:none">${u}</span>` : m));
+
+function saveParams() { if (!guide.active && !law.stopDemo) store.set('params.' + app.exp.id, app.params); }
 
 function resetSim({ fit = false, autoFit = true } = {}) {
   const prevT = app.sim?.t ?? 0, wasCamUser = app.camUser;

@@ -2246,7 +2246,7 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
     -webkit-overflow-scrolling: touch;
     padding: 6px 14px 20px;
   }
-  body.insp-open #keyParams {
+  body.insp-open:not(.guided) #keyParams {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -2260,6 +2260,7 @@ body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
     max-width: calc(100vw - 20px);
   }
   body.has-rail:not(.lesson) .key-params { left: calc(env(safe-area-inset-left) + 84px); }
+  body.guided .key-params.collapsed { left: auto; right: calc(env(safe-area-inset-right) + 10px); }   /* in lezione le formule stanno a sinistra */
   .key-params:not(.collapsed),
   .key-params:has(.kp-dock.has-exprs):not(.collapsed) {
     width: calc(100vw - 20px);

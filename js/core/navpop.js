@@ -3,6 +3,7 @@
 // e di cambiare la situazione fisica o applicare un caso notevole senza appesantire l'ispettore.
 import { icons } from './icons.js';
 import { mathHTML, setMathText } from './mathlabel.js';
+import { norm, searchKey, searchWords, searchHit } from './cerca.js';
 
 const SEARCH_ICON = `<svg class="i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
 
@@ -229,15 +230,18 @@ export class QuickNav {
 
     if (q) {
       heading = 'Risultati ricerca';
+      const words = searchWords(q);
       for (const a of this.areas) {
         for (const e of a.experiments) {
-          const hay = `${e.title} ${e.subtitle ?? ''} ${a.title} ${e.id ?? ''}`.toLowerCase();
-          if (hay.includes(q)) exps.push({ exp: e, area: a });
+          if (searchHit(searchKey(e.id, e.title, a.title, e.subtitle ?? '', a.subject ?? 'fisica'), words)) exps.push({ exp: e, area: a });
         }
         for (const s of (a.soon ?? [])) {
           if (s.toLowerCase().includes(q)) soonItems.push(`${s} · ${a.title}`);
         }
       }
+      // Prima chi ha le parole nel titolo.
+      const inTitle = x => (searchHit(' ' + norm(x.exp.title).replace(/[^a-z0-9 ]+/g, ' '), words) ? 0 : 1);
+      exps.sort((x, y) => inTitle(x) - inTitle(y));
       countText = exps.length === 1 ? '1 esperimento' : `${exps.length} esperimenti`;
     } else {
       const list = this.subjectAreas();

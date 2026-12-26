@@ -204,7 +204,7 @@ export function collapseKeyParams() {
 
 // Costruisce il dock flottante verticale/compatto di campi espressione + mini-slider traslucidi in alto a sinistra.
 // guided: in lezione aprirlo e ridurlo non cambia la preferenza salvata; forceOpen: la prova chiede un cursore che sta qui dentro,
-// quindi si apre anche se l'utente lo tiene ridotto (sul telefono no: coprirebbe la scena, resta la pastiglia «Sliders»).
+// quindi si apre anche se l'utente lo tiene ridotto (sul telefono no: coprirebbe la scena, resta la pastiglia «Parametri»).
 export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], getText, setText, guided = false, forceOpen = false } = {}) {
   if (activePop && el.contains(activePop.anchor)) closeParamPopover();
   el.innerHTML = '';
@@ -246,7 +246,7 @@ export function buildKeyParams(el, defs, get, set, { onAfter, textDefs = [], get
     head.setAttribute('aria-expanded', String(!collapsed));
     head.title = collapsed ? 'Mostra i controlli rapidi' : 'Riduci i controlli per liberare lo schermo';
     const is2d = textDefs.some(t => /,\s*y\b/.test(t.label ?? ''));
-    headLbl.textContent = collapsed ? (textDefs.length ? (is2d ? 'f(x, y) · Sliders' : 'f(x) · Sliders') : 'Sliders') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
+    headLbl.textContent = collapsed ? (textDefs.length ? (is2d ? 'f(x, y) · Parametri' : 'f(x) · Parametri') : 'Parametri') : (textDefs.length ? 'Funzioni & parametri' : 'Parametri');
     headChev.textContent = collapsed ? '▾' : (mobile ? 'Chiudi ▴' : '▴');
     syncKpHeight(el);
   };

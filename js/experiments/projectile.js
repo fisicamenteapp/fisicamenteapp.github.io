@@ -137,7 +137,8 @@ function drawPast(P, M, past) {
     P.line(pts, { color: 'vel', width: 1.8, alpha: al });
     P.circle(...pts.at(-1), 3, { fill: 'muted', alpha: al });
     if (!key) return;
-    const [a, b] = P.S(...pts[Math.round(pts.length * 0.8)]);   // sul ramo che scende: in cima c'è la graffa dell'altezza
+    // Sul ramo che scende: in cima c'è la graffa dell'altezza. Una prova molto più corta la porta oltre l'arrivo, lontano da θ.
+    const end = P.S(...pts.at(-1)), [a, b] = end[0] - P.S(...pts[0])[0] < 170 ? end : P.S(...pts[Math.round(pts.length * 0.8)]);
     const val = DIM[key] ? symTeX(DIM[key], q[key], Number.isInteger(q[key]) ? 0 : undefined) : tn(q[key], 3);
     tex(P, a + 9, b - 6, `${TEX[key]}=${val}`, { size: 14, align: 'left', color: M.vec[HUE[key]] ?? M.text, halo: M.bg, alpha: al + 0.4 });
   });
@@ -274,7 +275,7 @@ export default {
     { label: 'Lancio verso il basso (−30°)', values: { scene: 'free', v0: 14, theta: -30, h0: 25, g: 9.81, k: 0 } },
     { label: 'Superare un muro', values: { scene: 'wall', v0: 22, theta: 50, h0: 0, xw: 22, hw: 10, g: 9.81, k: 0 } },
     { label: 'Angoli complementari (30° e 60°)', values: { scene: 'comp', v0: 20, theta: 30, h0: 0, g: 9.81, k: 0 } },
-    { label: 'Sulla Luna', values: { scene: 'free', v0: 10, theta: 45, h0: 0, g: 1.62, k: 0 } },
+    { label: 'Sulla Luna', keep: true, values: { scene: 'free', g: 1.62, k: 0 } },
     { label: 'Con l\'aria', values: { scene: 'free', v0: 25, theta: 45, h0: 0, g: 9.81, k: 0.02 } },
   ],
 

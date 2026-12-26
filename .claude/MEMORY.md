@@ -167,6 +167,10 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
 - **Colonna delle formule su iPad** (2026-12-25, revisione generale): fra 681 e 1179 px di larghezza le formule chiave occupano circa 330 px a destra e i modelli pieni ci finivano sotto. In `view`, a pannello chiuso, si riserva posto con `room` o allargando il rettangolo (`mid` in
   `circular`, `spring`, `pulleys`, `stevin`, `incline`; `masscenter` alza `ymax`). Un esperimento nuovo va provato a 1024×768 in tutti i suoi casi, non solo nel primo. `chartRight` ha `max` (x da non superare).
   Il nome di un caso non ripete quello della sua situazione: nella striscia comparivano due pastiglie uguali. In `\mathrm` il mini-TeX tratta lo spazio dopo `\cdot` e `\mu` come TeX (kg·m², μC).
+- **Giro del critico per profili, correzioni** (2026-12-26). `presets` con `keep: true` («Sulla Luna», «Senza attrito»): cambia solo i suoi `values`, il resto è dell'utente e i valori
+  di prima restano fra le tracce. Ricerca unica in `js/core/cerca.js` (Home e menu): un modulo nuovo va aggiunto anche ad `ALIAS`, con le parole che direbbe uno studente.
+  `incline`: `s` va da 0 a L ed è la strada percorsa davvero; la rampa disegnata sporge mezzo blocco per parte (`O` = punto s = 0) e cambiando L il blocco torna al capo di partenza (`startOf`).
+  `bfield` con un filo solo mostra r (`drawProbeR`). «▶ Lezione» riprende dal passo lasciato. `saveParams` tace durante la dimostrazione del gesto (`law.stopDemo`). Titoletti: `unitCase` tiene le unità fuori dal maiuscolo.
 
 ## Trappole note (gotchas)
 - Pannello Browser nascosto: `requestAnimationFrame` non gira. Con `?debug` usare `window.fisica.frame(performance.now())`
