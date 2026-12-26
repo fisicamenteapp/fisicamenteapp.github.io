@@ -12,6 +12,7 @@ import { fmt } from './core/math.js';
 import { paramControl, touchSlider } from './core/ui.js';
 import { look, updateLook, drawParticles } from './core/look.js';
 import { toast } from './core/pwa.js';
+import { phoneNote } from './core/phone.js';
 import { packParams, unpackParams, packScene, unpackScene, copyText } from './core/link.js';
 import { Lasso } from './core/lasso.js';
 import { drawVel, drawTrail, fbdFormulas, pickState, autoPicks, drawPicks } from './core/fbd.js';
@@ -2354,6 +2355,7 @@ if (fromLink) {
 if (fromLink || urlScenario || urlView) syncUrl();
 // Chi arriva da un link trova subito la scena che gli è stata mandata: la guida aspetta la prossima apertura.
 if (!isClean && !guide.active && !fromLink) tour.maybeAutoOpen();
+if (!isClean) phoneNote($('casesBar'));
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);

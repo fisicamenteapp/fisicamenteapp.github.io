@@ -2,6 +2,7 @@
 // La scena dal vivo sta in landing-teca.js e si carica a parte: se manca il 3D restano le figure ferme e tutto il resto funziona lo stesso.
 // Le miniature sono fotogrammi delle scene vere dell'app. Dati e miniature si rigenerano con tools/genera-home.py quando cambia il registro degli esperimenti.
 import './core/pwa.js';
+import { phoneNote } from './core/phone.js';
 import { AREE as TUTTE, PERCORSO } from './landing-dati.js';
 import { norm, searchKey, searchWords, searchHit } from './core/cerca.js';
 
@@ -10,6 +11,8 @@ const url = id => `app.html?exp=${encodeURIComponent(id)}`;
 const read = k => { try { return JSON.parse(localStorage.getItem('fs.' + k)); } catch { return null; } };
 // Titoli con simboli: in Computer Modern corsivo come nell'app.
 const nice = t => t.replace('z = f(x, y)', '<i>z</i> = <i>f</i>(<i>x</i>, <i>y</i>)').replace('eˣ, ln x e sin x', '<i>eˣ</i>, ln <i>x</i> e sin <i>x</i>');
+
+phoneNote();
 
 /* ---------- Scaffali ---------- */
 const AREE = [...TUTTE.filter(a => a.id !== 'lab'), ...TUTTE.filter(a => a.id === 'lab')];   // lavagna e costruttore in fondo: si comincia dalla fisica
