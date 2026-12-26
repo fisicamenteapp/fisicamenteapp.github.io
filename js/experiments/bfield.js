@@ -2,6 +2,7 @@ import { clamp, fmt, tn, deg, niceStep } from '../core/math.js';
 import { store } from '../core/store.js';
 import { el } from '../core/ui.js';
 import { Painter, dragGuides, alignTo } from '../core/render.js';
+import { conform, conformList, nextId } from '../core/link.js';
 import { SceneHistory } from '../core/history.js';
 import {
   MU0, MU0_2PI, RAMP_LO, RAMP_HI, rampT, wireRadius, newSpec, addWire,
@@ -777,6 +778,17 @@ export default {
   },
   unmount() { B.tool = 'select'; clearTimeout(B.warm); },
   get history() { return B.hist; },
+  sharedScene: {
+    get: () => B.spec,
+    clean(raw) {
+      const spec = conform(raw, newSpec());
+      if (!MODE_LABELS.some(([m]) => m === spec.mode)) spec.mode = 'wires';
+      spec.wires = conformList(raw.wires, w => conform(w, { x: 0, y: 0, I: 12 }));
+      spec.next = nextId(spec.wires);
+      return spec;
+    },
+    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; B.linesKey = null; B.l3Key = null; changed(); B.api.fit(); B.api.rebuildPanel(); },
+  },
   debugState: () => B,
 
   selectionBar() {

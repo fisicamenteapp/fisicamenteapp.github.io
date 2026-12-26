@@ -1,6 +1,7 @@
 import * as pl from '../../vendor/planck/planck.mjs';
 import { deg, clamp, fmt } from '../core/math.js';
 import { Painter, dragGuides, alignTo } from '../core/render.js';
+import { conform, conformList, nextId } from '../core/link.js';
 import { SceneHistory } from '../core/history.js';
 import { icons } from '../core/icons.js';
 import { store } from '../core/store.js';
@@ -1444,6 +1445,27 @@ export default {
     }, () => B.api.recordChange());
   },
   get history() { return B.hist; },
+  sharedScene: {
+    get: () => B.spec,
+    clean(raw) {
+      const spec = conform(raw, newSpec());
+      spec.objects = conformList(raw.objects, o => {
+        const make = o?.type === 'charge' ? MAKE.chargePos : Object.hasOwn(MAKE, o?.type) && MAKE[o.type];
+        return make && conform(o, make(0, 0), { extra: DYNAMIC.has(o.type) ? { q: 0 } : {}, props: PROPS[o.type] });
+      });
+      const on = id => spec.objects.some(o => o.id === id), end = { o: '', lx: 0, ly: 0 };
+      const MODEL = { spring: { a: end, b: end, k: 20, c: 0, L0: 1 }, rope: { a: end, b: end, L: 1 }, pulleyRope: { p: '', a: end, b: end }, force: { o: '', F: 10, angle: 0 } };
+      spec.links = conformList(raw.links, l => {
+        if (!Object.hasOwn(MODEL, l?.type)) return null;
+        const k = { type: l.type, ...conform(l, MODEL[l.type], { props: PROPS[l.type] }) };
+        const ok = k.type === 'force' ? on(k.o) : on(k.a.o) && on(k.b.o) && k.a.o !== k.b.o && (k.type !== 'pulleyRope' || objOf(spec, k.p)?.type === 'pulley');
+        return ok ? k : null;
+      });
+      spec.next = nextId(spec.objects, spec.links);
+      return spec;
+    },
+    set: spec => loadScene(spec),
+  },
 
   // Azioni rapide sull'oggetto selezionato, in una barretta sopra di esso.
   selectionBar(api) {

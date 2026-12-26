@@ -3,6 +3,7 @@ import { icons } from '../core/icons.js';
 import { store } from '../core/store.js';
 import { el } from '../core/ui.js';
 import { Painter, dragGuides, alignTo } from '../core/render.js';
+import { conform, conformList, nextId } from '../core/link.js';
 import { SceneHistory } from '../core/history.js';
 import { K, MU, pointField, pointField3, traceLine3, fibonacciSphere, drawFieldGrid } from '../core/electric.js';
 import { palette, mixHex, drawPlaneGrid, drawPlaneAxes, drawFieldLinesM, rampColor, chargeDisk, arrowS, tex, texWidth, sciTeX, Regia, reducedMotion } from '../core/manim.js';
@@ -976,6 +977,18 @@ export default {
   },
   unmount() { B.tool = 'select'; clearTimeout(B.warm); resetWaveHist(); },
   get history() { return B.hist; },
+  // Per «Copia link»: la scena, la sua versione ripulita se arriva da un indirizzo, e come si apre.
+  sharedScene: {
+    get: () => B.spec,
+    clean(raw) {
+      const base = newSpec(), spec = conform(raw, { ...base, show: { ...base.show, flow: true, show3d: false } });
+      const MODEL = { point: { q: 1 }, rod: { Q: 1, L: 0.5, angle: 0 }, plate: { sigma: 1, L: 1, angle: 0 } };
+      spec.sources = conformList(raw.sources, s => Object.hasOwn(MODEL, s?.type) && { type: s.type, ...conform(s, { x: 0, y: 0, ...MODEL[s.type] }, { props: PROPS[s.type] }) });
+      spec.next = nextId(spec.sources);
+      return spec;
+    },
+    set(spec) { B.spec = spec; B.sel = null; B.tool = 'select'; resetWaveHist(); changed(); B.api.fit(); B.api.rebuildPanel(); },
+  },
   debugState: () => B,   // solo per le verifiche (window.fisica.app.exp.debugState())
 
   selectionBar() {

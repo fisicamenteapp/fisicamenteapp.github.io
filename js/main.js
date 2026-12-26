@@ -11,7 +11,8 @@ import { store } from './core/store.js';
 import { fmt } from './core/math.js';
 import { paramControl, touchSlider } from './core/ui.js';
 import { look, updateLook, drawParticles } from './core/look.js';
-import './core/pwa.js';
+import { toast } from './core/pwa.js';
+import { packParams, unpackParams, packScene, unpackScene, copyText } from './core/link.js';
 import { Lasso } from './core/lasso.js';
 import { drawVel, drawTrail, fbdFormulas, pickState, autoPicks, drawPicks } from './core/fbd.js';
 import { buildQuickbar } from './core/quickbar.js';
@@ -393,6 +394,20 @@ function injectViewFit() {
   b.innerHTML = `<span class="vm-ic">${icons.target}</span><span class="vm-lab">Inquadra vista</span><kbd class="vm-kbd">0</kbd>`;
   b.onclick = () => { viewMenu.toggle(false); fitView(); };
   foot.prepend(b);
+  // La Lavagna è fatta di immagini, che in un indirizzo non stanno.
+  if (app.exp.id === 'board') return;
+  const l = document.createElement('button');
+  l.type = 'button';
+  l.className = 'vm-action';
+  l.id = 'viewLinkBtn';
+  l.title = 'Chi apre il link trova questa scena con gli stessi valori';
+  l.innerHTML = `<span class="vm-ic">${icons.link}</span><span class="vm-lab">Copia link con i valori</span>`;
+  l.onclick = async () => {
+    const ok = await copyText(sceneLink());
+    viewMenu.toggle(false);
+    toast(ok ? 'Link copiato, con i valori di adesso.' : 'Il browser non ha permesso di copiare il link.');
+  };
+  b.after(l);
 }
 
 function buildParams() {
@@ -508,6 +523,7 @@ function syncUrl() {
   try {
     const u = new URL(location.href);
     u.searchParams.set('exp', app.exp.id);
+    u.searchParams.delete('v'); u.searchParams.delete('s');   // i valori di un link valgono all'apertura, poi contano quelli salvati
     const sceneDef = findSceneDef(app.exp);
     const curVal = sceneDef ? app.params[sceneDef.key] : null;
     const isDefault = !sceneDef || curVal == null || String(curVal) === String(sceneDef.value);
@@ -518,6 +534,36 @@ function syncUrl() {
     else u.searchParams.delete('view');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   } catch {}
+}
+
+// Il link da mandare: la scena aperta con i valori di adesso (core/link.js). Appunti, istante del moto e zoom non ci sono.
+function sceneLink() {
+  const { exp } = app, u = new URL(location.pathname, location.href);
+  let q = '?exp=' + encodeURIComponent(exp.id);
+  if (exp.sharedScene) q += '&s=' + packScene(exp.sharedScene.get());
+  else { const v = packParams(exp.params ?? [], app.params); if (v) q += '&v=' + v; }
+  return u.href + q;
+}
+
+// Apre i valori di un link. Se qualcosa va storto l'esperimento torna com'era: un link rovinato non deve lasciare l'app guasta.
+function applyLink(v, s) {
+  const { exp } = app, oldP = app.params, oldS = exp.sharedScene && structuredClone(exp.sharedScene.get());
+  const spec = exp.sharedScene && s ? unpackScene(s) : null, vals = !exp.sharedScene && v ? unpackParams(exp.params ?? [], v) : {};
+  if (!spec && !Object.keys(vals).length) return false;
+  const show = () => { syncParams(); resetSim({ autoFit: false }); buildGraphTabs(); renderFormulas(); fitView(); };
+  try {
+    if (spec) exp.sharedScene.set(exp.sharedScene.clean(spec));
+    else {
+      app.params = { ...defaults(exp), ...vals };
+      if (exp.flatKey && app.params.show3d) app.params[exp.flatKey] = false;
+      show();
+    }
+    return true;
+  } catch (e) {
+    console.warn('Link non leggibile', e);
+    if (spec) exp.sharedScene.set(oldS); else { app.params = oldP; show(); }
+    return false;
+  }
 }
 
 function applyViewFromUrl(v) {
@@ -958,7 +1004,7 @@ function inspectorSwap() {
   insp.el.classList.add('swap');
 }
 
-function loadExperiment(id) {
+function loadExperiment(id, { lesson = true } = {}) {
   guide.close(true);
   closeDeriveMenu();
   if (app.exp) { sceneFade(); inspectorSwap(); }
@@ -1010,7 +1056,7 @@ function loadExperiment(id) {
   fitView();
   syncUrl();
   // Un esperimento che è tutto una lezione (exp.autoLesson) si apre su di essa, dal passo a cui si era arrivati.
-  if (exp.autoLesson && !isClean) {
+  if (exp.autoLesson && lesson && !isClean) {
     const at = store.get('guide.' + exp.id, 0);
     guide.open(exp.id, exp.lesson, at < exp.lesson.steps.length ? at : 0);
   }
@@ -2296,17 +2342,18 @@ const urlScenario = startParams.get('scenario');
 const urlView = startParams.get('view');
 const savedLast = store.get('lastExp', null);
 const initialExp = hasExperimentId(urlExp) ? urlExp : (hasExperimentId(savedLast) ? savedLast : 'charges');
-loadExperiment(initialExp);
-if (urlScenario) {
-  applyScenarioFromUrl(urlScenario);
+const linkV = hasExperimentId(urlExp) ? startParams.get('v') : null, linkS = hasExperimentId(urlExp) ? startParams.get('s') : null;
+const fromLink = !!(linkV || linkS);
+loadExperiment(initialExp, { lesson: !fromLink });
+if (fromLink) {
+  if (!applyLink(linkV, linkS)) toast('Questo link è incompleto: la scena si apre con i valori di prima.');
+} else {
+  if (urlScenario) applyScenarioFromUrl(urlScenario);
+  if (urlView) applyViewFromUrl(urlView);
 }
-if (urlView) {
-  applyViewFromUrl(urlView);
-}
-if (urlScenario || urlView) {
-  syncUrl();
-}
-if (!isClean && !guide.active) tour.maybeAutoOpen();
+if (fromLink || urlScenario || urlView) syncUrl();
+// Chi arriva da un link trova subito la scena che gli è stata mandata: la guida aspetta la prossima apertura.
+if (!isClean && !guide.active && !fromLink) tour.maybeAutoOpen();
 // KaTeX arriva con script "defer": se non era pronto al primo giro, ridisegna le formule.
 addEventListener('load', () => { renderTheory(); app.formulasDirty = true; });
 requestAnimationFrame(frame);

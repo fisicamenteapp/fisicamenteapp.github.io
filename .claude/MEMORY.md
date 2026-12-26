@@ -169,6 +169,7 @@ dimensioni (1280×800 e 1024×768), senza errori né sovrapposizioni; `bernoulli
   Il nome di un caso non ripete quello della sua situazione: nella striscia comparivano due pastiglie uguali. In `\mathrm` il mini-TeX tratta lo spazio dopo `\cdot` e `\mu` come TeX (kg·m², μC).
 - **Giro del critico per profili, correzioni** (2026-12-26). `presets` con `keep: true` («Sulla Luna», «Senza attrito»): cambia solo i suoi `values`, il resto è dell'utente e i valori
   di prima restano fra le tracce. Ricerca unica in `js/core/cerca.js` (Home e menu): un modulo nuovo va aggiunto anche ad `ALIAS`, con le parole che direbbe uno studente.
+- **Link con i valori** (`js/core/link.js`, voce nel menu Vista, 2026-12-26): `?exp=…&v=chiave:valore,…` per i parametri, `&s=` (JSON in base64url) per le scene a oggetti. Chi ha un pannello suo con una `spec` espone `sharedScene: { get, clean, set }` (`exp.scene` è già usato per altro): `clean` ricostruisce la scena da un modello, mai fidarsi dell'indirizzo. Il link vale all'apertura, poi `syncUrl` lo toglie. Un parametro nuovo entra da solo; rinominare una chiave rompe i link già mandati.
   `incline`: `s` va da 0 a L ed è la strada percorsa davvero; la rampa disegnata sporge mezzo blocco per parte (`O` = punto s = 0) e cambiando L il blocco torna al capo di partenza (`startOf`).
   `bfield` con un filo solo mostra r (`drawProbeR`). «▶ Lezione» riprende dal passo lasciato. `saveParams` tace durante la dimostrazione del gesto (`law.stopDemo`). Titoletti: `unitCase` tiene le unità fuori dal maiuscolo.
 

@@ -4,7 +4,7 @@
 
 const enabled = location.protocol === 'https:' || new URLSearchParams(location.search).has('sw');
 
-function toast(text, action, onAction) {
+export function toast(text, action, onAction) {
   document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
   el.className = 'toast';
