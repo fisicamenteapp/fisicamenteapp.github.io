@@ -837,10 +837,12 @@ const guide = new Guide({
     if (!insp.open) insp.setOpen(true);
     insp.setLesson(true);
     syncInkAway();
+    app.exp.lessonScene?.begin();
   },
   end(instant) {
     syncInkAway();
     derive.close(true);
+    app.exp.lessonScene?.end();
     insp.setLesson(app.mode === 'lesson');
     if (!beforeGuide.open) insp.setOpen(false);
     if (!instant) {
@@ -855,6 +857,7 @@ const guide = new Guide({
   enter(set, step) {
     derive.close(true);
     app.params = { ...defaults(app.exp), ...set };
+    app.exp.lessonScene?.enter(step);
     resetSim({ autoFit: false });
     app.running = false; updatePlayBtn();
     syncParams(); app.formulasDirty = true;

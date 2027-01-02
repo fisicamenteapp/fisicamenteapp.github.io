@@ -54,7 +54,9 @@ function newSpec() {
 }
 const add = (spec, s) => { s.id = 's' + spec.next++; spec.sources.push(s); return s; };
 const srcOf = id => B.spec.sources.find(s => s.id === id);
-const save = () => { store.set('charges.scene', B.spec); B.hist?.record(); };
+const save = () => { if (B.mine) return; store.set('charges.scene', B.spec); B.hist?.record(); };   // in lezione (B.mine) non si salva
+const Q = (x, y, q) => ({ type: 'point', x, y, q });
+const eAt = () => fieldAt(B.spec.probe.x, B.spec.probe.y);   // campo sulla sonda, per le prove della lezione
 
 // Estremi di una barra o di una lastra (centro, lunghezza, inclinazione).
 function ends(s) {
@@ -358,7 +360,9 @@ function trace(seed, dir, [x0, y0, x1, y1]) {
     // Passo più fine vicino alle cariche puntiformi, dove il campo cambia in fretta.
     let near = Infinity;
     for (const s of src) if (s.type === 'point') near = Math.min(near, Math.hypot(x - s.x, y - s.y));
-    const h = B.drag ? clamp(near * 0.3, 0.003, hMax) : clamp(near * 0.2, 0.002, hMax);
+    let h = B.drag ? clamp(near * 0.3, 0.003, hMax) : clamp(near * 0.2, 0.002, hMax);
+    // Vicino a barre e lastre il passo non supera mezza distanza: altrimenti la linea scavalca la lastra d'arrivo e ci rimbalza.
+    for (const s of src) if (s.type !== 'point') h = Math.min(h, Math.max(0.003, segDist(x, y, ...ends(s)) * 0.5));
     const u1 = unit(x, y);
     if (!u1) break;
     const u2 = unit(x + u1[0] * h / 2, y + u1[1] * h / 2);
@@ -617,6 +621,17 @@ function planePainter(P, V) {
   return PP;
 }
 
+// Sfera di raggio r attorno alla carica, a paralleli e meridiani: il reticolo è lo stesso per tutte, così a raggio doppio
+// si vede che ogni casella è quattro volte più grande.
+const RING = Array.from({ length: 49 }, (_, i) => [Math.cos(i / 24 * Math.PI), Math.sin(i / 24 * Math.PI)]);
+function drawSphere3(P, V, r, k) {
+  const o = { color: 'sel', width: 1.2, alpha: 0.42 * k };
+  for (let i = 1; i < 4; i++) { const a = i / 4 * Math.PI, y = r * Math.cos(a), q = r * Math.sin(a); m3.line(RING.map(([c, s]) => [q * c, y, q * s]), o); }
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI, ca = Math.cos(a), sa = Math.sin(a); m3.line(RING.map(([c, s]) => [r * s * ca, r * c, r * s * sa]), o); }
+  const [x, y] = P.cam.toScreen(...V.p(0, r, 0));
+  tex(P, x + 12, y - 12, r === B.spheres[0] ? 'r' : '2r', { size: 18, color: A.M.sel, halo: A.M.bg, align: 'left', alpha: k });
+}
+
 function draw3D(P, V, ui) {
   const M = A.M, k = V.k ?? 1, still = A.still, gl = m3.is3dActive() && !ui?.snapshot, show = B.spec.show;
   const PP = planePainter(P, V), { x0, y0, x1, y1 } = P.cam.bounds(), span = Math.max(x1 - x0, y1 - y0);
@@ -653,6 +668,7 @@ function draw3D(P, V, ui) {
       m3.fieldLines(l3, { alpha: k, fog: k, fogR, create: r.create, flow });
     } else drawLines3Canvas(P, V, l3, k, fogR);
   }
+  if (gl && B.spheres) for (const r of B.spheres) drawSphere3(P, V, r, k);
   for (const s of B.spec.sources) if (s.type !== 'point') drawBar(PP, s, s.id === B.sel);
   if (show.F && !still) {
     const p0 = A.p;
@@ -727,7 +743,7 @@ function nearest(s) {
   return t && { t, best };
 }
 function drawPairNote(P) {
-  const s = srcOf(B.sel), pts = B.spec.sources.filter(o => o.type === 'point'), n = nearest(s);
+  const s = B.quiet ? null : srcOf(B.sel), pts = B.spec.sources.filter(o => o.type === 'point'), n = nearest(s);
   const g = RL.on('note', n ? s.id + '-' + n.t.id : null, 0.55);
   if (!n) return;
   const { t, best } = n;
@@ -806,7 +822,7 @@ function drawForces(P) {
   for (const a of charges) for (const c of charges) if (a !== c) dmin = Math.min(dmin, Math.hypot(a.x - c.x, a.y - c.y));
   // Le frecce partono dal bordo della sfera e restano sotto metà della distanza: due cariche che si attraggono
   // non hanno più le frecce (e le etichette) sovrapposte a metà strada.
-  const kf = clamp(0.3 * (Number.isFinite(dmin) ? dmin : 0.3), 0.06, 0.25) / maxF;
+  const kf = clamp((B.quiet ? 0.5 : 0.3) * (Number.isFinite(dmin) ? dmin : 0.3), 0.06, 0.25) / maxF;
   const M = A.M, grow = rate.smooth(A.p('F'));
   // Freccia di una forza: parte dal bordo della sfera; il vettore mostrato insegue quello vero (transizione).
   const fromEdge = (c, F, key, color, opts, label) => {
@@ -870,7 +886,7 @@ function drawComponents(P, d, kf, detail) {
 // Carica selezionata (diversa da q₁): segmento da q₁ e angolo θ rispetto all'asse x.
 function drawPolar(P) {
   const s = srcOf(B.sel), ref = refCharge();
-  if (s?.type !== 'point' || !ref || s === ref) return;
+  if (B.mine || s?.type !== 'point' || !ref || s === ref) return;   // in lezione niente angolo: conta la distanza
   const r = Math.hypot(s.x - ref.x, s.y - ref.y), th = Math.atan2(s.y - ref.y, s.x - ref.x);
   P.line([[ref.x, ref.y], [s.x, s.y]], { color: 'handle', width: 1.5, dash: [6, 5], alpha: 0.8 });
   P.line([[ref.x, ref.y], [ref.x + Math.max(r * 0.6, 0.06), ref.y]], { color: 'muted', width: 1.2, dash: [3, 4] });
@@ -976,10 +992,27 @@ export default {
     B.warm = setTimeout(() => m3.warm3d(), 1500);
   },
   unmount() { B.tool = 'select'; clearTimeout(B.warm); resetWaveHist(); },
-  get history() { return B.hist; },
+  get history() { return B.mine ? null : B.hist; },
+  // In lezione la scena di chi guarda sta da parte (B.mine): non si salva e non entra nella cronologia.
+  lessonScene: {
+    begin() { B.mine = B.spec; },
+    enter(step) {
+      const s = newSpec();
+      Object.assign(s.show, { flow: true, show3d: false }, step.show);
+      for (const o of step.sources) add(s, { ...o });
+      if (step.probe) s.probe = { x: step.probe[0], y: step.probe[1] };
+      B.quiet = !!step.quiet; B.spheres = step.spheres ?? null;   // senza distanza e legge sulla scena; sfere in 3D
+      B.spec = s; B.sel = step.sel ?? null; B.tool = 'select'; B.moves = step.goal?.move ?? null;
+      resetWaveHist(); B.api.rebuildPanel();
+    },
+    end() {
+      B.spec = B.mine; B.mine = null; B.moves = null; B.spheres = null; B.quiet = false; B.sel = null; B.tool = 'select';
+      resetWaveHist(); B.api.rebuildPanel();
+    },
+  },
   // Per «Copia link»: la scena, la sua versione ripulita se arriva da un indirizzo, e come si apre.
   sharedScene: {
-    get: () => B.spec,
+    get: () => B.mine ?? B.spec,
     clean(raw) {
       const base = newSpec(), spec = conform(raw, { ...base, show: { ...base.show, flow: true, show3d: false } });
       const MODEL = { point: { q: 1 }, rod: { Q: 1, L: 0.5, angle: 0 }, plate: { sigma: 1, L: 1, angle: 0 } };
@@ -993,7 +1026,7 @@ export default {
 
   selectionBar() {
     const s = srcOf(B.sel);
-    if (!s || B.drag || B.tool !== 'select') return null;
+    if (!s || B.drag || B.mine || B.tool !== 'select') return null;
     let x = s.x, top = s.type === 'point' ? s.y + radius(s.q) : Math.max(...ends(s).map(p => p[1]));
     if (B.is3 && B.V) {
       // In vista 3D la barretta sta sopra l'oggetto visto dalla camera (coordinate proiettate).
@@ -1136,7 +1169,7 @@ export default {
 
   buildPanel(body, api) {
     body.innerHTML = '';
-    api.setRail([{ title: 'Sorgenti', items: TOOLS }], B.tool, (t, force) => { B.tool = !force && B.tool === t && t !== 'select' ? 'select' : t; api.rebuildPanel(); });
+    api.setRail(B.mine ? [] : [{ title: 'Sorgenti', items: TOOLS }], B.tool, (t, force) => { B.tool = !force && B.tool === t && t !== 'select' ? 'select' : t; api.rebuildPanel(); });
     if (B.tool !== 'select') body.appendChild(el('div', 'hint', 'Tocca la scena per aggiungere.'));
 
     const s = srcOf(B.sel);
@@ -1250,9 +1283,10 @@ export default {
     }
     const h = d3 ? hit3(sx, sy, api.cam) : hit(wx, wy, tol);
     // Spazio vuoto: in 2D si sposta la scena, in 3D (null) il dito fa girare la camera (exp.orbit).
-    if (!h) { if (B.sel) select(null); return d3 ? null : { pan: true }; }
+    if (!h) { if (B.sel && !B.mine) select(null); return d3 ? null : { pan: true }; }
+    if (B.moves && !B.moves.includes(h.probe ? 'probe' : h.s.id)) return d3 ? null : { pan: true };   // nella prova si muove solo ciò che si chiede
     if (h.probe) return moveGesture(B.spec.probe, wx, wy);
-    if (B.sel !== h.s.id) select(h.s.id);
+    if (B.sel !== h.s.id && !B.mine) select(h.s.id);
     return moveGesture(h.s, wx, wy);
   },
 
@@ -1263,9 +1297,45 @@ export default {
   },
 
   onKey(e) {
+    if (B.mine) return;
     if ((e.key === 'Backspace' || e.key === 'Delete') && B.sel) {
       B.spec.sources = B.spec.sources.filter(o => o.id !== B.sel); B.sel = null; changed(); B.api.rebuildPanel();
     }
+  },
+
+  lesson: {
+    steps: [
+      { title: 'Si spingono a vicenda', sources: [Q(-0.15, 0, 4), Q(0.15, 0, 1)], show: { lines: false, probe: false },
+        say: 'Cariche dello stesso segno si respingono, di segno opposto si attraggono. Le due $[force \\text{forze}]$ sono sempre uguali e opposte, anche se qui una carica è quattro volte l’altra.' },
+      { title: 'La distanza conta al quadrato', sources: [Q(-0.2, 0, 2), Q(0.2, 0, 2)], sel: 's2', show: { lines: false, probe: false },
+        say: 'La legge di Coulomb: $[force F] = k\\,|q_1 q_2| / r^2$. Ora le due cariche sono a 40 cm e si respingono con 0,225 N.',
+        goal: { ask: 'Prova tu: avvicina $q_2$ finché la forza diventa quattro volte più grande, 0,9 N.', move: ['s2'],
+          test: () => { const [a, b] = B.spec.sources; return Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - 0.2) < 0.008; },
+          ok: 'Basta dimezzare la distanza, 20 cm. La distanza è al quadrato: metà distanza, forza quadrupla.' } },
+      { title: 'Le forze si sommano', sel: 's3', quiet: true, show: { lines: false, probe: false },
+        sources: [Q(-0.17, -0.1, 2), Q(0.17, -0.1, -2), Q(0, 0.14, 1)],
+        say: 'Su $q_3$ agiscono due forze: $q_1$ la respinge, $q_2$ la attira. Ognuna si calcola come se l’altra carica non ci fosse, poi si sommano come vettori: $[force \\vec F_{\\mathrm{ris}}]$ è la diagonale.' },
+      { title: 'Il campo c’è anche da solo', sources: [Q(0, 0, 2)], probe: [0.2, 0.1],
+        say: 'Una carica cambia lo spazio intorno a sé, anche se non c’è niente da spingere. Il $[field \\text{campo}]$ dice quale forza sentirebbe ogni coulomb messo in quel punto: $[field \\vec E] = [force \\vec F]/q$.' },
+      { title: 'Leggere le linee', sources: [Q(-0.15, 0, 2), Q(0.15, 0, -2)], probe: [0, 0.12], show: { F: false },
+        say: 'Le linee escono dalle cariche positive ed entrano nelle negative. Il $[field \\text{campo}]$ è sempre tangente alla linea, ed è più forte dove le linee sono più fitte.',
+        goal: { ask: 'Prova tu: trascina la sonda in un punto dove il campo punta dritto verso sinistra.', move: ['probe'],
+          test: () => { const [x, y] = eAt(); return x < 0 && Math.abs(y) < 0.12 * -x; },
+          ok: 'Fra le due cariche il campo va a destra. Oltre una delle due, sulla stessa retta, vince la più vicina e il verso si rovescia.' } },
+      { title: 'Dove il campo si annulla', sources: [Q(-0.15, 0, 4), Q(0.15, 0, 1)], probe: [0, 0.14], show: { F: false },
+        say: 'Anche i campi si sommano come vettori. Fra due cariche positive i due campi sono opposti, e in un punto si cancellano.',
+        goal: { ask: 'Prova tu: trascina la sonda nel punto dove il campo è quasi zero.', move: ['probe'],
+          test: () => Math.hypot(B.spec.probe.x - 0.05, B.spec.probe.y) < 0.012,
+          ok: 'È a 20 cm dalla carica grande e a 10 cm dalla piccola: quattro volte la carica, ma a distanza doppia, dà lo stesso campo.' } },
+      { title: 'Un campo uguale ovunque', probe: [0.36, 0], show: { F: false, flow: false },
+        sources: [{ type: 'plate', x: 0, y: 0.07, sigma: 5, L: 1.4, angle: 0 }, { type: 'plate', x: 0, y: -0.07, sigma: -5, L: 1.4, angle: 0 }],
+        say: 'Fra due lastre cariche, vicine e di segno opposto, le linee sono parallele ed equidistanti: lontano dai bordi il $[field \\text{campo}]$ è lo stesso ovunque, $[field E] = \\sigma/\\varepsilon_0$. È il condensatore piano.',
+        goal: { ask: 'Prova tu: porta la sonda dove il campo quasi sparisce.', move: ['probe'],
+          test: () => Math.hypot(...eAt()) < 0.15 * 5 * MU / 8.854e-12,
+          ok: 'Fuori i campi delle due lastre sono opposti e quasi si cancellano. Dentro hanno lo stesso verso e si sommano.' } },
+      { title: 'Perché proprio r²', sources: [Q(0, 0, 2)], spheres: [0.11, 0.22], show: { probe: false, show3d: true },
+        say: 'Il disegno era una fetta: le linee riempiono tutto lo spazio. Allontanandosi, le stesse linee attraversano sfere sempre più grandi: a distanza doppia l’area $4\\pi r^2$ è quattro volte tanto. Perciò il $[field \\text{campo}]$ cala come $1/r^2$.' },
+    ],
   },
 
   theory: `

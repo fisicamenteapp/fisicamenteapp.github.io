@@ -11,6 +11,8 @@
 //   goal    { ask, test: (p, s) => bool, ok, only: [chiavi] }: passo «prova tu». Aspetta il gesto giusto, ma si può sempre
 //           saltare. ok può essere una funzione (p, s) => testo; tap(wx, wy, s, p) => bool risponde toccando la scena. only: i soli parametri che si possono cambiare (trascinando la freccia v₀ conta solo l'angolo).
 // I parametri dell'utente non si toccano: alla fine della lezione la scena torna com'era.
+// Un esperimento senza parametri (la scena si costruisce a mano, come `charges`) dichiara anche
+//   lessonScene: { begin(), enter(passo), end() }: mette da parte la scena di chi guarda, monta quella del passo, la rimette.
 import { icons } from './icons.js';
 import { store } from './store.js';
 import { CT } from './annot.js';
