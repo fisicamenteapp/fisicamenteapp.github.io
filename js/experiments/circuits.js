@@ -17,6 +17,7 @@ const isAC = p => p.scene === 'rc_ac';
 const hasCap = p => p.scene === 'rc' || p.scene === 'rc_ac';
 const hasR2 = p => p.scene !== 'rc' && p.scene !== 'rc_ac';
 const narrow = () => typeof window !== 'undefined' && window.innerWidth < 1100;
+const tight = () => typeof window !== 'undefined' && window.innerWidth < 1600;   // in «Dimostra» i passaggi tolgono circa un terzo della larghezza
 const hasR3 = p => p.scene === 'mixed';
 
 // Inizializza le posizioni di default delle sonde (voltmetro +/− e amperometro) per la topologia scelta.
@@ -206,8 +207,8 @@ const CIRCUITS = {
       const W = typeof window !== 'undefined' ? window.innerWidth : 1280, xmin = -3.55;   // l'angolo del piano più vicino a chi guarda sporge oltre il generatore
       return { xmin, xmax: sheetOpen || deriving ? 3.5 : xmin + 5.8 * (W - 48) / Math.max(300, W - 480), ymin: graphs ? -3.0 : -1.55, ymax: graphs ? 1.5 : 1.85 };
     }
-    // In «Dimostra» la scena sta accanto ai passaggi; sull'iPad scende sotto le formule chiave, senza grafici.
-    if (deriving) return narrow() ? { xmin: -5.6, xmax: 3.8, ymin: -2.4, ymax: 5.2 } : { xmin: -5.4, xmax: 5.75, ymin: hasCap(p) && p.showTrace ? -4.75 : -2.45, ymax: 3.15 };
+    // In «Dimostra» la scena sta accanto ai passaggi; sotto i 1600 px scende sotto le formule chiave, senza grafici.
+    if (deriving) return tight() ? { xmin: -6.3, xmax: 3.9, ymin: -2.4, ymax: 5.2 } : { xmin: -5.4, xmax: 5.75, ymin: hasCap(p) && p.showTrace ? -4.75 : -2.45, ymax: 3.15 };
     if (mobile) {
       return {
         xmin: -6.5,
@@ -216,7 +217,7 @@ const CIRCUITS = {
         ymax: 3.55,
       };
     }
-    const xmax = isAC(p) ? (narrow() ? 9.2 : 7.4) : p.showEnergy ? 8.7 : narrow() ? 8.7 : 7.4;   // a destra restano le formule chiave
+    const xmax = hasCap(p) && narrow() ? 9.4 : isAC(p) ? 7.4 : p.showEnergy ? 8.7 : narrow() ? 8.7 : 7.4;   // a destra restano le formule chiave
     const xmin = p.showPot ? -6.6 : -5.5;   // il ramo del generatore resta a destra dei cursori
     const ymin = (hasCap(p) && p.showTrace) ? -4.6 : -2.5;
     const ymax = 2.5;
@@ -283,6 +284,12 @@ const CIRCUITS = {
     }
     const sol = solveCircuit(p, st);
     syncProbes(st, p, sol);
+    // Prima della partenza i grafici ricominciano dal valore nuovo, senza un salto verticale a t = 0.
+    if (hasCap(p) && st.t === 0) {
+      st.trVin = [[0, isAC(p) ? 0 : st.rcMode === 'charge' ? p.emf : null]];
+      st.trVC = [[0, sol.VC]]; st.trI = [[0, sol.I * 1000]];
+      st.clean = true;
+    }
   },
 
   done: () => false,
@@ -433,7 +440,7 @@ const CIRCUITS = {
       drawSchema(P, S, st, p, sol, { hover: hoverTarget, zones });
       if (p.showEnergy && !S.snap && !deriving && !compact) drawSide(P, S, st, sol, p.showKirchhoff);
     }
-    if (hasCap(p) && p.showTrace && !S.snap && !(deriving && narrow())) drawTraces(P, S, st, p, sol, k3 > 0.001);
+    if (hasCap(p) && p.showTrace && !S.snap && !(deriving && tight())) drawTraces(P, S, st, p, sol, k3 > 0.001);
   },
 
   formulas(st, p) {
@@ -521,7 +528,7 @@ const CIRCUITS = {
   derivation(p, st) {
     if (p.scene === 'rc_ac') {
       return {
-        title: 'Impedenza e sfasamento RC in AC',
+        id: 'ac', title: 'Impedenza e sfasamento RC in AC',
         steps: [
           { tex: '\\varepsilon(t) = V_R(t) + V_C(t)', note: 'Somma dei fasori: V_R in fase con I, V_C in ritardo di 90°' },
           { tex: 'V_{R,0} = ' + CT('acc', 'I_0') + ' R, \\qquad V_{C,0} = ' + CT('acc', 'I_0') + ' X_C', note: 'Con reattanza capacitiva X_C = 1 / (ω C)' },
@@ -537,7 +544,7 @@ const CIRCUITS = {
       const mode = st?.rcMode ?? p.rcMode ?? 'charge';
       if (mode === 'discharge') {
         return {
-          title: 'Scarica del condensatore RC',
+          id: 'scarica', title: 'Scarica del condensatore RC',
           steps: [
             { tex: CT('vel', 'V_C') + ' + R ' + CT('acc', 'I') + ' = 0', note: 'Legge delle maglie di Kirchhoff nella maglia RC' },
             { tex: '\\frac{q}{C} + R \\frac{dq}{dt} = 0', note: 'Sostituiamo V_C = q/C e I = dq/dt' },
@@ -549,7 +556,7 @@ const CIRCUITS = {
         };
       }
       return {
-        title: 'Carica del condensatore RC',
+        id: 'carica', title: 'Carica del condensatore RC',
         steps: [
           { tex: '\\varepsilon - R ' + CT('acc', 'I') + ' - ' + CT('vel', 'V_C') + ' = 0', note: 'Legge delle maglie di Kirchhoff' },
           { tex: '\\varepsilon - R \\frac{dq}{dt} - \\frac{q}{C} = 0', note: 'Sostituiamo I = dq/dt e V_C = q/C' },
@@ -562,7 +569,7 @@ const CIRCUITS = {
     }
     if (p.scene === 'parallel') {
       return {
-        title: 'Resistenza equivalente in parallelo',
+        id: 'parallelo', title: 'Resistenza equivalente in parallelo',
         steps: [
           { tex: CT('acc', 'I') + ' = ' + CT('vel', 'I_1') + ' + ' + CT('normal', 'I_2'), note: 'Legge dei nodi di Kirchhoff al nodo A' },
           { tex: '\\frac{V}{R_{\\text{eq}}} = \\frac{V}{R_1} + \\frac{V}{R_2}', note: 'I due rami sono alla stessa tensione V' },
@@ -575,7 +582,7 @@ const CIRCUITS = {
     }
     if (p.scene === 'series') {
       return {
-        title: 'Resistenze in serie e partitore',
+        id: 'serie', title: 'Resistenze in serie e partitore',
         steps: [
           { tex: '\\varepsilon - ' + CT('vel', 'V_1') + ' - ' + CT('normal', 'V_2') + ' = 0', note: 'Legge delle maglie di Kirchhoff' },
           { tex: '\\varepsilon = ' + CT('acc', 'I') + ' R_1 + ' + CT('acc', 'I') + ' R_2', note: 'La stessa corrente I attraversa entrambe le resistenze' },
@@ -587,7 +594,7 @@ const CIRCUITS = {
       };
     }
     return {
-      title: 'Riduzione di un circuito misto',
+      id: 'misto', title: 'Riduzione di un circuito misto',
       steps: [
         { tex: '\\frac{1}{R_{\\parallel}} = \\frac{1}{R_2} + \\frac{1}{R_3}', note: 'Prima si riduce il blocco in parallelo R₂ ∥ R₃' },
         { tex: 'R_{\\parallel} = \\frac{R_2 R_3}{R_2 + R_3}', note: 'Resistenza equivalente del parallelo' },
@@ -596,6 +603,38 @@ const CIRCUITS = {
         { box: CT('acc', 'I') + ' = \\frac{\\varepsilon}{R_1 + R_{\\parallel}}', note: 'Da I si ricavano V₁ = I R₁ e V_AB = I R∥' },
       ],
     };
+  },
+
+  lesson: {
+    base: { scene: 'series', rcMode: 'charge', freq: 0.5, emf: 12, ri: 0, R1: 100, R2: 200, R3: 600, C: 5000, q0Frac: 0, show3d: false, showProbes: false, showKirchhoff: false, showEnergy: false, showPot: true, showTrace: true },
+    steps: [
+      { title: 'Una strada sola', play: true,
+        say: 'Le cariche percorrono un solo anello: tutte quelle che entrano in una resistenza ne escono. La corrente $[acc I]$ è la stessa in ogni punto, prima e dopo $R_1$ e $R_2$.' },
+      { title: 'La tensione si divide', play: true, set: { R2: 300 }, sym: 'R2', derive: 'serie',
+        say: 'Lungo il giro i 12 V del generatore si spendono tutti: $[vel V_1] + [vel V_2] = \\varepsilon$. La corrente è la stessa, quindi la resistenza più grande ne prende di più: $[vel V] = R[acc I]$.',
+        goal: { ask: 'Prova tu: cambia $R_2$ finché $[vel V_1]$ è metà della tensione del generatore.', only: ['R2'], test: p => Math.abs(p.R2 - p.R1) < 5,
+          ok: 'Con due resistenze uguali la tensione si divide a metà, 6 V e 6 V. Conta il rapporto fra le due, non quanto sono grandi.' } },
+      { title: 'Due strade', play: true, set: { scene: 'parallel', R2: 300 },
+        say: 'In parallelo ogni resistenza ha ai capi tutti i 12 V. Al nodo la corrente si divide, $[acc I] = [acc I_1] + [acc I_2]$, e ne passa di più dove la resistenza è minore.' },
+      { title: 'Più strade, più corrente', play: true, set: { scene: 'parallel', R2: 1000 }, sym: 'R2', derive: 'parallelo',
+        say: 'Da sola $R_1$ lascerebbe passare 120 mA. Il secondo ramo non toglie niente al primo: aggiunge la sua corrente.',
+        goal: { ask: 'Prova tu: cambia $R_2$ finché la corrente totale $[acc I]$ è 200 mA.', only: ['R2'], test: p => Math.abs(p.emf / p.R1 + p.emf / p.R2 - 0.2) < 0.003,
+          ok: 'Con 150 Ω il secondo ramo porta gli 80 mA che mancavano. Insieme valgono 60 Ω, meno della più piccola delle due.' } },
+      { title: 'Un pezzo alla volta', play: true, set: { scene: 'mixed', R2: 300 }, derive: 'misto',
+        say: 'Un circuito misto si riduce a passi. $R_2$ e $R_3$ in parallelo valgono 200 Ω; in serie con $R_1$ fanno 300 Ω. Ora la corrente è una divisione: $12\\,\\mathrm{V} / 300\\,\\Omega = 40\\,\\mathrm{mA}$.' },
+      { title: 'Il generatore vero', play: true, set: { R1: 40, R2: 60, ri: 20 }, sym: 'R1',
+        say: 'Anche il generatore ha una piccola resistenza $r_i$. Quando passa corrente una parte dei 12 V si perde lì dentro, e ai morsetti ne arrivano meno: $[vel V_{\\mathrm{mors}}] = \\varepsilon - r_i[acc I]$.',
+        goal: { ask: 'Prova tu: cambia $R_1$ finché ai morsetti arrivano 11 V.', only: ['R1'], test: p => Math.abs(p.ri * p.emf / (p.R1 + p.R2 + p.ri) - 1) < 0.045,
+          ok: 'Più resistenza fuori, meno corrente, meno tensione persa dentro. Per questo una pila sotto sforzo sembra più scarica.' } },
+      { title: 'Il condensatore si riempie', play: true, set: { scene: 'rc', R1: 200 }, derive: 'carica',
+        say: 'All’inizio il condensatore è vuoto e la corrente è massima. Man mano che si carica, $[vel V_C]$ si oppone al generatore e la corrente $[acc I] = (\\varepsilon - [vel V_C])/R$ cala fino a spegnersi.' },
+      { title: 'Quanto ci mette', set: { scene: 'rc', R1: 200 }, sym: 'R1',
+        say: 'Il ritmo lo decide $\\tau = RC$: dopo un tempo $\\tau$ il condensatore è al 63% dei 12 V, dopo $5\\tau$ è carico quasi del tutto. Adesso $\\tau$ è 1 s.',
+        goal: { ask: 'Prova tu: cambia $R$ finché la carica è due volte più lenta. Poi premi ▶.', only: ['R1'], test: p => Math.abs(p.R1 - 400) < 15,
+          ok: 'Con 400 Ω passa metà della corrente, ma la carica da portare è la stessa: serve il doppio del tempo.' } },
+      { title: 'E poi si svuota', play: true, set: { scene: 'rc', R1: 200, rcMode: 'discharge', q0Frac: 100 }, derive: 'scarica',
+        say: 'Staccato dal generatore, è il condensatore a spingere le cariche, e la corrente gira al contrario. Il ritmo è lo stesso: dopo un tempo $\\tau$ gli resta il 37% della tensione.' },
+    ],
   },
 
   theory: `

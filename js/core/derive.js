@@ -9,19 +9,20 @@
 // Ogni passo `tex` scrive una riga nuova sotto la precedente, allineata sul segno «=»: con Write, oppure con
 // TransformMatchingTex dalla riga sopra se il passo ha `map`. Le righe vecchie restano attenuate e, quando lo spazio
 // finisce, scorrono in alto e svaniscono. indicate / circumscribe / box agiscono sulla riga corrente.
-// Nessun comando visibile: si avanza toccando la scena (o → / Spazio), si torna con ←, si chiude con Esc, con «Deriva»
-// o con un tocco dopo l'ultimo passo.
-// In basso al centro, solo dei puntini di avanzamento disegnati sul canvas (toccabili, area ≥ 44 px).
+// Si avanza toccando la scena (o → / Spazio), si torna con ←, si chiude con Esc, con «Deriva» o con un tocco dopo l'ultimo passo.
+// In basso al centro i puntini di avanzamento sul canvas (toccabili) e ai lati, senza scritte, le frecce e la × (`#deriveNav`).
 // Senza anchor, o se accanto all'anchor non c'è spazio, la scena si sposta di lato e le formule vanno in una colonna.
 import { TexSteps, writeTeX, drawTeX, morphTeX, emphasize } from './morph.js';
 import { texLayout, reducedMotion } from './manim.js';
 import { rate } from './anim.js';
+import { icons } from './icons.js';
 
 const DIM = 0.45;                  // opacità delle righe precedenti
 const GAP = 28;                    // distanza tra l'anchor e il blocco di formule (px)
 const SIZES = [30, 27, 24];        // corpi provati per far stare il blocco accanto all'anchor
 const NOTE = 17;                   // corpo della didascalia
-const DOT_SP = 44, DOT_HIT = 22;   // passo dei puntini e semi-lato della loro area di tocco
+const DOT_SP = 44, DOT_HIT = 22;   // passo dei puntini (al più) e semi-lato della loro area di tocco
+const BTN = 44;                    // lato delle frecce e della ×
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const kindOf = s => (s.indicate ? 'indicate' : s.circumscribe ? 'circumscribe' : s.box ? 'box' : 'tex');
@@ -48,6 +49,31 @@ export class DerivationOverlay {
     // la scena per fare spazio da quel lato; 'column': ripiego senza anchor, colonna a sinistra. null: da misurare.
     this.mode = null;
     this.res = { left: 0, right: 0, top: 0, bottom: 0 };
+    const nav = this.nav = document.createElement('div');
+    nav.id = 'deriveNav';
+    nav.setAttribute('role', 'group'); nav.setAttribute('aria-label', 'Passaggi della dimostrazione');
+    const btn = (cls, label, icon, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'gd-btn ' + cls; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon;
+      b.onclick = () => { b.blur(); fn(); };   // lo Spazio deve far avanzare, non ripremere il pulsante
+      nav.appendChild(b);
+      return b;
+    };
+    this.prevBtn = btn('dn-prev', 'Passaggio precedente', icons.chevron, () => this.prev());
+    this.nextBtn = btn('dn-next', 'Passaggio successivo', icons.chevron, () => this.goTo(this.steps.i + 1));
+    this.closeBtn = btn('dn-close', 'Chiudi la dimostrazione', icons.close, () => this.close());
+    document.body.appendChild(nav);
+  }
+
+  // Frecce ai lati dei puntini, × staccata a destra. Si scrive nel DOM solo se qualcosa è cambiato.
+  placeNav(D) {
+    const half = (D.n - 1) * D.sp / 2 + Math.max(D.sp, 20) / 2, cx = D.x0 + (D.n - 1) * D.sp / 2, i = this.steps.i;
+    const key = `${Math.round(cx)},${Math.round(half)},${Math.round(D.y)},${i},${D.n}`;
+    if (key === this.navKey) return;
+    this.navKey = key;
+    const at = (b, x) => { b.style.left = Math.round(x - BTN / 2) + 'px'; b.style.top = Math.round(D.y - BTN / 2) + 'px'; };
+    at(this.prevBtn, cx - half - BTN / 2); at(this.nextBtn, cx + half + BTN / 2); at(this.closeBtn, cx + half + BTN * 1.5 + 4);
+    this.prevBtn.disabled = i <= 0; this.nextBtn.disabled = i >= D.n - 1;
   }
 
   // Spazio (px) da riservare ai lati della scena: la camera ci sposta la scena con fitView (cam.padFn in main.js).
@@ -144,8 +170,8 @@ export class DerivationOverlay {
   hitDot(x, y) {
     const D = this.dots;
     if (!this.active || !D || Math.abs(y - D.y) > DOT_HIT) return -1;
-    const i = Math.round((x - D.x0) / DOT_SP);
-    return i >= 0 && i < D.n && Math.abs(x - (D.x0 + i * DOT_SP)) <= DOT_HIT ? i : -1;
+    const i = Math.round((x - D.x0) / D.sp);
+    return i >= 0 && i < D.n && Math.abs(x - (D.x0 + i * D.sp)) <= DOT_HIT ? i : -1;
   }
 
   update(dt) {
@@ -372,17 +398,20 @@ export class DerivationOverlay {
     if (note) this.prose(ctx, note, Lo.x0, noteY(r), NOTE, M.text, M, this.noteOp.v * fade * 0.8, noteW, true);
 
     // Puntini di avanzamento in basso al centro.
-    const n = this.raw.length, cx = (Lo.F.l + Lo.F.r) / 2;
-    const D = this.dots = { n, x0: cx - (n - 1) * DOT_SP / 2, y: cam.h - 34 };
+    const n = this.raw.length;
+    const sp = clamp((Lo.F.r - Lo.F.l - 3 * BTN - 4) / n, 12, DOT_SP);   // sul telefono i puntini si stringono per lasciare posto alle frecce
+    const wing = Math.max(sp * n, 20) / 2 + 2 * BTN + 4, cx = Math.min((Lo.F.l + Lo.F.r) / 2, Lo.F.r + 8 - wing);   // la × non esce mai a destra
+    const D = this.dots = { n, sp, x0: cx - (n - 1) * sp / 2, y: cam.h - 34 };
+    if (this.active) this.placeNav(D);
     this.dotCur.to(i, 0.45);
     const cur = this.dotCur.v;
     ctx.fillStyle = M.text;
     for (let q = 0; q < n; q++) {
       ctx.globalAlpha = fade * (q <= i ? 0.5 : 0.22);
-      ctx.beginPath(); ctx.arc(D.x0 + q * DOT_SP, D.y, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(D.x0 + q * sp, D.y, 2.6, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = fade * 0.95;
-    ctx.beginPath(); ctx.arc(D.x0 + cur * DOT_SP, D.y, 4.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(D.x0 + cur * sp, D.y, 4.4, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 

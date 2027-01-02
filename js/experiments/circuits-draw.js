@@ -158,6 +158,8 @@ export function drawSchema(P, S, st, p, sol, { hover, zones }) {
       const src = eq(M, 'E', c.ac ? '\\varepsilon_0' : '\\varepsilon', `${tn(c.emf, 1)}\\ \\mathrm{V}`), two = c.ri > 1e-6;
       L.put(src, x - 30, y + (two ? -9 : 1), { size: sz, align: 'right', dir: [0, 1] });
       if (two) L.put(eq(M, 'R', 'r_i', `${tn(c.ri, 1)}\\ \\Omega`), x - 30, y + (phone ? 9 : 14), { size: sz - 1, align: 'right', dir: [0, 1] });
+      // Con r_i la tensione che arriva davvero al circuito è minore di ε: si legge qui.
+      if (two && !c.ac && !probes) L.put(eq(M, 'V', 'V_{\\mathrm{mors}}', `${tn(c.Vterm, 2)}\\ \\mathrm{V}`), x - 30, y + (phone ? 27 : 37), { size: sz - 1, align: 'right', dir: [0, 1] });
     } else if (c.type === 'resistor') {
       const r = eq(M, 'R', c.label, `${tn(c.R, 0)}\\ \\Omega`), vName = c.label === 'R' ? 'V_R' : c.label.replace('R', 'V');
       const v = probes || Math.abs(c.dV) < 1e-6 && !bip ? '' : eq(M, 'V', vName, `${tn(c.dV, 2)}\\ \\mathrm{V}`);
@@ -192,7 +194,11 @@ export function drawSchema(P, S, st, p, sol, { hover, zones }) {
     chevron(ctx, a, b, ux * Math.sign(sol[k]), -uy * Math.sign(sol[k]), Math.abs(sol[k]) > 1e-6 ? hue(M, 'I') : M.muted, M.bg);
     const src = eq(M, 'I', sym, uElec(sol[k], 'A', 1));
     if (ux) L.put(src, a, b + (phone ? 18 : 24), { size: sz, dir: [0, 1] });
-    else L.put(src, a + 14, b + 1, { size: sz, align: 'left', dir: [0, 1] });
+    else {
+      // Con il ramo accanto troppo vicino la corrente si scrive a sinistra, dove c'è la maglia.
+      const close = sol.components.some(c => c.x > x + 0.5 && (c.x - x) * cam.scale < 130);
+      L.put(src, a + (close ? -14 : 14), b + 1, { size: sz, align: close ? 'right' : 'left', dir: [0, 1] });
+    }
   }
 }
 

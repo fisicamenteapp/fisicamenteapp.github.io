@@ -2064,6 +2064,14 @@ body.guided:not(.deriving) .kp-dock { opacity: 1 !important; }
   transition: opacity .3s var(--ease);
 }
 #guide.hidden, #guide .hidden { display: none; }
+/* «Dimostra»: frecce ai lati dei puntini e ×, al posto giusto da derive.js */
+#deriveNav { display: none; }
+body.deriving #deriveNav { display: block; }
+body.clean-capture #deriveNav { display: none; }
+#deriveNav .gd-btn { position: fixed; z-index: 30; width: 44px; min-width: 0; height: 44px; padding: 0; border-color: transparent; background: transparent; }
+#deriveNav .dn-prev svg { transform: rotate(90deg); }
+#deriveNav .dn-next svg { transform: rotate(-90deg); }
+#deriveNav .dn-next:not(:disabled) { color: var(--accent); }
 body.deriving #guide { opacity: 0; pointer-events: none; visibility: hidden; }
 .gd-text.in { animation: gd-in .5s cubic-bezier(.6, 0, .4, 1); }
 @keyframes gd-in { from { opacity: 0; transform: translateY(6px); } }
